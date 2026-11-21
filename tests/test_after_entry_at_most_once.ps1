@@ -105,7 +105,10 @@ $WORKER_MOCK_NAMES = @(
     'Invoke-AutoRefocus', 'Invoke-AbyssExitClick', 'Wait-ForDungeonClearScreen', 'Invoke-ClickUntil', 'Test-DungeonClearPrompt',
     'Clear-EventOverlay', 'Test-DungeonEntered', 'Invoke-PurchasePopupSweep', 'Test-AbyssKnownDetailScreen',
     # 구현 명세 ⑤b5 - 본류 보상 화면 꼬리의 두 끝(R6-RC1 의 'confirmed' 뒤 끊김 · 그 밖 닿지 않음 - 아래 모의 머리 주석)
-    'Complete-AbyssOtherSelection', 'Complete-AbyssRetrySelection')
+    'Complete-AbyssOtherSelection', 'Complete-AbyssRetrySelection',
+    # 클리어화면재터치 설계 v1 - 본류 클리어 화면 터치(정상 판 · 시작 S 판)의 새 루프. 모의하지 않으면 의존 추출되어 닿지 않음 목록의 Get-GameOcrText 에서 행이 깨짐
+    #   (루프 자체의 계약은 test_abyss_clear_retouch 가 봄)
+    'Invoke-AbyssClearRetouch')
 $CMDLET_OVERRIDE_NAMES = @('Start-Sleep', 'Get-Date', 'Test-Path', 'Remove-Item')
 # 이 하니스의 모형으로는 닿지 않는 갈래의 함수(던전·사냥터 흐름 · 마무리 복구 상세 · 창 진단) - 의존 추출이 따라가지 않습니다. 행이 이 갈래로 새면
 # '인식되지 않는 명령' 예외가 행 FAIL 로 드러납니다(조용히 통과하지 않음)
@@ -1166,10 +1169,21 @@ function Wait-ForDungeonClearScreen {
     }
 }
 function Invoke-ClickUntil {
-    # 상태 기반 재클릭 헬퍼 - 클리어 화면 터치 뒤 보상 화면
+    # 상태 기반 재클릭 헬퍼 - 본류 클리어 화면 터치는 아래 Invoke-AbyssClearRetouch 모의가 받습니다. 이 모의의 클리어 → 보상 전환은 S 갈래가 옛 호출로 되돌아가면
+    #   OK-S · OK-S′ 의 사건 순서('click-until' 로 시작)로 드러나게 남겨 둡니다
     param([System.Diagnostics.Process]$Game, [int[]]$Point, [scriptblock]$Condition, [scriptblock]$SourceCondition, [string]$Description,
         [int]$TimeoutSeconds = 20, [int]$ReclickEverySeconds = 5, [int[]]$FallbackPoint, [scriptblock]$FallbackCondition)
     $script:events.Add('click-until')
+    if ($script:screen -eq 'prompt') { $script:screen = 'reward' }
+}
+function Invoke-AbyssClearRetouch {
+    # 클리어 화면 재터치 루프(정상 판 · 시작 S 판) - 클리어 화면 터치 뒤 보상 화면 (원문 param 블록 그대로 - 아래 '서명 대조')
+    param(
+        [System.Diagnostics.Process]$Game,
+        [switch]$StartScreen,
+        [string]$Context = '클리어 화면 터치(나가기 버튼 표시)'
+    )
+    $script:events.Add('clear-retouch')
     if ($script:screen -eq 'prompt') { $script:screen = 'reward' }
 }
 # 나가기 헬퍼 모의 'missing' 이 내는 줄 - 아래 모의와 OK-S′ 의 마지막 [완료] 줄 기대값이 이 변수 하나를 함께 씁니다(같은 글자를 두 곳에 적지 않게 - 2026-11-15 테스트 감사 P3)
@@ -3809,9 +3823,9 @@ function Set-ClearedOrderHook {
 }
 
 function Get-StartFinishOrderText {
-    # 사건 열에서 터치 · cleared(마커 유무) · 나가기 클릭 · 종료만 → 'click-until > cleared:marker=… > exit-click > exit:N'
+    # 사건 열에서 터치 · cleared(마커 유무) · 나가기 클릭 · 종료만 → 'clear-retouch > cleared:marker=… > exit-click > exit:N' (옛 헬퍼 사건 'click-until' 도 거름 - S 갈래에 다시 들어오면 드러나게)
     param([string]$Events)
-    return ((@($Events -split ' > ') | Where-Object { ($_ -eq 'click-until') -or $_.StartsWith('cleared:') -or ($_ -eq 'exit-click') -or $_.StartsWith('exit:') }) -join ' > ')
+    return ((@($Events -split ' > ') | Where-Object { ($_ -eq 'clear-retouch') -or ($_ -eq 'click-until') -or $_.StartsWith('cleared:') -or ($_ -eq 'exit-click') -or $_.StartsWith('exit:') }) -join ' > ')
 }
 
 function Get-DiskClearedText {
@@ -3972,7 +3986,7 @@ function Test-RowOKS {
     $expected = foreach ($variant in $variants) {
         $custom = ($variant -eq '커스텀')
         '{0}: {1}' -f $variant, (J @('next', 'NB', 'next', 'NB', 'prompt', 'False', ('exit 0 · 마커 {0} · cleared 1' -f $custom),
-                ('click-until > cleared:marker={0} > exit-click > exit:0' -f $custom), '0|', $S_START_DONE_LINE, 0, 2,
+                ('clear-retouch > cleared:marker={0} > exit-click > exit:0' -f $custom), '0|', $S_START_DONE_LINE, 0, 2,
                 0, 'Space 0 · B 0', '', 0, 'W1/exit/pending/(없음)/True', 'reentered/done/0/null/null/False//', 'NB',
                 $(if ($custom) { 'recover/W1' } else { 'none/(빈 값)' }),
                 'True', $(if ($custom) { 'True' } else { '(비커스텀 - 끝 처리가 소비)' }), 'NB,W1', 'reentered/done/0/null/null/False//', 'none/(빈 값)', 'none/(빈 값)', 'none', '(빈 값)',
@@ -4017,7 +4031,7 @@ function Test-RowOKSPrime {
     $expected = foreach ($variant in $variants) {
         $custom = ($variant -eq '커스텀')
         '{0}: {1}' -f $variant, (J @('next', 'NB', 'next', 'NB', 'prompt', ('exit 4 · 마커 {0} · cleared 1' -f $custom),
-                ('click-until > cleared:marker={0} > exit-click > exit:4' -f $custom), '', $MOCK_EXIT_MISSING_LINE, 0, 0,
+                ('clear-retouch > cleared:marker={0} > exit-click > exit:4' -f $custom), '', $MOCK_EXIT_MISSING_LINE, 0, 0,
                 'Space 0 · B 0', 'W1/exit/pending/(없음)/True', 'reentered/done/0/null/null/False//', 'NB', $(if ($custom) { 'marker/(빈 값)' } else { 'journal/W1' }), 'False', 'True',
                 'NB,W1', 'reentered/done/0/null/null/False//', 'none/(빈 값)', 'none/(빈 값)', 'none', '(빈 값)', 'Space 0 · B 0'))
     }

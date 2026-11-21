@@ -73,7 +73,9 @@ $FLOW_MOCK_NAMES = @(
     'Test-AbyssKnownDetailScreen', 'Test-AbyssEntryWaiting', 'Test-ExitButton', 'Get-GameOcrText', 'Get-GameRegionOcrText', 'Get-GameRegionOcrWords',
     'Get-GameRegionCapture', 'Get-DetailTitleText', 'Invoke-AutoRefocus', 'Focus-Game', 'Click-GamePoint', 'Press-KeyOnce', 'Move-CursorOutsideGame',
     # 추론 재입장 클리어 화면 시작의 전이 확인 끝 함수 - ⑱′ 와 같은 모의(HS0 가 몸통 표를 견줌 · 재입장대기_클리어화면 7.3′)
-    'Complete-AbyssPromptTimeoutClearTouch')
+    'Complete-AbyssPromptTimeoutClearTouch',
+    # 클리어 화면 재터치 루프 - ⑱′ 와 같은 모의(HS0 가 몸통 표를 견줌 · 클리어화면재터치 설계 v1). 이 파일의 행은 S 갈래에 닿지 않습니다
+    'Invoke-AbyssClearRetouch')
 # 층 ② 구간이 원문에 품지만 어비스 행에서는 닿지 않아야 하는 함수 - 부르면 그 자리에서 예외(던전·사냥터 분기 · 복구 상세 갈래의 스크립트블록 안)
 $UNREACHABLE_NAMES = @('Invoke-NormalDungeonCycle', 'Invoke-HuntingGroundCycle', 'Invoke-AbyssBackRefocus', 'Test-DetailTitleMatches')
 # 의존 추출이 따라가지 않는 이름 - 이 파일이 직접 정의하는 모의·감시·종료 흉내·대기·설정 읽기(소스 값 캡처용)
@@ -504,6 +506,7 @@ $FLOW_MOCK_BODIES = @{
     'Return-ToAbyssSelection'        = '$script:returnLog.Add([pscustomobject]@{ Code = [int]$SafeStopExitCode; Reason = [string]$LeaveEntryReason; Phase = $script:readPhase; T = (Get-VirtualElapsed) }); Add-StubEvent ("return:" + [string]$SafeStopExitCode + ":" + [string]$LeaveEntryReason); if ($script:returnLoopMode -eq "exit4") { Stop-WorkerTailExit 4 }'
     'Invoke-AbyssExitClick'          = '$script:exitClickCalls++; Add-StubEvent "exitclick"; return @{ Result = "clicked"; FrozenMs = 0 }'
     'Invoke-ClickUntil'              = '$script:clickUntilCalls++; Add-StubEvent ("clickuntil:" + [string]$Description)'
+    'Invoke-AbyssClearRetouch'       = '$script:clearRetouchCalls++; Add-StubEvent "clearretouch"'   # 보상 화면을 봤다고 돌아옴 - ⑱′ 와 같은 몸통(HS0)
     'Complete-AbyssPromptTimeoutClearTouch' = 'Add-StubEvent "prompttouch"'   # 전이를 봤다고 돌아옴 - ⑱′ 와 같은 몸통(HS0)
     'Write-CustomClearMarker'        = '$script:markerCalls++; Add-StubEvent "marker"; return $true'
     'Test-UserRecentlyActive'        = 'Enter-StubTurn; if ([int]$script:stubYieldQueue -gt 0) { return $true }; return ($null -ne (Find-StubWindow -Windows $script:scenarioActive -Time (Get-VirtualElapsed)))'
@@ -1219,6 +1222,7 @@ function Reset-FlowState {
     $script:selectorOverlayCount = 0
     $script:exitClickCalls = 0
     $script:clickUntilCalls = 0
+    $script:clearRetouchCalls = 0
     $script:markerCalls = 0
     $script:clearedCalls = 0
     $script:sleepMapHits = 0
@@ -1663,7 +1667,7 @@ function New-FlowResult {
         ConsumeCalls = $script:consumeCalls; Returned = (Format-Outputs -Outputs @($script:consumeOutputs))
         Lines = @($script:workerLogLines); LineTimes = @($script:workerLogTimes)
         Diags = @($script:diagLog); Overlays = @($script:overlayLog); Returns = @($script:returnLog)
-        ExitClicks = $script:exitClickCalls; ClickUntils = $script:clickUntilCalls; Markers = $script:markerCalls; ClearedCalls = $script:clearedCalls
+        ExitClicks = $script:exitClickCalls; ClickUntils = $script:clickUntilCalls; ClearRetouches = $script:clearRetouchCalls; Markers = $script:markerCalls; ClearedCalls = $script:clearedCalls
         Inputs = $script:inputCalls.Count; InputList = (@($script:inputCalls) -join ' / '); CleanupCalls = (@($script:cleanupCalls) -join ' / ')
         Events = @($script:eventLog); Journal = $journalView
         Unchanged = [string]((Get-FolderState -Folder $script:rowFolder) -ceq $script:rowStateBefore)

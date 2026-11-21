@@ -557,7 +557,7 @@ foreach ($callRow in @(
     @('Complete-AbyssPromptTimeoutClearTouch', '(최상위)'),
     @('Format-AbyssReentryDiagSummary', 'Wait-AbyssReentry,Wait-AbyssReentry'),
     @('Format-AbyssTouchDiagSummary', 'Invoke-AbyssPromptTimeoutClearTouch'),
-    @('Get-AbyssClearPromptTextLevel', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
+    @('Get-AbyssClearPromptTextLevel', 'Get-AbyssClearRetouchBottomKind,Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
     @('Read-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
     @('Test-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'))) {
   $owners = @(Get-CommandCalls $callRow[0] | ForEach-Object { Get-OwnerName $_ } | Sort-Object -CaseSensitive)
@@ -577,17 +577,17 @@ Check-Equal '§8 재입장 대기 연속 0 대입 = 6 (시작 1 · ② 양보 ·
 Check-Equal '§8 재입장 대기 연속 갱신 = 엄격 표본만 +1 (1곳)' ([regex]::Matches($waiterCode, [regex]::Escape('$promptStreak = $(if ($promptStrict) { $promptStreak + 1 } else { 0 })')).Count) 1
 Check-Equal '§8 재입장 대기 엄격 표본 식' ([regex]::Matches($waiterCode, [regex]::Escape("`$promptStrict = ((`$screen -eq 'prompt') -and ((`$promptLevel -eq 'strong') -or ((`$promptLevel -eq 'weak') -and `$promptScoreOk)))")).Count) 1
 Check-Equal '§8 재입장 대기 중간 진단 표식은 호출 전에 (재시도 없음)' ([regex]::Matches($waiterCode, [regex]::Escape('if ((-not $diagCaptured) -and (Test-AbyssMemberClockExpired -Clock $diagClock)) { $diagCaptured = $true Write-LifeDiagnostics')).Count) 1
-# 본류 S 갈래 - 표지일 때만 전용 루프, 그 밖은 기존 Invoke-ClickUntil 그대로 · 계상 기록은 그 if 뒤
+# 본류 S 갈래 - 표지일 때만 터치 줄 → 전용 루프, 그 밖은 클리어 화면 재터치 새 함수 -StartScreen(클리어화면재터치 설계 v1) · 계상 기록은 그 if 뒤
 # 본류는 워커 최상위 try 안이라 문서 전체에서 찾습니다 (조건 + 시작 줄 문구로 그 if 하나를 고름 - test_abyss_handoff_start 의 promptBranchIfs 와 같은 앵커)
 $promptIfs = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$startClearDetected') -and
       $node.Extent.Text.Contains('클리어 화면 감지 - 마무리부터 진행') }, $true))
 Check-Equal '§8 본류 S 갈래 if ($startClearDetected) = 1' $promptIfs.Count 1
 if ($promptIfs.Count -eq 1) {
   $promptBody = Get-CodeOnly $promptIfs[0].Clauses[0].Item2.Extent.Text
-  $touchIf = "if (([string]`$script:handoff.Role -eq 'next') -and ([string]`$script:handoff.ReenteredBy -eq 'prompt-timeout')) { Complete-AbyssPromptTimeoutClearTouch -Game `$game } else { Invoke-ClickUntil -Game `$game -Point `$ptClearCenter -Description '클리어 화면 터치(나가기 버튼 표시)' `` -TimeoutSeconds (`$timeoutExit + 15) -ReclickEverySeconds 3 -Condition { Test-ExitButton -Game `$game } `` -SourceCondition { Test-DungeonClearPrompt -Game `$game } }"
+  $touchIf = "if (([string]`$script:handoff.Role -eq 'next') -and ([string]`$script:handoff.ReenteredBy -eq 'prompt-timeout')) { Write-RunLog '[어비스] 클리어 화면 터치' Complete-AbyssPromptTimeoutClearTouch -Game `$game } else { Invoke-AbyssClearRetouch -Game `$game -StartScreen }"
   $touchAt = $promptBody.IndexOf($touchIf, [StringComparison]::Ordinal)
   $clearedAt = $promptBody.IndexOf('[void](Add-AbyssJournalClearedEntry)', [StringComparison]::Ordinal)
-  Check-True '§8 본류 S 갈래 = 표지 if(전용 루프) / else(기존 Invoke-ClickUntil 그대로) · 계상 기록은 그 뒤' (($touchAt -ge 0) -and ($clearedAt -gt $touchAt)) ('터치 if 자리 {0} · 계상 자리 {1}' -f $touchAt, $clearedAt)
+  Check-True '§8 본류 S 갈래 = 표지 if(터치 줄 → 전용 루프) / else(새 함수 -StartScreen) · 계상 기록은 그 뒤' (($touchAt -ge 0) -and ($clearedAt -gt $touchAt)) ('터치 if 자리 {0} · 계상 자리 {1}' -f $touchAt, $clearedAt)
 }
 # Consume-Handoff - next 갈래가 표지를 옮김 (return 'ok' 앞)
 $consumeCode = Get-CodeOnly (Get-WorkerFunctionText 'Consume-Handoff')

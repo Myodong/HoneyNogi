@@ -694,6 +694,16 @@ $abyssReclickQuietSeconds = 10
 # 대기 시작부터 조정 시간(양보·캡처 실패 제외)으로 이만큼 지나도 결론이 없으면 화면 캡처 1장과 분류 집계 1줄을 남깁니다 - 판정·클릭에는 쓰지 않습니다.
 # 값 = 같은 날 '다시 하기' 재입장 70회의 최대 40.2초(클릭 → 재입장 확인)의 두 배 남짓. config 가 아닌 스크립트 상수라 coordsVersion·configSchemaVersion 은 그대로입니다
 $abyssReentryDiagSeconds = 90
+# 어비스 클리어 화면 재터치(Invoke-AbyssClearRetouch - 클리어화면재터치 설계 v1, 2026-11-21)의 세 문턱. config 가 아닌 스크립트 상수라 coordsVersion·configSchemaVersion 은
+# 그대로입니다. 셋 모두 '무거운 회전(팝업 스윕 · HUD · 패널 · 하단 판독)에 들어갈지' 를 정하는 시각이고, 실제 누름은 그 회전의 판독·전면화·클릭 때문에 문턱 뒤 약 2~3초입니다
+# (사용자 결정 2026-11-20). 뜻이 달라 이름을 나누고 서로 대입하지 않습니다 - 회귀 tests\test_abyss_clear_retouch.ps1 C1 이 값·리터럴을 고정합니다.
+#  - 문구 단계: 하단이 클리어 문구로 읽히면 마지막 실제 전송 뒤 이만큼 지나 다시 누를지 확인을 시작합니다(옛 헬퍼의 3초 재터치 - 등급 연출 중 터치가 무시되는 관측)
+#  - 맹목 단계: 하단이 문구로 안 읽히면(깨진 문구 · 빈 하단) 이만큼 기다립니다. 첫 터치 뒤 전환 · 버튼 전 보상 화면(하단 0자 - 보상 첫 프레임 → 3버튼 2.47~2.87초 관측)을
+#    누르지 않을 만큼 길게 - 값 6초는 임시입니다(실기에서 '전송 1 판의 첫 전송 → 3버튼' 최댓값 + 1초 ≤ 이 값인지 확인 - 어긋나면 올림)
+#  - 보류 간격: 터치 없이 끝난 무거운 회전(정지 신호 · 그 회전의 새 하단으로 다시 정한 간격 보류 모두) · 커서 미확인 뒤 다음 무거운 회전까지 (옛 헬퍼의 3초 재클릭 박자)
+$abyssClearRetouchSeconds = 3
+$abyssClearBlindTouchSeconds = 6
+$abyssClearHeavySpacingSeconds = 3
 
 # 입장 방식: solo = 혼자하기 / party = 함께하기 (우연한 만남 매칭 자동화 지원)
 $dungeonMode = [string](Get-ConfigValue $config @('dungeons', 'mode') 'solo')
@@ -5986,6 +5996,135 @@ function Format-AbyssTouchDiagSummary {
   $kindText = (@($kindNames.Keys | ForEach-Object { '{0} {1}' -f $kindNames[$_], [int]$KindCounts[$_] }) -join ' · ')
   $bottomShown = $(if ($BottomText.Length -gt 60) { $BottomText.Substring(0, 60) } else { $BottomText })
   return "[진단] 추론 재입장 클리어 화면 터치 $Result 집계 - 유효 회전 $validTotal ($kindText) · 터치 전송 $Sends · 클릭 조작 생략 $ClickYields · 커서 미확인 전송 전 $CursorMissesBefore · 전송 뒤 $CursorMissesAfter / 판독 없는 회전: 양보 $YieldTurns · 스윕 $SweepTurns · 탐침 복구 $RecoveredTurns · 판독 실패 $ReadFailTurns / 마지막 하단 '$bottomShown'"
+}
+
+function Get-AbyssClearRetouchBottomKind {
+  param([string]$Text)
+
+  # 클리어 화면 재터치 루프(Invoke-AbyssClearRetouch)의 하단 판독문 종류 (순수 판정 - 진리표 대상, 클리어화면재터치 설계 v1 3.1). 판정식은 새로 쓰지 않고 기존 순수
+  # 함수를 차례로 부릅니다(검증 로직 두 벌 금지) - 새 낱말 검사는 '나가기' · '취소' 둘뿐입니다. 차례가 계약입니다:
+  #  'reward' - 3버튼 보상 서명(Test-AbyssRewardText) → 루프의 성공
+  #  'exit'   - '나가기'(3버튼 서명 아님): 파티원 2버튼 · 접힌 준비 패널 · 재매칭 패널 하단 · 퇴장 확인 팝업 (클리어 화면 하단에는 없음)
+  #  'guide'  - 보상 안내문 '누르면' ∨ '정보를'(Test-AbyssPanelOverRewardText): 아이템 상세 팝업 · 퀘스트 클리어 보상 화면 · 보상 위 안내문
+  #  'cancel' - '취소' 단독: 권장 인원 팝업 '㉬취소Space도전하기' · 그 전환 프레임 '㉬취소Space전하기' · 권장 전투력 팝업 'Space취소확인'(2026-11-17 관측) -
+  #             기존 식('취소' + '도전하')은 뒤의 둘을 놓칩니다
+  #  'prompt' - 클리어 문구 확신 단계 strong ∨ weak(Get-AbyssClearPromptTextLevel) → 문구 단계(짧은 문턱)
+  #  'none'   - 그 밖(깨진 문구 · 빈 하단 · 로딩 · 컷신) → 신호 없음이라 누르되 맹목 단계(긴 문턱)
+  # 판독 없는 회전의 '' 는 부르는 쪽의 서두 값입니다 - 빈 판독문을 읽은 회전은 여기서 'none' 입니다
+  $normalized = ([string]$Text) -replace '\s', ''
+  if (Test-AbyssRewardText -Text $normalized) { return 'reward' }
+  if ($normalized.Contains('나가기')) { return 'exit' }
+  if (Test-AbyssPanelOverRewardText -Text $normalized) { return 'guide' }
+  if ($normalized.Contains('취소')) { return 'cancel' }
+  $promptLevel = Get-AbyssClearPromptTextLevel -Text $normalized
+  if (($promptLevel -eq 'strong') -or ($promptLevel -eq 'weak')) { return 'prompt' }
+  return 'none'
+}
+
+function Resolve-AbyssClearRetouchStep {
+  param(
+    [bool]$HeavyTurn,              # 이 회전이 무거운 회전(스윕 · HUD · 패널 · 하단)인지 - 거짓이면 가벼운 회전(하단만)
+    [bool]$FirstTouchLight,        # 정상 판 첫 터치를 이 가벼운 회전에서 보낼 수 있는지 (함수의 첫 유효 회전 한 번뿐)
+    [int]$Sends,                   # 지금까지의 실제 전송 수
+    [double]$SinceSendSeconds,     # 마지막 실제 전송 뒤 초 (벽시계 · 전송이 없으면 -1 = 간격 만족)
+    [double]$SinceHoldSeconds,     # 마지막 보류(터치 없이 끝난 무거운 회전 · 커서 미확인) 뒤 초 (없으면 -1 = 간격 만족)
+    [string]$BottomKind,           # 이 회전 하단 종류 (Get-AbyssClearRetouchBottomKind - '' = 이 회전 판독 없음. 'reward' 는 부르기 전에 결론이 받음)
+    [string]$PanelKind,            # 이 회전 패널 (무거운 회전만 읽음 - 가벼운 회전은 'none')
+    [bool]$HudVisible,             # 이 회전 HUD (무거운 회전만 읽음)
+    [bool]$HudStopped,             # HUD 를 보고 이 판의 터치를 끝냈는지
+    [double]$RetouchSeconds,       # 문구 단계 결정 문턱 ($abyssClearRetouchSeconds)
+    [double]$BlindSeconds,         # 맹목 단계 결정 문턱 ($abyssClearBlindTouchSeconds)
+    [double]$HeavySpacingSeconds   # 보류 간격 ($abyssClearHeavySpacingSeconds)
+  )
+
+  # 클리어 화면 재터치 루프 한 회전의 터치 판정 (순수 - 진리표 대상, 클리어화면재터치 설계 v1 3.5 · 3.6). 루프의 터치 결정은 모두 여기를 거칩니다.
+  # 반환 @{ Action; Reason; Blind } - Action 'touch'(이 회전 끝에 누름) / 'heavy-next'(대기 없이 다음 회전을 무거운 회전으로) / 'hold'(누르지 않음 - Reason 이 사유) /
+  # 'hud-stop'(이 판의 터치를 끝냄). Blind = 누를 때 하단이 문구로 안 읽혔는지(진단 · 실기 분류 전용). 판정 차례가 계약입니다:
+  #  1. 판독 없음('') → hold 'no-read'      2. HUD 정지 뒤 → hold 'hud-stopped'
+  #  3. 무거운 회전 ∧ HUD → hud-stop 'hud' (간격과 무관한 판 단위 멈춤 - due 보다 먼저)
+  #  4. due = 전송 0 ∨ (문구 ∧ 전송 뒤 ≥ 문구 문턱) ∨ (전송 뒤 ≥ 맹목 문턱). 아니면 hold 'interval' - 무거운 회전도 자기 회전의 새 하단으로 다시 정합니다
+  #     (앞 가벼운 회전에서 문구였어도 이 회전 하단이 빈 값이면 맹목 단계 - 전환 프레임을 문구 단계로 누르지 않음)
+  #  5. 가벼운 회전: 정상 판 첫 터치(전송 0 ∧ 첫 터치 가벼움 ∧ 정지 낱말 아님)면 touch. 보류 뒤 보류 간격 전이면 hold 'spacing', 그 밖은 heavy-next -
+  #     가벼운 회전의 정지 낱말은 무거운 회전 진입을 막지 않습니다(안내문 화면은 무거운 회전의 스윕만 닫을 수 있음)
+  #  6. 무거운 회전: 패널이면 hold 'panel'(이름을 먼저 받음), 정지 낱말(exit · guide · cancel)이면 hold 그 종류, 그 밖은 touch
+  # 세 문턱은 매개변수로만 읽습니다(스크립트 상수를 직접 읽지 않음 - 부르는 루프가 넘김)
+  if ($BottomKind -eq '') { return @{ Action = 'hold'; Reason = 'no-read'; Blind = $false } }
+  if ($HudStopped) { return @{ Action = 'hold'; Reason = 'hud-stopped'; Blind = $false } }
+  if ($HeavyTurn -and $HudVisible) { return @{ Action = 'hud-stop'; Reason = 'hud'; Blind = $false } }
+  $sendDue = ($Sends -le 0) -or ($SinceSendSeconds -lt 0) -or
+    (($BottomKind -eq 'prompt') -and ($SinceSendSeconds -ge $RetouchSeconds)) -or ($SinceSendSeconds -ge $BlindSeconds)
+  if (-not $sendDue) { return @{ Action = 'hold'; Reason = 'interval'; Blind = $false } }
+  $stopWord = (@('exit', 'guide', 'cancel') -contains $BottomKind)
+  $blindTouch = ($BottomKind -ne 'prompt')
+  if (-not $HeavyTurn) {
+    if (($Sends -le 0) -and $FirstTouchLight -and (-not $stopWord)) { return @{ Action = 'touch'; Reason = ''; Blind = $blindTouch } }
+    if (($SinceHoldSeconds -ge 0) -and ($SinceHoldSeconds -lt $HeavySpacingSeconds)) { return @{ Action = 'hold'; Reason = 'spacing'; Blind = $false } }
+    return @{ Action = 'heavy-next'; Reason = ''; Blind = $false }
+  }
+  if ($PanelKind -ne 'none') { return @{ Action = 'hold'; Reason = 'panel'; Blind = $false } }
+  if ($stopWord) { return @{ Action = 'hold'; Reason = $BottomKind; Blind = $false } }
+  return @{ Action = 'touch'; Reason = ''; Blind = $blindTouch }
+}
+
+function Format-AbyssClearRetouchDiag {
+  param(
+    [string]$Outcome,              # 'reward'(성공 - 두 번 이상 누른 판 · 맹목 전송 판) / 'timeout'(시간 초과 집계)
+    $KindCounts,                   # 유효 회전 분류별 수 (reward · hud · panel · stopword · prompt · none - 서로 배타라 합계 = 유효 회전. 타입 없이 받음)
+    [int]$HeavyTurns,              # 정지 신호 확인 = 팝업 스윕을 부른 무거운 회전 수
+    [int]$Sends,                   # 실제 전송 수
+    [int]$BlindSends,              # 그중 하단이 문구로 안 읽힌 회전의 전송 수
+    [bool]$FirstSendReadable,      # 첫 실제 전송 때 하단이 문구로 읽혔는지
+    [double]$FirstSendSeconds,     # 함수 진입 → 첫 실제 전송 초 (없으면 -1)
+    [double]$RewardSeconds,        # 첫 실제 전송 → 보상 화면 확인 초 (성공 줄만)
+    [int]$ClickYields,             # ⑪ 클릭이 조작으로 생략된 수 (그 회전은 유효 판독이라 분류에도 듦 - 판독 없는 회전과 따로 셈)
+    [int]$CursorMissesBefore,      # 첫 전송 전 커서 미확인
+    [int]$CursorMissesAfter,       # 전송 뒤 커서 미확인
+    [int]$YieldTurns,              # ② 조작 양보 회전 (판독 없음)
+    [int]$SweepTurns,              # ④ 스윕 참 회전 (굶김 · 복구 갈래 포함)
+    [int]$RecoveredTurns,          # ③ 탐침 복구 뒤 회전
+    [int]$ReadFailTurns,           # ⑦ 판독 도중 캡처 실패 회전 (미복구 · 복구 모두)
+    [string]$BottomText            # 성공 = 보상이 아닌 마지막 유효 회전의 하단 / 시간 초과 = 마지막 유효 회전의 하단
+  )
+
+  # 클리어 화면 재터치 루프의 [진단] 1줄 (순수 - 진리표 대상 · 로그 전용, 클리어화면재터치 설계 v1 4.2 · 4.3). 머리 '[진단]' 이라 컨트롤 패널 창에는 안 보이고 로그
+  # 파일에만 남습니다. 시간 초과 집계는 여섯 칸을 늘 같은 차례로(0 칸도) 적어 합계(유효 회전)를 눈으로 맞출 수 있게 하고, 판독문은 60자에서 자릅니다.
+  # 시각은 따로 서식을 입힌 뒤 잇습니다 - 판독문에 중괄호가 섞여도 서식 연산자가 깨지지 않게 합니다
+  $bottomShown = $(if ($BottomText.Length -gt 60) { $BottomText.Substring(0, 60) } else { $BottomText })
+  if ($Outcome -eq 'reward') {
+    $readableText = $(if ($FirstSendReadable) { '읽힘' } else { '안 읽힘' })
+    $firstSendText = '{0:0.0}' -f $FirstSendSeconds
+    $rewardText = '{0:0.0}' -f $RewardSeconds
+    return "[진단] 클리어 화면 재터치 보상 화면 확인 - 터치 전송 $Sends (문구 안 읽힘 $BlindSends · 첫 전송 문구 $readableText) · 첫 전송까지 ${firstSendText}초 · 첫 전송 뒤 보상 화면까지 ${rewardText}초 / 마지막 클리어 화면 하단 '$bottomShown'"
+  }
+  $kindNames = [ordered]@{ reward = '보상'; hud = 'HUD'; panel = '패널'; stopword = '정지 낱말'; prompt = '문구 읽힘'; none = '문구 안 읽힘' }
+  $validTotal = 0
+  foreach ($kindKey in $kindNames.Keys) { $validTotal += [int]$KindCounts[$kindKey] }
+  $kindText = (@($kindNames.Keys | ForEach-Object { '{0} {1}' -f $kindNames[$_], [int]$KindCounts[$_] }) -join ' · ')
+  $firstSendShown = $(if ($FirstSendSeconds -lt 0) { '없음' } else { '{0:0.0}초' -f $FirstSendSeconds })
+  return "[진단] 클리어 화면 재터치 시간 초과 집계 - 유효 회전 $validTotal ($kindText) · 정지 신호 확인 $HeavyTurns · 터치 전송 $Sends (문구 안 읽힘 $BlindSends) · 첫 전송까지 $firstSendShown · 클릭 조작 생략 $ClickYields · 커서 미확인 전송 전 $CursorMissesBefore · 전송 뒤 $CursorMissesAfter / 판독 없는 회전: 양보 $YieldTurns · 스윕 $SweepTurns · 탐침 복구 $RecoveredTurns · 판독 실패 $ReadFailTurns / 마지막 하단 '$bottomShown'"
+}
+
+function Format-AbyssClearRetouchTimeoutMessage {
+  param(
+    [int]$Sends,                   # 실제 전송 수
+    [string]$StopReason,           # 마지막 실제 전송 뒤(전송 0 이면 처음부터) 터치를 막은 마지막 신호 - hud · panel · popup · exit · guide · cancel · cursor · ''
+    [bool]$HudStopped              # HUD 를 보고 이 판의 터치를 끝냈는지
+  )
+
+  # 클리어 화면 재터치 시간 초과 throw 문구 (순수 - 진리표 대상, 클리어화면재터치 설계 v1 4.4). 최상위 catch 가 '[오류] ' 를 붙여 남기고 코드 1 로 끝냅니다.
+  # 머리는 옛 문구(끝 마침표를 빼고 ' - ' 로 이음)라 옛 로그 · 오류 세트와 같은 머리로 찾을 수 있습니다. 갈래:
+  #  1. HUD 정지 → (b) 이름은 늘 HUD
+  #  2. 전송 ≥1 ∧ 마지막 전송 뒤 막은 화면 신호 없음('' · 'cursor' - 커서 미확인은 화면 신호가 아니라 클릭 메타) → (a) 게임 응답 없음일 수 있음
+  #  3. 그 밖 → (b) 막은 신호 이름 ('cursor' 이름은 전송 0 일 때만 쓰임)
+  $timeoutHead = '클리어 화면 터치(나가기 버튼 표시) 대기 시간이 초과됐습니다 - '
+  if ((-not $HudStopped) -and ($Sends -ge 1) -and (($StopReason -eq '') -or ($StopReason -eq 'cursor'))) {
+    return ($timeoutHead + "클리어 화면을 ${Sends}회 눌렀지만 보상 화면(3버튼)이 나오지 않았습니다 (게임 응답 없음일 수 있습니다)")
+  }
+  $blockerNames = @{ hud = 'HUD(필드·던전 안 화면)'; panel = '재매칭·준비 패널'; popup = '팝업(스윕이 처리)'; exit = "하단 '나가기'"; guide = '보상 안내문'
+    cancel = "하단 '취소'(팝업)"; cursor = '커서 미확인'; '' = '판독 실패·사용자 조작으로 누를 수 있는 회전 없음' }
+  $blockerKey = $(if ($HudStopped) { 'hud' } else { $StopReason })
+  $blockerName = [string]$blockerNames[$blockerKey]
+  return ($timeoutHead + "보상 화면(3버튼)이 나오지 않은 채 클리어 화면 터치가 막혔습니다 (막은 것: $blockerName · 전송 ${Sends}회)")
 }
 
 function Test-AbyssWeeklyLootPopupText {
@@ -16988,7 +17127,8 @@ function Invoke-AbyssPromptTimeoutClearTouch {
   #     첫 회전에서 클릭보다 먼저 조건을 봐, 바깥 사전 검사의 판독만 실패하면 클릭 없이 옛 보상 화면으로 성공합니다(설계 리뷰 3차)
   #  ③ 결과(문자열): 'transition' / 'reward-before-click'(전송 전에 보상 양성 - 옛 보상 화면일 수 있음) / 'skipped'(첫 전송 전 커서 미확인 3회 - 전송 뒤의
   #     재클릭 커서 미확인은 결론을 바꾸지 않고 전이·마감을 기다림) / 'timeout'(조정 마감).
-  #     재클릭은 엄격 클리어 화면이 그대로이고 마지막 전송에서 3초 지났을 때만(지금 S 갈래의 3초 재클릭과 같은 간격 - 등급 연출 중 터치가 무시되는 관측)
+  #     재클릭은 엄격 클리어 화면이 그대로이고 마지막 전송에서 3초 지났을 때만(옛 S 갈래 헬퍼의 3초 재클릭과 같은 간격 - 등급 연출 중 터치가 무시되는 관측.
+  #     지금 S 갈래는 클리어 화면 재터치 루프 Invoke-AbyssClearRetouch)
   #  ④ 마감 = 파티원 시계 하나($timeoutExit + 15 - 지금 S 갈래와 같은 예산) - 진입부터 세고 되돌리지 않습니다(양보·캡처 실패 차분만 더함). 마감 회전은 누르지 않습니다
   #  ⑤ 창 좌표 throw 는 두 문구만 catch 하나에서 정확 일치로 받습니다(공용 판독 · 스윕 예비 좌표 클릭) - 그 밖은 다시 던짐
   #  ⑥ 비전이 끝에는 [진단] 집계 1줄(로그 전용 - 설계 8.7): 유효 회전의 분류(보상 → 패널 → 엄격 → 느슨 → 그 밖, 서로 배타라 합계 = 유효 회전) · 전송 · 클릭 조작 생략(유효
@@ -17174,6 +17314,236 @@ function Complete-AbyssPromptTimeoutClearTouch {
     }
   }
   exit 4
+}
+
+function Invoke-AbyssClearRetouch {
+  param(
+    [System.Diagnostics.Process]$Game,
+    [switch]$StartScreen,                                   # 시작 S 판(본류 S 갈래 else) - 첫 터치 전에 정지 신호 전부를 한 번 읽음
+    [string]$Context = '클리어 화면 터치(나가기 버튼 표시)'   # 양보 안내 문맥 - 옛 헬퍼의 설명과 같은 글자라 양보 줄이 바뀌지 않음
+  )
+
+  # 어비스 클리어 화면 재터치 루프 (클리어화면재터치 설계 v1). 2026-11-18 사고: 클리어 감시가 하단 문구를 한 번 읽어 클리어로 래치했는데, 옛 공용 클릭 대기 헬퍼가 터치 허가에
+  # 그 문구를 다시 요구해 깨진 판독('十면을 터치咽八 l요')에 한 번도 누르지 않은 채 35초 시간 초과(코드 1)로 끝났습니다. 정상 판(본류 클리어 감시 'clear')과 시작 S 판(Role none
+  # 시작 판독 · own·next 선분기 결론 'prompt' - -StartScreen)만 부릅니다. 머리 주석:
+  #  ① 래치 뒤에는 문구 양성을 다시 요구하지 않습니다. 대신 그 회전 판독에 다른 화면의 양성 서명(3버튼 · '나가기' · 보상 안내문 · '취소' · 패널 · HUD · 팝업)이 없을 때만 누릅니다
+  #  ② 회전은 둘: 가벼운 회전(하단 1회 - 3버튼 확인) / 무거운 회전(팝업 스윕 → HUD → 패널 → 하단 - 정지 신호 전부). 터치는 늘 무거운 회전 끝에서 나가고, 예외는 정상 판 첫 유효
+  #     회전의 첫 터치 하나입니다(래치 직후 · 같은 하단 판독의 정지 낱말만 봄). 그 앞에 양보 · 동결 복구 · 클릭 생략 · 정지 낱말이 끼면 첫 터치도 무거운 회전에서 나갑니다.
+  #     시작 S 판은 첫 회전이 무거운 회전입니다(시작 판독과 터치 사이에 다른 처리가 끼므로)
+  #  ③ 2단 간격: 등급 연출 중에는 터치가 무시될 수 있어(다른 PC 실측: 터치 후에도 '화면을 터치'가 그대로 남음) 3버튼이 보일 때까지, 하단 문구가 읽히면 마지막 실제 전송
+  #     $abyssClearRetouchSeconds 뒤 · 안 읽히면 $abyssClearBlindTouchSeconds 뒤에 다시 누를지 확인(무거운 회전)을 시작하고, 막는 신호가 없으면 그 확인 회전 끝에 누릅니다
+  #     (문턱은 확인 시작 시각 - 실제 누름은 그 회전의 판독 · 전면화 · 클릭 뒤, 사용자 결정 2026-11-20). 무거운 회전은 자기 회전의 새 하단으로 간격을 다시 정하고(전환
+  #     프레임을 문구 단계로 누르지 않음), 터치 없이 끝난 무거운 회전 · 커서 미확인 뒤 다음 무거운 회전은 $abyssClearHeavySpacingSeconds 뒤입니다. 간격은 벽시계(게임 쪽
+  #     시간), 마감만 조정 시계입니다. 판정은 모두 Resolve-AbyssClearRetouchStep 이 합니다
+  #  ④ 멈춤 단위: HUD = 이 판의 터치를 끝내고(그 순간 [진단] 1줄) 마감까지 가벼운 회전으로 3버튼만 관측 / 패널 · 정지 낱말 · 팝업 = 그 회전만 건너뜀
+  #  ⑤ 마감 = 파티원 시계 하나($timeoutExit + 15 - 옛 헬퍼와 같은 예산, 진입부터). 양보 · 캡처 실패는 차분만 더하고 되돌리지 않습니다(규칙 4 · 15). 마감 회전은 누르지 않습니다
+  #  ⑥ 클릭 메타 3갈래(규칙 4): 전송 = 전송 수 · 기준점 갱신 / 'user-active' = 양보 뒤 새 무거운 판독으로만(예산 · 기준점 미소모) / 'cursor-not-ready' = 보류 간격 뒤 무거운
+  #     회전에서 다시(시간 예산만 소모 · 조기 끝 없음)
+  #  ⑦ 끝: 3버튼 → 돌아감(두 번 이상 누른 판 · 맹목 전송 판은 [진단] 1줄) / 마감 → [진단] 집계 1줄 + throw(문구 2갈래 - 최상위 catch 가 코드 1 · 오류 세트). 창 좌표 throw 는
+  #     두 문구만 catch 하나에서 정확 일치로 받아 다음 회전 동결로 보내고 그 밖은 다시 던집니다. '[어비스] 클리어 화면 터치' 는 첫 실제 전송 때 한 번만 남깁니다
+  #  회전 순서(골격 번호): 서두 → ① 동결 → ② 조작 양보 → ③ 탐침 복구 뒤 → ④ 스윕(무거운 회전) → ⑤ 판독 → ⑦ 유효성 → ⑨ 결론 → ⑩ 마감 → ⑪ 터치 → ⑫ 대기(굶김 0 · 복구 2초 ·
+  #  heavy-next 0 · 그 밖 400ms). ⑥(간접 양보)이 없는 이유: 이어 세는 표본이 없고 터치는 늘 그 회전의 새 판독으로 정합니다
+  $touchClock = New-AbyssMemberClock -LimitSeconds ($timeoutExit + 15)
+  $entryAt = Get-Date
+  $sends = 0                 # 실제 전송 수
+  $blindSends = 0            # 그중 하단이 문구로 안 읽힌 회전의 전송 수 (진단 · 실기 분류 전용)
+  $firstSendAt = $null
+  $firstSendReadable = $false
+  $lastSendAt = $null        # 마지막 '실제' 전송 시각 - 간격의 기준점 (생략된 클릭은 바꾸지 않음)
+  $heavyNext = [bool]$StartScreen
+  $firstTouchLight = -not $StartScreen
+  $lastHoldAt = $null        # 터치 없이 끝난 무거운 회전 · 커서 미확인 시각 - 다음 무거운 회전까지 보류 간격
+  $hudStopped = $false
+  $stopReason = ''           # 마지막 실제 전송 뒤(전송 0 이면 처음부터) 터치를 막은 마지막 신호 - 끝 문구의 갈래 · 이름
+  $cursorMissesBefore = 0
+  $cursorMissesAfter = 0
+  $sweepStreak = 0
+  $probeRecovered = $false
+  $touchResult = ''
+  # 진단 계측 (로그 전용 - 판정 · 조건문에 쓰지 않습니다)
+  $diagKindCounts = @{}
+  $diagHeavyTurns = 0; $diagYieldTurns = 0; $diagSweepTurns = 0; $diagRecoveredTurns = 0; $diagReadFailTurns = 0; $diagClickYields = 0
+  $lastBottomText = ''
+  $lastClearBottomText = ''
+  while ($true) {
+    # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타와 직전 회전의 판독값을 비웁니다. $bottomKind '' = 이 회전 판독 없음(빈 판독문을 읽은 'none' 과 다름)
+    $turnSerial = $script:captureFailSerial
+    $script:lastClickSkipReason = ''
+    $sweepStarved = $false
+    $turnRecovered = $false
+    $turnValid = $false
+    $turnHeavy = $heavyNext -and (-not $hudStopped)
+    $bottomNow = ''
+    $bottomKind = ''
+    $panelKind = 'none'
+    $hudNow = $false
+    $step = $null
+    # ① 동결 (규칙 15) - 마감은 되돌리지 않습니다(시계가 캡처 실패 차분을 더함)
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    # ② 조작 양보 (규칙 4) - 시간 상한 없음. 마감은 다음 마감 판정에서 시계가 양보 차분을 더함. 첫 전송 전이면 그 판의 첫 터치도 무거운 회전에서
+    if (Test-UserRecentlyActive) {
+      $diagYieldTurns++
+      $firstTouchLight = $false
+      Wait-UserYieldEnd -Game $Game -Context $Context
+      continue
+    }
+    if ($probeRecovered) {
+      # ③ 탐침 복구 뒤 회전 - 스윕 · 판독 · 판정 · 터치 없이 마감만 보고 2초 뒤 다음 회전
+      $probeRecovered = $false
+      $turnRecovered = $true
+      $diagRecoveredTurns++
+      $firstTouchLight = $false
+    }
+    try {
+      # ④ 팝업 스윕 - 무거운 회전만(판독 전 커서를 창 밖으로 뺌). 참이면 이 회전은 판독 · 터치하지 않고 생략 사유로 가릅니다($heavyNext 는 그대로 - 다음 회전이 다시 스윕)
+      if ($turnHeavy -and (-not $turnRecovered)) {
+        $diagHeavyTurns++
+        if (Invoke-PurchasePopupSweep -Game $Game) {
+          $diagSweepTurns++
+          $sweepTurn = Resolve-AbyssMemberSweepTurn -CaptureFailingNow $script:screenCaptureFailing -CaptureFailedInTurn ($script:captureFailSerial -ne $turnSerial) `
+            -Performed $script:lastClickPerformed -SkipReason $script:lastClickSkipReason -Streak $sweepStreak -Limit $memberSweepStreakLimit
+          $sweepStreak = [int]$sweepTurn.Streak
+          if (($sweepTurn.Action -eq 'counted') -or ($sweepTurn.Action -eq 'starved')) { $stopReason = 'popup' }
+          if ($sweepTurn.Action -eq 'freeze' -or $sweepTurn.Action -eq 'yield' -or $sweepTurn.Action -eq 'counted') {
+            continue
+          }
+          $sweepStarved = ($sweepTurn.Action -eq 'starved')
+          $turnRecovered = ($sweepTurn.Action -eq 'recovered')
+        }
+      }
+      # ⑤ 판독 - 무거운 회전은 HUD → 패널을 먼저, 하단은 두 회전 모두 마지막에 한 번(하단 판독 → 전면화 → 클릭 간격을 옛 헬퍼와 같게). 판정은 이 회전의 지역값만 씁니다
+      if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+        if ($turnHeavy) {
+          $hudNow = Test-HomeEndEscHud -Game $Game
+          $panelKind = Get-AbyssPanelKind -Game $Game
+        }
+        $bottomNow = ((Get-GameOcrText -Game $Game) -replace '\s', '')
+        $bottomKind = Get-AbyssClearRetouchBottomKind -Text $bottomNow
+      }
+    } catch {
+      # 창 좌표 throw 제한 catch - 캡처 실패(원인 gameWindowGone) 중의 두 문구(공용 판독 · 스윕 예비 좌표 클릭)만 정확 일치로 받습니다(아래 ⑦ 이 다음 회전 동결로 보냄)
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
+    }
+    if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+      # ⑦ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전(판정 · 터치 없이 마감만)
+      if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
+        $diagReadFailTurns++
+        $turnRecovered = -not $script:screenCaptureFailing
+        if (-not $turnRecovered) {
+          continue
+        }
+        $firstTouchLight = $false
+      } else {
+        $sweepStreak = 0
+        $turnValid = $true
+        $lastBottomText = $bottomNow
+        # 진단 분류 (유효 회전만 · 서로 배타 - 보상 → HUD → 패널 → 정지 낱말 → 문구 읽힘 → 문구 안 읽힘)
+        $diagKind = $(if ($bottomKind -eq 'reward') { 'reward' } elseif ($hudNow) { 'hud' } elseif ($panelKind -ne 'none') { 'panel' } elseif (@('exit', 'guide', 'cancel') -contains $bottomKind) { 'stopword' } elseif ($bottomKind -eq 'prompt') { 'prompt' } else { 'none' })
+        $diagKindCounts[$diagKind] = 1 + [int]$diagKindCounts[$diagKind]
+        # ⑨ 결론 - 같은 회전의 마감보다 먼저: 3버튼이면 성공(전송 전이어도 - 이벤트 정리 · 사용자가 이미 넘긴 판)
+        if ($bottomKind -eq 'reward') {
+          $touchResult = 'reward'
+          break
+        }
+        $lastClearBottomText = $bottomNow
+      }
+    }
+    # ⑩ 마감 - 유효 · 굶김 · 복구 · 탐침 복구 뒤 회전이 봅니다(조정 시간, 경계 -ge). 마감 회전은 누르지 않습니다
+    if (Test-AbyssMemberClockExpired -Clock $touchClock) {
+      $touchResult = 'timeout'
+      break
+    }
+    # ⑪ 터치 - 유효 회전만, 이 회전의 판독으로만 정합니다(옛 판독으로 누르지 않음). 갈래는 if/elseif(switch 안의 continue 는 루프가 아니라 switch 에 걸림)
+    if ($turnValid) {
+      $sinceSendSeconds = $(if ($null -ne $lastSendAt) { ((Get-Date) - $lastSendAt).TotalSeconds } else { -1 })
+      $sinceHoldSeconds = $(if ($null -ne $lastHoldAt) { ((Get-Date) - $lastHoldAt).TotalSeconds } else { -1 })
+      $step = Resolve-AbyssClearRetouchStep -HeavyTurn $turnHeavy -FirstTouchLight $firstTouchLight -Sends $sends -SinceSendSeconds $sinceSendSeconds -SinceHoldSeconds $sinceHoldSeconds `
+        -BottomKind $bottomKind -PanelKind $panelKind -HudVisible $hudNow -HudStopped $hudStopped `
+        -RetouchSeconds $abyssClearRetouchSeconds -BlindSeconds $abyssClearBlindTouchSeconds -HeavySpacingSeconds $abyssClearHeavySpacingSeconds
+      if ($step.Action -eq 'heavy-next') {
+        # 다음 회전을 대기 없이 무거운 회전으로 - 그 판의 첫 터치도 무거운 회전에서(하단 정지 낱말이 다음 판독에서 빠지는 프레임이 있음)
+        $heavyNext = $true
+        $firstTouchLight = $false
+        continue
+      } elseif ($step.Action -eq 'hud-stop') {
+        # HUD = 필드 · 던전 안 화면(월드를 누르면 캐릭터가 이동) - 이 판의 터치를 끝내고 마감까지 3버튼만 관측. 멈춘 순간 [진단] 1줄(그 판에 한 번)
+        $hudStopped = $true
+        $heavyNext = $false
+        $stopReason = 'hud'
+        $hudElapsedText = '{0:0.0}' -f ((Get-Date) - $entryAt).TotalSeconds
+        $hudBottomShown = $(if ($bottomNow.Length -gt 60) { $bottomNow.Substring(0, 60) } else { $bottomNow })
+        Write-RunLog "[진단] 클리어 화면 재터치 멈춤 - 필드·던전 화면(HUD)이 보여 이 판은 더 누르지 않고 보상 화면을 기다립니다 (터치 전송 $sends · 감지 뒤 ${hudElapsedText}초) / 하단 '$hudBottomShown'"
+      } elseif ($step.Action -eq 'hold') {
+        # 가벼운 회전의 hold 는 상태를 바꾸지 않습니다. 무거운 회전의 hold 는 보류 간격을 열고, 화면 신호면 막은 신호로 남깁니다
+        if ($turnHeavy) {
+          $heavyNext = $false
+          $lastHoldAt = Get-Date
+          if (@('exit', 'guide', 'cancel', 'panel') -contains [string]$step.Reason) { $stopReason = [string]$step.Reason }
+        }
+      } elseif ($step.Action -eq 'touch') {
+        $script:lastClickSkipReason = ''
+        Focus-Game -Game $Game
+        Click-GamePoint -Game $Game -ReferenceX $ptClearCenter[0] -ReferenceY $ptClearCenter[1]
+        if ($script:lastClickPerformed) {
+          if ($sends -eq 0) {
+            Write-RunLog '[어비스] 클리어 화면 터치'
+            $firstSendAt = Get-Date
+            $firstSendReadable = ($bottomKind -eq 'prompt')
+          }
+          $sends++
+          if ([bool]$step.Blind) { $blindSends++ }
+          $lastSendAt = Get-Date
+          $heavyNext = $false
+          $stopReason = ''
+        } elseif ($script:lastClickSkipReason -eq 'user-active') {
+          # 조작 생략은 예산 · 기준점 미소모 - 양보 뒤 새 무거운 판독으로만 누릅니다(규칙 4)
+          $diagClickYields++
+          $firstTouchLight = $false
+          $heavyNext = $true
+          Wait-UserYieldEnd -Game $Game -Context $Context
+          continue
+        } else {
+          # 커서 미확인은 시간 예산만 씁니다(규칙 4 - 조기 끝 없음 · 마감 흐름). 다음 시도는 보류 간격 뒤 무거운 회전
+          if ($sends -eq 0) { $cursorMissesBefore++ } else { $cursorMissesAfter++ }
+          $stopReason = 'cursor'
+          $firstTouchLight = $false
+          $heavyNext = $false
+          $lastHoldAt = Get-Date
+        }
+      }
+    }
+    # ⑫ 대기 - 굶김 회전은 스윕이 이미 기다렸고, 복구 회전은 2초, 그 밖은 400ms(가벼운 회전의 3버튼 확인 박자)
+    if ($sweepStarved) { continue }
+    if ($turnRecovered) {
+      Start-Sleep -Seconds 2
+      continue
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  if ($touchResult -eq 'reward') {
+    # 성공 - 두 번 이상 누른 판 · 맹목 전송 판만 [진단] 1줄(로그 전용 - 사용자 결정 2026-11-18)
+    if (($sends -ge 2) -or ($blindSends -gt 0)) {
+      Write-RunLog (Format-AbyssClearRetouchDiag -Outcome 'reward' -KindCounts $diagKindCounts -HeavyTurns $diagHeavyTurns -Sends $sends -BlindSends $blindSends `
+          -FirstSendReadable $firstSendReadable -FirstSendSeconds (($firstSendAt - $entryAt).TotalSeconds) -RewardSeconds (((Get-Date) - $firstSendAt).TotalSeconds) `
+          -ClickYields $diagClickYields -CursorMissesBefore $cursorMissesBefore -CursorMissesAfter $cursorMissesAfter -YieldTurns $diagYieldTurns -SweepTurns $diagSweepTurns `
+          -RecoveredTurns $diagRecoveredTurns -ReadFailTurns $diagReadFailTurns -BottomText $lastClearBottomText)
+    }
+    return
+  }
+  $firstSendSeconds = $(if ($null -ne $firstSendAt) { ($firstSendAt - $entryAt).TotalSeconds } else { -1 })
+  Write-RunLog (Format-AbyssClearRetouchDiag -Outcome 'timeout' -KindCounts $diagKindCounts -HeavyTurns $diagHeavyTurns -Sends $sends -BlindSends $blindSends `
+      -FirstSendReadable $firstSendReadable -FirstSendSeconds $firstSendSeconds -RewardSeconds (-1) -ClickYields $diagClickYields -CursorMissesBefore $cursorMissesBefore `
+      -CursorMissesAfter $cursorMissesAfter -YieldTurns $diagYieldTurns -SweepTurns $diagSweepTurns -RecoveredTurns $diagRecoveredTurns -ReadFailTurns $diagReadFailTurns `
+      -BottomText $lastBottomText)
+  throw (Format-AbyssClearRetouchTimeoutMessage -Sends $sends -StopReason $stopReason -HudStopped $hudStopped)
 }
 
 function Stop-AbyssReentryTimeout {
@@ -21377,17 +21747,14 @@ try {
 
   if ($startClearDetected) {
     Write-RunLog '[어비스] 시작: 클리어 화면 감지 - 마무리부터 진행'
-    Write-RunLog '[어비스] 클리어 화면 터치'
     if (([string]$script:handoff.Role -eq 'next') -and ([string]$script:handoff.ReenteredBy -eq 'prompt-timeout')) {
       # 추론 재입장(앞 워커의 재입장 대기가 입장을 못 본 채 클리어 화면으로 넘긴 판)은 클릭 전 보상 음성 → 엄격 클리어 화면에서 클릭 전송 → 그 뒤 보상 양성의
       # 전이를 본 뒤에만 아래 계상으로 갑니다 - 아니면 그 함수가 계상 없이 코드 4 로 멈춥니다(재입장대기_클리어화면 설계 7.3′)
+      Write-RunLog '[어비스] 클리어 화면 터치'
       Complete-AbyssPromptTimeoutClearTouch -Game $game
     } else {
-      # 등급 연출 중에는 터치가 무시될 수 있어(다른 PC 실측: 터치 후에도 '화면을 터치'가
-      # 그대로 남음) 나가기 버튼이 보일 때까지 3초 간격으로 다시 터치합니다.
-      Invoke-ClickUntil -Game $game -Point $ptClearCenter -Description '클리어 화면 터치(나가기 버튼 표시)' `
-        -TimeoutSeconds ($timeoutExit + 15) -ReclickEverySeconds 3 -Condition { Test-ExitButton -Game $game } `
-        -SourceCondition { Test-DungeonClearPrompt -Game $game }
+      # 시작 S 판(Role none 시작 판독 · own·next 선분기 결론 'prompt'): 판독과 터치 사이에 다른 처리(own·next 는 이벤트 정리)가 끼어 첫 터치 전에 정지 신호 전부를 한 번 읽습니다 (클리어화면재터치 설계 v1 3.6)
+      Invoke-AbyssClearRetouch -Game $game -StartScreen
     }
     Write-RunLog '[어비스] 나가기 버튼 감지'
     if ($script:customMode -and -not $script:customCleanupOnly) { [void](Write-CustomClearMarker) }
@@ -22119,12 +22486,9 @@ try {
 
   # 사용자가 직접 화면을 넘긴 경우(reward/selection)에는 해당 단계를 건너뛰고 이어갑니다.
   if ($clearOutcome -eq 'clear') {
-    Write-RunLog '[어비스] 클리어 화면 터치'
-    # 등급 연출 중에는 터치가 무시될 수 있어(다른 PC 실측: 터치 후에도 '화면을 터치'가
-    # 그대로 남음) 나가기 버튼이 보일 때까지 3초 간격으로 다시 터치합니다.
-    Invoke-ClickUntil -Game $game -Point $ptClearCenter -Description '클리어 화면 터치(나가기 버튼 표시)' `
-      -TimeoutSeconds ($timeoutExit + 15) -ReclickEverySeconds 3 -Condition { Test-ExitButton -Game $game } `
-      -SourceCondition { Test-DungeonClearPrompt -Game $game }
+    # 클리어 화면 재터치 (클리어화면재터치 설계 v1): 클리어 감시가 하단 문구를 한 번 읽은 판(래치)이라 첫 터치는 문구 양성을 다시 요구하지 않고 하단 1회 판독(3버튼 · 정지 낱말)에 걸리는 것이 없으면 곧바로 보내고,
+    # 그 뒤는 하단 문구가 읽히면 마지막 실제 전송 3초 뒤 · 안 읽히면 더 긴 문턱 뒤에 다른 화면 신호를 모두 확인하고(문턱은 그 확인을 시작하는 시각 - 클리어화면재터치 설계 v1 3.5), 막는 신호가 없을 때만 그 확인 회전 끝에 다시 누릅니다. '[어비스] 클리어 화면 터치' 는 첫 실제 전송 때 그 함수가 남깁니다
+    Invoke-AbyssClearRetouch -Game $game
     Write-RunLog '[어비스] 나가기 버튼 감지'
   }
   # 보상 화면 마무리 (구현 명세 ⑤b5 · ⑤b6 · 설계 v10 2.1·B0 · v11 R3 3.2 ⓪① · R6 2·3 · R1 2.2). 순서 = ⓪ 초기화 → 경로 술어 → (경로 참) 보상 결정(완료 마커·클리어

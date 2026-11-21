@@ -140,7 +140,10 @@ $FLOW_MOCK_NAMES = @(
     'Get-GameRegionCapture', 'Get-DetailTitleText', 'Invoke-AutoRefocus', 'Focus-Game', 'Click-GamePoint', 'Press-KeyOnce', 'Move-CursorOutsideGame',
     # 추론 재입장 클리어 화면 시작의 전이 확인 끝 함수(재입장대기_클리어화면 7.3′ - 표지 next × S 의 본류 S 갈래가 부름). 여기서는 '전이를 봄' 으로 돌아오는 모의 -
     #   루프 자체의 계약은 test_reentry_clear_screen §3 이, 이 파일은 그 앞 본류 배선(이벤트 정리 건너뜀 · 기록 순서 · V18-T)만 봅니다
-    'Complete-AbyssPromptTimeoutClearTouch')
+    'Complete-AbyssPromptTimeoutClearTouch',
+    # 클리어 화면 재터치 루프(클리어화면재터치 설계 v1 - 표지 없는 S 갈래 · 본류 정상 판이 부름). 진짜 루프를 돌리면 클릭 모의가 스텁 화면을 바꾸지 못해 마감 throw 로
+    #   끝나므로 모의로 둡니다 - 루프 자체의 계약은 test_abyss_clear_retouch 가 봅니다
+    'Invoke-AbyssClearRetouch')
 # 층 ② 구간이 원문에 품지만 어비스 행에서는 닿지 않아야 하는 함수 - 부르면 그 자리에서 예외(던전·사냥터 분기 · 복구 상세 갈래의 스크립트블록 안)
 $UNREACHABLE_NAMES = @('Invoke-NormalDungeonCycle', 'Invoke-HuntingGroundCycle', 'Invoke-AbyssBackRefocus', 'Test-DetailTitleMatches')
 # 의존 추출이 따라가지 않는 이름 - 이 파일이 직접 정의하는 모의·감시·종료 흉내·대기·설정 읽기(소스 값 캡처용)
@@ -571,6 +574,7 @@ $FLOW_MOCK_BODIES = @{
     'Return-ToAbyssSelection'        = '$script:returnLog.Add([pscustomobject]@{ Code = [int]$SafeStopExitCode; Reason = [string]$LeaveEntryReason; Phase = $script:readPhase; T = (Get-VirtualElapsed) }); Add-StubEvent ("return:" + [string]$SafeStopExitCode + ":" + [string]$LeaveEntryReason); if ($script:returnLoopMode -eq "exit4") { Stop-WorkerTailExit 4 }'
     'Invoke-AbyssExitClick'          = '$script:exitClickCalls++; Add-StubEvent "exitclick"; return @{ Result = "clicked"; FrozenMs = 0 }'
     'Invoke-ClickUntil'              = '$script:clickUntilCalls++; Add-StubEvent ("clickuntil:" + [string]$Description)'
+    'Invoke-AbyssClearRetouch'       = '$script:clearRetouchCalls++; Add-StubEvent "clearretouch"'   # 보상 화면을 봤다고 돌아옴(본류가 마커·기록·나가기로 마무리) - R4-O9 · V18 · V18-T
     'Complete-AbyssPromptTimeoutClearTouch' = 'Add-StubEvent "prompttouch"'   # 전이를 봤다고 돌아옴(본류가 마커·기록·나가기로 마무리) - V18-T
     'Write-CustomClearMarker'        = '$script:markerCalls++; Add-StubEvent "marker"; return $true'
     'Test-UserRecentlyActive'        = 'Enter-StubTurn; if ([int]$script:stubYieldQueue -gt 0) { return $true }; return ($null -ne (Find-StubWindow -Windows $script:scenarioActive -Time (Get-VirtualElapsed)))'
@@ -1240,6 +1244,7 @@ function Reset-FlowState {
     $script:selectorOverlayCount = 0
     $script:exitClickCalls = 0
     $script:clickUntilCalls = 0
+    $script:clearRetouchCalls = 0
     $script:markerCalls = 0
     $script:clearedCalls = 0
     $script:sleepMapHits = 0
@@ -1810,7 +1815,7 @@ function New-FlowResult {
         ConsumeCalls = $script:consumeCalls; Returned = (Format-Outputs -Outputs @($script:consumeOutputs))
         Lines = @($script:workerLogLines); LineTimes = @($script:workerLogTimes)
         Diags = @($script:diagLog); Overlays = @($script:overlayLog); Returns = @($script:returnLog)
-        ExitClicks = $script:exitClickCalls; ClickUntils = $script:clickUntilCalls; Markers = $script:markerCalls; ClearedCalls = $script:clearedCalls
+        ExitClicks = $script:exitClickCalls; ClickUntils = $script:clickUntilCalls; ClearRetouches = $script:clearRetouchCalls; Markers = $script:markerCalls; ClearedCalls = $script:clearedCalls
         Inputs = $script:inputCalls.Count; InputList = (@($script:inputCalls) -join ' / '); CleanupCalls = (@($script:cleanupCalls) -join ' / ')
         Events = @($script:eventLog); Journal = $journalView
         Unchanged = [string]((Get-FolderState -Folder $script:rowFolder) -ceq $script:rowStateBefore)
@@ -3098,7 +3103,7 @@ function Test-RowOwnMain {
     foreach ($variant in @(
             @{ Name = 'R4-O9 own + 3버튼(수동)'; Timeline = @(New-Timeline -Pairs @(0, 'R3')); Extra = @{}; Screen = 'reward3'; First = 'marker' },
             @{ Name = 'R4-O9 own + 3버튼(RESTART)'; Timeline = @(New-Timeline -Pairs @(0, 'R3')); Extra = @{ Restart = $true }; Screen = 'reward3'; First = 'marker' },
-            @{ Name = 'R4-O9 own + S(수동)'; Timeline = @(New-Timeline -Pairs @(0, 'S')); Extra = @{}; Screen = 'prompt'; First = 'clickuntil' })) {
+            @{ Name = 'R4-O9 own + S(수동)'; Timeline = @(New-Timeline -Pairs @(0, 'S')); Extra = @{}; Screen = 'prompt'; First = 'clearretouch' })) {
         $result = Invoke-FlowRow -FlowRow (New-OwnFlowRow -Name $variant.Name -Scenario @{ Timeline = $variant.Timeline } -Extra $variant.Extra) -FlowLayer 'main'
         $orderNames = @($variant.First, 'marker', 'cleared', 'exitclick', 'return:')
         if ($variant.First -eq 'marker') { $orderNames = @('marker', 'cleared', 'exitclick', 'return:') }
@@ -3188,8 +3193,8 @@ function Test-RowV18 {
             @{ Name = 'V18-R next(커스텀 · RESTART 오류 재시작) × S'; Custom = $true; Extra = @{ Restart = $true } })) {
         $result = Invoke-FlowRow -FlowRow (New-NextFlowRow -Name $variant.Name -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'S')) } -Custom $variant.Custom -Extra $variant.Extra) -FlowLayer 'main'
         # 순서 = 사건 이름의 첫 자리 - 비커스텀은 마커가 없어 목록에서 뺍니다(R4-O9 가 변형별 목록을 따로 둔 꼴)
-        $orderNames = @('clickuntil', 'marker', 'cleared', 'exitclick', 'return:')
-        if (-not $variant.Custom) { $orderNames = @('clickuntil', 'cleared', 'exitclick', 'return:') }
+        $orderNames = @('clearretouch', 'marker', 'cleared', 'exitclick', 'return:')
+        if (-not $variant.Custom) { $orderNames = @('clearretouch', 'cleared', 'exitclick', 'return:') }
         $orderIndexes = @($orderNames | ForEach-Object { Get-EventPosition -Result $result -Name $_ })
         $ordered = ($orderIndexes[0] -ge 0) -and (@(0..($orderIndexes.Count - 2) | Where-Object { $orderIndexes[$_] -ge $orderIndexes[$_ + 1] }).Count -eq 0)
         # 새 cleared 항목 N - launchState · decision · owner index · 섹션 · 세대 · 실행 id (명세 ⑤d 6절 'N 의 내용': 커스텀 owner = 넘겨받은 OWNER(index 0 · 세대 3) - 받은 항목 NB 의
@@ -3224,22 +3229,22 @@ function Test-RowV18 {
     # V18-T (재입장대기_클리어화면 설계 8.6 · 다관점 리뷰 P2 - 2026-11-16): 추론 재입장 표지(reenteredBy 'prompt-timeout')가 있는 next × S 는 본류 이벤트 정리를
     #   건너뛰고(정리 안 Test-KnownScreen 의 클리어 문구 판독이 흔들리면 클리어 중앙을 눌러 보상으로 넘겨, 뒤 전이 확인이 '누르기 전 보상' 으로 계상 없이 멈춤)
     #   전이 확인 끝 함수(모의 = 전이를 봄)로 갑니다 - 그 뒤 마커 → 기록 → 나가기 헬퍼 → 복귀 → exit 0 은 표지 없는 next × S 와 같습니다.
-    #   대조 둘: 표지 없는 next × S = 정리 1 · 기존 Invoke-ClickUntil(전이 확인 0) / 표지 있는 next × 던전 안 = 정리 1(건너뜀은 선분기 결론 'prompt' 일 때만)
+    #   대조 둘: 표지 없는 next × S = 정리 1 · 클리어 화면 재터치 루프(전이 확인 0 · 옛 클릭 대기 0 - 클리어화면재터치 설계 v1) / 표지 있는 next × 던전 안 = 정리 1(건너뜀은 선분기 결론 'prompt' 일 때만)
     foreach ($tagRow in @(
-            @{ Name = 'V18-T next(커스텀 · 표지) × S'; Tag = 'prompt-timeout'; Timeline = @(New-Timeline -Pairs @(0, 'S')); Want = 'next|prompt|0|정리 0|전이 확인 1|클릭 대기 0|순서 True' },
-            @{ Name = 'V18-T 대조 next(커스텀 · 표지 없음) × S'; Tag = ''; Timeline = @(New-Timeline -Pairs @(0, 'S')); Want = 'next|prompt|0|정리 1|전이 확인 0|클릭 대기 1|순서 True' },
-            @{ Name = 'V18-T 대조 next(커스텀 · 표지) × 던전 안'; Tag = 'prompt-timeout'; Timeline = @(New-Timeline -Pairs @(0, 'I')); Want = 'next|inside||정리 1|전이 확인 0|클릭 대기 0|순서 (해당 없음)' })) {
+            @{ Name = 'V18-T next(커스텀 · 표지) × S'; Tag = 'prompt-timeout'; Timeline = @(New-Timeline -Pairs @(0, 'S')); Want = 'next|prompt|0|정리 0|전이 확인 1|재터치 0|클릭 대기 0|순서 True' },
+            @{ Name = 'V18-T 대조 next(커스텀 · 표지 없음) × S'; Tag = ''; Timeline = @(New-Timeline -Pairs @(0, 'S')); Want = 'next|prompt|0|정리 1|전이 확인 0|재터치 1|클릭 대기 0|순서 True' },
+            @{ Name = 'V18-T 대조 next(커스텀 · 표지) × 던전 안'; Tag = 'prompt-timeout'; Timeline = @(New-Timeline -Pairs @(0, 'I')); Want = 'next|inside||정리 1|전이 확인 0|재터치 0|클릭 대기 0|순서 (해당 없음)' })) {
         $result = Invoke-FlowRow -FlowRow (New-NextFlowRow -Name $tagRow.Name -Scenario @{ Timeline = $tagRow.Timeline } -Custom $true -ReenteredBy $tagRow.Tag) -FlowLayer 'main'
         $tagTouchAt = Get-EventPosition -Result $result -Name 'prompttouch'
         $tagOrderText = '(해당 없음)'
         if ([string]$result.StartScreen -eq 'prompt') {
-            $tagFirst = $(if ($tagRow.Tag) { 'prompttouch' } else { 'clickuntil' })
+            $tagFirst = $(if ($tagRow.Tag) { 'prompttouch' } else { 'clearretouch' })
             $tagOrderIndexes = @(@($tagFirst, 'marker', 'cleared', 'exitclick', 'return:') | ForEach-Object { Get-EventPosition -Result $result -Name $_ })
             $tagOrderText = [string](($tagOrderIndexes[0] -ge 0) -and (@(0..($tagOrderIndexes.Count - 2) | Where-Object { $tagOrderIndexes[$_] -ge $tagOrderIndexes[$_ + 1] }).Count -eq 0))
         }
-        Assert-Case ($tagRow.Name + ' → Role · 결론 · exit · 본류 이벤트 정리 수 · 전이 확인 끝 함수 · 기존 클릭 대기 · 순서(터치 → 마커 → 기록 → 나가기 헬퍼 → 복귀) · 예외 0') `
-            ('{0}|{1}|{2}|정리 {3}|전이 확인 {4}|클릭 대기 {5}|순서 {6}{7}' -f $result.Role, $result.StartScreen, $result.ExitCode, @(Get-OverlayTimes -Result $result -Phase 'main').Count,
-                [int]($tagTouchAt -ge 0), $result.ClickUntils, $tagOrderText, $(if ($result.Thrown) { ' | 예외 ' + $result.Thrown } else { '' })) $tagRow.Want
+        Assert-Case ($tagRow.Name + ' → Role · 결론 · exit · 본류 이벤트 정리 수 · 전이 확인 끝 함수 · 재터치 루프 · 옛 클릭 대기(S 갈래 0) · 순서(터치 → 마커 → 기록 → 나가기 헬퍼 → 복귀) · 예외 0') `
+            ('{0}|{1}|{2}|정리 {3}|전이 확인 {4}|재터치 {5}|클릭 대기 {6}|순서 {7}{8}' -f $result.Role, $result.StartScreen, $result.ExitCode, @(Get-OverlayTimes -Result $result -Phase 'main').Count,
+                [int]($tagTouchAt -ge 0), $result.ClearRetouches, $result.ClickUntils, $tagOrderText, $(if ($result.Thrown) { ' | 예외 ' + $result.Thrown } else { '' })) $tagRow.Want
     }
     # FINISH_ONLY=1 + stale nonce + 첫 판독 던전 안 → 정리 전용 거짓 · exit 10 0 (재판독 갈래는 5절 C2) / 대조: FINISH_ONLY 없으면 정리 전용 참(Role none 수동)
     foreach ($finishOnly in @('1', '')) {
