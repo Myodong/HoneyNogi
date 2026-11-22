@@ -16799,7 +16799,9 @@ function Complete-AbyssOtherSelection {
   # 복귀 루프의 안전 중지 종료 코드는 끝맺음대로. 헬퍼가 패널 셋을 돌려주고 그 판이 재입장 요청 판이면 재입장 대기(호출 E), 그 밖 결과는 모두 복귀 루프가 받습니다
   if (-not $ExitOnly) {
     $fallbackCause = $(if ($otherResult -eq 'no-pair') { "'다른 던전 가기' 글자를 찾지 못해" } elseif ($otherResult -eq 'reward') { '누른 뒤에도 보상 화면이 그대로라' } else { '커서 미확인으로 누르지 못해' })
-    Write-RunLog "[어비스] ${fallbackCause} 보상 화면 '나가기' 로 선택 화면에 돌아갑니다"
+    # 사유 줄은 나가기 헬퍼보다 먼저 남습니다 - 재입장 요청 판에서 헬퍼가 패널을 보면 아래 재입장 대기로 끝나므로, 결말(선택 화면 복귀)을 단정하지 않고 '넘어갑니다' 로 씁니다
+    #   (2026-11-22 · 이슈 목록 4절 결정 11-17 - 재입장 요청 기록 실패의 [경고] 두 줄도 같은 끝말)
+    Write-RunLog "[어비스] ${fallbackCause} 보상 화면 '나가기' 로 넘어갑니다"
   }
   $returnExitCode = $(if ($Ending -eq 'rematch-cancelled') { 4 } else { 0 })
   $exitClick = Invoke-AbyssExitClick -Game $Game -LogPrefix '[어비스]' -Context '나가기 클릭' -ParentDeadline ((Get-Date).AddSeconds($timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect))
@@ -17624,7 +17626,7 @@ function Complete-AbyssResumeWait {
   }
   $retryEnd = Complete-AbyssRetrySelection -Game $Game -Nonce $resumeNonce -PriorSends ([int]$script:handoff.RetryClicks)
   if ($retryEnd -eq 'record-failed') {
-    Write-RunLog "[경고] 재입장 요청 기록을 저장하지 못해 '다시 하기' 를 누르지 않고 '나가기' 로 선택 화면에 돌아갑니다"
+    Write-RunLog "[경고] 재입장 요청 기록을 저장하지 못해 '다시 하기' 를 누르지 않고 '나가기' 로 넘어갑니다"
     Complete-AbyssOtherSelection -Game $Game -Nonce $resumeNonce -ExitOnly
   }
   Complete-AbyssResumeStop -Game $Game
@@ -22552,7 +22554,7 @@ try {
       # 안전 중지('safe-stop')·지정 시각('last' - 사유 줄은 클릭 루프가 남김)뿐 → 아래 옛 나가기(구현 명세 ⑤b6 · 사용자 결정 2026-10-26 ①)
       $retryEnd = Complete-AbyssRetrySelection -Game $game -Nonce ([string]$clearedRecord.Nonce)
       if ($retryEnd -eq 'record-failed') {
-        Write-RunLog "[경고] 재입장 요청 기록을 저장하지 못해 '다시 하기' 를 누르지 않고 '나가기' 로 선택 화면에 돌아갑니다"
+        Write-RunLog "[경고] 재입장 요청 기록을 저장하지 못해 '다시 하기' 를 누르지 않고 '나가기' 로 넘어갑니다"
       }
     } elseif ($rewardBranch -eq 'other') {
       # '다른 던전 가기' - 결정 사유 한 줄 뒤 대기·끝(선택 화면 확인 exit 0 · 정지 4 · 폴백 ② ③). 다음 판은 늘 같은 입장 방식입니다(결정 함수 머리 주석)

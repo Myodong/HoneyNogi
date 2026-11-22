@@ -4506,9 +4506,9 @@ $OTHER_DONE_INSIDE_NOSEND = "[완료] '다른 던전 가기' 를 누르기 전�
 #   마감 회전이 보상 화면이면 사실과 어긋남 - 5b-4 의 같은 정정)
 $OTHER_DONE_UNCONFIRMED_SENT = "[완료] '다른 던전 가기' 뒤 워커가 연 것으로 확인되는 어비스 선택 화면을 보지 못해 멈춥니다 (누르지 않음). 화면을 확인하고 다시 시작해 주세요 - 어비스 선택 화면이 열려 있으면 닫지 말고 그대로 시작해 주세요 (닫으면 보상 화면으로 돌아갑니다)"
 $OTHER_DONE_UNCONFIRMED_NOSEND = "[완료] '다른 던전 가기' 를 누르려 했지만 이번 클릭을 보내지 못한 채 확인 대기 시간이 지나 멈춥니다 (누르지 않음). 화면을 확인하고 다시 시작해 주세요"
-$OTHER_FALLBACK_NOPAIR = "[어비스] '다른 던전 가기' 글자를 찾지 못해 보상 화면 '나가기' 로 선택 화면에 돌아갑니다"
-$OTHER_FALLBACK_REWARD = "[어비스] 누른 뒤에도 보상 화면이 그대로라 보상 화면 '나가기' 로 선택 화면에 돌아갑니다"
-$OTHER_FALLBACK_SKIPPED = "[어비스] 커서 미확인으로 누르지 못해 보상 화면 '나가기' 로 선택 화면에 돌아갑니다"
+$OTHER_FALLBACK_NOPAIR = "[어비스] '다른 던전 가기' 글자를 찾지 못해 보상 화면 '나가기' 로 넘어갑니다"     # 2026-11-22 끝말 '선택 화면에 돌아갑니다' → '넘어갑니다'(이슈 목록 4절 결정 11-17 - 결말을 단정하지 않음)
+$OTHER_FALLBACK_REWARD = "[어비스] 누른 뒤에도 보상 화면이 그대로라 보상 화면 '나가기' 로 넘어갑니다"
+$OTHER_FALLBACK_SKIPPED = "[어비스] 커서 미확인으로 누르지 못해 보상 화면 '나가기' 로 넘어갑니다"
 $OTHER_FALLBACK_LINES = @{ 'no-pair' = $OTHER_FALLBACK_NOPAIR; 'reward' = $OTHER_FALLBACK_REWARD; 'skipped' = $OTHER_FALLBACK_SKIPPED }   # 폴백 ② 진입 줄 - 대기 결과별 사유(명세 1.3 B-8)
 # 두 '[완료]' 기대 문구는 지금 문구 그대로라(명세 1.3 · 설계 v11 R6 5.1) 끝 함수 밖(복귀 루프 · 본류 끝 줄)에도 같은 글자 상수가 있어야 합니다 - 어긋나면 여기서 멈춥니다
 $otherSharedDoneConstants = @($workerAst.FindAll({ param($candidate) ($candidate -is [StringConstantExpressionAst]) -and ([string]$candidate.Value).StartsWith('[완료] ', [StringComparison]::Ordinal) }, $true))
