@@ -598,6 +598,15 @@ if ($dungeonProfiles) {
   }
   if ($keywordList.Count -gt 0) { $allDungeonKeywords = $keywordList }
 }
+# 어비스 위치 표본 분류 상수 (필드 표본 분류기 C - Resolve-AbyssLocationSample · 설계 .claude\설계\필드표본분류기\설계_v1.1.md 1.1 · 11-23 실측 그림 265장 ·
+# 판독문 103개). 설정 키가 아니라 코드 상수입니다(좌표 · 설정 스키마 버전 무관). 바꾸면 tests\test_abyss_location_sample.ps1 의 진리표로 다시 잽니다
+$abyssLocationMarkers = @('[주간', '주간목표', '모험가')    # 필드 주간 목표 표지 - 이 앞부분에서만 조각을 봄('[주간' 이 깨져도 '모험가' 가 받음)
+$abyssLocationNameFragments = @('허상')                      # 던전명 조각 - '허상의 정박지' 에서 '정박' 이 깨진 판독
+$abyssLocationClearToken = '클리'                            # 던전 목표 '<던전명> 클리어' · '부활 6회 이내로 클리어' 의 조각
+$abyssLocationClearSkipPrefixes = @('전', '냥터')             # 앞 두 글자가 이것으로 끝나는 '클리' 는 필드 주간 목표('던전 클리어' · '사냥터 클리어') - 조각에서 뺌
+$abyssLocationClearProgressPattern = '^클리.{0,2}\d/'         # '클리' 바로 뒤 진행 분수('클리어 3/5')도 필드 주간 목표 - 뺌
+$abyssLocationRevivePair = @('부활', '이내')                  # 던전 목표 '부활 6회 이내로 클리어' - 둘 다 보이면 조각
+$abyssLocationTimerPattern = '\d{1,2}[:;.•]\d{2}'             # 던전 시계 - 미니맵 아래 '06:14' 꼴이 추적기 영역 위에 들어옴(필드에는 없음 - 필드 136장 오검출 0)
 $ptEnter       = @(Get-ConfigValue $config @('clickPoints', 'enter') @(981, 654))
 $ptClearCenter = @(Get-ConfigValue $config @('clickPoints', 'clearScreenCenter') @(636, 358))
 $ptExitButton  = @(Get-ConfigValue $config @('clickPoints', 'exitButton') @(636, 655))   # 2026-09-18 보상 화면 3버튼 개편 뒤 클릭에는 미사용(그 자리가 '다시 하기') - 글자 탐색 Invoke-AbyssExitClick. 키는 config 호환용 유지
@@ -7099,6 +7108,85 @@ function Test-InDungeonQuest {
     if ($normalized.Contains($titleKeyword)) { return $true }
   }
   return $false
+}
+
+# ── 어비스 위치 표본 분류 (필드 표본 분류기 C - .claude\설계\필드표본분류기\설계_v1.1.md 1.1, 2026-11-23 1단계: 호출부 0곳) ──
+# 'HUD 보임 + 추적기에 던전명 없음' 을 곧바로 필드로 세던 판정(던전 안 오판 - 보스 이펙트 · 입장 과도 · '정박' 이 깨진 판독)을
+# 필드 후보 / 던전 안 / 미정으로 나눕니다. 판독은 하지 않고, 호출부가 같은 회전에 이미 읽은 값만 받습니다(회전마다 판독을 늘리지 않음).
+function Get-AbyssLocationFragmentScope {
+  # 조각을 볼 범위 - 판독문에서 필드 주간 목표 표지 가운데 가장 먼저 나오는 자리 앞 (표지가 없으면 판독문 전체)
+  #   필드 추적기의 '[주간 목표] 모험가 길드의 정기 의뢰 · 심층 던전 클리어 1/3' 줄이 '클리' 조각에 걸려 1908 · 1914 필드를 확정하지 못하던 꼴을 막습니다
+  #   (11-23 실측: 표지 앞 제한 없이는 필드 HUD 보임 136장 가운데 66장만 필드 후보 - 던전 안 판독문의 조각은 늘 표지 앞에 옴)
+  param([string]$Text)
+
+  $cutIndex = $Text.Length
+  foreach ($marker in $abyssLocationMarkers) {
+    $markerIndex = $Text.IndexOf($marker, [System.StringComparison]::Ordinal)
+    if (($markerIndex -ge 0) -and ($markerIndex -lt $cutIndex)) { $cutIndex = $markerIndex }
+  }
+  return $Text.Substring(0, $cutIndex)
+}
+function Test-AbyssLocationClearFragment {
+  # '클리' 조각 - 필드 주간 목표 줄의 '클리어'(앞 두 글자가 '…전' · '냥터' = '던전 클리어' · '사냥터 클리어', 또는 바로 뒤 진행 분수 '클리어 3/5')는
+  # 빼고, 남은 '클리' 가 하나라도 있으면 참입니다. 진행 분수 제외는 공지 게시판이 앞말을 가린 판독(1908 '…클리어3/5' 꼴)까지 받습니다
+  #   (11-23 실측: '클리 + 진행 분수' 꼴은 던전 안 판독문 0회)
+  param([string]$Text)
+
+  $searchFrom = 0
+  while ($searchFrom -lt $Text.Length) {
+    $tokenIndex = $Text.IndexOf($abyssLocationClearToken, $searchFrom, [System.StringComparison]::Ordinal)
+    if ($tokenIndex -lt 0) { return $false }
+    $searchFrom = $tokenIndex + 1
+    $prefixStart = [Math]::Max(0, $tokenIndex - 2)
+    $prefix = $Text.Substring($prefixStart, $tokenIndex - $prefixStart)
+    $skipByPrefix = $false
+    foreach ($skipPrefix in $abyssLocationClearSkipPrefixes) {
+      if ($prefix.EndsWith($skipPrefix, [System.StringComparison]::Ordinal)) { $skipByPrefix = $true }
+    }
+    if ($skipByPrefix) { continue }
+    if ([regex]::IsMatch($Text.Substring($tokenIndex), $abyssLocationClearProgressPattern)) { continue }
+    return $true
+  }
+  return $false
+}
+function Test-AbyssLocationFragment {
+  # 던전 조각 - 던전명 조각 · '클리'(필드 주간 목표 줄 제외) · '부활' 과 '이내' 둘 다 (09-25 설계 합의의 보조 조각 + 11-23 실측 제외 규칙)
+  #   조각은 던전 안 증거가 아니라 '필드로 세지 않을' 증거입니다 - '클리어' 는 필드 퀘스트에도 있어 던전 안 확정에는 쓰지 않습니다
+  param([string]$Text)
+
+  foreach ($nameFragment in $abyssLocationNameFragments) {
+    if ($Text.IndexOf($nameFragment, [System.StringComparison]::Ordinal) -ge 0) { return $true }
+  }
+  if (Test-AbyssLocationClearFragment -Text $Text) { return $true }
+  $pairSeen = $true
+  foreach ($pairWord in $abyssLocationRevivePair) {
+    if ($Text.IndexOf($pairWord, [System.StringComparison]::Ordinal) -lt 0) { $pairSeen = $false }
+  }
+  return $pairSeen
+}
+function Resolve-AbyssLocationSample {
+  # 어비스 위치 표본 한 개를 분류합니다. 반환은 객체 @{ State; Reason; Text } - 문자열로 돌려주면 'unknown' 같은 값이 참으로 읽혀 위험합니다
+  # (09-25 설계 합의). 호출부는 .State 로만 가릅니다.
+  #   State: invalid(판독 무효) · no-hud(HUD 없음) · inside(던전명) · hud-undecided(HUD 보임 - 빈 판독 · 던전 조각 · 던전 시계) · field-candidate(그 밖)
+  #   'unknown' 이라는 이름은 쓰지 않습니다 - 화면 불명 'unknown'(복귀 루프 X 후보 · 선분기 이벤트 정리 · 파티원 떠남 표본)과 섞이지 않게
+  #   (11-23 실측 그림 265장: 던전 안 HUD 보임 104장의 필드 모양 오판 66 → 이 분류의 필드 후보 6 · 필드 HUD 보임 136장은 134 가 필드 후보, 2장은 빈 판독)
+  param(
+    [bool]$Valid,           # 이 표본의 두 판독(HUD · 추적기)이 캡처 실패 없이 같은 일련번호인지
+    [bool]$HudVisible,      # Test-HomeEndEscHud
+    [bool]$InDungeonQuest,  # 같은 판독의 Test-InDungeonQuest 반환 - 던전명 판정은 그 함수 하나만 합니다
+    [string]$TrackerText    # 같은 판독의 정규화 판독문($script:lastQuestTrackerText)
+  )
+
+  $text = [string]$TrackerText
+  if (-not $Valid) { return [pscustomobject]@{ State = 'invalid'; Reason = ''; Text = $text } }
+  if (-not $HudVisible) { return [pscustomobject]@{ State = 'no-hud'; Reason = ''; Text = $text } }
+  if ($InDungeonQuest) { return [pscustomobject]@{ State = 'inside'; Reason = 'keyword'; Text = $text } }
+  # 빈 판독은 필드로 세지 않습니다 - 던전 안 빈 판독 관측(11-23 14:36:00 · 1914), 필드 빈 판독은 136장 가운데 2장이 한 번씩(W 를 한 번 끊는 지연)
+  if ($text -eq '') { return [pscustomobject]@{ State = 'hud-undecided'; Reason = 'empty'; Text = $text } }
+  $scope = Get-AbyssLocationFragmentScope -Text $text
+  if (Test-AbyssLocationFragment -Text $scope) { return [pscustomobject]@{ State = 'hud-undecided'; Reason = 'fragment'; Text = $text } }
+  if ([regex]::IsMatch($scope, $abyssLocationTimerPattern)) { return [pscustomobject]@{ State = 'hud-undecided'; Reason = 'timer'; Text = $text } }
+  return [pscustomobject]@{ State = 'field-candidate'; Reason = ''; Text = $text }
 }
 
 function Test-CombatStillRunning {
