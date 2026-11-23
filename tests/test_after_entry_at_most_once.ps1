@@ -1015,8 +1015,8 @@ function Test-CaptureRecovered {
     return [bool](Read-MockScreen 'Test-CaptureRecovered' $true)
 }
 function Clear-EventOverlay {
-    # 이벤트 화면 정리 - 정리할 것 없음(부른 수만)
-    param([System.Diagnostics.Process]$Game)
+    # 이벤트 화면 정리 - 정리할 것 없음(부른 수만). 시작 시도 수 -StartAttempt(2026-11-22 - 사망 퇴장만 넘김)는 서명 대조를 맞추려고 받기만 함
+    param([System.Diagnostics.Process]$Game, [int]$StartAttempt = 0)
     $script:eventOverlayCalls++
     return $false
 }

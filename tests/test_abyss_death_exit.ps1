@@ -1,0 +1,1779 @@
+﻿# 사망 퇴장 대기 '나가기' 뒤 알 수 없는 화면 → 이벤트 정리 회귀 (설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 5.3 · 14.3 - 2026-11-22 신설)
+# 사고: 2026-11-17 07:04 - 06시 리셋 뒤 첫 마을 도착의 전체 화면 NPC 인사(HUD 없음)에서 사망 퇴장 대기(Invoke-AbyssDeathExit)가 아무것도 누르지 않고
+#   90초 뒤 throw(코드 1). 고친 뒤: '나가기' 뒤 알 수 없음 30초 → 이벤트 정리(연속마다 정상 반환 1회 · 진단 1장 - 창 좌표로 끊기면 그 연속에서 쓴 시도 수부터 다시),
+#   90초 마감은 파티원 시계로 정리 동안 멈춤, 동결 되돌림 삭제 · 탐침 복구 다음 회전은 마감만, 판독 · 입력 구간의 창 좌표 throw 는 제한 catch 로 다음 회전 동결.
+# 여기서 고정하는 것:
+#   §0 상수 캡처 - 마감 90 · 알 수 없음 30 · 회전 대기 다섯(동결 2 · 표식 0.7 · 팝업 2 · 아이콘 1.5 · 회전 끝 1초 - AST)을 소스에서 읽어 고정하고, 쓰는 상수의
+#      최상위 대입문이 1곳인지 셋업에서 확인 · 바뀐 세 함수 안 exit 0건(정적 - 실물을 같은 프로세스에서 부르기 전에 단언: exit 는 행이 아니라 시험을 끝내 FAIL 줄 없이
+#      통과로 보일 수 있음). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다(11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
+#   §1 전용 진단 함수(Save-AbyssDeathExitDiagnostics) - deathexit_*.png 이름 · 별도 보관 · 창 좌표 실패 · 저장 예외 · 출력 0 · 캡처 상태 무변화 +
+#      (11-22 변이 검증 보강) 보관 설정 · 범위 · 정렬 키 · 잠긴 파일 · 창 크기 가드 · Game 없음 · 화면 취득 인자/그림 모서리 · 24시간제 이름 · 실패 때 성공 줄 0 · 준비 정적 2행
+#   §2 그림 재생(개발 PC) - 사망 퇴장 판독 순서의 분류와 이벤트 정리의 첫 입력 · 갈래 · 20시도 전체(전제 재현 - 정리 함수는 이번에 바뀌었지만 §2 는 기본 인자
+#      (-StartAttempt 0) · 캡처 실패 없는 재생이라 시작 값 · 셋째 되돌림이 닿지 않아 옛 함수와 같은 동작 → 고치기 전에도 통과)
+#   §3 가상 시각 모의 D1 ~ D71(81행) + 행 공통 불변식 ①~⑭ + 정적 1행(조작 확인 호출 1곳) + D16 전제 1행(팝업 회전 격자):
+#      D1 ~ D26b 게이트 · 다시 무장 · 마감 멈춤 · 동결 · 창 좌표 catch (설계 5.3 표) /
+#      D27 ~ D50 (11-22 변이 검증 1차 보강) 옛 갈래(첫 표본 HUD · 글자 못 찾음 · 아이콘 반복 · 연속 수 교차 · X → Y → X) · 생략된 클릭 · 전멸 · 실패 회전 · 정리 뒤 실패 /
+#      D51 ~ D68 · 불변식 ⑪ ⑫ (구조적 변이 2차) / D69 · D70 (설계 v1.4 · v1.5 - 끊긴 정리를 쓴 시도 수부터 다시) /
+#      D71 · 불변식 ⑬ ⑭ · ⑤ 키 모의 (11-23 사전 리뷰 - 사망 판독 가드 실행 · throw 문구 · 기대하지 않은 결과 · 본문 키 입력)
+#      (변이 검증 자료: .claude\설계\사망퇴장NPC\변이검증_20261122\README.md - 이름 37 · 훑기 250 · 구조적 변이 차수별 · v1.4 ~ v1.6 이름 17)
+# 그 밖의 정적 배선(동결 블록 모양 · 정리 호출 꼴 · 명령 허용 목록 등)은 tests\test_revive_state_machine.ps1 ⑩ ⑫ ⑬ 이 맡습니다.
+# 고치기 전 재현(설계 5.5): -WorkerPath 로 옛 워커 사본을 넘기면 같은 §3 을 옛 함수로 돌립니다(D2 · D10 · D23a 등이 FAIL 해야 함).
+# 말풍선 · 사망 · 팝업 영역 판독문에는 캐릭터 이름이 들 수 있어 출력하지 않습니다(불리언 · 갈래 · 개수만).
+param([string]$WorkerPath = '', [switch]$SkipReplay)   # -SkipReplay: 변이 검증처럼 같은 그림을 되풀이할 필요가 없을 때 §2 를 건너뜀(러너는 넘기지 않음)
+$fails = 0
+$projectRoot = Split-Path -Parent $PSScriptRoot
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+function Check-Equal {
+  param([string]$Name, $Actual, $Expected)
+  if ("$Actual" -ceq "$Expected") { "OK   $Name" }
+  else { "FAIL $Name (actual=$Actual expected=$Expected)"; $script:fails++ }
+}
+function Check-True {
+  param([string]$Name, [bool]$Condition, [string]$Detail = '')
+  if ($Condition) { "OK   $Name" }
+  else { "FAIL $Name ($Detail)"; $script:fails++ }
+}
+function Check-Within {
+  # 가상 시각 값이 [아래, 위) 안인지 - 회전 박자(1초 · 0.7초) 때문에 정확값 대신 한 박자 폭을 허용하는 행에 씁니다
+  param([string]$Name, [double]$Actual, [double]$Low, [double]$High)
+  if (($Actual -ge ($Low - 0.0005)) -and ($Actual -lt ($High - 0.0005))) { "OK   $Name" }
+  else { "FAIL $Name (actual=$([Math]::Round($Actual, 3)) expected=[$Low, $High))"; $script:fails++ }
+}
+
+. (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
+if (-not $WorkerPath) { $WorkerPath = Join-Path $projectRoot 'mabinogi_run_once.ps1' }
+$parseErrors = $null
+$workerAst = [System.Management.Automation.Language.Parser]::ParseFile($WorkerPath, [ref]$null, [ref]$parseErrors)
+if ($parseErrors.Count -gt 0) { "FAIL 준비: 워커 파싱 오류 $($parseErrors.Count)건 - $($parseErrors[0].Message)"; exit 1 }
+$functionAsts = @{}
+foreach ($functionAst in $workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+  if (-not $functionAsts.ContainsKey($functionAst.Name)) { $functionAsts[$functionAst.Name] = $functionAst }
+}
+function Get-WorkerFunctionText {
+  param([string]$Name)
+  if (-not $functionAsts.ContainsKey($Name)) { throw "워커에서 함수를 찾지 못했습니다: $Name" }
+  return [string]$functionAsts[$Name].Extent.Text
+}
+function Get-WorkerParamBlock {
+  # 모의를 실제 서명으로 만들기 위한 원문 param 블록(없으면 대체 블록)
+  param([string]$Name, [string]$Fallback)
+  if ($functionAsts.ContainsKey($Name) -and $functionAsts[$Name].Body.ParamBlock) { return [string]$functionAsts[$Name].Body.ParamBlock.Extent.Text }
+  return $Fallback
+}
+
+# ── §0 준비 - 워커 함수 전부(이름별 첫 정의)와 안전한 최상위 대입문(config 미정의 → 기본값) ──
+# §2 그림 재생은 이벤트 정리 · 화면 판정의 실물 의존 함수 · 영역 상수가 많아 전부 올립니다(정찰 스크립트와 같은 꼴). §3 은 필요한 것만 모의로 다시 정의합니다.
+# 대입문은 부작용 낱말(뮤텍스 · 프로세스 · 파일 쓰기 · 형 추가 등)이 든 우변을 건너뜁니다 - 실패한 대입은 무시하고, 이 테스트가 쓰는 상수는 아래에서 따로 확인합니다
+foreach ($functionName in @($functionAsts.Keys)) { Invoke-Expression ([string]$functionAsts[$functionName].Extent.Text) }
+$config = $null
+function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
+function Get-ConfigInteger { param([object]$Root, [string[]]$Path, $Default, $Minimum, $Maximum) return $Default }
+function Get-ConfigBoolean { param([object]$Root, [string[]]$Path, $Default) return $Default }
+$UNSAFE_RIGHT = 'Mutex|Start-Process|Add-Type|New-Item|Set-Content|Out-File|Add-Content|Remove-Item|Register-|Start-Job|WriteAll|Copy-Item|Move-Item|Invoke-|\bexit\b|\[HoneyNogi|Get-Process|Stop-Process|ComObject|\.Open\(|ReadAllText|Get-Content|ConvertFrom-Json|New-Object\s+System\.IO'
+foreach ($statement in $workerAst.EndBlock.Statements) {
+  if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
+  if ($statement.Left.Extent.Text -eq '$null') { continue }
+  if ($statement.Right.Extent.Text -match $UNSAFE_RIGHT) { continue }
+  try { Invoke-Expression $statement.Extent.Text } catch { }
+}
+$ErrorActionPreference = 'Continue'
+# 이 시험이 쓰는 상수: 워커 최상위 대입문이 정확히 1곳이고(설계 5.3 §0 - test_abyss_esc_point_offline 꼴. 조건문 · 함수 안의 재대입은 기본 경로가 아님) 실행 뒤 값이 있어야 함
+#   (11-23 사전 리뷰: 'null 아님' 만 보던 틈 - 같은 이름의 둘째 최상위 대입이 생기면 위 일괄 실행이 마지막 값을 남겨 행이 엉뚱한 값으로 돎)
+$REQUIRED_CONSTANTS = @('referenceWidth', 'referenceHeight', 'memberUnknownOverlaySeconds', 'ptAbyssDeathExit', 'rgAbyssExitPopupTitle', 'rgAbyssExitPopupButtons', 'rgNpcDialogue', 'ptClearCenter')
+foreach ($requiredName in $REQUIRED_CONSTANTS) {
+  $sourceAssignments = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq ('$' + $requiredName)) })
+  if ($sourceAssignments.Count -ne 1) { "FAIL 준비: 워커 최상위의 `$$requiredName 대입문이 1곳이 아닙니다 ($($sourceAssignments.Count)곳)"; exit 1 }
+  if ($null -eq (Get-Variable -Name $requiredName -ValueOnly -ErrorAction SilentlyContinue)) { "FAIL 준비: 상수 `$$requiredName 이 대입되지 않았습니다"; exit 1 }
+}
+$deathExitAst = $functionAsts['Invoke-AbyssDeathExit']
+if (-not $deathExitAst) { 'FAIL 준비: 워커에 Invoke-AbyssDeathExit 가 없습니다'; exit 1 }
+$timeoutParameter = @($deathExitAst.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'TimeoutSeconds' })
+$EXIT_LIMIT = $(if (($timeoutParameter.Count -eq 1) -and $timeoutParameter[0].DefaultValue) { [double]$timeoutParameter[0].DefaultValue.Value } else { -1 })
+$UNKNOWN_LIMIT = [double]$memberUnknownOverlaySeconds
+Check-Equal '§0 캡처: 사망 퇴장 마감 기본값 · 알 수 없음 문턱 (90 · 30)' ('{0} · {1}' -f $EXIT_LIMIT, $UNKNOWN_LIMIT) '90 · 30'
+# 회전 대기 캡처 - 사망 퇴장 본문의 Start-Sleep 다섯 자리(동결 블록 · 탐침 복구 표식 · 팝업 갈래 · 문 아이콘 갈래 · 회전 끝)를 AST 로 찾아 초로 바꿉니다.
+#   아래 행의 경계 창 · 기대 시각 · 가상 상한은 이 다섯과 위 두 값으로 계산합니다(설계 5.3 §0 '기대 시각은 모두 캡처값으로 계산' · 11-23 구현 리뷰 2 P2:
+#   리터럴이면 문턱이 바뀐 뒤 경계 행(D15 등)이 FAIL 없이 목적을 잃음). 자리를 못 찾으면(옛 워커 등) 설계값으로 이어 돌리되 아래 고정 단언이 FAIL 합니다
+function Get-SleepAstSeconds {
+  param($SleepAst)
+  if ($null -eq $SleepAst) { return $null }
+  $sleepElements = @($SleepAst.CommandElements)
+  for ($elementIndex = 1; $elementIndex -lt ($sleepElements.Count - 1); $elementIndex++) {
+    if (($sleepElements[$elementIndex] -is [System.Management.Automation.Language.CommandParameterAst]) -and ($sleepElements[$elementIndex + 1] -is [System.Management.Automation.Language.ConstantExpressionAst])) {
+      if ($sleepElements[$elementIndex].ParameterName -eq 'Seconds') { return [double]$sleepElements[$elementIndex + 1].Value }
+      if ($sleepElements[$elementIndex].ParameterName -eq 'Milliseconds') { return [double]$sleepElements[$elementIndex + 1].Value / 1000 }
+    }
+  }
+  return $null
+}
+function Get-ExitClauseSleepSeconds {
+  # 사망 퇴장 본문에서 조건 글자가 정확히 $Condition 인 if 의 첫 절 본문 직속 Start-Sleep
+  param([string]$Condition)
+  $clauseIf = $deathExitAst.Find({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ((($node.Clauses[0].Item1.Extent.Text) -replace '\s+', ' ').Trim() -eq $Condition) }, $true)
+  if ($null -eq $clauseIf) { return $null }
+  $clauseSleep = @($clauseIf.Clauses[0].Item2.Statements | ForEach-Object { if ($_ -is [System.Management.Automation.Language.PipelineAst]) { $_.PipelineElements[0] } } |
+    Where-Object { ($_ -is [System.Management.Automation.Language.CommandAst]) -and ($_.GetCommandName() -eq 'Start-Sleep') }) | Select-Object -First 1
+  return (Get-SleepAstSeconds $clauseSleep)
+}
+$exitWhileAst = @($deathExitAst.Body.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.WhileStatementAst]) -and ($_.Condition.Extent.Text -eq '$true') }) | Select-Object -First 1
+$turnEndSleep = $(if (($null -ne $exitWhileAst) -and ($exitWhileAst.Body.Statements.Count -gt 0) -and ($exitWhileAst.Body.Statements[-1] -is [System.Management.Automation.Language.PipelineAst])) { $exitWhileAst.Body.Statements[-1].PipelineElements[0] } else { $null })
+$capturedWaits = [ordered]@{
+  Freeze = Get-ExitClauseSleepSeconds '$script:screenCaptureFailing'
+  Mark   = Get-ExitClauseSleepSeconds '$freezeRecovered'
+  Popup  = Get-ExitClauseSleepSeconds 'Test-AbyssExitPopupText -Text $popupTitle'
+  Icon   = Get-ExitClauseSleepSeconds '$death.Dead -or $death.Wiped'
+  Turn   = $(if (($null -ne $turnEndSleep) -and ($turnEndSleep -is [System.Management.Automation.Language.CommandAst]) -and ($turnEndSleep.GetCommandName() -eq 'Start-Sleep')) { Get-SleepAstSeconds $turnEndSleep } else { $null })
+}
+Check-Equal '§0 캡처: 회전 대기(동결 · 탐침 복구 표식 · 팝업 · 문 아이콘 · 회전 끝 - 초)' (@($capturedWaits.Values | ForEach-Object { if ($null -eq $_) { '없음' } else { [string]$_ } }) -join ' · ') '2 · 0.7 · 2 · 1.5 · 1'
+$W_FREEZE = $(if ($null -ne $capturedWaits.Freeze) { [double]$capturedWaits.Freeze } else { 2.0 })
+$W_MARK = $(if ($null -ne $capturedWaits.Mark) { [double]$capturedWaits.Mark } else { 0.7 })
+$W_POPUP = $(if ($null -ne $capturedWaits.Popup) { [double]$capturedWaits.Popup } else { 2.0 })
+$W_ICON = $(if ($null -ne $capturedWaits.Icon) { [double]$capturedWaits.Icon } else { 1.5 })
+$W_TURN = $(if ($null -ne $capturedWaits.Turn) { [double]$capturedWaits.Turn } else { 1.0 })
+# 정적: 이번에 바뀐 세 함수 안 exit 0건 (설계 5.3 '모든 행: exit 0건' - §1 · §2 · §3 은 실물을 이 프로세스에서 부르므로 exit 는 catch 로 못 받고 시험을 그 코드로 끝냄.
+#   FAIL 줄 없이 코드 0 으로 끝나면 러너가 통과로 칩니다 → 실물을 부르기 전인 여기서 먼저 단언. 11-23 사전 리뷰)
+$exitStatementCounts = foreach ($exitCheckName in @('Invoke-AbyssDeathExit', 'Save-AbyssDeathExitDiagnostics', 'Clear-EventOverlay')) {
+  if ($functionAsts.ContainsKey($exitCheckName)) { @($functionAsts[$exitCheckName].FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count } else { '없음' }
+}
+Check-Equal '§0 정적: 사망 퇴장 · 전용 진단 · 이벤트 정리 함수 안 exit 0건 (같은 프로세스 실행 - exit 는 행이 아니라 시험을 끝냄)' (@($exitStatementCounts) -join ' · ') '0 · 0 · 0'
+$script:contentTag = '[어비스]'
+
+# 창 좌표를 읽는 함수들을 돌리는 가짜 형 - 시작 Add-Type 은 user32 를 부르므로 같은 이름 · 같은 멤버의 형을 씁니다(test_abyss_esc_point_offline 꼴)
+Add-Type -TypeDefinition @'
+using System;
+public static class HoneyNogiInput {
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public static bool RectReadable = true;
+  public static int WindowLeft, WindowTop, WindowWidth, WindowHeight;
+  public static IntPtr LastHandle;
+  public static bool GetWindowRect(IntPtr hWnd, out RECT rect) {
+    LastHandle = hWnd;
+    rect = new RECT();
+    if (!RectReadable) { return false; }
+    rect.Left = WindowLeft; rect.Top = WindowTop; rect.Right = WindowLeft + WindowWidth; rect.Bottom = WindowTop + WindowHeight;
+    return true;
+  }
+  public static bool IsIconic(IntPtr hWnd) { return false; }
+}
+'@
+$fakeGame = [System.Diagnostics.Process]::GetCurrentProcess()
+function Set-FakeWindow {
+  param([int]$Width, [int]$Height)
+  [HoneyNogiInput]::WindowLeft = 0; [HoneyNogiInput]::WindowTop = 0; [HoneyNogiInput]::WindowWidth = $Width; [HoneyNogiInput]::WindowHeight = $Height; [HoneyNogiInput]::RectReadable = $true
+}
+
+# ── §1 전용 진단 함수 (설계 2.5) ──
+# 실물 함수의 화면 취득 한 줄(CopyFromScreen)만 대역 Copy-FakeScreen 으로 바꿉니다 - 이름 · 보관 · 로그 · 예외 처리는 실물 그대로.
+# 대역은 인자를 그대로 받아 적고 '대상 원점 · 크기' 사각형만 단색으로 칠합니다(11-22 등가 반박 검증: 옛 치환은 줄을 인자째 지워 대상 원점을 1 로
+# 바꾼 변이가 저장 그림만 1px 밀고 통과했음 - 그 그림이 이 함수의 유일한 산출물이고 재생 자료로 쓰임)
+$script:diagLogs = New-Object System.Collections.Generic.List[string]
+function Write-RunLog { param([string]$Message) $script:diagLogs.Add($Message) }
+if (-not $functionAsts.ContainsKey('Save-AbyssDeathExitDiagnostics')) {
+  'FAIL §1 준비: 워커에 전용 진단 함수 Save-AbyssDeathExitDiagnostics 가 없습니다 (설계 2.5)'; $fails++
+} else {
+  $saveSource = Get-WorkerFunctionText 'Save-AbyssDeathExitDiagnostics'
+  $copyMatches = [regex]::Matches($saveSource, '\$\w+\.CopyFromScreen\([^\r\n]*\)')
+  Check-Equal '§1 준비: 화면 취득(CopyFromScreen) 줄 1곳 (그 줄만 바꿔 재생)' $copyMatches.Count 1
+  # 그림 · 그래픽 해제가 finally 안 (11-22 변이 훑기 보강 - 해제를 지워도 관측값이 없어 글자로 지킴. 밤샘 프로세스의 GDI 자원)
+  #   주석 뺀 사본으로 봅니다(11-23 사전 리뷰: 원문은 주석 속 '$diagGraphics.Dispose()' 같은 글자에도 걸림 - test_revive_state_machine ⑬ 과 같은 규약)
+  $saveCode = Remove-SourceComments -Text $saveSource
+  Check-True '§1 준비: 그래픽 · 그림 해제가 각각 finally 안' (($saveCode -match 'finally\s*\{\s*\$diagGraphics\.Dispose\(\)\s*\}') -and ($saveCode -match '\}\s*finally\s*\{\s*[\r\n]+\s*\$diagBitmap\.Dispose\(\)')) ''
+  $script:fakeCopyArgs = ''
+  function Copy-FakeScreen {
+    # 화면 취득 대역: 인자 다섯(원본 X · Y · 대상 X · Y · 크기)을 적고 대상 사각형만 칠함 - 원점이나 크기가 바뀌면 그림 모서리가 비거나 적힌 인자가 다름
+    param($Graphics, [object[]]$CopyArgs)
+    # 인자 개수도 적음 - 여섯째 인자(래스터 연산 · 예: 색 반전)를 붙인 오버로드로 바꾸면 개수가 달라짐 (11-22 구조적 변이 2차)
+    $script:fakeCopyArgs = '{6}:{0},{1},{2},{3},{4}x{5}' -f $CopyArgs[0], $CopyArgs[1], $CopyArgs[2], $CopyArgs[3], $CopyArgs[4].Width, $CopyArgs[4].Height, $CopyArgs.Count
+    $fakeBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::DarkSlateGray)
+    try { $Graphics.FillRectangle($fakeBrush, [int]$CopyArgs[2], [int]$CopyArgs[3], [int]$CopyArgs[4].Width, [int]$CopyArgs[4].Height) } finally { $fakeBrush.Dispose() }
+  }
+  Invoke-Expression ([regex]::Replace($saveSource, '(\$\w+)\.CopyFromScreen\(([^\r\n]*)\)', 'Copy-FakeScreen $1 @($2)'))
+  $diagRoot = Join-Path ([IO.Path]::GetTempPath()) ('hn_deathexit_' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $diagRoot | Out-Null
+  try {
+    $logDir = $diagRoot
+    $oldBase = [datetime]'2026-11-01T00:00:00'
+    for ($oldIndex = 0; $oldIndex -lt 12; $oldIndex++) {
+      $oldPath = Join-Path $diagRoot ('deathexit_20261101_h00m00s{0:00}.png' -f $oldIndex)
+      [IO.File]::WriteAllBytes($oldPath, [byte[]](1, 2, 3))
+      (Get-Item -LiteralPath $oldPath).LastWriteTime = $oldBase.AddMinutes($oldIndex)
+    }
+    foreach ($otherName in @('error_20261101_h01m00s00.png', 'error_20261101_h01m00s01.png', 'carddiag_20261101_h01m00s00_x.png', 'carddiag_20261101_h01m00s01_x.png')) {
+      $otherPath = Join-Path $diagRoot $otherName
+      [IO.File]::WriteAllBytes($otherPath, [byte[]](1, 2, 3))
+      (Get-Item -LiteralPath $otherPath).LastWriteTime = $oldBase.AddMinutes(-30)
+    }
+    Set-FakeWindow -Width 1272 -Height 717
+    $script:screenCaptureFailing = $false; $script:captureFailSerial = 5
+    $script:diagLogs.Clear()
+    $saveOutput = @(Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+    $deathFiles = @(Get-ChildItem -LiteralPath $diagRoot -Filter 'deathexit_*.png' -File)
+    $newFiles = @($deathFiles | Where-Object { $_.Name -notlike 'deathexit_20261101_*' })
+    Check-Equal '§1 저장: 파이프라인 출력 0개 (호출부 반환 계약 - 확인 라운드 1 P2)' $saveOutput.Count 0
+    Check-Equal '§1 저장: 새 그림 1장 · 이름 deathexit_yyyyMMdd_hHHmmmsss.png' ('{0} / {1}' -f $newFiles.Count, (@($newFiles | Where-Object { $_.Name -match '^deathexit_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count)) '1 / 1'
+    Check-Equal '§1 보관: deathexit_* 최신 keepScreenshots(10)장만 남고 새 그림 포함' ('{0} / {1}' -f $deathFiles.Count, [bool]($newFiles.Count -eq 1)) '10 / True'
+    Check-Equal '§1 보관: error_* · carddiag_* 는 그대로 (공용 풀과 분리)' ('{0} / {1}' -f @(Get-ChildItem -LiteralPath $diagRoot -Filter 'error_*.png' -File).Count, @(Get-ChildItem -LiteralPath $diagRoot -Filter 'carddiag_*.png' -File).Count) '2 / 2'
+    Check-True '§1 로그: [진단] 문맥 - 화면 캡처 저장: …deathexit_….png 한 줄' (@($script:diagLogs | Where-Object { $_ -match '^\[진단\] 던전 퇴장 이벤트 정리 전 - 화면 캡처 저장: .*deathexit_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count -eq 1) ($script:diagLogs -join ' | ')
+    Check-Equal '§1 캡처 상태 무변화 (캡처 계층 밖 - 탐침 구실을 하지 않음)' ('{0} / {1}' -f $script:screenCaptureFailing, $script:captureFailSerial) 'False / 5'
+    [HoneyNogiInput]::RectReadable = $false
+    $script:diagLogs.Clear()
+    $rectOutput = @(Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+    Check-Equal '§1 창 좌표 실패: 새 그림 0 · 로그 0 · 출력 0' ('{0} / {1} / {2}' -f (@(Get-ChildItem -LiteralPath $diagRoot -Filter 'deathexit_*.png' -File).Count - 10), $script:diagLogs.Count, $rectOutput.Count) '0 / 0 / 0'
+    [HoneyNogiInput]::RectReadable = $true
+    $logDir = Join-Path $diagRoot 'none\deeper'
+    $script:diagLogs.Clear()
+    $failOutput = @(Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+    Check-True '§1 저장 예외: 삼키고 [진단] 던전 퇴장 진단 저장 실패 줄 · 출력 0' (($failOutput.Count -eq 0) -and (@($script:diagLogs | Where-Object { $_ -like '`[진단`] 던전 퇴장 진단 저장 실패*' }).Count -eq 1)) ($script:diagLogs -join ' | ')
+    # 저장 줄은 성공에서만 (11-22 구조적 변이 보강 - 저장 줄을 저장 앞 · finally 로 옮겨 없는 그림을 가리키는 거짓 성공 줄이 나도 통과하던 틈)
+    Check-Equal '§1 저장 예외: 성공(화면 캡처 저장) 줄 없음' (@($script:diagLogs | Where-Object { $_ -like '*화면 캡처 저장:*' }).Count) 0
+    # 보관 설정 · 가드 경계 (11-22 변이 훑기 보강 - 위 행들은 config 없음(기본 10) · 정상 창 크기만 봐서 설정 경로 · '0 = 자동 삭제 안 함'(config.json 설명) ·
+    # 최소값 · 창 크기 가드 · Game 없음 가드를 바꿔도 통과했습니다). 사례마다 새 하위 폴더(옛 그림 12장)에서 저장 한 번 → '남은 장수 / 새 그림 / 로그 줄 / 출력'.
+    # $logDir · $config 는 사례 함수의 지역 변수로 두어(동적 범위로 저장 함수가 읽음) 이 스크립트의 값을 바꾸지 않습니다
+    function New-DeathDiagFixture {
+      param([string]$Name)
+      $fixtureDir = Join-Path $diagRoot $Name
+      New-Item -ItemType Directory -Path $fixtureDir | Out-Null
+      for ($fixtureIndex = 0; $fixtureIndex -lt 12; $fixtureIndex++) {
+        $fixturePath = Join-Path $fixtureDir ('deathexit_20261101_h00m00s{0:00}.png' -f $fixtureIndex)
+        [IO.File]::WriteAllBytes($fixturePath, [byte[]](1, 2, 3))
+        (Get-Item -LiteralPath $fixturePath).LastWriteTime = $oldBase.AddMinutes($fixtureIndex)
+      }
+      return $fixtureDir
+    }
+    function Invoke-DeathDiagCase {
+      param([string]$Name, [string]$ConfigJson = '', [int]$Width = 1272, [int]$Height = 717, [switch]$NoGame)
+      # §0 은 최상위 대입문을 기본값으로 만들려고 설정 함수를 '늘 기본값' 대역으로 덮었습니다 - 이 사례 함수 안에서만 워커 실물 셋을 지역으로 다시 정의합니다
+      # (Invoke-Expression 은 지금 스코프에 정의 - 저장 함수는 동적 범위로 이 정의를 먼저 찾음)
+      foreach ($configFunctionName in @('Get-ConfigValue', 'Get-ConfigInteger', 'Resolve-ConfigInteger')) { Invoke-Expression (Get-WorkerFunctionText $configFunctionName) }
+      $logDir = New-DeathDiagFixture -Name $Name
+      $config = $(if ($ConfigJson) { $ConfigJson | ConvertFrom-Json } else { $null })
+      Set-FakeWindow -Width $Width -Height $Height
+      $script:diagLogs.Clear()
+      $caseGame = $(if ($NoGame) { $null } else { $fakeGame })
+      $caseOutput = @(Save-AbyssDeathExitDiagnostics -Game $caseGame -Context '던전 퇴장 이벤트 정리 전')
+      $caseFiles = @(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File)
+      $caseNew = @($caseFiles | Where-Object { $_.Name -notlike 'deathexit_20261101_*' })
+      return ('{0} / {1} / {2} / {3}' -f $caseFiles.Count, $caseNew.Count, $script:diagLogs.Count, $caseOutput.Count)
+    }
+    Check-Equal '§1 보관 설정 3: 최신 3장(새 그림 포함) · 로그 1 · 출력 0' (Invoke-DeathDiagCase -Name 'keep3' -ConfigJson '{"diagnostics":{"keepScreenshots":3}}') '3 / 1 / 1 / 0'
+    Check-Equal '§1 보관 설정 1: 새 그림 1장만' (Invoke-DeathDiagCase -Name 'keep1' -ConfigJson '{"diagnostics":{"keepScreenshots":1}}') '1 / 1 / 1 / 0'
+    Check-Equal '§1 보관 설정 0: 자동 삭제 안 함(옛 12 + 새 1)' (Invoke-DeathDiagCase -Name 'keep0' -ConfigJson '{"diagnostics":{"keepScreenshots":0}}') '13 / 1 / 1 / 0'
+    Check-Equal '§1 보관 설정 키 없음: 기본 10장' (Invoke-DeathDiagCase -Name 'keepdefault' -ConfigJson '{"other":{"value":1}}') '10 / 1 / 1 / 0'
+    Check-Equal '§1 보관 설정 1001(허용 범위 0~1000 밖): 기본 10장' (Invoke-DeathDiagCase -Name 'keep1001' -ConfigJson '{"diagnostics":{"keepScreenshots":1001}}') '10 / 1 / 1 / 0'
+    Check-Equal '§1 Game 없음: 저장 0 · 로그 0 · 출력 0 (예외 줄도 없음)' (Invoke-DeathDiagCase -Name 'nogame' -NoGame) '12 / 0 / 0 / 0'
+    Check-Equal '§1 창 너비 0: 저장 0 · 로그 0 · 출력 0' (Invoke-DeathDiagCase -Name 'width0' -Width 0) '12 / 0 / 0 / 0'
+    Check-Equal '§1 창 높이 0: 저장 0 · 로그 0 · 출력 0' (Invoke-DeathDiagCase -Name 'height0' -Height 0) '12 / 0 / 0 / 0'
+    Check-Equal '§1 창 1x1: 저장 1 · 기본 보관 10장' (Invoke-DeathDiagCase -Name 'onepixel' -Width 1 -Height 1) '10 / 1 / 1 / 0'
+    # 화면 취득 인자 · 저장 그림 모서리 (11-22 등가 반박 검증 보강): 창 원점(37,11) → 그림 원점(0,0) · 그림 크기 = 창 크기. 두 모서리가 대역의 색이어야 함
+    $geometryDir = Join-Path $diagRoot 'geometry'
+    New-Item -ItemType Directory -Path $geometryDir | Out-Null
+    $logDir = $geometryDir
+    Set-FakeWindow -Width 1272 -Height 717
+    [HoneyNogiInput]::WindowLeft = 37; [HoneyNogiInput]::WindowTop = 11
+    $script:fakeCopyArgs = ''
+    [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+    $geometryShot = @(Get-ChildItem -LiteralPath $geometryDir -Filter 'deathexit_*.png' -File) | Select-Object -First 1
+    $cornerText = '그림 없음'
+    if ($geometryShot) {
+      $geometryImage = New-Object System.Drawing.Bitmap $geometryShot.FullName
+      try {
+        # 형식은 PNG(이름과 같음 · 무손실 · 작음) - 손실 JPEG 는 모서리 색이, 무손실 BMP 는 형식이 갈림 (11-22 구조적 변이 2차)
+        $cornerText = '{0}x{1} · {2} · {3} · {4}' -f $geometryImage.Width, $geometryImage.Height, $geometryImage.GetPixel(0, 0).ToArgb(), $geometryImage.GetPixel($geometryImage.Width - 1, $geometryImage.Height - 1).ToArgb(),
+          $(if ($geometryImage.RawFormat.Guid -eq [System.Drawing.Imaging.ImageFormat]::Png.Guid) { 'png' } else { 'png 아님' })
+      } finally { $geometryImage.Dispose() }
+    }
+    Check-Equal '§1 화면 취득: 인자(개수: 창 원점 → 그림 원점 · 크기) · 그림 크기 · 두 모서리 칠해짐 · 형식' ('{0} · {1}' -f $script:fakeCopyArgs, $cornerText) ('5:37,11,0,0,1272x717 · 1272x717 · {0} · {0} · png' -f [System.Drawing.Color]::DarkSlateGray.ToArgb())
+    # 창 좌표는 게임 창 핸들(MainWindowHandle)로 읽음 - 프로세스 핸들(Handle)은 HWND 가 아니라 실물에서 늘 실패(11-22 구조적 변이 2차 - 가짜 창이 핸들을 안 봐서 통과)
+    Check-True '§1 창 좌표: 게임 창 핸들(MainWindowHandle)로 읽음' ([HoneyNogiInput]::LastHandle -eq $fakeGame.MainWindowHandle) ('{0} vs {1}' -f [HoneyNogiInput]::LastHandle, $fakeGame.MainWindowHandle)
+    Set-FakeWindow -Width 1272 -Height 717
+    # ── 11-22 구조적 변이 보강 (진단 함수) ──
+    # 보관 정렬 키 = 마지막으로 쓴 시각: 옛 그림 12장의 크기(오래될수록 큼)와 만든 시각(오래될수록 늦음)을 쓴 시각과 거꾸로 두고 보관 3장 →
+    #   남는 것 = 새 그림 + 가장 늦게 쓴 옛 2장(옛 고정물은 모두 3바이트 · 만든 순서 = 쓴 순서라 크기 · 만든 시각 정렬로 바꿔도 통과했음)
+    $sortDir = Join-Path $diagRoot 'sortkey'
+    New-Item -ItemType Directory -Path $sortDir | Out-Null
+    for ($sortIndex = 0; $sortIndex -lt 12; $sortIndex++) {
+      $sortPath = Join-Path $sortDir ('deathexit_20261101_h00m00s{0:00}.png' -f $sortIndex)
+      [IO.File]::WriteAllBytes($sortPath, (New-Object byte[] ((12 - $sortIndex) * 20000)))
+      $sortItem = Get-Item -LiteralPath $sortPath
+      $sortItem.CreationTime = $oldBase.AddMinutes(-$sortIndex)
+      $sortItem.LastWriteTime = $oldBase.AddMinutes($sortIndex)
+    }
+    $sortKept = & {
+      foreach ($configFunctionName in @('Get-ConfigValue', 'Get-ConfigInteger', 'Resolve-ConfigInteger')) { Invoke-Expression (Get-WorkerFunctionText $configFunctionName) }
+      $logDir = $sortDir
+      $config = '{"diagnostics":{"keepScreenshots":3}}' | ConvertFrom-Json
+      [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+      (@(Get-ChildItem -LiteralPath $sortDir -Filter 'deathexit_*.png' -File | ForEach-Object { if ($_.Name -like 'deathexit_20261101_*') { $_.Name } else { 'new' } }) | Sort-Object) -join ','
+    }
+    Check-Equal '§1 보관 정렬 키: 마지막 쓴 시각(크기 · 만든 시각 아님)' $sortKept 'deathexit_20261101_h00m00s10.png,deathexit_20261101_h00m00s11.png,new'
+    # 지울 옛 그림 하나가 잠겨 있어도(이미지 뷰어 · 미리보기) 저장 성공 줄 그대로 · 실패 줄 없음 · 나머지는 지움 - 워커 첫 줄의 오류 기본값 'Stop' 아래에서
+    #   지우기 줄이 스스로 -ErrorAction SilentlyContinue 를 둔다(그 인자를 지우면 잠김 하나가 함수 catch 로 가 실패 줄 - 테스트 기본값 Continue 로는 안 보이던 틈)
+    $lockResult = & {
+      $ErrorActionPreference = 'Stop'
+      $logDir = Join-Path $diagRoot 'locked'
+      New-Item -ItemType Directory -Path $logDir | Out-Null
+      for ($lockIndex = 0; $lockIndex -lt 12; $lockIndex++) {
+        $lockPath = Join-Path $logDir ('deathexit_20261101_h00m00s{0:00}.png' -f $lockIndex)
+        [IO.File]::WriteAllBytes($lockPath, [byte[]](1, 2, 3))
+        (Get-Item -LiteralPath $lockPath).LastWriteTime = $oldBase.AddMinutes($lockIndex)
+      }
+      $lockedPath = Join-Path $logDir 'deathexit_20261101_h00m00s00.png'
+      $lockStream = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+      try {
+        $script:diagLogs.Clear()
+        [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+      } finally { $lockStream.Dispose() }
+      '{0} / {1} / {2} / {3}' -f @(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File).Count, [bool](Test-Path -LiteralPath $lockedPath),
+        @($script:diagLogs | Where-Object { $_ -like '*화면 캡처 저장:*' }).Count, @($script:diagLogs | Where-Object { $_ -like '*저장 실패*' }).Count
+    }
+    Check-Equal '§1 지우기 실패(잠긴 옛 그림) · 오류 기본값 Stop: 남은 장수 · 잠긴 그림 남음 · 성공 줄 · 실패 줄' $lockResult '11 / True / 1 / 0'
+    # 이름의 시각은 24시간제(같은 Log 폴더의 error_* · run 로그와 맞춤) - 오후 19:04:05 를 돌려주는 Get-Date 대역으로 이름을 대조(이름 정규식은 두 자리만 봐서 12시간제로 바꿔도 통과했음)
+    #   오전 06:04:05 도 함께 - 이 게이트의 주 시각(06시 리셋 직후)이고, 시 0 채움을 지운 변이(h6)는 오후 시각으로는 안 보임 (11-22 구조적 변이 2차)
+    $stampNames = foreach ($stampTime in @('2026-11-22T19:04:05', '2026-11-22T06:04:05')) {
+      & {
+        $fixedStamp = [datetime]$stampTime
+        function Get-Date { param([string]$Format) if ($Format) { return $fixedStamp.ToString($Format) } return $fixedStamp }
+        $logDir = Join-Path $diagRoot ('stamp_' + $fixedStamp.ToString('HHmmss'))
+        New-Item -ItemType Directory -Path $logDir | Out-Null
+        [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+        (@(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File) | ForEach-Object { $_.Name }) -join ','
+      }
+    }
+    Check-Equal '§1 이름 시각: 24시간제 · 두 자리 (19:04:05 → h19m04s05 · 06:04:05 → h06m04s05)' ($stampNames -join ' | ') 'deathexit_20261122_h19m04s05.png | deathexit_20261122_h06m04s05.png'
+    # 저장이 실패하면 보관 정리도 하지 않음(정리는 저장 성공 뒤 - 새 그림 없이 옛 그림만 줄이지 않게). 저장 대상 이름의 폴더를 미리 두어 저장만 실패시킴
+    #   (11-22 구조적 변이 2차: 정리를 try 밖으로 옮겨도 옛 '저장 예외' 행은 폴더가 없어 정리할 것이 없었음)
+    $saveFailResult = & {
+      $fixedStamp = [datetime]'2026-11-22T06:04:05'
+      function Get-Date { param([string]$Format) if ($Format) { return $fixedStamp.ToString($Format) } return $fixedStamp }
+      $logDir = Join-Path $diagRoot 'savefail'
+      New-Item -ItemType Directory -Path $logDir | Out-Null
+      for ($failIndex = 0; $failIndex -lt 12; $failIndex++) {
+        $failPath = Join-Path $logDir ('deathexit_20261101_h00m00s{0:00}.png' -f $failIndex)
+        [IO.File]::WriteAllBytes($failPath, [byte[]](1, 2, 3))
+        (Get-Item -LiteralPath $failPath).LastWriteTime = $oldBase.AddMinutes($failIndex)
+      }
+      New-Item -ItemType Directory -Path (Join-Path $logDir 'deathexit_20261122_h06m04s05.png') | Out-Null
+      $script:diagLogs.Clear()
+      $saveFailOutput = @(Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
+      '{0} / {1} / {2} / {3}' -f @(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File).Count, @($script:diagLogs | Where-Object { $_ -like '*화면 캡처 저장:*' }).Count,
+        @($script:diagLogs | Where-Object { $_ -like '*저장 실패*' }).Count, $saveFailOutput.Count
+    }
+    Check-Equal '§1 저장 실패(대상 이름이 폴더) · 옛 그림 12: 남은 장수(정리 안 함) · 성공 줄 · 실패 줄 · 출력' $saveFailResult '12 / 0 / 1 / 0'
+  } finally {
+    Remove-Item -LiteralPath $diagRoot -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# ── §2 그림 재생 (개발 PC - 워커 판독 경로 그대로, 캡처의 화면 취득 한 줄만 그림 복사) ──
+# 사망 퇴장의 판독 순서(팝업 제목 → 사망 → HUD → 추적기)로 분류하고, 이벤트 정리 실물을 첫 입력에서 멈추거나(첫 입력 모드) 20시도 끝까지(전체 모드) 돌립니다.
+# 이 행들은 '이 화면 = 알 수 없음 / 정리가 이렇게 반응' 이라는 전제 재현입니다(고치기 전에도 통과) - 행동 근거는 §3 D2 를 옛 함수로 돌린 결과(설계 5.5)
+$imageRoot = Join-Path $projectRoot '던전이미지'
+$replayRows = @(
+  @{ Id = 'R1'; Rel = '사망부활\20261117_v2112_사망퇴장대기_NPC도입대화_90초초과_코드1\error_20261117_h07m04s08.png'; Class = 'unknown'; Hud = $false; First = 'center'; Bubble = $true; Note = '07:04 NPC 인사 1272 (사고 그림)' }
+  @{ Id = 'R2'; Rel = '공통\20261029_이멘마하도착_NPC인사_출석완료_관측기\cap_091549_573_00004_dialog.png'; Class = 'unknown'; Hud = $false; First = 'center'; Bubble = $true; Note = '10-29 NPC 인사 1914' }
+  @{ Id = 'R3'; Rel = '공통\20261029_이멘마하도착_NPC인사_출석완료_관측기\cap_091555_657_00005_dialog.png'; Class = 'unknown'; Hud = $false; First = 'space'; Bubble = $false; Note = '10-29 출석 완료 1914 (지원 → Space)' }
+  @{ Id = 'R4'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\02_나가기뒤_로딩_이멘마하.png'; Class = 'unknown'; Hud = $false; First = 'center'; Bubble = $false; Note = '09-25 나가기 뒤 로딩 1272' }
+  @{ Id = 'R5'; Rel = '공통\20261029_이멘마하도착_NPC인사_출석완료_관측기\cap_091545_205_00003_space.png'; Class = 'unknown'; Hud = $false; First = 'center'; Bubble = $false; Note = '10-29 로딩 1914' }
+  @{ Id = 'R6'; Rel = '공통\20260917_Log폴더_덮어쓰기_보존_원본사본\error_20260903_h06m09s05.png'; Class = 'unknown'; Hud = $false; First = 'center'; Bubble = $false; Full = '5/15/0'; Note = '09-03 서버 끊김 모달 1272 (20시도: 중앙 5 + X 15 - 09-03 실측과 같음)' }
+  @{ Id = 'R7'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\01_사망화면_문아이콘클릭_퇴장확인팝업_취소ESC_나가기Space.png'; Class = 'popup'; Hud = $false; First = 'center'; Bubble = $false; Full = '5/15/0'; Note = '09-25 퇴장 팝업 1272 (HUD 판독 거짓 - 보호는 분류)' }
+  @{ Id = 'R8'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\cap_191835_554_1272x717.png'; Class = 'popup'; Hud = $false; First = 'center'; Bubble = $false; Note = '09-25 퇴장 팝업 프레임 1272' }
+  @{ Id = 'R9'; Rel = '사망부활\1_제한형_개인_남은부활3-3_여신상+여기서.png'; Class = 'death'; Hud = $true; First = 'none'; Bubble = $null; Note = '개인 사망 1315' }
+  @{ Id = 'R10'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\cap_191819_899_1272x717.png'; Class = 'death'; Hud = $true; First = 'none'; Bubble = $null; Note = '개인 사망 1272' }
+  @{ Id = 'R11'; Rel = '사망부활\6_전멸_여신상버튼.png'; Class = 'death'; Hud = $true; First = 'none'; Bubble = $null; Note = '전멸 여신상 1315' }
+  @{ Id = 'R12'; Rel = '사망부활\7_전멸_캠프파이어버튼.png'; Class = 'death'; Hud = $true; First = 'none'; Bubble = $null; Note = '전멸 캠프파이어 1315' }
+  @{ Id = 'R13'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\03_필드_이멘마하_HUD_추적기주간목표.png'; Class = 'field'; Hud = $true; First = 'none'; Bubble = $null; Note = '필드 1272' }
+  @{ Id = 'R14'; Rel = '어비스\20260925_사망화면_던전퇴장_수동조작_흐름\cap_191844_836_1272x717.png'; Class = 'field'; Hud = $true; First = 'none'; Bubble = $null; Note = '필드 프레임 1272' }
+)
+if ($SkipReplay) {
+  'SKIP §2 그림 재생: -SkipReplay'
+} elseif (-not (Test-Path -LiteralPath $imageRoot)) {
+  "SKIP §2 그림 재생: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $imageRoot"
+} else {
+  # 루트가 있는데 목록 그림이 없으면 SKIP 이 아니라 FAIL - 파일 이동이 핵심 재현을 조용히 끄지 않게(러너 머리 2026-10-07 SKIP 규칙)
+  foreach ($listedRow in $replayRows) {
+    if (-not (Test-Path -LiteralPath (Join-Path $imageRoot $listedRow.Rel))) { "FAIL §2 목록 그림 없음 ($($listedRow.Id)): 던전이미지\$($listedRow.Rel)"; $fails++ }
+  }
+  $ocrUnavailable = ''
+  try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+    $asTaskMethod = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+    $ocrKoreanEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language('ko')))
+    $ocrEnglishEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language('en-US')))
+  } catch { $ocrUnavailable = $_.Exception.Message }
+  if ((-not $ocrKoreanEngine) -or (-not $ocrEnglishEngine)) {
+    "SKIP §2 그림 재생: ko · en-US OCR 엔진을 만들 수 없어 건너뜁니다 (언어 팩 없음) $ocrUnavailable"
+  } else {
+    $captureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
+    $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
+    Check-Equal '§2 재생 전제: 워커 캡처 본문의 화면 취득 줄 1곳 (그 줄만 그림 복사로 바꿈)' ([regex]::Matches($captureSource, [regex]::Escape($screenCopyLine))).Count 1
+    $script:replayWindow = $null
+    function Copy-ReplayRegion {
+      param($Graphics, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
+      $Graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+      $Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+      $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+      $Graphics.DrawImage($script:replayWindow, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
+    }
+    Invoke-Expression ($captureSource.Replace($screenCopyLine, 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight'))
+    function Test-BlankCapture { param($Bitmap) return $false }
+    function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
+    function Register-CaptureFailure { param($GameWindowIssue) $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+    $script:replayInputs = New-Object System.Collections.Generic.List[string]
+    $script:replayStopAtFirst = $true
+    function Write-RunLog { param([string]$Message) }
+    function Write-LifeDiagnostics { param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy) }
+    function Test-UserRecentlyActive { param([int]$IdleMs = 2500) return $false }
+    function Wait-UserYieldEnd { param([System.Diagnostics.Process]$Game, [string]$Context = '자동화') }
+    function Test-SafeStopDuringCaptureFail { }
+    function Start-Sleep { param([int]$Seconds = 0, [int]$Milliseconds = 0) }
+    function Focus-Game { param([System.Diagnostics.Process]$Game) }
+    function Move-CursorOutsideGame { param($Game) }
+    function Test-CursorOverGame { param($Game) return $false }
+    function Wait-GameRestoredIfMinimized { param($Game) }
+    function Click-ScreenPoint {
+      param([int]$X, [int]$Y)
+      $referenceX = [int][Math]::Round($X * $referenceWidth / [HoneyNogiInput]::WindowWidth)
+      $referenceY = [int][Math]::Round($Y * $referenceHeight / [HoneyNogiInput]::WindowHeight)
+      $script:replayInputs.Add(('click:{0},{1}' -f $referenceX, $referenceY))
+      $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''
+      if ($script:replayStopAtFirst) { throw '__FIRST_INPUT__' }
+    }
+    function Press-KeyOnce { param([byte]$VirtualKey) $script:replayInputs.Add(('key:{0}' -f $VirtualKey)); if ($script:replayStopAtFirst) { throw '__FIRST_INPUT__' } }
+    function Click-NoticeBoardClose { param($Game) $script:replayInputs.Add('notice-close'); $script:lastClickPerformed = $true; if ($script:replayStopAtFirst) { throw '__FIRST_INPUT__' } }
+    $centerText = 'click:{0},{1}' -f $ptClearCenter[0], $ptClearCenter[1]
+    $xCandidateTexts = @('click:1229,67', 'click:1090,137', 'click:959,180')
+    foreach ($replayRow in $replayRows) {
+      $replayPath = Join-Path $imageRoot $replayRow.Rel
+      if (-not (Test-Path -LiteralPath $replayPath)) { continue }
+      if ($script:replayWindow) { $script:replayWindow.Dispose() }
+      $script:replayWindow = New-Object System.Drawing.Bitmap($replayPath)
+      Set-FakeWindow -Width $script:replayWindow.Width -Height $script:replayWindow.Height
+      $script:screenCaptureFailing = $false
+      # ① 사망 퇴장 판독 순서
+      $popupTitleText = Get-GameRegionOcrText -Game $fakeGame -ReferenceX $rgAbyssExitPopupTitle[0] -ReferenceY $rgAbyssExitPopupTitle[1] `
+        -RegionWidth $rgAbyssExitPopupTitle[2] -RegionHeight $rgAbyssExitPopupTitle[3] -Scale 3 -Engine $ocrKoreanEngine
+      $isPopup = Test-AbyssExitPopupText -Text $popupTitleText
+      $deathInfo = Get-DeathScreenInfo -Game $fakeGame
+      $hudVisible = Test-HomeEndEscHud -Game $fakeGame
+      $questVisible = $(if ($hudVisible) { Test-InDungeonQuest -Game $fakeGame } else { $false })
+      $replayClass = $(if ($isPopup) { 'popup' } elseif ($deathInfo.Dead -or $deathInfo.Wiped) { 'death' } elseif ($hudVisible -and -not $questVisible) { 'field' } elseif ($hudVisible) { 'inside' } else { 'unknown' })
+      $bubbleLength = ((Get-GameRegionOcrText -Game $fakeGame -ReferenceX $rgNpcDialogue[0] -ReferenceY $rgNpcDialogue[1] -RegionWidth $rgNpcDialogue[2] -RegionHeight $rgNpcDialogue[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', '').Length
+      # ② 이벤트 정리 첫 입력
+      $script:replayInputs.Clear(); $script:replayStopAtFirst = $true
+      $overlayEnd = ''
+      try { $overlayEnd = [string](Clear-EventOverlay -Game $fakeGame) } catch { $overlayEnd = $(if ($_.Exception.Message -eq '__FIRST_INPUT__') { 'first-input' } else { 'error' }) }
+      $firstInput = $(if ($script:replayInputs.Count -eq 0) { 'none' } elseif ($script:replayInputs[0] -eq $centerText) { 'center' } elseif ($script:replayInputs[0] -eq 'key:32') { 'space' } else { 'other' })
+      $bubbleBranch = $(if ($null -eq $replayRow.Bubble) { '' } elseif ($bubbleLength -ge 2) { ' · 말풍선 2자 이상(NPC 대화 갈래)' } else { ' · 말풍선 2자 미만(알 수 없는 화면 갈래)' })
+      $expectedBranch = $(if ($null -eq $replayRow.Bubble) { '' } elseif ($replayRow.Bubble) { ' · 말풍선 2자 이상(NPC 대화 갈래)' } else { ' · 말풍선 2자 미만(알 수 없는 화면 갈래)' })
+      Check-Equal ('§2 {0} {1}: 분류 · HUD · 정리 첫 입력 · 갈래' -f $replayRow.Id, $replayRow.Note) ('{0} · HUD {1} · {2}{3}' -f $replayClass, $hudVisible, $firstInput, $bubbleBranch) ('{0} · HUD {1} · {2}{3}' -f $replayRow.Class, $replayRow.Hud, $replayRow.First, $expectedBranch)
+      if ($replayRow.Full) {
+        # 전체 모드 - 정지 그림이라 화면이 그대로인 채 20시도를 다 씁니다(중앙 · X 후보 · 키 개수)
+        $script:replayInputs.Clear(); $script:replayStopAtFirst = $false
+        try { [void](Clear-EventOverlay -Game $fakeGame) } catch { }
+        $centerCount = @($script:replayInputs | Where-Object { $_ -eq $centerText }).Count
+        $xCount = @($script:replayInputs | Where-Object { $xCandidateTexts -contains $_ }).Count
+        $keyCount = @($script:replayInputs | Where-Object { $_ -like 'key:*' }).Count
+        Check-Equal ('§2 {0} 20시도 전체: 중앙/X 후보/키' -f $replayRow.Id) ('{0}/{1}/{2}' -f $centerCount, $xCount, $keyCount) $replayRow.Full
+        $script:replayStopAtFirst = $true
+      }
+    }
+    if ($script:replayWindow) { $script:replayWindow.Dispose(); $script:replayWindow = $null }
+  }
+}
+
+# ── §3 가상 시각 모의 (설계 5.3 §3) ──
+# 시각은 가상 시각입니다: Start-Sleep · 양보 · 정리 모의 · (행이 켠) 판독 비용만 시각을 전진시키고, 전진 함수가 상한을 검사해 마감을 못 보는 변이가
+#   멈춤이 아니라 '__VIRTUAL_LIMIT__' 예외(그 행 FAIL)로 드러나게 합니다. 회전 머리는 조작 게이트(Test-UserRecentlyActive - 사건 'turn')나
+#   동결 블록의 안전 확인(Test-SafeStopDuringCaptureFail - 사건 'freeze')이라 사건 기록을 회전 단위로 나눌 수 있습니다.
+# 화면 키: death(개인 사망 · HUD 보임) · death-blocked(부활 불가 안내가 뜬 사망 - Blocked · D65) · wiped(전멸) · popup(퇴장 팝업 + '나가기' 글자) ·
+#   popup-noword(제목만) · popup-body(제목이 깨지고 본문만 읽힌 팝업 + '나가기' 글자 · D66) · loading · npc · unread(아무것도 못 읽음) ·
+#   field(HUD · 던전명 없음) · inside(HUD · 던전명) · inside-nohud(던전 안이지만 HUD 없음) - 모의 분기에 없는 키(loading · npc · inside-nohud)는 unread 와 같게 답함
+# 행은 null 이 아닌 게임 객체로 돌리고(모의마다 -Game 이 이 객체인지 참조로 봄), 판독 엔진은 표지 객체로 둡니다 - 모의가 한국어 엔진인지 참조로 봄
+#   (11-22 구조적 변이 보강: -Game $null 로 돌리면 '-Game $Game → -Game $null' 바꿔치기가, 엔진이 둘 다 비어 있으면 '한국어 → 영어 엔진' 이 통과했음)
+$ROW_GAME = [System.Diagnostics.Process]::GetCurrentProcess()
+# 정적: 조작 확인(Test-UserRecentlyActive)은 회전 머리 양보 게이트 한 곳에서만 - 클릭 생략은 메타(lastClickSkipReason)로 받음(규칙 4 · 설계 2.2).
+#   모의 조작 창은 회전 머리 시각으로만 열려서, 회전 중간 확인을 더하는 변이(필드 확정 · 게이트 · 정리 뒤 · 팝업 다시 무장에서)가 통과했음 (11-22 구조적 변이 2차)
+$exitFunctionAstForCalls = [System.Management.Automation.Language.Parser]::ParseInput((Get-WorkerFunctionText 'Invoke-AbyssDeathExit'), [ref]$null, [ref]$null)
+$activityCallCount = @($exitFunctionAstForCalls.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Test-UserRecentlyActive') }, $true)).Count
+Check-Equal '§3 정적: 조작 확인(Test-UserRecentlyActive) 호출은 함수에 한 곳(회전 머리 양보 게이트)' $activityCallCount 1
+# 행은 이 함수에 들어오기 전에 쌓인 양보 · 캡처 실패 누적이 있는 상태로 시작합니다(밤샘 워커의 실제 모습 - 11-22 구조적 변이 2차: 누적 0 에서만 시작하면
+#   시계 기준값을 0 으로 두거나 전역 누적을 0 으로 되돌리는 변이가 통과). 행의 FailSeconds · YieldSeconds 는 이 기준을 뺀 값
+$ROW_FAIL_BASE_MS = [double]555000
+$ROW_YIELD_BASE_MS = [double]777000
+$ocrKoreanEngine = [pscustomobject]@{ Name = 'ko 표지' }
+$ocrEnglishEngine = [pscustomobject]@{ Name = 'en 표지' }
+foreach ($name in @('Invoke-AbyssDeathExit', 'Test-AbyssExitPopupText', 'New-AbyssMemberClock', 'Set-AbyssMemberClock', 'Update-AbyssMemberClockFreeze',
+    'Test-AbyssMemberClockExpired', 'Get-FreezeAdjustedDeadline', 'Get-YieldAdjustedDeadline', 'Get-CaptureFailTotalMs')) {
+  Invoke-Expression (Get-WorkerFunctionText $name)
+}
+# 시계 정지 · 재개 감시 - 원문을 다른 이름으로 올리고 같은 매개변수의 감시가 사건을 남긴 뒤 원문을 부릅니다
+foreach ($clockName in @('Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock')) {
+  $realName = 'Invoke-Real' + ($clockName -replace '-', '')
+  Invoke-Expression ((Get-WorkerFunctionText $clockName) -replace ('^function ' + [regex]::Escape($clockName) + '\b'), ('function ' + $realName))
+  Invoke-Expression ("function $clockName {`r`n" + (Get-WorkerParamBlock $clockName '') + "`r`n" +
+    "  Add-Ev '" + $(if ($clockName -like 'Suspend*') { 'suspend' } else { 'resume' }) + "'`r`n" + "  $realName @PSBoundParameters`r`n}")
+}
+
+$VIRTUAL_BASE = [datetime]'2026-11-17T07:02:37'
+$READ_CALL_LIMIT = 6000
+$SAME_TIME_TURN_LIMIT = 50
+$POPUP_TITLE_TEXT = '던전에서 퇴장하시겠습니까?'
+$POPUP_BODY_TEXT = '완료하지못한도전이있습니다.'   # 제목이 깨지고 본문만 읽힌 회전(실기 2 오프라인 재현 판독 3장 가운데 1장 꼴) - 팝업 판정의 둘째 경로('완료하' + '도전이')
+$READ_TEXT_MSG = 'OCR용 게임 창 좌표를 읽지 못했습니다.'
+$CLICK_RECT_MSG = '게임 창 좌표를 읽지 못했습니다.'
+$GATE_LOG_HEAD = "[안내] 던전 퇴장: '나가기' 뒤 알 수 없는 화면이 "
+$RETRY_LOG = '[안내] 던전 퇴장: 화면 캡처가 돌아와 멈췄던 이벤트 화면 정리를 다시 시도합니다'
+$GATE_DIAG_CONTEXT = '던전 퇴장 이벤트 정리 전'
+$TIMEOUT_MESSAGE_HEAD = '사망 화면에서 던전 퇴장을'   # 마감 throw 문구 머리 - 불변식 ⑬ 이 실제로 보낸 클릭 수(사건)와 캡처한 마감 초로 문구 전체를 계산
+$script:vnow = $VIRTUAL_BASE
+$script:rowStart = $VIRTUAL_BASE
+$script:events = New-Object System.Collections.Generic.List[object]
+function Get-Date { return $script:vnow }
+function Get-RowSeconds { return (($script:vnow - $script:rowStart).Ticks / 10000000.0) }
+function Add-Ev {
+  param([string]$Kind, [string]$Detail = '')
+  $script:events.Add([pscustomobject]@{ I = $script:events.Count; T = (Get-RowSeconds); K = $Kind; D = $Detail })
+}
+function Step-Clock {
+  param([double]$Milliseconds)
+  if ($Milliseconds -le 0) { return }
+  $script:vnow = $script:vnow.AddTicks([long][Math]::Round($Milliseconds * 10000))
+  if ((Get-RowSeconds) -gt $script:virtualLimit) { throw ('__VIRTUAL_LIMIT__ 가상 시간 상한 {0}초를 넘었습니다' -f $script:virtualLimit) }
+}
+function Start-Sleep {
+  param([int]$Seconds = 0, [int]$Milliseconds = 0)
+  Add-Ev 'sleep' ([string]($Seconds * 1000 + $Milliseconds))
+  Step-Clock -Milliseconds ($Seconds * 1000 + $Milliseconds)
+}
+function Register-StubFail {
+  param([string]$Cause = 'minimized')
+  if (-not $script:screenCaptureFailing) { $script:captureFailingSince = $script:vnow }
+  $script:screenCaptureFailing = $true
+  $script:captureFailSerial++
+  $script:captureFailCause = $Cause
+}
+function Register-StubSuccess {
+  if ($script:screenCaptureFailing -and ($null -ne $script:captureFailingSince)) {
+    $script:captureFailTotalMs = [double]$script:captureFailTotalMs + ($script:vnow - [datetime]$script:captureFailingSince).TotalMilliseconds
+  }
+  $script:screenCaptureFailing = $false
+  $script:captureFailingSince = $null
+  $script:captureFailCause = $null
+}
+function Find-StubFailWindow {
+  # 실패 창 - [From, Until) 시각 · 이름 목록(비면 모든 이름) · 선택: Count(그 창에서 실패하는 캡처 수)
+  param([string]$Name)
+  $nowSeconds = Get-RowSeconds
+  foreach ($failWindow in $script:failWindows) {
+    $windowNames = @($failWindow.Names)
+    if (($nowSeconds -ge [double]$failWindow.From) -and ($nowSeconds -lt [double]$failWindow.Until) -and (($windowNames.Count -eq 0) -or ($windowNames -contains $Name))) {
+      if ($failWindow.ContainsKey('Count')) {
+        if ([int]$failWindow.Used -ge [int]$failWindow.Count) { continue }
+        $failWindow.Used = [int]$failWindow.Used + 1
+      }
+      return $failWindow
+    }
+  }
+  return $null
+}
+function Test-StubCaptureFails {
+  # 캡처 한 번 - 실패 창 · 주기 실패면 실패 등록(창이 정하면 원인 · 등록 생략 · throw 문구) 뒤 참, 아니면 성공 등록 뒤 거짓
+  param([string]$Name)
+  $script:readCalls++
+  if ($script:readCalls -gt $READ_CALL_LIMIT) { throw ('__VIRTUAL_LIMIT__ 판독 호출 상한 {0}회' -f $READ_CALL_LIMIT) }
+  foreach ($costWindow in $script:readCosts) {
+    $nowSeconds = Get-RowSeconds
+    if (($costWindow.Name -eq $Name) -and ($nowSeconds -ge [double]$costWindow.From) -and ($nowSeconds -lt [double]$costWindow.Until)) { Step-Clock -Milliseconds ([double]$costWindow.Ms) }
+  }
+  $failWindow = Find-StubFailWindow -Name $Name
+  $everyFail = $false
+  if (($null -ne $script:failEvery) -and ($script:failEvery.Name -eq $Name)) {
+    $script:failEvery.Counter = [int]$script:failEvery.Counter + 1
+    $everyFail = (([int]$script:failEvery.Counter % [int]$script:failEvery.Every) -eq 0)
+  }
+  if (($null -ne $failWindow) -or $everyFail) {
+    $failCause = $(if (($null -ne $failWindow) -and $failWindow.Cause) { [string]$failWindow.Cause } else { 'minimized' })
+    if (-not (($null -ne $failWindow) -and $failWindow.NoRegister)) { Register-StubFail -Cause $failCause }
+    Add-Ev ($Name + '-fail')
+    if (($null -ne $failWindow) -and $failWindow.Throw) { throw ([string]$failWindow.Throw) }
+    return $true
+  }
+  Register-StubSuccess
+  return $false
+}
+function Get-StubScreen {
+  $nowSeconds = Get-RowSeconds
+  $screenKey = 'unread'
+  foreach ($entry in $script:timeline) { if ([double]$entry.T -le ($nowSeconds + 0.000001)) { $screenKey = [string]$entry.S } }
+  return $screenKey
+}
+function Set-StubTimelineFrom {
+  # 지금부터의 화면을 바꿉니다 - 지금 이전 항목은 남기고 지금 이후 항목은 버린 뒤 새 순서(D = 지금부터의 초)를 붙입니다
+  param([double]$From, [object[]]$Sequence)
+  $keptEntries = @($script:timeline | Where-Object { [double]$_.T -lt $From })
+  $addedEntries = @($Sequence | ForEach-Object { [pscustomobject]@{ T = ($From + [double]$_.D); S = [string]$_.S } })
+  $script:timeline = @($keptEntries + $addedEntries)
+}
+function Assert-NoMockArgs {
+  param([string]$Name, $Rest)
+  if (@($Rest).Count -gt 0) { throw ('__MOCK_ARGS__ {0} 에 선언하지 않은 인자: {1}' -f $Name, (@($Rest) -join ' ')) }
+}
+function Assert-MockGame {
+  param([string]$Name, $Bound)
+  if (-not $Bound.ContainsKey('Game')) { throw ('__MOCK_ARGS__ {0} 에 -Game 이 빠짐' -f $Name) }
+  if (-not [object]::ReferenceEquals($Bound['Game'], $script:expectedGame)) { throw ('__MOCK_ARGS__ {0} 의 -Game 이 이 행의 게임 객체가 아님' -f $Name) }
+}
+function Pop-StubPlan {
+  param([System.Collections.Generic.List[string]]$Plan)
+  if ($Plan.Count -eq 0) { return 'sent' }
+  $planItem = $Plan[0]; $Plan.RemoveAt(0)
+  return $planItem
+}
+function Set-StubClickMeta {
+  param([string]$PlanItem)
+  $script:lastClickPerformed = ($PlanItem -eq 'sent')
+  $script:lastClickSkipReason = $(if ($PlanItem -eq 'user-active') { 'user-active' } elseif ($PlanItem -eq 'cursor') { 'cursor-not-ready' } else { '' })
+}
+
+# 판독 · 클릭 · 양보 · 동결 · 진단 · 정리 모의 - 원문 param 블록으로 만들어 호출이 실제 서명에 묶이는지까지 봅니다
+Invoke-Expression ("function Get-GameRegionOcrText {`r`n" + (Get-WorkerParamBlock 'Get-GameRegionOcrText' '') + @'
+
+  Assert-NoMockArgs 'Get-GameRegionOcrText' $args; Assert-MockGame 'Get-GameRegionOcrText' $PSBoundParameters
+  if (($ReferenceX -ne $rgAbyssExitPopupTitle[0]) -or ($ReferenceY -ne $rgAbyssExitPopupTitle[1])) { throw '__UNEXPECTED_READ__ 팝업 제목 밖 영역 판독' }
+  # 영역 크기 · 배율도 호출부 그대로인지 (11-22 변이 훑기 보강 - 기준점만 보던 틈: 영역 인덱스 · 배율 리터럴을 바꿔도 통과). 배율 3 은 09-25 실측 판독 때부터의 호출부 값
+  if (($RegionWidth -ne $rgAbyssExitPopupTitle[2]) -or ($RegionHeight -ne $rgAbyssExitPopupTitle[3]) -or ($Scale -ne 3)) {
+    throw ('__UNEXPECTED_READ__ 팝업 제목 영역 크기 · 배율 {0}x{1} · {2}' -f $RegionWidth, $RegionHeight, $Scale)
+  }
+  if (-not [object]::ReferenceEquals($Engine, $ocrKoreanEngine)) { throw '__UNEXPECTED_READ__ 팝업 제목을 한국어 엔진이 아닌 엔진으로 판독' }
+  Add-Ev 'read-popup'
+  if (Test-StubCaptureFails -Name 'popup') { return '' }
+  if (@('popup', 'popup-noword') -contains (Get-StubScreen)) { return $POPUP_TITLE_TEXT }
+  if ((Get-StubScreen) -eq 'popup-body') { return $POPUP_BODY_TEXT }
+  return ''
+}
+'@)
+Invoke-Expression ("function Find-GameTextPoint {`r`n" + (Get-WorkerParamBlock 'Find-GameTextPoint' '') + @'
+
+  Assert-NoMockArgs 'Find-GameTextPoint' $args; Assert-MockGame 'Find-GameTextPoint' $PSBoundParameters
+  if ($SearchText -ne '나가기') { throw '__UNEXPECTED_READ__ 나가기 밖 글자 탐색' }
+  # 팝업 버튼 영역 네 값 (11-22 변이 훑기 보강 - 영역 인덱스를 바꿔도 통과하던 틈)
+  if (($ReferenceX -ne $rgAbyssExitPopupButtons[0]) -or ($ReferenceY -ne $rgAbyssExitPopupButtons[1]) -or
+      ($RegionWidth -ne $rgAbyssExitPopupButtons[2]) -or ($RegionHeight -ne $rgAbyssExitPopupButtons[3])) {
+    throw ('__UNEXPECTED_READ__ 나가기 탐색 영역 {0},{1},{2},{3}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight)
+  }
+  if (-not [object]::ReferenceEquals($Engine, $ocrKoreanEngine)) { throw '__UNEXPECTED_READ__ 나가기 글자를 한국어 엔진이 아닌 엔진으로 탐색' }
+  if ($Scale -ne 3) { throw ('__UNEXPECTED_READ__ 나가기 탐색 배율 {0}' -f $Scale) }
+  Add-Ev 'find-exit'
+  # 찾을 때마다 좌표를 조금씩 바꾸고 '이번 회전에 새로 찾은 좌표' 를 적어 둡니다 - 클릭 모의가 그 좌표를 누르는지 봄
+  #   (11-22 구조적 변이 2차: 늘 같은 좌표를 돌려줘서 옛 좌표 재사용 · 못 찾은 회전의 옛 좌표 클릭 변이가 통과)
+  $script:lastFoundExitPoint = $null
+  if (Test-StubCaptureFails -Name 'exitword') { return $null }
+  if (@('popup', 'popup-body') -contains (Get-StubScreen)) {
+    $script:exitFindCount++
+    $script:lastFoundExitPoint = [pscustomobject]@{ X = 742 + $script:exitFindCount; Y = 634 }
+    return $script:lastFoundExitPoint
+  }
+  return $null
+}
+'@)
+Invoke-Expression ("function Get-DeathScreenInfo {`r`n" + (Get-WorkerParamBlock 'Get-DeathScreenInfo' '') + @'
+
+  Assert-NoMockArgs 'Get-DeathScreenInfo' $args; Assert-MockGame 'Get-DeathScreenInfo' $PSBoundParameters
+  Add-Ev 'read-death'
+  $stubInfo = @{ Dead = $false; Remaining = $null; Wiped = $false; Blocked = $false }
+  if (Test-StubCaptureFails -Name 'death') { return $stubInfo }
+  $deathScreen = Get-StubScreen
+  if (@('death', 'popup', 'popup-noword', 'popup-body', 'death-blocked') -contains $deathScreen) { $stubInfo.Dead = $true }
+  if ($deathScreen -eq 'wiped') { $stubInfo.Wiped = $true }
+  # 'death-blocked' = 우하단 '남은 부활 횟수가 없어서 부활할 수 없습니다' 가 뜬 사망 화면(② 남은 0회 개인 사망에도 뜸 - CLAUDE.md 사망 화면 3종).
+  #   blocked-timeout 퇴장 · 거점 상한 퇴장이 이 화면에서 이 함수를 부릅니다 (11-22 구조적 변이 2차: Blocked 가 늘 거짓이라 'Blocked 면 아이콘 안 누름' 변이가 통과)
+  if ($deathScreen -eq 'death-blocked') { $stubInfo.Blocked = $true }
+  return $stubInfo
+}
+'@)
+Invoke-Expression ("function Test-HomeEndEscHud {`r`n" + (Get-WorkerParamBlock 'Test-HomeEndEscHud' '') + @'
+
+  # 실물처럼 일반 판독 → (못 찾으면) 이진화 판독 두 캡처 - 일반 캡처만 실패하고 이진화가 성공하면 같은 회전 복구(일련번호 +1 · 플래그 거짓)
+  Assert-NoMockArgs 'Test-HomeEndEscHud' $args; Assert-MockGame 'Test-HomeEndEscHud' $PSBoundParameters
+  Add-Ev 'read-hud'
+  $hudOnScreen = (@('field', 'inside', 'death', 'wiped', 'death-blocked') -contains (Get-StubScreen))
+  if (-not (Test-StubCaptureFails -Name 'hud')) { if ($hudOnScreen) { return $true } }
+  if (Test-StubCaptureFails -Name 'hudbin') { return $false }
+  return $hudOnScreen
+}
+'@)
+Invoke-Expression ("function Test-InDungeonQuest {`r`n" + (Get-WorkerParamBlock 'Test-InDungeonQuest' '') + @'
+
+  Assert-NoMockArgs 'Test-InDungeonQuest' $args; Assert-MockGame 'Test-InDungeonQuest' $PSBoundParameters
+  Add-Ev 'read-quest'
+  if (Test-StubCaptureFails -Name 'quest') { return $false }
+  return ((Get-StubScreen) -eq 'inside')
+}
+'@)
+Invoke-Expression ("function Focus-Game {`r`n" + (Get-WorkerParamBlock 'Focus-Game' '') + @'
+
+  Assert-NoMockArgs 'Focus-Game' $args; Assert-MockGame 'Focus-Game' $PSBoundParameters
+  Add-Ev 'focus'
+}
+'@)
+# 키 입력 모의 - 본문이 부를 수 있는 키 함수 셋(원문 param 블록)이 'key' 사건을 남기게 합니다 → 불변식 ⑤ 가 본문 키 입력을 실제로 봄
+#   (11-23 사전 리뷰: 정리 모의의 Space 만 사건으로 남아 ⑤ 가 늘 참이었고, 본문 키는 §0 실물이 가짜 형에서 던지는 우연에 기댔음)
+$KEY_MOCK_TEMPLATE = @'
+function {0} {{
+{1}
+  Assert-NoMockArgs '{0}' $args
+  Add-Ev 'key' '{0}'
+{2}}}
+'@
+foreach ($keyFunctionName in @('Press-KeyOnce', 'Press-KeyVerified', 'Press-LifeMenuKey')) {
+  $keyMockReturn = $(if ($keyFunctionName -eq 'Press-KeyOnce') { '' } else { "  return `$true`r`n" })
+  Invoke-Expression ($KEY_MOCK_TEMPLATE -f $keyFunctionName, (Get-WorkerParamBlock $keyFunctionName ''), $keyMockReturn)
+}
+Invoke-Expression ("function Click-ScreenPoint {`r`n" + (Get-WorkerParamBlock 'Click-ScreenPoint' '') + @'
+
+  # '나가기' 글자 클릭 - 계획의 다음 칸(없으면 sent). 보낸 n번째 클릭이면 행의 ExitAfter[n] 순서로 화면을 바꿉니다
+  Assert-NoMockArgs 'Click-ScreenPoint' $args
+  if (($null -eq $script:lastFoundExitPoint) -or ($X -ne $script:lastFoundExitPoint.X) -or ($Y -ne $script:lastFoundExitPoint.Y)) {
+    throw ('__UNEXPECTED_CLICK__ 나가기 클릭 좌표 {0},{1} - 이번 회전에 새로 찾은 좌표가 아님' -f $X, $Y)
+  }
+  $exitItem = Pop-StubPlan $script:exitPlan
+  Set-StubClickMeta $exitItem
+  Add-Ev 'click-exit' $exitItem
+  if ($exitItem -eq 'sent') {
+    $script:exitSent++
+    if ($script:exitAfter.ContainsKey($script:exitSent)) { Set-StubTimelineFrom -From (Get-RowSeconds) -Sequence $script:exitAfter[$script:exitSent] }
+  }
+}
+'@)
+Invoke-Expression ("function Click-GamePoint {`r`n" + (Get-WorkerParamBlock 'Click-GamePoint' '') + @'
+
+  # 문 아이콘 클릭 - 실패 창 'icon' 에 Throw 가 있으면 실물 클릭 경로(Get-ScaledScreenPoint 의 창 좌표 실패)처럼 **등록 없이** 문구를 던집니다.
+  #   등록이 필요한 합성 행만 창에 Register = $true(원인은 Cause, 없으면 gameWindowGone) - 11-23 사전 리뷰: 옛 기본값은 등록이라 실물과 반대였음.
+  #   보낸 n번째 클릭이면 IconAfter[n]
+  Assert-NoMockArgs 'Click-GamePoint' $args; Assert-MockGame 'Click-GamePoint' $PSBoundParameters
+  if (($ReferenceX -ne $ptAbyssDeathExit[0]) -or ($ReferenceY -ne $ptAbyssDeathExit[1])) { throw ('__UNEXPECTED_CLICK__ {0},{1}' -f $ReferenceX, $ReferenceY) }
+  $iconFail = Find-StubFailWindow -Name 'icon'
+  if (($null -ne $iconFail) -and $iconFail.Throw) {
+    if ($iconFail.Register) { Register-StubFail -Cause $(if ($iconFail.Cause) { [string]$iconFail.Cause } else { 'gameWindowGone' }) }
+    Add-Ev 'icon-fail'
+    throw ([string]$iconFail.Throw)
+  }
+  $iconItem = Pop-StubPlan $script:iconPlan
+  Set-StubClickMeta $iconItem
+  Add-Ev 'click-icon' $iconItem
+  if ($iconItem -eq 'sent') {
+    $script:iconSent++
+    if ($script:iconAfter.ContainsKey($script:iconSent)) { Set-StubTimelineFrom -From (Get-RowSeconds) -Sequence $script:iconAfter[$script:iconSent] }
+  }
+}
+'@)
+function Test-UserRecentlyActive {
+  param([int]$IdleMs = 2500)
+  Assert-NoMockArgs 'Test-UserRecentlyActive' $args
+  $nowSeconds = Get-RowSeconds
+  if ($nowSeconds -eq $script:lastTurnHeadSeconds) { $script:sameTimeTurns++ } else { $script:sameTimeTurns = 0; $script:lastTurnHeadSeconds = $nowSeconds }
+  if ($script:sameTimeTurns -gt $SAME_TIME_TURN_LIMIT) { throw ('__VIRTUAL_LIMIT__ 가상 시각이 흐르지 않는 회전 머리 {0}회' -f $script:sameTimeTurns) }
+  $isActive = $false
+  foreach ($activeWindow in $script:activeWindows) { if (($nowSeconds -ge [double]$activeWindow.From) -and ($nowSeconds -lt [double]$activeWindow.Until)) { $isActive = $true } }
+  Add-Ev 'turn' $(if ($isActive) { 'active' } else { '' })
+  return $isActive
+}
+Invoke-Expression ("function Wait-UserYieldEnd {`r`n" + (Get-WorkerParamBlock 'Wait-UserYieldEnd' '') + @'
+
+  # 양보 - 조작 창 안이면 창 끝까지, 아니면(클릭 조작 생략) 행의 ClickYieldSeconds 만큼 가상 시각과 양보 누적을 늘림(워커 누적 계약)
+  Assert-NoMockArgs 'Wait-UserYieldEnd' $args; Assert-MockGame 'Wait-UserYieldEnd' $PSBoundParameters
+  $nowSeconds = Get-RowSeconds
+  $yieldMs = $script:clickYieldSeconds * 1000
+  foreach ($activeWindow in $script:activeWindows) { if (($nowSeconds -ge [double]$activeWindow.From) -and ($nowSeconds -lt [double]$activeWindow.Until)) { $yieldMs = ([double]$activeWindow.Until - $nowSeconds) * 1000 } }
+  Add-Ev 'yield' ([string]$Context)
+  Step-Clock -Milliseconds $yieldMs
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldMs
+}
+'@)
+function Test-SafeStopDuringCaptureFail {
+  Assert-NoMockArgs 'Test-SafeStopDuringCaptureFail' $args
+  Add-Ev 'freeze'
+  if ($script:gameExitOnFreeze) { throw '__EXIT__4' }
+}
+Invoke-Expression ("function Test-CaptureRecovered {`r`n" + (Get-WorkerParamBlock 'Test-CaptureRecovered' '') + @'
+
+  Assert-NoMockArgs 'Test-CaptureRecovered' $args; Assert-MockGame 'Test-CaptureRecovered' $PSBoundParameters
+  $probeFailed = Test-StubCaptureFails -Name 'probe'
+  Add-Ev 'probe' $(if ($probeFailed) { 'fail' } else { 'ok' })
+  return (-not $script:screenCaptureFailing)
+}
+'@)
+function Write-RunLog { param([string]$Message) $script:logs.Add($Message); Add-Ev 'log' $Message }
+Invoke-Expression ("function Write-LifeDiagnostics {`r`n" + (Get-WorkerParamBlock 'Write-LifeDiagnostics' '') + @'
+
+  Assert-NoMockArgs 'Write-LifeDiagnostics' $args; Assert-MockGame 'Write-LifeDiagnostics' $PSBoundParameters
+  Add-Ev 'diag-timeout' ([string]$Context)
+}
+'@)
+Invoke-Expression ("function Save-AbyssDeathExitDiagnostics {`r`n" + (Get-WorkerParamBlock 'Save-AbyssDeathExitDiagnostics' 'param([System.Diagnostics.Process]$Game, [string]$Context)') + @'
+
+  Assert-NoMockArgs 'Save-AbyssDeathExitDiagnostics' $args; Assert-MockGame 'Save-AbyssDeathExitDiagnostics' $PSBoundParameters
+  Add-Ev 'diag-gate' ([string]$Context)
+}
+'@)
+Invoke-Expression ("function Clear-EventOverlay {`r`n" + (Get-WorkerParamBlock 'Clear-EventOverlay' '') + @'
+
+  # 이벤트 정리 - 행의 계획 다음 칸: C(벽시계 초 - 아래 셋 포함) · Yin(안쪽 양보) · Fin(안쪽 캡처 실패 - 끝나기 전에 복구) · Tail(끝날 때까지 이어지는 실패) ·
+  #   Space(출석 완료 Space) · Throw(문구 - 끝에 던짐) · ThrowRegister(던지기 전 원인 gameWindowGone 실패 등록) · After(끝난 뒤 화면 순서) · Return(반환값)
+  Assert-NoMockArgs 'Clear-EventOverlay' $args; Assert-MockGame 'Clear-EventOverlay' $PSBoundParameters
+  $overlayItem = $(if ($script:overlayPlan.Count -gt 0) { $script:overlayPlan[0] } else { @{ C = 0; Return = $false } })
+  if ($script:overlayPlan.Count -gt 0) { $script:overlayPlan.RemoveAt(0) }
+  # 시작 시도 수(-StartAttempt - 설계 v1.4/1.5)를 사건에 남기고, 실물처럼 첫 판독 앞에서 시작 값을 공개 · 끝날 때(반환이든 throw 든) 계획 칸 Attempts(이 호출이
+  #   입력과 함께 쓴 시도 수)만큼 더해 공개합니다(옛 워커처럼 매개변수가 없으면 0)
+  $overlayStart = [int]$StartAttempt
+  $script:eventOverlayAttempt = $overlayStart
+  Add-Ev 'overlay-call' ([string]$overlayStart)
+  $overlayEndAttempt = [Math]::Min($overlayStart + [int]$overlayItem.Attempts, 20)
+  $innerYield = [double]$overlayItem.Yin; $innerFail = [double]$overlayItem.Fin; $tailFail = [double]$overlayItem.Tail
+  $plainSeconds = [double]$overlayItem.C - $innerYield - $innerFail - $tailFail
+  if ($plainSeconds -gt 0) { Step-Clock -Milliseconds ($plainSeconds * 1000) }
+  if ($innerYield -gt 0) { Add-Ev 'overlay-yield'; Step-Clock -Milliseconds ($innerYield * 1000); $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $innerYield * 1000 }
+  if ($innerFail -gt 0) { Register-StubFail -Cause 'minimized'; Add-Ev 'overlay-fail'; Step-Clock -Milliseconds ($innerFail * 1000); Register-StubSuccess }
+  if ($overlayItem.Space) { Add-Ev 'key' 'space' }
+  if ($tailFail -gt 0) { Register-StubFail -Cause 'minimized'; Add-Ev 'overlay-fail-tail'; Step-Clock -Milliseconds ($tailFail * 1000) }
+  if ($overlayItem.After) { Set-StubTimelineFrom -From (Get-RowSeconds) -Sequence $overlayItem.After }
+  # LastClick: 정리 안 마지막 클릭이 남긴 메타(sent · cursor · user-active) - 실물 정리는 Click-ScreenPoint 메타를 그대로 남김 (11-22 구조적 변이 2차)
+  if ($overlayItem.LastClick) { Set-StubClickMeta ([string]$overlayItem.LastClick) }
+  $script:eventOverlayAttempt = $overlayEndAttempt
+  if ($overlayItem.Throw) {
+    if ($overlayItem.ThrowRegister) { Register-StubFail -Cause 'gameWindowGone' }
+    Add-Ev 'overlay-throw'
+    throw ([string]$overlayItem.Throw)
+  }
+  Add-Ev 'overlay-return'
+  return [bool]$overlayItem.Return
+}
+'@)
+
+# 스코프 오염 - 사망 퇴장의 지역 상태와 같은 이름의 변수를 부르는 쪽 스코프에 엉뚱한 값으로 둡니다(행 실행 함수가 부르기 직전에 점소싱 - 규칙 3).
+#   파티원 경로는 D 의 같은 이름 지역 변수가 동적 범위로 보이는 자리라(설계 3.2) 함수가 스스로 초기화하지 않으면 이 값이 새어 들어가 행이 FAIL 합니다
+$DEATH_SCOPE_POISON = {
+  $exitClock = @{ LimitSeconds = 1; Deadline = $VIRTUAL_BASE.AddSeconds(-100); SeenYieldMs = [double]0; SeenFailMs = [double]0; RemainingMs = [double]0; Paused = $false }
+  $unknownClock = @{ LimitSeconds = 1; Deadline = $VIRTUAL_BASE.AddSeconds(-100); SeenYieldMs = [double]0; SeenFailMs = [double]0; RemainingMs = [double]0; Paused = $false }
+  $overlayTried = $true; $overlayStarted = $true; $overlayFirst = $false; $freezeRecovered = $true; $overlayAttemptsUsed = 7
+  $fieldStreak = 1; $insideStreak = 1; $iconClicks = 7; $exitClicks = 7; $popupMisses = 7; $insideAfterExitLogged = $true; $lastExitClickAt = $VIRTUAL_BASE
+  $deadline = $VIRTUAL_BASE.AddSeconds(-100); $seenYieldMs = [double]-999999; $turnSerial = -7; $deathSerial = -7; $popupTitle = $POPUP_TITLE_TEXT; $hud = $true; $quest = $true
+}
+function New-RowSpec {
+  # 기본 시작: 사망 화면 → 문 아이콘(보냄) → 1초 뒤 퇴장 팝업 → '나가기'(보냄) → 로딩 4초 → 행 지정 화면(기본 npc)
+  param([string]$Id)
+  return @{
+    Id = $Id
+    Timeline = @(@{ D = 0; S = 'death' })
+    IconPlan = @(); IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }) }
+    ExitPlan = @(); ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }) }
+    OverlayPlan = @()
+    ActiveWindows = @(); ClickYieldSeconds = 1.0
+    FailWindows = @(); FailEvery = $null; ReadCosts = @()
+    GameExitOnFreeze = $false
+    Limit = ($EXIT_LIMIT + 210)   # 가상 시각 상한(기본 300) - 마감 뒤 가장 늦게 끝나는 행(약 마감 + 25초)보다 넉넉히
+    ExpectedThrow = ''   # 마감 아닌 문구를 다시 던지길 기대하는 행만(불변식 ⑬ - 비면 마감 문구를 사건으로 계산)
+  }
+}
+function Invoke-DeathExitRow {
+  param([hashtable]$Spec)
+  $script:vnow = $VIRTUAL_BASE; $script:rowStart = $VIRTUAL_BASE
+  $script:events = New-Object System.Collections.Generic.List[object]
+  $script:logs = New-Object System.Collections.Generic.List[string]
+  $script:timeline = @($Spec.Timeline | ForEach-Object { [pscustomobject]@{ T = [double]$_.D; S = [string]$_.S } })
+  $script:iconPlan = New-Object System.Collections.Generic.List[string]; foreach ($planItem in @($Spec.IconPlan)) { $script:iconPlan.Add([string]$planItem) }
+  $script:exitPlan = New-Object System.Collections.Generic.List[string]; foreach ($planItem in @($Spec.ExitPlan)) { $script:exitPlan.Add([string]$planItem) }
+  $script:iconAfter = $Spec.IconAfter; $script:exitAfter = $Spec.ExitAfter; $script:iconSent = 0; $script:exitSent = 0
+  $script:overlayPlan = New-Object System.Collections.Generic.List[object]; foreach ($planItem in @($Spec.OverlayPlan)) { $script:overlayPlan.Add($planItem) }
+  $script:activeWindows = @($Spec.ActiveWindows); $script:clickYieldSeconds = [double]$Spec.ClickYieldSeconds
+  $script:failWindows = @($Spec.FailWindows | ForEach-Object { $_.Clone() })
+  foreach ($failWindow in $script:failWindows) { if ($failWindow.ContainsKey('Count')) { $failWindow.Used = 0 } }
+  $script:failEvery = $(if ($Spec.FailEvery) { @{ Name = $Spec.FailEvery.Name; Every = $Spec.FailEvery.Every; Counter = 0 } } else { $null })
+  $script:readCosts = @($Spec.ReadCosts)
+  $script:gameExitOnFreeze = [bool]$Spec.GameExitOnFreeze
+  $script:virtualLimit = [double]$Spec.Limit
+  $script:readCalls = 0; $script:sameTimeTurns = 0; $script:lastTurnHeadSeconds = -1
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
+  $script:captureFailTotalMs = $ROW_FAIL_BASE_MS; $script:userYieldTotalMs = $ROW_YIELD_BASE_MS
+  $script:exitFindCount = 0; $script:lastFoundExitPoint = $null
+  $script:expectedGame = $ROW_GAME
+  $script:lastClickPerformed = $true; $script:lastClickSkipReason = 'user-active'
+  . $DEATH_SCOPE_POISON
+  $rowOutput = @(); $rowException = ''
+  try { $rowOutput = @(Invoke-AbyssDeathExit -Game $ROW_GAME) } catch { $rowException = [string]$_.Exception.Message }
+  $rowResult = $(if ($rowException -like '__EXIT__4*') { 'exit4' } elseif ($rowException -like '__VIRTUAL_LIMIT__*') { 'limit' } elseif ($rowException -like '__MOCK_ARGS__*' -or $rowException -like '__UNEXPECTED*') { 'harness' }
+    elseif ($rowException) { 'throw' } elseif ($rowOutput.Count -eq 1) { [string]$rowOutput[0] } else { 'output:' + $rowOutput.Count })
+  return [pscustomobject]@{ Id = $Spec.Id; Result = $rowResult; Message = $rowException; OutputCount = $rowOutput.Count; Seconds = (Get-RowSeconds)
+    Events = $script:events.ToArray(); Logs = $script:logs.ToArray(); FailSeconds = (([double]$script:captureFailTotalMs - $ROW_FAIL_BASE_MS) / 1000.0); YieldSeconds = (([double]$script:userYieldTotalMs - $ROW_YIELD_BASE_MS) / 1000.0)
+    FailingAtEnd = [bool]$script:screenCaptureFailing; ExpectedThrow = [string]$Spec.ExpectedThrow; GameExitOnFreeze = [bool]$Spec.GameExitOnFreeze }
+}
+function Get-RowEvents { param($Row, [string]$Kind) return @($Row.Events | Where-Object { $_.K -eq $Kind }) }
+function Get-RowTimes { param($Row, [string]$Kind) return ((@(Get-RowEvents $Row $Kind) | ForEach-Object { '{0:0.0}' -f [double]$_.T }) -join ',') }
+function Get-RowLogCount { param($Row, [string]$Pattern) return @($Row.Logs | Where-Object { $_ -like $Pattern }).Count }
+function Get-RowLogPrefixCount {
+  # 줄 머리 글자 그대로(서수) - '[안내]' 같은 대괄호를 -like 가 문자 집합으로 읽지 않게
+  param($Row, [string]$Prefix)
+  return @($Row.Logs | Where-Object { ([string]$_).StartsWith($Prefix, [StringComparison]::Ordinal) }).Count
+}
+function Get-RowTurnGroups {
+  param($Row)
+  $groups = New-Object System.Collections.Generic.List[object]
+  $current = $null
+  foreach ($rowEvent in $Row.Events) {
+    if (($rowEvent.K -eq 'turn') -or ($rowEvent.K -eq 'freeze')) { $current = New-Object System.Collections.Generic.List[object]; $groups.Add($current) }
+    if ($null -ne $current) { $current.Add($rowEvent) }
+  }
+  return $groups
+}
+function Get-OverlayCountAt { param($Row, [double]$Seconds) return @(Get-RowEvents $Row 'overlay-call' | Where-Object { [double]$_.T -le ($Seconds + 0.0005) }).Count }
+function Get-RowLogTimes {
+  # 그 문구와 글자 그대로 같은 로그 줄이 찍힌 가상 시각들(쉼표) - 줄 문구 · 찍힌 회전을 함께 단언 (11-22 변이 훑기 보강)
+  param($Row, [string]$Message)
+  return ((@($Row.Events | Where-Object { ($_.K -eq 'log') -and ([string]$_.D -ceq $Message) }) | ForEach-Object { '{0:0.0}' -f [double]$_.T }) -join ',')
+}
+$ICON_FIRST_LOG = $script:contentTag + ' 던전 나가기(미니맵 옆 문 아이콘) 클릭'
+$LEFT_LOG = $script:contentTag + ' 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)'
+
+# 행 공통 불변식 - 행 실행 뒤 모아 §3 끝에서 한 번에 단언합니다(설계 5.3 '행 공통 불변식'):
+#   ① 동결 회전(머리 freeze) · 탐침 복구 다음 회전(양보 없는 첫 turn)에 판독 · 클릭 · 정리 0
+#   ② 정리 호출은 '나가기' 를 1회 이상 보낸 뒤이고, 같은 회전 안 그 앞에 캡처 실패 사건이 없음(유효 회전)
+#   ③ 정리 호출 바로 앞은 게이트 진단(그 연속의 첫 호출) 또는 시계 정지(다시 시작) · 진단 바로 뒤는 정리 호출
+#   ④ 정리가 끝난 뒤(반환 · throw)부터 다음 회전 머리까지 시계 재개 말고 사건 0 (판독 · 대기 없이 새 회전 - 규칙 4)
+#   ⑤ 키 입력은 정리 호출 안에서만(본문이 부를 수 있는 키 함수 셋은 'key' 사건을 남기는 모의 - 11-23 사전 리뷰: 옛 모의는 정리 안 Space 만 사건으로 남겨 늘 참) ·
+#     클릭마다 바로 앞이 전면화
+#   ⑥ 시계 정지 수 = 재개 수 (가상 시각 상한 행 제외)
+#   ⑦ 반환은 출력 정확히 1개 - 여러 개면 결과가 'output:N' 으로 잡혀 FAIL(결과를 직접 단언하지 않는 행까지 덮음). throw 앞 출력은 호출부 괄호식이 버려 관측 대상 아님
+#     (11-23 사전 리뷰: 옛 ⑦ 은 결과 분류 구조상 늘 참)
+#   ⑧ 마감 throw 는 캡처 실패 중이 아닐 때만
+#   ⑨ 전면화 바로 뒤는 클릭(클릭 없는 전면화 0) · ⑩ '나가기 뒤 던전 안' 안내 줄의 횟수 · 경과 초가 사건과 일치 (11-22 구조적 변이 보강)
+#   ⑪ 클릭 줄은 실제 전송 바로 뒤 · 횟수 일치 · ⑫ 한 회전의 판독 차례(팝업 제목 → '나가기' → 사망 → HUD → 추적기, 많아야 한 번씩) (11-22 구조적 변이 2차)
+#   ⑬ throw 행의 문구: 행이 정한 기대 문구(ExpectedThrow) 그대로, 없으면 마감 문구 = 캡처한 마감 초 + 실제로 보낸 문 아이콘 · '나가기' 수
+#     (11-23 사전 리뷰 - 설계 5.3 'throw 행: 기대한 예외 정확히 1개(문구 단언)'. 마감 throw 13행이 문구를 보지 않았고, 문구를 보던 행은 모두 '나가기' 0회라 횟수 칸이 비어 있었음)
+#   ⑭ 기대하지 않은 결과 0: 하니스 오류(harness - 모의 인자 · 엉뚱한 판독 · 클릭) · 가상 시각 상한(limit)은 어느 행도 기대하지 않고, 코드 4 센티널(exit4)은 게임 종료를 켠
+#     행만 (11-23 사전 리뷰 - 결과를 직접 단언하지 않는 행(D5a · D5b · D7 등)에서 이런 결과가 조용히 지나갔음. 설계 5.3 '모든 행')
+$script:invariantProblems = New-Object System.Collections.Generic.List[string]
+$script:invariantRowCount = 0
+function Add-RowInvariantProblems {
+  param($Row)
+  $script:invariantRowCount++
+  $label = $Row.Id
+  $READ_KINDS = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest')
+  $ACTION_KINDS = @('click-exit', 'click-icon', 'focus', 'overlay-call')
+  $groups = @(Get-RowTurnGroups $Row)
+  $awaitRecovered = $false
+  foreach ($group in $groups) {
+    $groupEvents = @($group.ToArray())
+    $headText = ('{0:0.0}초 회전' -f [double]$groupEvents[0].T)
+    if ($groupEvents[0].K -eq 'freeze') {
+      $inFreeze = @($groupEvents | Where-Object { ($READ_KINDS + $ACTION_KINDS) -contains $_.K })
+      if ($inFreeze.Count -gt 0) { $script:invariantProblems.Add("$label · $headText - 동결 회전에 $((@($inFreeze) | ForEach-Object { $_.K }) -join ',')") }
+    } elseif ($awaitRecovered -and (@($groupEvents | Where-Object { $_.K -eq 'yield' }).Count -eq 0)) {
+      $inRecovered = @($groupEvents | Where-Object { ($READ_KINDS + $ACTION_KINDS) -contains $_.K })
+      if ($inRecovered.Count -gt 0) { $script:invariantProblems.Add("$label · $headText - 탐침 복구 다음 회전에 $((@($inRecovered) | ForEach-Object { $_.K }) -join ',')") }
+      $awaitRecovered = $false
+    }
+    if (($groupEvents[0].K -eq 'freeze') -and (@($groupEvents | Where-Object { ($_.K -eq 'probe') -and ($_.D -eq 'ok') }).Count -gt 0)) { $awaitRecovered = $true }
+    foreach ($callEvent in @($groupEvents | Where-Object { $_.K -eq 'overlay-call' })) {
+      $failsBefore = @($groupEvents | Where-Object { ($_.I -lt $callEvent.I) -and ($_.K -like '*-fail') })
+      if ($failsBefore.Count -gt 0) { $script:invariantProblems.Add("$label · $headText - 캡처 실패 사건 뒤 같은 회전에 정리 호출") }
+    }
+  }
+  $sentExitBefore = 0
+  foreach ($rowEvent in $Row.Events) {
+    if (($rowEvent.K -eq 'click-exit') -and ($rowEvent.D -eq 'sent')) { $sentExitBefore++ }
+    if (($rowEvent.K -eq 'overlay-call') -and ($sentExitBefore -lt 1)) { $script:invariantProblems.Add(('{0} · {1:0.0}초 나가기 전송 전에 정리 호출' -f $label, [double]$rowEvent.T)) }
+  }
+  $allEvents = @($Row.Events)
+  for ($eventIndex = 0; $eventIndex -lt $allEvents.Count; $eventIndex++) {
+    $rowEvent = $allEvents[$eventIndex]
+    $previousKind = $(if ($eventIndex -gt 0) { $allEvents[$eventIndex - 1].K } else { '' })
+    $nextKind = $(if ($eventIndex -lt ($allEvents.Count - 1)) { $allEvents[$eventIndex + 1].K } else { '' })
+    if (($rowEvent.K -eq 'overlay-call') -and (@('diag-gate', 'suspend') -notcontains $previousKind)) { $script:invariantProblems.Add(('{0} · {1:0.0}초 정리 호출 바로 앞이 {2}' -f $label, [double]$rowEvent.T, $previousKind)) }
+    if (($rowEvent.K -eq 'diag-gate') -and ($nextKind -ne 'overlay-call')) { $script:invariantProblems.Add(('{0} · {1:0.0}초 게이트 진단 바로 뒤가 {2}' -f $label, [double]$rowEvent.T, $nextKind)) }
+    if (@('click-exit', 'click-icon') -contains $rowEvent.K) { if ($previousKind -ne 'focus') { $script:invariantProblems.Add(('{0} · {1:0.0}초 클릭 바로 앞이 전면화가 아님' -f $label, [double]$rowEvent.T)) } }
+    # ⑨ 전면화 바로 뒤는 클릭(또는 클릭 경로의 창 좌표 실패) - 클릭 없는 전면화(못 찾은 회전 · 실패 회전의 포커스 빼앗기)는 0 (11-22 구조적 변이 보강)
+    if (($rowEvent.K -eq 'focus') -and (@('click-exit', 'click-icon', 'icon-fail') -notcontains $nextKind)) { $script:invariantProblems.Add(('{0} · {1:0.0}초 전면화 바로 뒤가 {2}' -f $label, [double]$rowEvent.T, $nextKind)) }
+    if (@('overlay-return', 'overlay-throw') -contains $rowEvent.K) {
+      for ($afterIndex = $eventIndex + 1; $afterIndex -lt $allEvents.Count; $afterIndex++) {
+        $afterKind = $allEvents[$afterIndex].K
+        if (@('turn', 'freeze') -contains $afterKind) { break }
+        if ($afterKind -ne 'resume') { $script:invariantProblems.Add(('{0} · {1:0.0}초 정리 뒤 다음 회전 전에 {2}' -f $label, [double]$rowEvent.T, $afterKind)); break }
+      }
+    }
+  }
+  # ⑪ 클릭 줄은 실제 전송 바로 뒤 · 횟수 = 그때까지의 전송 수: "퇴장 확인 팝업 - '나가기' 클릭 (N회)" · 문 아이콘 첫 클릭 줄 · "아이콘 N회째 클릭" 경고
+  #    (11-22 구조적 변이 2차 - 클릭 줄을 전면화 앞 · 전송 갈래 밖으로 옮겨 생략된 클릭에도 남는 거짓 로그)
+  $sentExitCount = 0; $sentIconCount = 0
+  for ($logIndex = 0; $logIndex -lt $allEvents.Count; $logIndex++) {
+    $logEvent = $allEvents[$logIndex]
+    if (($logEvent.K -eq 'click-exit') -and ($logEvent.D -eq 'sent')) { $sentExitCount++ }
+    if (($logEvent.K -eq 'click-icon') -and ($logEvent.D -eq 'sent')) { $sentIconCount++ }
+    if ($logEvent.K -ne 'log') { continue }
+    $beforeLog = $(if ($logIndex -gt 0) { $allEvents[$logIndex - 1] } else { $null })
+    $logText = [string]$logEvent.D
+    if ($logText -match "퇴장 확인 팝업 - '나가기' 클릭 \((\d+)회\)$") {
+      if (($null -eq $beforeLog) -or ($beforeLog.K -ne 'click-exit') -or ($beforeLog.D -ne 'sent') -or ([int]$Matches[1] -ne $sentExitCount)) {
+        $script:invariantProblems.Add(('{0} · {1:0.0}초 나가기 클릭 줄({2}회)이 실제 전송 바로 뒤가 아님(전송 {3})' -f $label, [double]$logEvent.T, $Matches[1], $sentExitCount))
+      }
+    } elseif ($logText -ceq $ICON_FIRST_LOG) {
+      if (($null -eq $beforeLog) -or ($beforeLog.K -ne 'click-icon') -or ($beforeLog.D -ne 'sent') -or ($sentIconCount -ne 1)) {
+        $script:invariantProblems.Add(('{0} · {1:0.0}초 문 아이콘 첫 클릭 줄이 첫 실제 전송 바로 뒤가 아님' -f $label, [double]$logEvent.T))
+      }
+    } elseif ($logText -match '^\[경고\] 던전 나가기 아이콘 (\d+)회째 클릭') {
+      if (($null -eq $beforeLog) -or ($beforeLog.K -ne 'click-icon') -or ($beforeLog.D -ne 'sent') -or ([int]$Matches[1] -ne $sentIconCount)) {
+        $script:invariantProblems.Add(('{0} · {1:0.0}초 아이콘 경고({2}회째)가 실제 전송 바로 뒤가 아님(전송 {3})' -f $label, [double]$logEvent.T, $Matches[1], $sentIconCount))
+      }
+    }
+  }
+  # ⑫ 한 회전의 판독은 팝업 제목 → '나가기' 탐색 → 사망 → HUD → 추적기 차례로 많아야 한 번씩 (11-22 구조적 변이 2차 - HUD 판독을 팝업 가드 뒤에 한 번 더 두는 복제 변이)
+  $READ_ORDER = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest')
+  foreach ($group in $groups) {
+    $lastReadRank = -1
+    foreach ($groupEvent in @($group.ToArray())) {
+      $readRank = [Array]::IndexOf($READ_ORDER, [string]$groupEvent.K)
+      if ($readRank -lt 0) { continue }
+      if ($readRank -le $lastReadRank) { $script:invariantProblems.Add(('{0} · {1:0.0}초 판독 차례 어긋남({2})' -f $label, [double]$groupEvent.T, $groupEvent.K)); break }
+      $lastReadRank = $readRank
+    }
+  }
+  # ⑩ '나가기 뒤 던전 안' 안내 줄의 전송 횟수 = 그때까지 실제로 보낸 '나가기' 수 · 경과 초 = [int](줄 시각 - 마지막 전송 시각) (11-22 구조적 변이 보강 -
+  #    D14 의 정확히 5초 한 점만 보던 틈: 버림 · 60초 되감김 · 생략된 클릭을 전송으로 세는 변이)
+  $sentExitTimes = New-Object System.Collections.Generic.List[double]
+  foreach ($rowEvent in $allEvents) {
+    if (($rowEvent.K -eq 'click-exit') -and ($rowEvent.D -eq 'sent')) { $sentExitTimes.Add([double]$rowEvent.T) }
+    if (($rowEvent.K -eq 'log') -and ([string]$rowEvent.D -match "^\[안내\] '나가기' 전송\((\d+)회, 마지막 (-?\d+)초 전\)")) {
+      $expectedSince = $(if ($sentExitTimes.Count -gt 0) { [int]([double]$rowEvent.T - $sentExitTimes[$sentExitTimes.Count - 1]) } else { -1 })
+      if (([int]$Matches[1] -ne $sentExitTimes.Count) -or ([int]$Matches[2] -ne $expectedSince)) {
+        $script:invariantProblems.Add(('{0} · {1:0.0}초 던전 안 안내 줄 {2}회 · {3}초 (사건: 전송 {4} · 경과 {5})' -f $label, [double]$rowEvent.T, $Matches[1], $Matches[2], $sentExitTimes.Count, $expectedSince))
+      }
+    }
+  }
+  $insideOverlay = $false
+  foreach ($rowEvent in $allEvents) {
+    if ($rowEvent.K -eq 'overlay-call') { $insideOverlay = $true }
+    if (@('overlay-return', 'overlay-throw') -contains $rowEvent.K) { $insideOverlay = $false }
+    if (($rowEvent.K -eq 'key') -and (-not $insideOverlay)) { $script:invariantProblems.Add(('{0} · {1:0.0}초 정리 밖 키 입력' -f $label, [double]$rowEvent.T)) }
+  }
+  if (($Row.Result -ne 'limit') -and (@(Get-RowEvents $Row 'suspend').Count -ne @(Get-RowEvents $Row 'resume').Count)) {
+    $script:invariantProblems.Add(('{0} · 시계 정지 {1} · 재개 {2}' -f $label, @(Get-RowEvents $Row 'suspend').Count, @(Get-RowEvents $Row 'resume').Count))
+  }
+  if ($Row.Result -like 'output:*') { $script:invariantProblems.Add(('{0} · 반환 출력 {1}개(정확히 1개여야 함)' -f $label, $Row.OutputCount)) }
+  if (($Row.Result -eq 'throw') -and ([string]$Row.Message).StartsWith($TIMEOUT_MESSAGE_HEAD, [StringComparison]::Ordinal) -and $Row.FailingAtEnd) { $script:invariantProblems.Add(('{0} · 캡처 실패 중 마감 throw' -f $label)) }
+  # ⑬ throw 행의 문구 - 다시 던지는 행은 명세의 기대 문구 그대로, 그 밖의 throw 는 마감 문구를 사건(실제로 보낸 클릭)과 캡처한 마감 초로 계산해 글자 그대로 비교
+  if ($Row.Result -eq 'throw') {
+    $sentIconTotal = @($allEvents | Where-Object { ($_.K -eq 'click-icon') -and ($_.D -eq 'sent') }).Count
+    $sentExitTotal = @($allEvents | Where-Object { ($_.K -eq 'click-exit') -and ($_.D -eq 'sent') }).Count
+    $expectedThrow = $(if ($Row.ExpectedThrow) { [string]$Row.ExpectedThrow } else { "{0} {1}초 안에 확인하지 못했습니다 (문 아이콘 클릭 {2}회, '나가기' 클릭 {3}회)." -f $TIMEOUT_MESSAGE_HEAD, $EXIT_LIMIT, $sentIconTotal, $sentExitTotal })
+    if ([string]$Row.Message -cne $expectedThrow) { $script:invariantProblems.Add(('{0} · throw 문구 [{1}] (기대 [{2}])' -f $label, $Row.Message, $expectedThrow)) }
+  } elseif ($Row.ExpectedThrow) { $script:invariantProblems.Add(('{0} · 다시 던질 문구를 기대했는데 결과 {1}' -f $label, $Row.Result)) }
+  # ⑭ 기대하지 않은 결과
+  if (@('harness', 'limit') -contains $Row.Result) { $script:invariantProblems.Add(('{0} · 기대하지 않은 결과 {1} ({2})' -f $label, $Row.Result, $Row.Message)) }
+  if (($Row.Result -eq 'exit4') -and (-not $Row.GameExitOnFreeze)) { $script:invariantProblems.Add(('{0} · 게임 종료를 켜지 않은 행의 코드 4 센티널' -f $label)) }
+}
+function Invoke-CheckedRow {
+  param([hashtable]$Spec)
+  $checkedRow = Invoke-DeathExitRow -Spec $Spec
+  Add-RowInvariantProblems $checkedRow
+  return $checkedRow
+}
+
+# ── 행 시각 계산의 기준 (11-23 구현 리뷰 2 P2 - 경계 창 · 기대 시각 · 가상 상한을 캡처값으로) ──
+# 캡처값: $EXIT_LIMIT(90) · $UNKNOWN_LIMIT(30) · 회전 대기 $W_FREEZE(2) · $W_MARK(0.7) · $W_POPUP(2) · $W_ICON(1.5) · $W_TURN(1). 행의 화면 전환 간격(로딩 4초 ·
+#   정리 길이 C · 양보 · 실패 창 길이 등)은 시나리오 값이라 그대로 적고, 그 값과 캡처값을 더해 시각을 냅니다. 경계에 놓인 입력(게이트 · 마감 직전 회전 · 셋째 게이트)도 이 식으로 둡니다.
+#   변성 검증(11-23 - 워커 사본에서 값을 바꿔 이 진리표를 돌림): 문턱 30 → 31 · 32 · 35 · 마감 90 → 91 · 100 · 문턱과 마감 둘 다(32 · 100 / 34 · 96 / 35 · 91) · 표식 0.7 → 0.5 ·
+#   동결 2 → 3 · 표식과 동결 둘 다, 열한 가지 모두 §0 고정 단언만 FAIL 하고 나머지 행은 통과(경계가 값을 따라감 - 처음에 D22 · D9b, '마감 - 문턱' 홀수에서 D16b 가 걸려
+#   식을 고침). 팝업 · 아이콘 · 회전 끝 대기는 시나리오의 화면 전환 시각(로딩 4초 · 양보 창 등)이 그 회전 격자에 맞물려 있어 바꾸면 고정 단언과 함께 해당 행들이 FAIL 로
+#   드러납니다(측정 - 고정 단언을 뺀 FAIL 줄: 팝업 2 → 2.5 = 29 · 아이콘 1.5 → 1.2 = 5 · 회전 끝 1 → 0.8 = 44 · 1.2 = 23 · 2 = 17 · 조용히 통과하지 않음). 그 값에서 통과한
+#   나머지 행이 목적을 지키는지는 재지 않았습니다 - 행을 다시 짜야 하는 값입니다
+# 기본 시작(New-RowSpec): 0 사망 → 문 아이콘(보냄) → 1.0 팝업 → $W_ICON 회전에 '나가기'(보냄) → 로딩 → $W_POPUP 뒤 첫 알 수 없음 표본에서 알 수 없음 시계 생성
+$T_EXIT = $W_ICON                        # 기본 '나가기' 전송 시각 (1.5)
+$T_U0 = $T_EXIT + $W_POPUP               # 기본 알 수 없음 시계 생성 (3.5)
+$T_GATE = $T_U0 + $UNKNOWN_LIMIT         # 기본 첫 게이트 (33.5)
+$T_RECOVER = $W_FREEZE + $W_MARK         # 판독 실패 · 끊긴 정리 뒤 동결 + 탐침 복구 표식 (2.7)
+function F1 { param([double]$Value) return ('{0:0.0}' -f $Value) }
+function Get-GridAtOrAfter {
+  # 시작 $Origin 에서 $Step 간격으로 도는 회전 머리 가운데 $Target 이상인 첫 시각 (마감 · 문턱 뒤 첫 회전)
+  param([double]$Origin, [double]$Step, [double]$Target)
+  return ($Origin + [Math]::Ceiling((($Target - $Origin) / $Step) - 0.000001) * $Step)
+}
+
+# D1 정상 퇴장: 로딩 4초 → 필드 2연속 → left · 정리 0 · 진단 0 (나가기 1.5초 → 로딩 3.5~5.5 → 필드 5.5 · 6.5)
+$spec = New-RowSpec 'D1'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D1 정상: left · 시각 · 정리 · 게이트 진단 · 안내 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD)) `
+  ('left · {0} · 0 · 0 · 0' -f (F1 ($T_EXIT + 4 + $W_TURN)))
+Check-Equal 'D1 로그: 문 아이콘 첫 클릭 줄 시각 · 필드 확인 줄 시각 (11-22 변이 훑기 보강)' ('{0} · {1}' -f (Get-RowLogTimes $row $ICON_FIRST_LOG), (Get-RowLogTimes $row $LEFT_LOG)) ('0.0 · {0}' -f (F1 ($T_EXIT + 4 + $W_TURN)))
+
+# D2 사고 재연: '나가기' 뒤 npc 지속 → 시계 생성(3.5) + 30 = 33.5 에 안내 · 진단 · 정리 1 → 정리 20초 뒤 필드 → 다음 회전 머리(53.5) 필드 1 → 54.5 필드 2 = left
+$spec = New-RowSpec 'D2'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$gateExpected = $T_GATE
+Check-Equal 'D2 사고 재연: left · left 시각(정리 반환 + 1초 - 정리 뒤 곧바로 새 회전) · 정리 시각 · 진단 시각 · 안내 줄 · 정지/재개' `
+  ('{0} · {1:0.0} · {2} · {3} · {4} · {5}/{6}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowTimes $row 'diag-gate'), (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), @(Get-RowEvents $row 'suspend').Count, @(Get-RowEvents $row 'resume').Count) `
+  ('left · {0:0.0} · {1:0.0} · {1:0.0} · 1 · 1/1' -f ($gateExpected + 20 + $W_TURN), $gateExpected)
+Check-Equal 'D2 진단 문맥 · 안내 줄 초(상수 변수)' ('{0} · {1}' -f (@(Get-RowEvents $row 'diag-gate') | ForEach-Object { $_.D }), (@($row.Logs | Where-Object { ([string]$_).StartsWith($GATE_LOG_HEAD, [StringComparison]::Ordinal) }) -join '')) ('{0} · {1}{2}초 이어져 이벤트 화면 정리를 한 번 시도합니다' -f $GATE_DIAG_CONTEXT, $GATE_LOG_HEAD, $UNKNOWN_LIMIT)
+
+# D3 '나가기' 0회: 사망 → 문 아이콘(보냄) → 팝업 · 사망 · HUD 모두 못 읽는 화면 → 정리 0 · 90초 마감 throw (아이콘 1 · 나가기 0)
+$spec = New-RowSpec 'D3'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'unread' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D3 나가기 0회: throw · 시각 · 정리 · 마감 진단 · 문구 계수' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-timeout').Count, ($row.Message -replace '^.*\(', '(')) `
+  ("throw · {0} · 0 · 1 · (문 아이콘 클릭 1회, '나가기' 클릭 0회)." -f (F1 (Get-GridAtOrAfter $W_ICON $W_TURN $EXIT_LIMIT)))
+# 마감 문구 머리의 초는 90초 마감(30초 게이트가 아님 - 11-22 구조적 변이 2차: 문구가 게이트 초로 바뀌어도 꼬리만 보던 틈)
+Check-Equal 'D3 마감 문구 머리(마감 초)' ($row.Message -replace ' \(.*$', '') ('사망 화면에서 던전 퇴장을 {0}초 안에 확인하지 못했습니다' -f $EXIT_LIMIT)
+
+# D4 다시 무장(필드 표본): 알 수 없음 29초(3.5~31.5) → 필드 1표본(32.5) → 알 수 없음(33.5 생성) → 63.5 정리. 누적 33.5 → 0 · 62.5 → 0 · 63.5 → 1
+#   (필드 표본은 첫 게이트 바로 앞 회전 = $T_GATE - $W_TURN 에 오도록 '나가기' 기준 간격을 계산)
+$d4FieldAfterExit = $T_GATE - $W_TURN - $T_EXIT
+$spec = New-RowSpec 'D4'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = $d4FieldAfterExit; S = 'field' }, @{ D = ($d4FieldAfterExit + $W_TURN); S = 'npc' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D4 필드 표본 다시 무장: 경계 시각별 정리 누적(첫 게이트 · 새 게이트 직전 · 새 게이트) · 결과' ('{0}/{1}/{2} · {3}' -f (Get-OverlayCountAt $row $T_GATE), (Get-OverlayCountAt $row ($T_GATE + $UNKNOWN_LIMIT - $W_TURN)),
+    (Get-OverlayCountAt $row ($T_GATE + $UNKNOWN_LIMIT)), $row.Result) '0/0/1 · left'
+
+# D5a 팝업 표본 다시 무장: npc 20초 뒤 팝업 1표본(21.5 - 나가기 재전송 · 2초) → 로딩(23.5 생성) → 53.5 정리
+$spec = New-RowSpec 'D5a'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'popup' }); 2 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D5a 팝업 표본 다시 무장: 정리 시각 = 팝업 뒤 첫 알 수 없음 회전 생성(23.5) + 30 · 나가기 전송 2' ('{0} · {1}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'click-exit' | Where-Object { $_.D -eq 'sent' }).Count) `
+  ('{0} · 2' -f (F1 ($T_EXIT + 20 + $W_POPUP + $UNKNOWN_LIMIT)))
+
+# D5b 사망 표본만 다시 무장: npc 20초 뒤 사망 1표본(21.5 - 문 아이콘 보냄 · 화면은 그대로 npc · 1.5초) → 23.0 생성 → 53.0 정리
+$spec = New-RowSpec 'D5b'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'death' }) }
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }); 2 = @(@{ D = 0; S = 'npc' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D5b 사망 표본 다시 무장: 정리 시각 = 사망 표본 + 1.5 + 30 · 문 아이콘 2' ('{0} · {1}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'click-icon').Count) `
+  ('{0} · 2' -f (F1 ($T_EXIT + 20 + $W_ICON + $UNKNOWN_LIMIT)))
+
+# D6 정리가 못 넘김(npc 그대로): 같은 연속 추가 정리 0 → 마감 = 90 + C(정리 동안 멈춤) → 그 뒤 첫 회전 머리에서 throw
+$spec = New-RowSpec 'D6'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; After = @(@{ D = 0; S = 'npc' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D6 못 넘김: throw · 정리 1' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count) 'throw · 1'
+Check-Within 'D6 못 넘김: throw 시각 ∈ [90 + C, 90 + C + 1)' $row.Seconds ($EXIT_LIMIT + 20) ($EXIT_LIMIT + 20 + $W_TURN)
+
+# D7 연속 중 양보 Y(10.5~15.0 - 생성 회전 다음 회전 이후): 알 수 없음 시계가 양보를 빼 정리 = 생성 + 30 + 4.5 = 38.0
+$spec = New-RowSpec 'D7'
+$spec.ActiveWindows = @(@{ From = 10.5; Until = 15.0 })
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D7 연속 중 양보: 정리 시각 = 생성 + 30 + 양보 4.5' (Get-RowTimes $row 'overlay-call') (F1 ($T_U0 + $UNKNOWN_LIMIT + (15.0 - 10.5)))
+
+# D8 연속 중 캡처 실패(10.0~16.0 모든 캡처): 동결 회전 · 탐침 복구 다음 회전은 판독 · 정리 0, 정리 시각 = 생성 + 30 + 실패 누적(+ 회전 박자 1)
+$spec = New-RowSpec 'D8'
+$spec.FailWindows = @(@{ From = 10.0; Until = 16.0; Names = @() })
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$overlayAt = $(if (@(Get-RowEvents $row 'overlay-call').Count -gt 0) { [double](Get-RowEvents $row 'overlay-call')[0].T } else { -1 })
+Check-Equal 'D8 연속 중 캡처 실패: left · 정리 1 · 실패 누적 > 0' ('{0} · {1} · {2}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, ($row.FailSeconds -gt 0)) 'left · 1 · True'
+Check-Within 'D8 정리 시각 ∈ [생성 + 30 + 실패 누적, + 1)' $overlayAt ($T_U0 + $UNKNOWN_LIMIT + $row.FailSeconds) ($T_U0 + $UNKNOWN_LIMIT + $row.FailSeconds + $W_TURN)
+
+# D9 마감 멈춤(이중 가산 · 누락 없음): 게이트 전 양보 4.5 · 정리 C 20(안쪽 양보 6 · 안쪽 실패 4) · npc 그대로 → throw ∈ [90 + 4.5 + 20, +1)
+#   (이중 가산 변이 = + 10 · 멈춤 누락 변이 = C 대신 10 - C > Yin + Fin · 90 + Ypre + Yin + Fin > 게이트 + C 라 세 값이 갈림)
+$spec = New-RowSpec 'D9'
+$spec.ActiveWindows = @(@{ From = 10.5; Until = 15.0 })
+$spec.OverlayPlan = @(@{ C = 20; Yin = 6; Fin = 4; Return = $true; After = @(@{ D = 0; S = 'npc' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D9 마감 멈춤: throw · 정리 1' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count) 'throw · 1'
+Check-Within 'D9 throw 시각 ∈ [90 + Ypre + C, + 1)' $row.Seconds ($EXIT_LIMIT + (15.0 - 10.5) + 20) ($EXIT_LIMIT + (15.0 - 10.5) + 20 + $W_TURN)
+
+# D9b 정리가 캡처 실패 중에 반환(끝 3초 실패 · 원인 minimized) → 재개 → 동결 → 탐침 실패 창(53.5~57.5) 뒤 복구 → throw ∈ [90 + C + f2, +1) (f2 = 재개 뒤 실패 4초)
+$spec = New-RowSpec 'D9b'
+$spec.OverlayPlan = @(@{ C = 20; Tail = 3; Return = $true; After = @(@{ D = 0; S = 'npc' }) })
+$spec.FailWindows = @(@{ From = ($T_GATE + 20); Until = ($T_GATE + 20 + 4); Names = @('probe') })   # 정리 반환(게이트 + C) 뒤 4초
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D9b 실패 중 반환: throw · 정리 1' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count) 'throw · 1'
+$d9bFail2 = [Math]::Ceiling(4 / $W_FREEZE) * $W_FREEZE   # 재개 뒤 실패 = 실패 창 4초를 덮는 동결 수 × 동결 대기 (변성 검증: 동결 3초면 6초)
+Check-Within 'D9b throw 시각 ∈ [90 + C + f2(4), + 1)' $row.Seconds ($EXIT_LIMIT + 20 + $d9bFail2) ($EXIT_LIMIT + 20 + $d9bFail2 + $W_TURN)
+
+# D10 섞인 모양(게이트가 열리지 않는 화면 - '나가기' 전 알 수 없음): 동결 되돌림이 있으면 만료가 오지 않음(가상 시각 상한)
+# (가) 복구 → 곧 실패(판독 비용 0 - 팝업 제목 판독마다 실패): 회전 셋(실패 0초 · 동결 2초 · 복구 0.7초)마다 예산 0.7초 → 약 347초
+$spec = New-RowSpec 'D10a'
+$spec.Timeline = @(@{ D = 0; S = 'unread' })
+$spec.FailEvery = @{ Name = 'popup'; Every = 1 }
+$spec.Limit = [Math]::Ceiling($EXIT_LIMIT / $W_MARK * ($W_FREEZE + $W_MARK)) + 100   # 기대 벽시계(90 ÷ 0.7 × 2.7 ≈ 347) + 여유
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D10a 복구 → 곧 실패: throw(유한 종료 - 옛 되돌림이면 상한)' $row.Result 'throw'
+Check-Within 'D10a 실패를 뺀 시각 ∈ [90, 90 + 1)' ($row.Seconds - $row.FailSeconds) $EXIT_LIMIT ($EXIT_LIMIT + $W_TURN)
+# (나) 실패 회전 · 유효 회전 교대(팝업 제목 판독 2번에 1번 실패): 주기 예산 1.7초 · 벽시계 3.7초 → 약 196초
+$spec = New-RowSpec 'D10b'
+$spec.Timeline = @(@{ D = 0; S = 'unread' })
+$spec.FailEvery = @{ Name = 'popup'; Every = 2 }
+$spec.Limit = [Math]::Ceiling($EXIT_LIMIT / ($W_MARK + $W_TURN) * ($W_FREEZE + $W_MARK + $W_TURN)) + 100   # 기대 벽시계(90 ÷ 1.7 × 3.7 ≈ 196) + 여유
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D10b 실패 · 유효 교대: throw' $row.Result 'throw'
+Check-Within 'D10b 실패를 뺀 시각 ∈ [90, 90 + 2)' ($row.Seconds - $row.FailSeconds) $EXIT_LIMIT ($EXIT_LIMIT + 2 * $W_TURN)
+
+# D11 만료 판정의 탐침이 실패 → 동결 → 복구한 다음 회전의 만료 판정이 곧바로 탐침 → 진단 → throw (옛 되돌림이면 새 90초를 받음)
+$spec = New-RowSpec 'D11'
+$spec.Timeline = @(@{ D = 0; S = 'unread' })
+$spec.FailWindows = @(@{ From = $EXIT_LIMIT; Until = ($EXIT_LIMIT + 5); Names = @('probe') })   # 마감 회전부터 5초
+$row = Invoke-CheckedRow $spec
+#   (화면이 처음부터 unread 라 회전 머리는 $W_TURN 격자 - 90.0 만료 → 탐침 실패 90 · 92 · 94 → 96.0 복구 → 그 회전 만료 판정에서 throw = 마감 + 실패 창을 덮는 동결 수 × 2초)
+Check-Equal 'D11 만료 탐침 실패: throw · 시각(복구 회전에서 곧바로) · 복구 뒤 판독 0' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @($row.Events | Where-Object { ([double]$_.T -gt ($EXIT_LIMIT + 5)) -and ($_.K -like 'read-*') }).Count) `
+  ('throw · {0} · 0' -f (F1 ($EXIT_LIMIT + [Math]::Ceiling(5 / $W_FREEZE) * $W_FREEZE)))
+
+# D12 정리 모의가 Space 를 보냄 → 허용(정리 안) · 사망 퇴장 본문 키 0 (불변식 ⑤)
+$spec = New-RowSpec 'D12'
+$spec.OverlayPlan = @(@{ C = 20; Space = $true; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D12 정리 안 Space: left · 키 1 (정리 호출 안)' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'key').Count) 'left · 1'
+
+# D13 stay 두 갈래 보존: 나가기 전 필드 2연속 · 던전 안 2연속 → stay · 정리 0
+$spec = New-RowSpec 'D13a'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D13a 나가기 전 필드 2연속: stay · 시각 · 정리' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count) ('stay · {0} · 0' -f (F1 ($W_ICON + $W_TURN)))
+$spec = New-RowSpec 'D13b'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'inside' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D13b 나가기 전 던전 안 2연속: stay · 시각 · 정리' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count) ('stay · {0} · 0' -f (F1 ($W_ICON + $W_TURN)))
+
+# D14 '나가기' 뒤 던전 안 지속: 안내 1회 · 정리 0(HUD 표본은 알 수 없음이 아님) · 90초 throw
+$spec = New-RowSpec 'D14'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'inside' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D14 나가기 뒤 던전 안: throw · 정리 · 던전 안 안내' ('{0} · {1} · {2}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowLogCount $row "[[]안내] '나가기' 전송*")) 'throw · 0 · 1'
+# 안내 줄 문구 · 시각 (11-22 변이 훑기 보강 - 경과 초 계산을 바꿔도 통과하던 틈): '나가기' 1.5 → 로딩 → 던전 안 5.5 · 6.5(둘째 표본) = 마지막 전송 5초 전
+$d14LogAt = (Get-GridAtOrAfter $T_U0 $W_TURN ($T_EXIT + 4)) + $W_TURN   # 던전 안 둘째 표본(6.5)
+Check-Equal 'D14 던전 안 안내 줄 문구 · 시각' (Get-RowLogTimes $row ("[안내] '나가기' 전송(1회, 마지막 {0}초 전) 뒤에도 던전 안 화면(HUD + 던전 목표 2연속) - 전환 대기를 계속합니다 (관측용)" -f [int]($d14LogAt - $T_EXIT))) (F1 $d14LogAt)
+
+# D15 같은 회전 복구(HUD 가드에서만): 시계가 이미 만료된 회전(33.5)에 HUD 일반 캡처 실패 → 이진화 성공 → 그 회전 정리 0 → 다음 회전(같은 시각)에서 1
+$spec = New-RowSpec 'D15'
+$spec.FailWindows = @(@{ From = $T_GATE; Until = ($T_GATE + 0.1); Names = @('hud'); Count = 1 })   # 알 수 없음 시계가 만료된 바로 그 회전
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$hudFail = @(Get-RowEvents $row 'hud-fail')
+$overlayCall = @(Get-RowEvents $row 'overlay-call')
+$sameGroup = $false
+foreach ($group in @(Get-RowTurnGroups $row)) { $groupIds = @($group | ForEach-Object { $_.I }); if (($hudFail.Count -gt 0) -and ($overlayCall.Count -gt 0) -and ($groupIds -contains $hudFail[0].I) -and ($groupIds -contains $overlayCall[0].I)) { $sameGroup = $true } }
+Check-Equal 'D15 HUD 가드 같은 회전 복구: hud 실패 1 · 정리 1 · 같은 회전 아님 · left' ('{0} · {1} · {2} · {3}' -f $hudFail.Count, $overlayCall.Count, $sameGroup, $row.Result) '1 · 1 · False · left'
+# 실패 회전은 알 수 없음 시계를 건드리지 않음 - 정리는 같은 시각 다음 회전(33.5) 그대로 (11-22 구조적 변이 보강: 실패 가드에서 시계를 지우면 63.5 로 밀리고도 left)
+Check-Equal 'D15 정리 시각(실패 회전이 알 수 없음 시계를 지우지 않음)' (Get-RowTimes $row 'overlay-call') (F1 $T_GATE)
+
+# D16a 판독 중 만료(R ≤ 0): 팝업 '나가기' 를 늦게 찾음(57.5) → 59.5 생성 → 89.5 회전의 HUD 판독에 1초 → 90.5 에 시계 만료지만 90초도 만료 → 정리 0 → 91.5 throw
+#   (게이트가 마감 0.5초 앞에 오도록 '나가기' 를 '마감 - 0.5 - 문턱 - 팝업 대기' 에 둠 - 글자는 그 회전 0.5초 앞에 나타남. '나가기' 는 팝업 회전(아이콘 대기 뒤 팝업 대기
+#    간격 = $W_ICON + k × $W_POPUP)에만 보내므로, 그 시각이 격자에 안 놓이면(지금 대기에서 '마감 - 문턱' 이 홀수) 팝업 앞에 알 수 없음(npc) 한 회전($W_TURN -
+#    아직 '나가기' 전이라 시계 없음)을 끼워 격자를 옮김. 둘 다 안 놓이면 전제 FAIL (11-23 보내기 전 점검: 옛 행은 문턱 31 · 35 · 마감 91 에서 D16b 만 FAIL 했음 -
+#    '나가기' 가 다음 팝업 회전으로 밀려 게이트가 마감 뒤로 감)
+$d16ExitAt = $EXIT_LIMIT - 0.5 - $UNKNOWN_LIMIT - $W_POPUP     # '나가기' 전송(57.5)
+$d16GateAt = $d16ExitAt + $W_POPUP + $UNKNOWN_LIMIT            # 게이트 회전(89.5 = 마감 - 0.5)
+$d16Lead = $null                                               # 팝업 앞에 끼울 알 수 없음 회전 길이(0 또는 $W_TURN)
+foreach ($lead in @(0.0, $W_TURN)) {
+  $popupSteps = ($d16ExitAt - $W_ICON - $lead) / $W_POPUP
+  if (($null -eq $d16Lead) -and ($popupSteps -ge 1) -and ([Math]::Abs($popupSteps - [Math]::Round($popupSteps)) -lt 0.000001)) { $d16Lead = $lead }
+}
+Check-Equal "D16 전제: '나가기' 시각이 팝업 회전 격자 위(그대로, 또는 알 수 없음 한 회전으로 옮겨)" ($null -ne $d16Lead) $true
+function New-D16IconScreens {
+  # D16a · D16b 가 함께 쓰는 문 아이콘 뒤 화면 일정(행마다 새 배열)
+  $screens = @(@{ D = 1.0; S = 'popup-noword' })
+  if ($d16Lead -gt 0) { $screens = @(@{ D = 1.0; S = 'npc' }, @{ D = ($W_ICON + $d16Lead - 0.5); S = 'popup-noword' }) }
+  return @($screens + @(@{ D = ($d16ExitAt - 0.5); S = 'popup' }))
+}
+$spec = New-RowSpec 'D16a'
+$spec.IconAfter = @{ 1 = @(New-D16IconScreens) }
+$spec.ReadCosts = @(@{ Name = 'hud'; From = ($d16GateAt - 0.5); Until = ($d16GateAt + 0.5); Ms = 1000 })
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D16a 판독 중 만료: throw · 정리 0 · 마감 진단 1 · 시각' ('{0} · {1} · {2} · {3:0.0}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-timeout').Count, $row.Seconds) `
+  ('throw · 0 · 1 · {0}' -f (F1 ($d16GateAt + 1.0 + $W_TURN)))
+# D16b 남은 0.5초(R > 0): 89.5 정리(C 10) → 99.5 재개(마감 100.0) → 필드 1표본 → 100.5 throw · left 0 (경계에서 정리는 성공을 보장하지 않음)
+#   설계 5.3 의 'R = 1~2초' 는 실기(판독 1회전 + 1초)의 값입니다 - 판독 비용 0 인 이 하니스에서는 R ≤ 1 이면 throw(만료 판정 -ge), R ∈ (1, 2] 이면 left 라
+#   같은 경계('남은 시간 < 필드 확인 2표본')를 R 0.5 로 잡습니다 (11-23 사전 리뷰)
+$spec = New-RowSpec 'D16b'
+$spec.IconAfter = @{ 1 = @(New-D16IconScreens) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D16b 남은 0.5초: throw · 정리 1 · 정리 시각 · throw 시각' ('{0} · {1} · {2} · {3:0.0}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowTimes $row 'overlay-call'), $row.Seconds) `
+  ('throw · 1 · {0} · {1}' -f (F1 $d16GateAt), (F1 ($d16GateAt + 10 + $W_TURN)))
+
+# D17 '나가기' user-active 생략: 사망 → 아이콘(보냄) → 팝업 → '나가기' 생략(양보 1초) → 사용자가 직접 닫아 npc → 전송 0 이라 시계 0 · 정리 0 · 90초 throw
+$spec = New-RowSpec 'D17'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }, @{ D = 2.0; S = 'npc' }) }
+$spec.ExitPlan = @('user-active')
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D17 나가기 생략: throw · 정리 0 · 문구 계수' ('{0} · {1} · {2}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, ($row.Message -replace '^.*\(', '(')) "throw · 0 · (문 아이콘 클릭 1회, '나가기' 클릭 0회)."
+
+# D18 두 번째 정리(다시 무장 뒤): 33.5 정리 1(C 10 · npc 그대로) → 48.5 필드 1표본 → 49.5 생성 → 79.5 정리 2 → 필드 → left. 누적 44/78.5/79.5 = 1/1/2 · 안내 · 진단 각 2
+$spec = New-RowSpec 'D18'
+$spec.OverlayPlan = @(
+  @{ C = 10; Attempts = 12; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = 5; S = 'field' }, @{ D = (5 + $W_TURN); S = 'npc' }) }
+  @{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$d18Gate2 = $T_GATE + 10 + 5 + $W_TURN + $UNKNOWN_LIMIT   # 첫 정리 반환 + 필드 표본 5초 뒤 다음 회전에 생성 + 30 (79.5)
+Check-Equal 'D18 두 번째 정리: 누적(첫 정리 뒤 · 둘째 게이트 직전 · 둘째 게이트) · 결과 · 안내 · 진단 · 다시 시도 줄' ('{0}/{1}/{2} · {3} · {4} · {5} · {6}' -f (Get-OverlayCountAt $row ($T_GATE + 10.5)), (Get-OverlayCountAt $row ($d18Gate2 - $W_TURN)),
+    (Get-OverlayCountAt $row $d18Gate2), $row.Result, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $RETRY_LOG)) '1/1/2 · left · 2 · 2 · 0'
+# 다시 무장한 새 연속의 정리는 0 부터(첫 연속이 12회를 썼어도) - 설계 v1.4 14.2
+Check-Equal 'D18 정리 시작 시도 수(연속마다 0 부터)' ((@(Get-RowEvents $row 'overlay-call') | ForEach-Object { $_.D }) -join ',') '0,0'
+
+# D19 정리가 HUD 1표본 뒤 반환했지만 사망 퇴장은 그 깜빡임을 못 봄 → 같은 연속 → 추가 정리 0 → throw ∈ [90 + C, +1)
+$spec = New-RowSpec 'D19'
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'npc' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D19 정리 반환 뒤 시도 소진: throw · 정리 1' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count) 'throw · 1'
+Check-Within 'D19 throw 시각 ∈ [90 + C, +1)' $row.Seconds ($EXIT_LIMIT + 10) ($EXIT_LIMIT + 10 + $W_TURN)
+
+# D20 정리가 진입 판정 참으로 곧바로 반환(C 0 · $false) → 다음 표본부터 알 수 없음 → 정리 1 · 진단 1 · throw 90.5
+$spec = New-RowSpec 'D20'
+$spec.OverlayPlan = @(@{ C = 0; Return = $false })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D20 곧바로 반환: throw · 정리 1 · 진단 1 · 시각' ('{0} · {1} · {2} · {3:0.0}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-gate').Count, $row.Seconds) `
+  ('throw · 1 · 1 · {0}' -f (F1 (Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT)))
+
+# D21 던전 안 다시 무장 정확 경계: 알 수 없음 28초(3.5~30.5) → 던전 안 1표본(31.5) → HUD 없는 던전 안(32.5 생성) → 62.5 정리 (1초 만에 정리 = 변이)
+#   (던전 안 표본은 첫 게이트 두 회전 앞(31.5) · 바로 다음 회전(32.5)부터 HUD 없는 던전 안 = 생성)
+$d21InsideAfterExit = $T_GATE - 2 * $W_TURN - $T_EXIT
+$spec = New-RowSpec 'D21'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = $d21InsideAfterExit; S = 'inside' }, @{ D = ($d21InsideAfterExit + $W_TURN); S = 'inside-nohud' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D21 던전 안 표본 다시 무장: 정리 시각 = 32.5 + 30 · 진단 1 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'diag-gate').Count, $row.Result) `
+  ('{0} · 1 · left' -f (F1 ($T_GATE - $W_TURN + $UNKNOWN_LIMIT)))
+
+# D22 셋째 연속: 정리 2회(33.5 · 71.5) 뒤 다시 무장 → 알 수 없음 → 주 마감이 먼저(정리 2 · throw 100.5)
+$d22Gate2 = $T_GATE + 5 + 2 + $W_TURN + $UNKNOWN_LIMIT   # 첫 정리 반환 + 필드 표본 2초 뒤 다음 회전에 생성 + 30 (71.5)
+#   둘째 정리 뒤 필드 표본까지의 간격: 셋째 게이트가 '멈춘 10초를 더한 마감' 보다 9.5초 늦게 오도록(주 마감이 먼저 - 이 행의 경계). 지금 값에서는 2
+#   (변성 검증에서 마감만 100 으로 늘리자 셋째 게이트 109.5 가 마감 110 보다 먼저 와 정리가 한 번 더 났음 - 경계를 마감 · 문턱 식으로)
+$d22FieldAfter2 = [Math]::Max(2, ($EXIT_LIMIT + 10 + 9.5) - ($d22Gate2 + 5 + $W_TURN + $UNKNOWN_LIMIT))
+$spec = New-RowSpec 'D22'
+$spec.OverlayPlan = @(
+  @{ C = 5; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = 2; S = 'field' }, @{ D = (2 + $W_TURN); S = 'npc' }) }
+  @{ C = 5; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = $d22FieldAfter2; S = 'field' }, @{ D = ($d22FieldAfter2 + $W_TURN); S = 'npc' }) })
+$row = Invoke-CheckedRow $spec
+$d22Throw = Get-GridAtOrAfter ($d22Gate2 + 5) $W_TURN ($EXIT_LIMIT + 5 + 5)   # 둘째 정리 반환 뒤 회전 가운데 멈춘 10초를 더한 마감 이상 첫 회전 (100.5)
+Check-Equal 'D22 셋째 연속: throw · 정리 시각 · throw 시각' ('{0} · {1} · {2:0.0}' -f $row.Result, (Get-RowTimes $row 'overlay-call'), $row.Seconds) ('throw · {0},{1} · {2}' -f (F1 $T_GATE), (F1 $d22Gate2), (F1 $d22Throw))
+
+# D23a 판독 경로 창 좌표(분류 전 - 팝업 제목 판독에서 실패 등록 · gameWindowGone · 공용 판독 문구) → catch → 다음 회전 동결
+#   (가) 게임 종료면 Test-SafeStopDuringCaptureFail 코드 4 센티널 (나) 창이 돌아오면 탐침 복구 → 표식 회전 → 이어서 정리 · left
+$d23FailAt = $T_U0 + 17 * $W_TURN   # 알 수 없음 연속 가운데 회전(20.5)
+$spec = New-RowSpec 'D23a-가'
+$spec.FailWindows = @(@{ From = $d23FailAt; Until = ($d23FailAt + 0.1); Names = @('popup'); Count = 1; Cause = 'gameWindowGone'; Throw = $READ_TEXT_MSG })
+$spec.GameExitOnFreeze = $true
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D23a(가) 판독 경로 → 게임 종료: 코드 4 센티널 · 정리 0 · 시각' ('{0} · {1} · {2:0.0}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, $row.Seconds) ('exit4 · 0 · {0}' -f (F1 $d23FailAt))
+$spec = New-RowSpec 'D23a-나'
+$spec.FailWindows = @(@{ From = $d23FailAt; Until = ($d23FailAt + 0.1); Names = @('popup'); Count = 1; Cause = 'gameWindowGone'; Throw = $READ_TEXT_MSG })
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$overlayAt = $(if (@(Get-RowEvents $row 'overlay-call').Count -gt 0) { [double](Get-RowEvents $row 'overlay-call')[0].T } else { -1 })
+Check-Equal 'D23a(나) 판독 경로 → 복구: left · 정리 1' ('{0} · {1}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count) 'left · 1'
+Check-Within 'D23a(나) 정리 시각 ∈ [생성 + 30 + 실패 누적, +1) (알 수 없음 시계는 catch · 동결을 넘어 유지)' $overlayAt ($T_U0 + $UNKNOWN_LIMIT + $row.FailSeconds) ($T_U0 + $UNKNOWN_LIMIT + $row.FailSeconds + $W_TURN)
+
+# D23b 클릭 경로 플래그 거짓(기록 행 - 규칙 15 밖, 1절 카드 · 선례 N4-L3″): 유효한 사망 표본 뒤 문 아이콘 클릭이 등록 없이 클릭 경로 문구 → 재throw
+#   (등록 없음은 클릭 모의의 기본 - 실물 클릭 경로와 같음)
+$spec = New-RowSpec 'D23b'
+$spec.FailWindows = @(@{ From = 0; Until = 1; Names = @('icon'); Throw = $CLICK_RECT_MSG })
+$spec.ExpectedThrow = $CLICK_RECT_MSG
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D23b 클릭 경로 플래그 거짓: throw · 문구 그대로' ('{0} · {1}' -f $row.Result, $row.Message) ('throw · {0}' -f $CLICK_RECT_MSG)
+
+# D23c 클릭 경로 수용(정리 안): 정리 1회째가 안쪽 판독에서 실패 등록(gameWindowGone) 뒤 클릭 경로 문구 → 재개 → catch → 동결 → 복구 → 다시 시도(진단 추가 0) → left
+$spec = New-RowSpec 'D23c'
+$spec.OverlayPlan = @(
+  @{ C = 5; Throw = $CLICK_RECT_MSG; ThrowRegister = $true }
+  @{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D23c 정리 안 클릭 경로 수용: left · 정리 호출/반환 · 진단 · 안내 · 다시 시도 · 정지/재개' ('{0} · {1}/{2} · {3} · {4} · {5} · {6}/{7}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'overlay-return').Count,
+    @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), (Get-RowLogPrefixCount $row $RETRY_LOG), @(Get-RowEvents $row 'suspend').Count, @(Get-RowEvents $row 'resume').Count) 'left · 2/1 · 1 · 1 · 1 · 2/2'
+
+# D24 조건 불일치 재throw: 같은 문구인데 (가) 실패 등록 없음(플래그 거짓) (나) 등록했지만 원인 minimized
+$spec = New-RowSpec 'D24-가'
+$spec.FailWindows = @(@{ From = $d23FailAt; Until = ($d23FailAt + 0.1); Names = @('popup'); Count = 1; NoRegister = $true; Throw = $READ_TEXT_MSG })
+$spec.ExpectedThrow = $READ_TEXT_MSG
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D24(가) 플래그 거짓: throw · 문구' ('{0} · {1}' -f $row.Result, $row.Message) ('throw · {0}' -f $READ_TEXT_MSG)
+$spec = New-RowSpec 'D24-나'
+$spec.FailWindows = @(@{ From = $d23FailAt; Until = ($d23FailAt + 0.1); Names = @('popup'); Count = 1; Cause = 'minimized'; Throw = $READ_TEXT_MSG })
+$spec.ExpectedThrow = $READ_TEXT_MSG
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D24(나) 원인 불일치: throw · 문구' ('{0} · {1}' -f $row.Result, $row.Message) ('throw · {0}' -f $READ_TEXT_MSG)
+
+# D25 다른 예외 재throw: 사망 판독에서 다른 문구(실패 중 · gameWindowGone 이어도)
+$spec = New-RowSpec 'D25'
+$spec.FailWindows = @(@{ From = 0; Until = 0.1; Names = @('death'); Count = 1; Cause = 'gameWindowGone'; Throw = '게임 창이 최소화되어 있습니다.' })
+$spec.ExpectedThrow = '게임 창이 최소화되어 있습니다.'
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D25 다른 문구: throw · 문구' ('{0} · {1}' -f $row.Result, $row.Message) 'throw · 게임 창이 최소화되어 있습니다.'
+
+# D26 정리 안 창 좌표 throw → 다시 시작(확인 라운드 1 P1): 1회째 33.5~38.5 에 공용 판독 문구 → 재개 → catch → 동결 2초 → 복구 → 표식 0.7초 → 41.2 다시 시도 → 51.2 반환(필드) → 52.2 left
+$spec = New-RowSpec 'D26'
+$spec.OverlayPlan = @(
+  @{ C = 5; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D26 정리 안 판독 경로 → 다시 시작: left · left 시각 · 정리 시각 · 반환 · 진단 · 안내 · 다시 시도 · 정지/재개' ('{0} · {1:0.0} · {2} · {3} · {4} · {5} · {6} · {7}/{8}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'),
+    @(Get-RowEvents $row 'overlay-return').Count, (Get-RowTimes $row 'diag-gate'), (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), (Get-RowLogPrefixCount $row $RETRY_LOG), @(Get-RowEvents $row 'suspend').Count, @(Get-RowEvents $row 'resume').Count) `
+  ('left · {0} · {1},{2} · 1 · {1} · 1 · 1 · 2/2' -f (F1 ($T_GATE + 5 + $T_RECOVER + 10 + $W_TURN)), (F1 $T_GATE), (F1 ($T_GATE + 5 + $T_RECOVER)))
+# D26b 정리가 throw 한 뒤 던전 안이 이어짐(다시 시작 없음) - 재개가 finally 에 없으면 시계가 멈춘 채 마감이 오지 않음(가상 시각 상한). 정상: throw ∈ [90 + C + 동결 2, +1)
+$spec = New-RowSpec 'D26b'
+$spec.OverlayPlan = @(@{ C = 5; Throw = $READ_TEXT_MSG; ThrowRegister = $true; After = @(@{ D = 0; S = 'inside' }) })
+$spec.Limit = ($EXIT_LIMIT + 160)   # 재개가 빠지면 마감이 오지 않아 이 상한에 걸림(250)
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D26b 정리 throw 뒤 다시 시작 없음: throw · 정리 1 · 재개 1' ('{0} · {1} · {2}' -f $row.Result, @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'resume').Count) 'throw · 1 · 1'
+Check-Within 'D26b throw 시각 ∈ [90 + C + 동결, +1)' $row.Seconds ($EXIT_LIMIT + 5 + $row.FailSeconds) ($EXIT_LIMIT + 5 + $row.FailSeconds + $W_TURN)
+
+# ── 11-22 변이 훑기 보강 행 (설계 5.3 표 밖 - 옛 함수부터의 갈래인데 위 행들이 모두 사망 화면으로 시작하고 '나가기' 글자를 늘 찾아서 덮지 못하던 틈) ──
+# D27 첫 표본이 던전 안(사망 화면이 이미 사라짐 - 사용자 직접 부활 등): 2연속 = 'stay' · 클릭 0. 함수 첫머리 연속 수 초기화가 없으면 부르는 쪽 값(오염 1)이 새어 첫 표본에서 'stay'
+$spec = New-RowSpec 'D27'
+$spec.Timeline = @(@{ D = 0; S = 'inside' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D27 첫 표본 던전 안: stay · 시각(두 번째 표본) · 아이콘 · 나가기 · 정리' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'click-icon').Count, @(Get-RowEvents $row 'click-exit').Count, @(Get-RowEvents $row 'overlay-call').Count) ('stay · {0} · 0 · 0 · 0' -f (F1 $W_TURN))
+# D28 첫 표본이 필드('나가기' 전 - 보스 이펙트가 추적기를 덮은 오판 등): 2연속이어도 퇴장 확정이 아니라 'stay'
+$spec = New-RowSpec 'D28'
+$spec.Timeline = @(@{ D = 0; S = 'field' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D28 첫 표본 필드(나가기 전): stay · 시각 · 아이콘 · 나가기 · 정리' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'click-icon').Count, @(Get-RowEvents $row 'click-exit').Count, @(Get-RowEvents $row 'overlay-call').Count) `
+  ('stay · {0} · 0 · 0 · 0' -f (F1 $W_TURN))
+# D29 퇴장 팝업에서 '나가기' 글자를 5회 못 찾음 → 3회째에만 경고 1줄 · 그동안 문 아이콘을 다시 누르지 않음(팝업 회전은 곧바로 다음 회전) → 글자 찾음 → 필드 = left
+#   (아이콘 0 → 1.5 · 3.5 · 5.5(경고) · 7.5 · 9.5 못 찾음 → 11.5 '나가기' → 로딩 → 15.5 · 16.5 필드 = left)
+$POPUP_MISS_WARNING = "[경고] 퇴장 확인 팝업에서 '나가기' 글자를 3회 찾지 못했습니다 - 계속 시도합니다"
+$spec = New-RowSpec 'D29'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup-noword' }, @{ D = 10.0; S = 'popup' }) }
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+$d29ExitAt = Get-GridAtOrAfter $T_EXIT $W_POPUP 10.0   # 글자가 나타난(10.0) 뒤 첫 팝업 회전(11.5)
+Check-Equal 'D29 글자 못 찾음 5회: left · 시각 · 나가기 시각 · 아이콘 · 탐색 수 · 경고 줄' ('{0} · {1:0.0} · {2} · {3} · {4} · {5}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'click-exit'), @(Get-RowEvents $row 'click-icon').Count, @(Get-RowEvents $row 'find-exit').Count,
+    (@($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }) -join ' | ')) `
+  ("left · {0} · {1} · 1 · {2} · {3}" -f (F1 ($d29ExitAt + 4 + $W_TURN)), (F1 $d29ExitAt), ((($d29ExitAt - $T_EXIT) / $W_POPUP) + 1), $POPUP_MISS_WARNING)
+# D30 '나가기' 글자 탐색의 캡처가 실패(등록)한 회전: 못 찾음으로 세지 않고 2초도 쉬지 않고 곧바로 다음 회전 동결 → 탐침 복구 → 표식 회전 700ms → 다시 읽어 '나가기'
+#   (1.5 팝업 · 탐색 실패 → 1.5 동결(2초) → 3.5 탐침 복구 · 표식 회전 → 4.2 '나가기' → 로딩 → 8.2 · 9.2 필드 = left)
+$spec = New-RowSpec 'D30'
+$spec.FailWindows = @(@{ From = $T_EXIT; Until = ($T_EXIT + 0.1); Names = @('exitword'); Count = 1 })
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D30 글자 탐색 캡처 실패: left · 시각 · 나가기 시각 · 탐색 실패 · 동결 회전 시각 · 경고 줄' ('{0} · {1:0.0} · {2} · {3} · {4} · {5}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'click-exit'), @(Get-RowEvents $row 'exitword-fail').Count, (Get-RowTimes $row 'freeze'),
+    @($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }).Count) `
+  ('left · {0} · {1} · 1 · {2} · 0' -f (F1 ($T_EXIT + $T_RECOVER + 4 + $W_TURN)), (F1 ($T_EXIT + $T_RECOVER)), (F1 $T_EXIT))
+# D31 문 아이콘을 눌러도 퇴장 팝업이 안 뜸(1908 문 아이콘 좌표 미실측 꼴 - 실기 절차의 '수정이 적용되지 않는 갈래' 줄) → 1.5초마다 다시 누름 · 첫 클릭 줄 1 · 3회마다 경고 →
+#   7번째 클릭 뒤 팝업 → '나가기' → 필드 = left (아이콘 0 · 1.5 · 3.0(경고 3) · 4.5 · 6.0 · 7.5(경고 6) · 9.0 → 10.0 팝업 → 10.5 '나가기' → 로딩 → 14.5 · 15.5 필드)
+$spec = New-RowSpec 'D31'
+$spec.IconAfter = @{ 7 = @(@{ D = 1.0; S = 'popup' }) }
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D31 아이콘 7회: left · 시각 · 아이콘 시각 · 첫 클릭 줄 · 경고 줄(시각:문구)' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'click-icon'), (Get-RowLogTimes $row $ICON_FIRST_LOG),
+    ((@($row.Events | Where-Object { ($_.K -eq 'log') -and ([string]$_.D).StartsWith('[경고] 던전 나가기 아이콘', [StringComparison]::Ordinal) }) | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ' | ')) `
+  ('left · {0} · {1} · 0.0 · {2}:[경고] 던전 나가기 아이콘 3회째 클릭 - 퇴장 확인 팝업이 아직 보이지 않습니다 | {3}:[경고] 던전 나가기 아이콘 6회째 클릭 - 퇴장 확인 팝업이 아직 보이지 않습니다' -f
+    (F1 (7 * $W_ICON + 4 + $W_TURN)), ((0..6 | ForEach-Object { F1 ($_ * $W_ICON) }) -join ','), (F1 (2 * $W_ICON)), (F1 (5 * $W_ICON)))   # 아이콘 k × 1.5 · 7번째 뒤 팝업 → '나가기' 7 × 1.5
+# D32 ~ D34 HUD 표본의 연속 수 교차 초기화('나가기' 전 - 결과는 모두 'stay'): 한쪽 표본이 다른 쪽 연속을 0 으로 · 알 수 없음 표본이 둘 다 0 으로 되돌려야 2연속이 늦게 참
+# D32 필드 1표본 → 던전 안 2표본 = 둘째 던전 안(2.0)에서 stay (필드 갈래가 던전 안 연속을 0 으로)
+$spec = New-RowSpec 'D32'
+$spec.Timeline = @(@{ D = 0; S = 'field' }, @{ D = 0.5; S = 'inside' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D32 필드 → 던전 안 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (2 * $W_TURN)))
+# D33 던전 안 1표본 → 필드 2표본 = 둘째 필드(2.0)에서 stay (던전 안 갈래가 필드 연속을 0 으로)
+$spec = New-RowSpec 'D33'
+$spec.Timeline = @(@{ D = 0; S = 'inside' }, @{ D = 0.5; S = 'field' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D33 던전 안 → 필드 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (2 * $W_TURN)))
+# D34 던전 안 1표본 → 못 읽는 화면 1표본 → 던전 안 2표본 = 3.0 에서 stay (알 수 없음 표본이 두 연속을 0 으로)
+$spec = New-RowSpec 'D34'
+$spec.Timeline = @(@{ D = 0; S = 'inside' }, @{ D = 0.5; S = 'unread' }, @{ D = 1.5; S = 'inside' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D34 던전 안 → 못 읽음 → 던전 안 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (3 * $W_TURN)))
+
+# ── 11-22 구조적 변이 보강 행 (관점 셋이 낸 36개 가운데 34개가 살아남은 틈 - 드문 조합을 실행하는 행) ──
+# D35 ~ D38 X → Y → X 연속: 사이에 낀 표본이 앞 연속을 끊어야 둘째 X 가 1 부터 (모두 '나가기' 전이라 stay)
+# D35 필드 → 사망(문 아이콘 · 화면 그대로) → 필드 2 = 3.5 (0 필드 → 1.0 사망 · 아이콘 1.5초 → 2.5 · 3.5 필드) - 사망 갈래가 연속을 0 으로
+$spec = New-RowSpec 'D35'
+$spec.Timeline = @(@{ D = 0; S = 'field' }, @{ D = 0.5; S = 'death' }, @{ D = 1.5; S = 'field' })
+$spec.IconAfter = @{}
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D35 필드 → 사망 → 필드 2: stay · 시각 · 아이콘' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'click-icon').Count) ('stay · {0} · 1' -f (F1 ($W_TURN + $W_ICON + $W_TURN)))
+# D36 필드 → 던전 안 → 필드 2 = 3.0 (던전 안 갈래가 필드 연속을 0 으로)
+$spec = New-RowSpec 'D36'
+$spec.Timeline = @(@{ D = 0; S = 'field' }, @{ D = 0.5; S = 'inside' }, @{ D = 1.5; S = 'field' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D36 필드 → 던전 안 → 필드 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (3 * $W_TURN)))
+# D37 필드 → 못 읽음 → 필드 2 = 3.0 (알 수 없음 표본이 필드 연속을 0 으로)
+$spec = New-RowSpec 'D37'
+$spec.Timeline = @(@{ D = 0; S = 'field' }, @{ D = 0.5; S = 'unread' }, @{ D = 1.5; S = 'field' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D37 필드 → 못 읽음 → 필드 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (3 * $W_TURN)))
+# D38 던전 안 → 필드 → 던전 안 2 = 3.0 (필드 갈래가 던전 안 연속을 0 으로)
+$spec = New-RowSpec 'D38'
+$spec.Timeline = @(@{ D = 0; S = 'inside' }, @{ D = 0.5; S = 'field' }, @{ D = 1.5; S = 'inside' })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D38 던전 안 → 필드 → 던전 안 2: stay · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 (3 * $W_TURN)))
+# D39 필드 1 → 팝업 제목 판독 캡처 실패(1.0) → 동결 2초 → 3.0 탐침 복구 · 표식 회전 0.7 → 3.7 필드 = 연속 2 (실패 · 동결은 연속을 지우지도 더하지도 않음 - 설계 3.4)
+$spec = New-RowSpec 'D39'
+$spec.Timeline = @(@{ D = 0; S = 'field' })
+$spec.FailWindows = @(@{ From = $W_TURN; Until = ($W_TURN + 0.1); Names = @('popup'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D39 필드 → 판독 실패 → 필드: stay · 시각(실패가 연속을 지우지 않음)' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('stay · {0}' -f (F1 ($W_TURN + $T_RECOVER)))
+# D40 던전 안 1 → 추적기 판독만 캡처 실패(1.0 - HUD 는 읽힘) → 동결 → 3.7 던전 안 = 연속 2 (실패 회전은 필드로 세지 않고 연속도 그대로)
+$spec = New-RowSpec 'D40'
+$spec.Timeline = @(@{ D = 0; S = 'inside' })
+$spec.FailWindows = @(@{ From = $W_TURN; Until = ($W_TURN + 0.1); Names = @('quest'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D40 던전 안 → 추적기 실패 → 던전 안: stay · 시각 · 추적기 실패' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'quest-fail').Count) ('stay · {0} · 1' -f (F1 ($W_TURN + $T_RECOVER)))
+# D41 정리가 정상 반환한 뒤에도 NPC 가 남은 같은 연속에서 판독이 실패(60.5 팝업 제목 · 65.2 HUD 일반 캡처 - 같은 회전 복구)해도 다시 정리하지 않음 → 68.5 필드 → 70.2 left
+#   (정리 33.5~53.5 → 53.5 ~ 60.5 npc → 60.5 실패 · 동결 → 62.5 복구 · 표식 → 63.2 ~ 69.2 · 70.2 필드 2)
+$d41ReturnAt = $T_GATE + 20                                  # 정리 반환(53.5)
+$d41PopupFailAt = $d41ReturnAt + 7 * $W_TURN                 # 팝업 제목 판독 실패 회전(60.5)
+$d41HudFailAt = $d41PopupFailAt + $T_RECOVER + 2 * $W_TURN   # 복구 · 표식 뒤 둘째 회전의 HUD 일반 캡처 실패(65.2)
+$spec = New-RowSpec 'D41'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = 15; S = 'field' }) })
+$spec.FailWindows = @(@{ From = ($d41PopupFailAt - 0.1); Until = ($d41PopupFailAt + 0.1); Names = @('popup'); Count = 1 }, @{ From = ($d41HudFailAt - 0.1); Until = ($d41HudFailAt + 0.1); Names = @('hud'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+$d41LeftAt = (Get-GridAtOrAfter ($d41PopupFailAt + $T_RECOVER) $W_TURN ($d41ReturnAt + 15)) + $W_TURN   # 필드(반환 + 15) 뒤 첫 회전 + 한 회전(70.2)
+Check-Equal 'D41 정리 뒤 판독 실패: left · 시각 · 정리 시각 · 다시 시도 줄 · 실패(팝업 · HUD)' ('{0} · {1:0.0} · {2} · {3} · {4}/{5}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowLogPrefixCount $row $RETRY_LOG),
+    @(Get-RowEvents $row 'popup-fail').Count, @(Get-RowEvents $row 'hud-fail').Count) ('left · {0} · {1} · 0 · 1/1' -f (F1 $d41LeftAt), (F1 $T_GATE))
+# D42 '나가기' 뒤 팝업이 다시 떠 '나가기' 글자를 못 찾은 표본(21.5)도 다시 무장 → 23.5 생성 → 53.5 정리 (D5a 의 글자 못 찾음 꼴)
+$spec = New-RowSpec 'D42'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'popup-noword' }, @{ D = (20 + $W_TURN); S = 'npc' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D42 나가기 뒤 글자 못 찾는 팝업 표본 다시 무장: 정리 시각 · 나가기 전송 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'click-exit' | Where-Object { $_.D -eq 'sent' }).Count, $row.Result) `
+  ('{0} · 1 · left' -f (F1 ($T_EXIT + 20 + $W_POPUP + $UNKNOWN_LIMIT)))
+# D43 '나가기' 뒤 팝업 표본(21.5)의 글자 탐색 캡처가 실패해도 그 표본에서 이미 다시 무장 → 동결 2초 → 23.5 복구 · 표식 → 24.2 생성 → 54.2 정리
+$spec = New-RowSpec 'D43'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'popup' }, @{ D = (20 + $W_TURN); S = 'npc' }) }
+$spec.FailWindows = @(@{ From = ($T_EXIT + 20); Until = ($T_EXIT + 20 + 0.1); Names = @('exitword'); Count = 1 })
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D43 나가기 뒤 팝업 표본의 글자 탐색 실패: 정리 시각 · 나가기 전송 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'click-exit' | Where-Object { $_.D -eq 'sent' }).Count, $row.Result) `
+  ('{0} · 1 · left' -f (F1 ($T_EXIT + 20 + $T_RECOVER + $UNKNOWN_LIMIT)))
+# D44 '나가기' 뒤 사망 표본(21.5)의 문 아이콘 클릭이 커서 미확인으로 생략돼도 그 표본에서 다시 무장 → 23.0 생성 → 53.0 정리 (D5b 의 생략 꼴)
+$spec = New-RowSpec 'D44'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'death' }, @{ D = (20 + $W_TURN); S = 'npc' }) }
+$spec.IconPlan = @('sent', 'cursor')
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D44 사망 표본 아이콘 생략(커서): 정리 시각 · 아이콘 시도 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), ((@(Get-RowEvents $row 'click-icon') | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ','), $row.Result) `
+  ('{0} · 0.0:sent,{1}:cursor · left' -f (F1 ($T_EXIT + 20 + $W_ICON + $UNKNOWN_LIMIT)), (F1 ($T_EXIT + 20)))
+# D45 '나가기' 뒤 전멸 화면 표본(21.5 - Wiped)도 사망 표본처럼 다시 무장 → 23.0 생성 → 53.0 정리
+$spec = New-RowSpec 'D45'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'wiped' }, @{ D = (20 + $W_TURN); S = 'npc' }) }
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D45 나가기 뒤 전멸 표본 다시 무장: 정리 시각 · 아이콘 전송 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), @(Get-RowEvents $row 'click-icon' | Where-Object { $_.D -eq 'sent' }).Count, $row.Result) `
+  ('{0} · 2 · left' -f (F1 ($T_EXIT + 20 + $W_ICON + $UNKNOWN_LIMIT)))
+# D46 첫 문 아이콘 클릭이 커서 미확인으로 생략(0) → 1.5 실제 전송 = 그때 첫 클릭 줄 → 2.5 팝업 → 3.0 '나가기' → 로딩 → 7.0 · 8.0 필드 = left
+$spec = New-RowSpec 'D46'
+$spec.IconPlan = @('cursor')
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D46 아이콘 생략 뒤 첫 전송: left · 시각 · 아이콘 시도 · 첫 클릭 줄 시각' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, ((@(Get-RowEvents $row 'click-icon') | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ','), (Get-RowLogTimes $row $ICON_FIRST_LOG)) `
+  ('left · {0} · 0.0:cursor,{1}:sent · {1}' -f (F1 (2 * $W_ICON + 4 + $W_TURN)), (F1 $W_ICON))   # 첫 전송 1.5 → 팝업 → '나가기' 3.0 → 로딩 4초 → 필드 2
+# D47 '나가기' 를 찾아 보낸 뒤(1.5) 팝업이 남아 글자를 2회 못 찾음(3.5 · 5.5) → 7.5 다시 찾아 보냄 → 로딩 → 11.5 · 12.5 필드 = left. 찾은 회전은 못 찾음으로 세지 않아 경고 0
+$spec = New-RowSpec 'D47'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'popup-noword' }, @{ D = 5; S = 'popup' }); 2 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D47 찾음 → 못 찾음 2 → 찾음: left · 시각 · 나가기 전송 시각 · 경고 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, ((@(Get-RowEvents $row 'click-exit' | Where-Object { $_.D -eq 'sent' }) | ForEach-Object { '{0:0.0}' -f [double]$_.T }) -join ','),
+    @($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }).Count) `
+  ('left · {0} · {1},{2} · 0' -f (F1 ((Get-GridAtOrAfter $T_EXIT $W_POPUP ($T_EXIT + 5)) + 4 + $W_TURN)), (F1 $T_EXIT), (F1 (Get-GridAtOrAfter $T_EXIT $W_POPUP ($T_EXIT + 5))))   # 글자가 다시 보인(+5) 뒤 첫 팝업 회전(7.5)
+# D48 '나가기' 클릭이 커서 미확인으로 생략(1.5)된 뒤 팝업이 걷히고 NPC(3.5~) - 보내지 않은 '나가기' 는 퇴장 증거가 아님 → 게이트 없음 · 정리 0 → 90.5 마감 throw
+$spec = New-RowSpec 'D48'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }, @{ D = 3.0; S = 'npc' }) }
+$spec.ExitPlan = @('cursor')
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D48 나가기 커서 생략: throw · 시각 · 정리 · 나가기 시도 · 문구 계수' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count,
+    ((@(Get-RowEvents $row 'click-exit') | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ','), ($row.Message -replace '^.*\(', '(')) `
+  ("throw · {0} · 0 · {1}:cursor · (문 아이콘 클릭 1회, '나가기' 클릭 0회)." -f (F1 (Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT)), (F1 $T_EXIT))
+# D49 팝업의 '나가기' 글자 탐색 캡처가 3회 실패(1.5 · 4.2 · 6.9 - 실패마다 동결 2초 + 표식 0.7초) → 9.6 찾아 보냄 → 로딩 → 13.6 · 14.6 필드 = left. 실패는 못 찾음 계수를 소모하지 않아 경고 0
+$spec = New-RowSpec 'D49'
+$spec.FailWindows = @(@{ From = $T_EXIT; Until = 20; Names = @('exitword'); Count = 3 })
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+$d49ExitAt = $T_EXIT + 3 * $T_RECOVER   # 실패 셋(1.5 · 4.2 · 6.9) 뒤 찾음(9.6)
+Check-Equal 'D49 글자 탐색 실패 3회: left · 시각 · 나가기 시각 · 탐색 실패 · 경고 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'click-exit'), @(Get-RowEvents $row 'exitword-fail').Count,
+    @($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }).Count) ('left · {0} · {1} · 3 · 0' -f (F1 ($d49ExitAt + 4 + $W_TURN)), (F1 $d49ExitAt))
+# D50 글자 탐색 캡처 실패 2회(1.5 · 4.2) 뒤 실제로 못 찾음 1회(6.9 - 제목만 보이는 팝업) → 8.9 찾아 보냄 → 로딩 → 12.9 · 13.9 필드 = left.
+#   못 찾음 계수는 실제로 못 찾은 회전만 세므로 1 → 경고 0 (실패를 계수에 넣으면 3 이 되어 그 회전에 '3회' 경고 - D49 는 실패 뒤 곧바로 찾아서 경고 분기에 안 닿음)
+$d50MissAt = $T_EXIT + 2 * $T_RECOVER   # 실패 둘(1.5 · 4.2) 뒤 제목만 보이는 팝업 회전(6.9)
+$spec = New-RowSpec 'D50'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }, @{ D = ($d50MissAt - 0.4); S = 'popup-noword' }, @{ D = ($d50MissAt + 0.6); S = 'popup' }) }
+$spec.FailWindows = @(@{ From = $T_EXIT; Until = 20; Names = @('exitword'); Count = 2 })
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D50 탐색 실패 2 → 못 찾음 1 → 찾음: left · 시각 · 나가기 시각 · 탐색 실패 · 경고 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'click-exit'), @(Get-RowEvents $row 'exitword-fail').Count,
+    @($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }).Count) `
+  ('left · {0} · {1} · 2 · 0' -f (F1 ($d50MissAt + $W_POPUP + 4 + $W_TURN)), (F1 ($d50MissAt + $W_POPUP)))
+
+# ── 11-22 구조적 변이 2차 보강 행 (관점 넷이 낸 39개가 모두 살아남은 틈 - 클릭 생략 뒤 화면 유지 · 정리 안 메타 · 정리 뒤 양보 · 마감을 걸친 판독 · 드문 화면) ──
+$EXIT_TRIES_TEXT = { param($Row) (@(Get-RowEvents $Row 'click-exit') | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ',' }
+$ICON_TRIES_TEXT = { param($Row) (@(Get-RowEvents $Row 'click-icon') | ForEach-Object { '{0:0.0}:{1}' -f [double]$_.T, $_.D }) -join ',' }
+# D51 '나가기' 클릭이 커서 미확인으로 생략(1.5) → 팝업 · 글자 그대로 → 3.5 다시 찾아 보냄 → 로딩 → 7.5 · 8.5 필드 = left. 생략 뒤에도 같은 회전에서 사망 판독 · 아이콘으로 떨어지지 않음
+$spec = New-RowSpec 'D51'
+$spec.ExitPlan = @('cursor')
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D51 나가기 커서 생략 뒤 팝업 그대로: left · 시각 · 나가기 시도 · 아이콘 시도' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (& $EXIT_TRIES_TEXT $row), (& $ICON_TRIES_TEXT $row)) `
+  ('left · {0} · {1}:cursor,{2}:sent · 0.0:sent' -f (F1 ($T_EXIT + $W_POPUP + 4 + $W_TURN)), (F1 $T_EXIT), (F1 ($T_EXIT + $W_POPUP)))
+# D52 '나가기' 클릭이 조작으로 생략(1.5 - 양보 1초) → 팝업 그대로 → 2.5 다시 찾아 보냄 → 로딩 → 6.5 · 7.5 필드 = left
+$spec = New-RowSpec 'D52'
+$spec.ExitPlan = @('user-active')
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D52 나가기 조작 생략 뒤 팝업 그대로: left · 시각 · 나가기 시도 · 양보' ('{0} · {1:0.0} · {2} · {3:0.0}' -f $row.Result, $row.Seconds, (& $EXIT_TRIES_TEXT $row), $row.YieldSeconds) `
+  ('left · {0} · {1}:user-active,{2}:sent · 1.0' -f (F1 ($T_EXIT + 1.0 + 4 + $W_TURN)), (F1 $T_EXIT), (F1 ($T_EXIT + 1.0)))   # 클릭 생략 양보 1초(행 기본 ClickYieldSeconds)
+# D53 문 아이콘 클릭이 커서 미확인으로 10회 생략(0 ~ 13.5) → 15.0 부터 실제 전송(팝업은 끝내 안 뜸) → 90.0 마감 throw. 커서 미확인 대기는 마감을 소모하고(규칙 4) 마감 기점은 함수 진입
+$spec = New-RowSpec 'D53'
+$spec.IconPlan = @('cursor', 'cursor', 'cursor', 'cursor', 'cursor', 'cursor', 'cursor', 'cursor', 'cursor', 'cursor')
+$spec.IconAfter = @{}
+$row = Invoke-CheckedRow $spec
+$d53ThrowAt = Get-GridAtOrAfter 0 $W_ICON $EXIT_LIMIT   # 아이콘 격자(1.5초) 위 마감 이상 첫 회전(90.0)
+Check-Equal 'D53 아이콘 커서 생략 10 → 전송: throw · 시각 · 첫 클릭 줄 · 문구 계수' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (Get-RowLogTimes $row $ICON_FIRST_LOG), ($row.Message -replace '^.*\(', '(')) `
+  ("throw · {0} · {1} · (문 아이콘 클릭 {2}회, '나가기' 클릭 0회)." -f (F1 $d53ThrowAt), (F1 (10 * $W_ICON)), ([Math]::Round($d53ThrowAt / $W_ICON) - 10))
+# D54 '나가기' 뒤 사망 표본(21.5)의 문 아이콘 클릭이 조작으로 생략(양보 1초)돼도 그 표본에서 다시 무장 → 22.5 생성 → 52.5 정리
+$spec = New-RowSpec 'D54'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = 20; S = 'death' }, @{ D = (20 + $W_TURN); S = 'npc' }) }
+$spec.IconPlan = @('sent', 'user-active')
+$spec.OverlayPlan = @(@{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D54 사망 표본 아이콘 조작 생략: 정리 시각 · 아이콘 시도 · 결과' ('{0} · {1} · {2}' -f (Get-RowTimes $row 'overlay-call'), (& $ICON_TRIES_TEXT $row), $row.Result) `
+  ('{0} · 0.0:sent,{1}:user-active · left' -f (F1 ($T_EXIT + 20 + 1.0 + $UNKNOWN_LIMIT)), (F1 ($T_EXIT + 20)))   # 생략 양보 1초 뒤 회전에 생성
+# D55 필드 → 사망(아이콘 커서 생략) → 필드 2 = 3.5 (사망 표본은 아이콘이 생략돼도 연속을 0 으로)
+$spec = New-RowSpec 'D55'
+$spec.Timeline = @(@{ D = 0; S = 'field' }, @{ D = 0.5; S = 'death' }, @{ D = 1.5; S = 'field' })
+$spec.IconAfter = @{}
+$spec.IconPlan = @('cursor')
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D55 필드 → 사망(아이콘 생략) → 필드 2: stay · 시각 · 아이콘 시도' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, (& $ICON_TRIES_TEXT $row)) `
+  ('stay · {0} · {1}:cursor' -f (F1 ($W_TURN + $W_ICON + $W_TURN)), (F1 $W_TURN))
+# D56 '나가기' 커서 생략(1.5) → 3.5 제목만 보이는 팝업(못 찾음 - 옛 좌표를 누르지 않음) → 5.5 다시 찾아 보냄 → 로딩 → 9.5 · 10.5 필드 = left
+$spec = New-RowSpec 'D56'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup' }, @{ D = ($T_EXIT + $W_POPUP - 0.5); S = 'popup-noword' }, @{ D = ($T_EXIT + $W_POPUP + 0.5); S = 'popup' }) }   # 둘째 팝업 회전(3.5)만 글자 없음
+$spec.ExitPlan = @('cursor')
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D56 생략 → 못 찾음 → 찾음: left · 시각 · 나가기 시도' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, (& $EXIT_TRIES_TEXT $row)) `
+  ('left · {0} · {1}:cursor,{2}:sent' -f (F1 ($T_EXIT + 2 * $W_POPUP + 4 + $W_TURN)), (F1 $T_EXIT), (F1 ($T_EXIT + 2 * $W_POPUP)))
+# D57 '나가기' 뒤 필드 1표본(5.5) → 알 수 없음(6.5 ~ - 짧은 인사 · 깜빡임) → 9.5 · 10.5 필드 = left ('나가기' 뒤에도 알 수 없음 표본이 연속을 0 으로)
+$spec = New-RowSpec 'D57'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }, @{ D = 5; S = 'npc' }, @{ D = 8; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D57 나가기 뒤 필드 → 알 수 없음 → 필드 2: left · 시각 · 정리' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count) ('left · {0} · 0' -f (F1 ($T_EXIT + 8 + $W_TURN)))
+# D58 '나가기' 전 못 읽는 표본(1.5 - 아이콘 뒤 페이드) → 2.5 '나가기' → 로딩 · 양보(6.5 ~ 7.0) → 던전 안 7.0 · 8.0 = 관측 안내 1줄(마지막 6초 전) → 10.0 · 11.0 필드 = left
+$d58ExitAt = $W_ICON + $W_TURN                       # 못 읽는 표본(1.5) 다음 회전의 '나가기'(2.5)
+$d58YieldAt = $d58ExitAt + $W_POPUP + 2 * $W_TURN      # 로딩 둘째 회전 머리의 조작(6.5 - 0.5초 양보)
+$d58LogAt = $d58YieldAt + 0.5 + $W_TURN                # 던전 안 둘째 표본(8.0)
+$spec = New-RowSpec 'D58'
+$spec.IconAfter = @{ 1 = @(@{ D = 0; S = 'unread' }, @{ D = ($W_ICON + 0.5); S = 'popup' }) }
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'inside' }, @{ D = 7; S = 'field' }) }
+$spec.ActiveWindows = @(@{ From = ($d58YieldAt - 0.1); Until = ($d58YieldAt + 0.5) })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D58 나가기 전 알 수 없음 뒤 던전 안 안내: left · 시각 · 안내 줄(시각) · 양보" ('{0} · {1:0.0} · {2} · {3:0.0}' -f $row.Result, $row.Seconds,
+    (Get-RowLogTimes $row ("[안내] '나가기' 전송(1회, 마지막 {0}초 전) 뒤에도 던전 안 화면(HUD + 던전 목표 2연속) - 전환 대기를 계속합니다 (관측용)" -f [int]($d58LogAt - $d58ExitAt))), $row.YieldSeconds) `
+  ('left · {0} · {1} · 0.5' -f (F1 ((Get-GridAtOrAfter ($d58YieldAt + 0.5) $W_TURN ($d58ExitAt + 7)) + $W_TURN)), (F1 $d58LogAt))
+# D59 '나가기' 뒤 필드 2연속을 확정하는 회전(89.5 - 머리에서는 마감 전)의 HUD 판독이 1초 걸려 90.5 에 끝나도 그 회전 판독으로 left (확정 뒤 마감을 다시 보지 않음)
+$d59ConfirmAt = (Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT) - $W_TURN   # 마감 바로 앞 회전(89.5) = 필드 둘째 표본
+$spec = New-RowSpec 'D59'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'inside' }, @{ D = ($d59ConfirmAt - $W_TURN - 0.5 - $T_EXIT); S = 'field' }) }   # 필드는 그 앞 회전(88.5) 0.5초 전부터
+$spec.ReadCosts = @(@{ Name = 'hud'; From = $d59ConfirmAt; Until = ($d59ConfirmAt + 0.1); Ms = 1000 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D59 확정 회전 판독 중 마감: left · 시각' ('{0} · {1:0.0}' -f $row.Result, $row.Seconds) ('left · {0}' -f (F1 ($d59ConfirmAt + 1.0)))
+# D60 '나가기' 가 먹지 않아 팝업 · 글자가 그대로(1.5 보냄) → 다음 팝업 회전 3.5 에 다시 보냄 → 로딩 → 7.5 · 8.5 필드 = left
+$spec = New-RowSpec 'D60'
+$spec.ExitAfter = @{ 2 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D60 나가기 미반영 → 2초 뒤 재전송: left · 시각 · 나가기 시도 · 경고 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (& $EXIT_TRIES_TEXT $row),
+    @($row.Logs | Where-Object { ([string]$_).StartsWith('[경고] 퇴장 확인 팝업에서', [StringComparison]::Ordinal) }).Count) `
+  ('left · {0} · {1}:sent,{2}:sent · 0' -f (F1 ($T_EXIT + $W_POPUP + 4 + $W_TURN)), (F1 $T_EXIT), (F1 ($T_EXIT + $W_POPUP)))
+# D61 정리(33.5 ~ 73.5 · 40초)가 끼어 관측 안내 줄이 '나가기' 73초 뒤(74.5)에 찍힘 → 경과 초 73(되감김 없음) → 76.5 · 77.5 필드 = left
+$spec = New-RowSpec 'D61'
+$spec.OverlayPlan = @(@{ C = 40; Return = $true; After = @(@{ D = 0; S = 'inside' }, @{ D = 3; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+$d61ReturnAt = $T_GATE + 40                            # 정리 반환(73.5)
+Check-Equal 'D61 60초 넘는 안내 줄: left · 시각 · 안내 줄 시각' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds,
+    (Get-RowLogTimes $row ("[안내] '나가기' 전송(1회, 마지막 {0}초 전) 뒤에도 던전 안 화면(HUD + 던전 목표 2연속) - 전환 대기를 계속합니다 (관측용)" -f [int]($d61ReturnAt + $W_TURN - $T_EXIT)))) `
+  ('left · {0} · {1}' -f (F1 ($d61ReturnAt + 3 + $W_TURN)), (F1 ($d61ReturnAt + $W_TURN)))
+# D62 안쪽 양보(2초)가 있던 정리가 창 좌표 throw 로 끊김 → 복구 뒤 다시 시작 (D26 + 안쪽 양보 - 양보가 낀 끊긴 정리도 시도로 세지 않음)
+$spec = New-RowSpec 'D62'
+$spec.OverlayPlan = @(
+  @{ C = 5; Yin = 2; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D62 안쪽 양보 + 끊긴 정리 → 다시 시작: left · 시각 · 정리 시각 · 다시 시도 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowLogPrefixCount $row $RETRY_LOG)) `
+  ('left · {0} · {1},{2} · 1' -f (F1 ($T_GATE + 5 + $T_RECOVER + 10 + $W_TURN)), (F1 $T_GATE), (F1 ($T_GATE + 5 + $T_RECOVER)))
+# D63 '나가기' 글자 7회 못 찾음 → 3 · 6회째 경고 → 15.5 찾아 보냄 → 로딩 → 19.5 · 20.5 필드 = left
+$spec = New-RowSpec 'D63'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup-noword' }, @{ D = 14.0; S = 'popup' }) }
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D63 글자 못 찾음 7회: left · 시각 · 경고 줄(시각:횟수)' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds,
+    ((@($row.Events | Where-Object { ($_.K -eq 'log') -and ([string]$_.D -match "^\[경고\] 퇴장 확인 팝업에서 '나가기' 글자를 (\d+)회") }) | ForEach-Object { $null = ([string]$_.D -match '(\d+)회'); '{0:0.0}:{1}' -f [double]$_.T, $Matches[1] }) -join ',')) `
+  ('left · {0} · {1}:3,{2}:6' -f (F1 ((Get-GridAtOrAfter $T_EXIT $W_POPUP 14.0) + 4 + $W_TURN)), (F1 ($T_EXIT + 2 * $W_POPUP)), (F1 ($T_EXIT + 5 * $W_POPUP)))   # 못 찾음 3 · 6회째 = 팝업 회전 셋째 · 여섯째
+# D64 정리가 두 번 연달아 창 좌표 throw 로 끊김(33.5 · 41.2) → 세 번째(48.9) 정상 반환 → 58.9 · 59.9 필드 = left (끊긴 정리는 매번 시도로 세지 않음)
+$spec = New-RowSpec 'D64'
+$spec.OverlayPlan = @(
+  @{ C = 5; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 5; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 10; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D64 끊긴 정리 두 번 → 세 번째: left · 시각 · 정리 시각 · 다시 시도 줄 · 진단' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowLogPrefixCount $row $RETRY_LOG), @(Get-RowEvents $row 'diag-gate').Count) `
+  ('left · {0} · {1},{2},{3} · 2 · 1' -f (F1 ($T_GATE + 2 * (5 + $T_RECOVER) + 10 + $W_TURN)), (F1 $T_GATE), (F1 ($T_GATE + (5 + $T_RECOVER))), (F1 ($T_GATE + 2 * (5 + $T_RECOVER))))
+# D65 부활 불가 안내가 함께 뜬 사망 화면(Blocked - ② 남은 0회 개인 사망에도 뜸)에서도 문 아이콘을 누름 → 1.5 '나가기' → 로딩 → 5.5 · 6.5 필드 = left
+$spec = New-RowSpec 'D65'
+$spec.Timeline = @(@{ D = 0; S = 'death-blocked' })
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D65 부활 불가 안내 사망 화면: left · 시각 · 아이콘 시도 · 나가기 시도' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (& $ICON_TRIES_TEXT $row), (& $EXIT_TRIES_TEXT $row)) `
+  ('left · {0} · 0.0:sent · {1}:sent' -f (F1 ($T_EXIT + 4 + $W_TURN)), (F1 $T_EXIT))
+# D66 팝업 제목이 깨지고 본문만 읽힘('완료하지못한도전이있습니다.') → 둘째 경로로 팝업 인정 → 1.5 '나가기' → 로딩 → 5.5 · 6.5 필드 = left
+$spec = New-RowSpec 'D66'
+$spec.IconAfter = @{ 1 = @(@{ D = 1.0; S = 'popup-body' }) }
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D66 본문만 읽힌 팝업: left · 시각 · 아이콘 시도 · 나가기 시도' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (& $ICON_TRIES_TEXT $row), (& $EXIT_TRIES_TEXT $row)) `
+  ('left · {0} · 0.0:sent · {1}:sent' -f (F1 ($T_EXIT + 4 + $W_TURN)), (F1 $T_EXIT))
+# D67 정리 안 마지막 클릭이 커서 미확인 메타를 남기고 정상 반환(33.5 ~ 53.5) · NPC 가 남음 → 같은 연속에서 다시 정리하지 않음 → 68.5 · 69.5 필드 = left
+$spec = New-RowSpec 'D67'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; LastClick = 'cursor'; After = @(@{ D = 0; S = 'npc' }, @{ D = 15; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D67 정리가 남긴 클릭 메타: left · 시각 · 정리 시각 · 다시 시도 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowLogPrefixCount $row $RETRY_LOG)) `
+  ('left · {0} · {1} · 0' -f (F1 ($T_GATE + 20 + 15 + $W_TURN)), (F1 $T_GATE))
+# D68 정리 정상 반환(53.5) 직후 조작(양보 53.5 ~ 55.0) · NPC 가 남음 → 같은 연속에서 다시 정리하지 않음 → 69.0 · 70.0 필드 = left
+$d68ReturnAt = $T_GATE + 20                            # 정리 반환(53.5) - 바로 그 회전 머리에서 조작 1.5초
+$spec = New-RowSpec 'D68'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = 15; S = 'field' }) })
+$spec.ActiveWindows = @(@{ From = ($d68ReturnAt - 0.1); Until = ($d68ReturnAt + 1.5) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D68 정리 뒤 양보: left · 시각 · 정리 시각 · 다시 시도 줄 · 양보' ('{0} · {1:0.0} · {2} · {3} · {4:0.0}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'), (Get-RowLogPrefixCount $row $RETRY_LOG), $row.YieldSeconds) `
+  ('left · {0} · {1} · 0 · 1.5' -f (F1 ((Get-GridAtOrAfter ($d68ReturnAt + 1.5) $W_TURN ($d68ReturnAt + 15)) + $W_TURN)), (F1 $T_GATE))
+
+# ── 11-22 설계 v1.4 · v1.5 (확인 라운드 2 · 3 - 끊긴 정리를 다시 부를 때 쓴 시도 수를 이어 줌) ──
+# D69 정리 1회째가 19회 쓴 뒤 창 좌표 throw(33.5 ~ 38.5) → 동결 · 복구 · 표식 → 41.2 다시 시작은 -StartAttempt 19 → 1회 쓰고 반환(46.2) → 46.2 · 47.2 필드 = left
+$spec = New-RowSpec 'D69'
+$spec.OverlayPlan = @(
+  @{ C = 5; Attempts = 19; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 5; Attempts = 1; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D69 19회 뒤 끊김 → 이어 시작: left · 시각 · 정리 시각 · 시작 시도 수 · 다시 시도 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'),
+    ((@(Get-RowEvents $row 'overlay-call') | ForEach-Object { $_.D }) -join ','), (Get-RowLogPrefixCount $row $RETRY_LOG)) `
+  ('left · {0} · {1},{2} · 0,19 · 1' -f (F1 ($T_GATE + 5 + $T_RECOVER + 5 + $W_TURN)), (F1 $T_GATE), (F1 ($T_GATE + 5 + $T_RECOVER)))
+# D70 정리 1회째가 20회를 다 쓴 뒤(마지막 회전 꼬리 판독에서) 끊김 → 41.2 다시 시작은 -StartAttempt 20 → 실물처럼 입력 0 으로 곧바로 반환 · 시도 표식 참 →
+#   NPC 가 남아도 같은 연속에서 더 부르지 않음 → 46.2 · 47.2 필드 = left
+$spec = New-RowSpec 'D70'
+$spec.OverlayPlan = @(
+  @{ C = 5; Attempts = 20; Throw = $READ_TEXT_MSG; ThrowRegister = $true }
+  @{ C = 0; Return = $true; After = @(@{ D = 0; S = 'npc' }, @{ D = 5; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D70 20회 다 쓴 뒤 끊김: left · 시각 · 정리 시각 · 시작 시도 수 · 다시 시도 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, (Get-RowTimes $row 'overlay-call'),
+    ((@(Get-RowEvents $row 'overlay-call') | ForEach-Object { $_.D }) -join ','), (Get-RowLogPrefixCount $row $RETRY_LOG)) `
+  ('left · {0} · {1},{2} · 0,20 · 1' -f (F1 ($T_GATE + 5 + $T_RECOVER + 5 + $W_TURN)), (F1 $T_GATE), (F1 ($T_GATE + 5 + $T_RECOVER)))
+
+# ── 11-23 사전 리뷰 보강 (설계 5.3 D15 - '팝업 · 사망 가드는 실패 → 동결 → 탐침 → 표식 회전으로 시험': 팝업 가드는 D39 · D41 이 실행하고 사망 가드는 정적 ⑩ 만 지켰음) ──
+# D71 필드 1(0.0) → 1.0 회전의 사망 판독만 캡처 실패 → 그 회전 판정 0(HUD 판독 0) → 동결 2초 → 3.0 탐침 복구 · 표식 0.7 → 3.7 필드 = 연속 2 → stay
+#   (D39 의 사망 판독 판. 가드를 지우면 같은 회전 HUD 판독 성공이 플래그를 풀어 동결 없이 1.0 에 다시 돌고 1.0 stay)
+$spec = New-RowSpec 'D71'
+$spec.Timeline = @(@{ D = 0; S = 'field' })
+$spec.FailWindows = @(@{ From = $W_TURN; Until = ($W_TURN + 0.1); Names = @('death'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D71 필드 → 사망 판독 실패 → 필드: stay · 시각 · 사망 판독 실패 · 1.0 회전 HUD 판독' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'death-fail').Count,
+    @(Get-RowEvents $row 'read-hud' | Where-Object { [Math]::Abs([double]$_.T - $W_TURN) -lt 0.0005 }).Count) ('stay · {0} · 1 · 0' -f (F1 ($W_TURN + $T_RECOVER)))
+
+Check-True ('§3 행 공통 불변식 ①~⑭ - {0}행' -f $script:invariantRowCount) ($script:invariantProblems.Count -eq 0) ((@($script:invariantProblems) | Select-Object -First 8) -join ' | ')
+
+exit $fails

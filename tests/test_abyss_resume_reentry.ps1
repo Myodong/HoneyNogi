@@ -719,7 +719,8 @@ function Clear-EventOverlay {
     # 'N번째 정리가 오버레이를 닫음')을 주면 그 시각부터 그 시각표로 바꿉니다(R4-N5·O6 '스텁이 오버레이를 닫음'). 본류 단계에서 행이 MainOverlay(정리 뒤
     # 시각표)를 주면 첫 정리 한 번만 그 시각표로 바꾸고 참 - 본류 run:18221 의 '정리함' 갈래(run:18222 재판독 자리)를 엽니다. 늘 거짓이면 그 갈래 안의
     # Role none 가드를 지워도 '(본류) 판독 run:18222 0' 이 늘 참이었습니다(2026-10-13 검증 지적 - 정적 R4-P4 만 지킴)
-    param([System.Diagnostics.Process]$Game)
+    # 시작 시도 수 -StartAttempt(2026-11-22)는 사망 퇴장만 넘깁니다 - 서명 대조(⑱′ · ⑲)를 맞추려고 받기만 하고 이 경로의 호출은 넘기지 않음
+    param([System.Diagnostics.Process]$Game, [int]$StartAttempt = 0)
     $script:overlayLog.Add([pscustomobject]@{ Phase = $script:readPhase; T = (Get-VirtualElapsed); Turn = $script:turnId })
     Add-StubEvent 'overlay'
     if ($script:readPhase -eq 'selector') {

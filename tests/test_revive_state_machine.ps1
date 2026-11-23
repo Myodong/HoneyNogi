@@ -15,8 +15,10 @@
 #   ⑧ 캡처 실패 누적 시계(Get-CaptureFailTotalMs): 끝난 구간 합 + 진행 중 경과, 단조 증가 (연장 절대 한도 동결의 근거)
 #   ⑨ 호출부 배선: 마감 판정이 사망 화면·pending 에서 물러섬, 표본·앵커·재확인 전부 일련번호 게이트, 개인 예비 좌표는 개인 사망에서만,
 #      팝업 검사는 에피소드 중 매 폴, 마감 초기화는 confirmed 에서만, stop 은 진단 + [완료] + exit 4, 시도 없는 회전은 연속 끊기
-#   ⑩ 퇴장 배선: 'leave' → Invoke-AbyssDeathExit(문 아이콘은 사망 화면일 때만, '나가기' 는 팝업 제목 확인 뒤 글자 위치 클릭, 캡처 동결·양보,
+#   ⑩ 퇴장 배선: 'leave' → Invoke-AbyssDeathExit(문 아이콘은 사망 화면일 때만, '나가기' 는 팝업 제목 확인 뒤 글자 위치 클릭, 캡처 동결(마감 시계 · 탐침 복구 표식)·양보,
 #      필드 2연속 = 'left') → 어비스 본류·파티원이 'left' 를 코드 10 으로 마침 (회차 미계상). config 는 schema 10 (maxPerCycle 제거)
+#   ⑬ 2026-11-22 사망 퇴장 '나가기' 뒤 알 수 없는 화면 → 이벤트 정리(연속마다 1회 · 정리 동안 90초 마감 정지 · 전용 진단) · 창 좌표 제한 catch 배선
+#      (설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 5.1 · 14.2 · 14.3 - 행동은 tests\test_abyss_death_exit.ps1)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -346,12 +348,12 @@ Check-Equal "⑩ 본류 left 분기 - 함수 밖 'left' if 블록 1개 (아래 �
 $mainLeftMarker = $(if ($mainLeftIfs.Count -eq 1) { [bool]((Remove-SourceComments -Text $mainLeftIfs[0].Clauses[0].Item2.Extent.Text) -match 'Write-CustomClearMarker') } else { '(블록 없음)' })
 Check-Equal '⑩ 본류 left 분기는 커스텀 클리어 마커를 쓰지 않는다 (클리어가 아님)' $mainLeftMarker $false
 $exitBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AbyssDeathExit')))
-Check-Equal '⑩ 퇴장 헬퍼: 캡처 실패 동결(안전 중지 진입점 + 복구 탐침 + 마감 되돌림 + continue)' ($exitBody -match '(?s)if \(\$script:screenCaptureFailing\) \{\s*\r?\n\s*Test-SafeStopDuringCaptureFail\s*\r?\n\s*Start-Sleep -Seconds 2\s*\r?\n\s*\[void\]\(Test-CaptureRecovered -Game \$Game\)\s*\r?\n\s*\$deadline = \(Get-Date\)\.AddSeconds\(\$TimeoutSeconds\)\s*\r?\n\s*\$seenYieldMs = \[double\]\$script:userYieldTotalMs\s*\r?\n\s*continue') $true
-Check-Equal '⑩ 퇴장 헬퍼: 마감은 양보 차분 반영 + 초과는 진단 캡처 뒤 throw' ($exitBody -match '(?s)Get-YieldAdjustedDeadline -Deadline \(\[ref\]\$deadline\) -SeenYieldMs \(\[ref\]\$seenYieldMs\)[\s\S]{0,900}?Write-LifeDiagnostics[\s\S]{0,200}?throw') $true   # 09-25: 사이에 캡처 탐침 + 주석 (구현 리뷰 2차)
+Check-Equal '⑩ 퇴장 헬퍼: 캡처 실패 동결(안전 중지 진입점 + 복구 탐침 + 탐침 복구 표식 + continue - 마감은 되돌리지 않음, 규칙 15 ①)' ($exitBody -match '(?s)if \(\$script:screenCaptureFailing\) \{\s*\r?\n\s*Test-SafeStopDuringCaptureFail\s*\r?\n\s*Start-Sleep -Seconds 2\s*\r?\n\s*\[void\]\(Test-CaptureRecovered -Game \$Game\)\s*\r?\n\s*\$freezeRecovered = -not \$script:screenCaptureFailing\s*\r?\n\s*continue') $true
+Check-Equal '⑩ 퇴장 헬퍼: 마감은 파티원 시계(양보 · 캡처 실패 누적 차분 - 규칙 15 ①) + 초과는 진단 캡처 뒤 throw' ($exitBody -match '(?s)if \(Test-AbyssMemberClockExpired -Clock \$exitClock\) \{[\s\S]{0,900}?Write-LifeDiagnostics[\s\S]{0,200}?throw') $true   # 사이에 캡처 탐침 + 주석 (구현 리뷰 2차)
 Check-Equal '⑩ 퇴장 헬퍼: 조작 중이면 양보(Wait-UserYieldEnd) + 연속 수 초기화' ($exitBody -match 'if \(Test-UserRecentlyActive\) \{ \$fieldStreak = 0; \$insideStreak = 0; Wait-UserYieldEnd -Game \$Game -Context') $true
 Check-Equal "⑩ 퇴장 헬퍼: '나가기' 는 팝업 제목(Test-AbyssExitPopupText)이 확인된 뒤 버튼 영역에서 글자 위치 클릭, 전송 여부로 계수" ($exitBody -match "(?s)if \(Test-AbyssExitPopupText -Text \`$popupTitle\) \{[\s\S]{0,400}?Find-GameTextPoint -Game \`$Game -ReferenceX \`$rgAbyssExitPopupButtons\[0\][\s\S]{0,300}?-SearchText '나가기'[\s\S]{0,400}?Click-ScreenPoint -X \`$exitWord\.X -Y \`$exitWord\.Y\s*\r?\n\s*if \(\`$script:lastClickPerformed\) \{ \`$exitClicks\+\+") $true
 Check-Equal '⑩ 퇴장 헬퍼: 문 아이콘은 사망·전멸 화면이 유효하게 확인될 때만 (팝업 분기 뒤)' ($exitBody -match '(?s)\$death = Get-DeathScreenInfo -Game \$Game\s*\r?\n\s*if \(\$script:screenCaptureFailing -or \$script:captureFailSerial -ne \$deathSerial\) \{ continue \}\s*\r?\n\s*if \(\$death\.Dead -or \$death\.Wiped\) \{[\s\S]{0,300}?Click-GamePoint -Game \$Game -ReferenceX \$ptAbyssDeathExit\[0\] -ReferenceY \$ptAbyssDeathExit\[1\]') $true
-Check-Equal '⑩ 퇴장 헬퍼: 키 입력(Space 등) 없음 - 위험 화면 오입력 금지' ($exitBody -match 'Press-Key|keybd_event|SendKeys') $false
+Check-Equal '⑩ 퇴장 헬퍼: 본문의 직접 키 입력 0 (출석 완료 Space 는 게이트 뒤 이벤트 정리 안에서만 - 2026-11-22 결정 ③ · 키를 보낼 수 있는 호출은 ⑬ 명령 허용 목록이 지킴)' ($exitBody -match 'Press-Key|keybd_event|SendKeys') $false
 Check-Equal "⑩ 퇴장 헬퍼: 필드 2연속은 '나가기' 를 보낸 뒤에만 left, 안 보냈으면 stay (던전 안 필드 오판 방어) / 던전 안 2연속(나가기 전) → stay, 나가기 뒤면 관측 경고 1회 + 재시도(규칙 8)" ($exitBody -match "(?s)if \(\`$fieldStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -gt 0\) \{[\s\S]{0,200}?return 'left'\s*\r?\n\s*\}\s*\r?\n\s*return 'stay'[\s\S]{0,200}?if \(\`$insideStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -eq 0\) \{ return 'stay' \}\s*\r?\n\s*if \(-not \`$insideAfterExitLogged\) \{[\s\S]{0,600}?\`$insideAfterExitLogged = \`$true") $true
 # ⑫ 구현 리뷰 2차 반영 배선 (2026-09-25 밤)
 Check-Equal '⑫ 마감 블록: 진입 전 일련번호 기록' ($clearCode -match '(?s)\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\) \{') $true
@@ -361,15 +363,120 @@ Check-Equal '⑫ 마감 블록: 사망 표본 탐침 뒤(전투 연장 앞)에 �
 Check-Equal '⑫ 마감 블록: 동결 분기 5곳 전부 일련번호 대조 (탐침 사이 실패를 뒤 성공이 가리지 못함)' ([regex]::Matches($clearCode, '\} elseif \(\$script:screenCaptureFailing -or \(\$script:captureFailSerial -ne \$deadlineSerial\)\) \{').Count) 5
 Check-Equal '⑫ 마감 블록: 플래그만 보는 elseif 는 남지 않음' ([regex]::Matches($clearCode, '\} elseif \(\$script:screenCaptureFailing\) \{').Count) 0
 Check-Equal '⑫ 퇴장 헬퍼: 회전 서두에서 생략 사유 비움 (규칙 4)' ($exitBody -match '(?s)\$turnSerial = \$script:captureFailSerial\s*\r?\n\s*\$script:lastClickSkipReason = ''''\s*\r?\n\s*if \(\$script:screenCaptureFailing\)') $true
-Check-Equal '⑫ 퇴장 헬퍼: 조작 양보가 마감 판정보다 앞' ($exitBody -match '(?s)if \(Test-UserRecentlyActive\) \{ \$fieldStreak = 0; \$insideStreak = 0; Wait-UserYieldEnd -Game \$Game -Context ''던전 퇴장''; continue \}\s*\r?\n\s*if \(\(Get-Date\) -ge \(Get-YieldAdjustedDeadline') $true
+Check-Equal '⑫ 퇴장 헬퍼: 조작 양보가 마감 판정보다 앞' ($exitBody -match '(?s)if \(Test-UserRecentlyActive\) \{ \$fieldStreak = 0; \$insideStreak = 0; Wait-UserYieldEnd -Game \$Game -Context ''던전 퇴장''; continue \}\s*\r?\n\s*if \(Test-AbyssMemberClockExpired -Clock \$exitClock\) \{') $true
 Check-Equal "⑫ 퇴장 헬퍼: 두 클릭('나가기'·문 아이콘) 모두 user-active 생략이면 양보 뒤 continue (마감 미소비)" ([regex]::Matches($exitBody, "elseif \(\`$script:lastClickSkipReason -eq 'user-active'\) \{[^\r\n]*Wait-UserYieldEnd -Game \`$Game -Context '던전 퇴장'; continue \}").Count) 2
 Check-Equal "⑫ 퇴장 헬퍼: '나가기' 클릭 직후 전송 판정 → 바로 다음 줄이 user-active 양보 (지역 짝)" ($exitBody -match "(?s)Click-ScreenPoint -X \`$exitWord\.X -Y \`$exitWord\.Y\s*\r?\n\s*if \(\`$script:lastClickPerformed\) \{ \`$exitClicks\+\+; \`$lastExitClickAt = Get-Date;[^\r\n]*\}\s*\r?\n\s*elseif \(\`$script:lastClickSkipReason -eq 'user-active'\) \{ \`$fieldStreak = 0; \`$insideStreak = 0; Wait-UserYieldEnd") $true
 Check-Equal "⑫ 퇴장 헬퍼: 문 아이콘 클릭 뒤 전송 판정 블록 → 바로 user-active 양보 (지역 짝)" ($exitBody -match "(?s)Click-GamePoint -Game \`$Game -ReferenceX \`$ptAbyssDeathExit\[0\] -ReferenceY \`$ptAbyssDeathExit\[1\]\s*\r?\n\s*if \(\`$script:lastClickPerformed\) \{[\s\S]{0,400}?\}\s*\r?\n\s*elseif \(\`$script:lastClickSkipReason -eq 'user-active'\) \{ Wait-UserYieldEnd -Game \`$Game -Context '던전 퇴장'; continue \}\s*\r?\n\s*Start-Sleep -Milliseconds 1500") $true
-Check-Equal '⑫ 퇴장 헬퍼: 마감 확정 전 캡처 탐침(Test-CaptureRecovered) - 실패면 continue (서두 동결이 마감 되돌림), 성공 뒤에만 진단·throw' ($exitBody -match '(?s)if \(\(Get-Date\) -ge \(Get-YieldAdjustedDeadline[^\r\n]*\r?\n\s*if \(-not \(Test-CaptureRecovered -Game \$Game\)\) \{ continue \}\s*\r?\n\s*Write-LifeDiagnostics -Game \$Game -Context ''던전 퇴장 확인 초과'' -CaptureOnly\s*\r?\n\s*throw') $true
+Check-Equal '⑫ 퇴장 헬퍼: 마감 확정 전 캡처 탐침(Test-CaptureRecovered) - 실패면 continue (동결이 마감을 멈춤 - 되돌리지 않음), 성공 뒤에만 진단·throw' ($exitBody -match '(?s)if \(Test-AbyssMemberClockExpired -Clock \$exitClock\) \{\s*\r?\n\s*if \(-not \(Test-CaptureRecovered -Game \$Game\)\) \{ continue \}\s*\r?\n\s*Write-LifeDiagnostics -Game \$Game -Context ''던전 퇴장 확인 초과'' -CaptureOnly\s*\r?\n\s*throw') $true
 Check-Equal '⑫ 기준 변수 대입은 각 1회 (탐침 뒤에서 덮어쓰지 않음 - 리뷰 보강)' ('{0}/{1}/{2}' -f ([regex]::Matches($clearCode, '\$deathSampleSerial = ').Count), ([regex]::Matches($clearCode, '\$deathSampleBlocked = ').Count), ([regex]::Matches($clearCode, '\$deadlineSerial = ').Count)) '1/1/1'
 Check-Equal '⑫ 퇴장 헬퍼: 회전 일련번호 대입 1회 + 마지막 나가기 시각 기록' ('{0}/{1}' -f ([regex]::Matches($exitBody, '\$turnSerial = ').Count), ([regex]::Matches($exitBody, '\$lastExitClickAt = Get-Date').Count)) '1/1'
 Check-Equal '⑫ 퇴장 헬퍼: 팝업 회전이 필드/던전 안 연속을 끊음' ($exitBody -match '(?s)if \(Test-AbyssExitPopupText -Text \$popupTitle\) \{\s*\r?\n\s*\$fieldStreak = 0; \$insideStreak = 0') $true
 Check-Equal '⑫ 퇴장 헬퍼: 관측 경고 플래그 선언' ($exitBody -match '\$insideAfterExitLogged = \$false') $true
+# ⑬ 2026-11-22 사망 퇴장 게이트 · 마감 시계 · 창 좌표 catch 배선 (설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 5.1 · 14.2 · 14.3). 주석 뺀 사본 · AST 로 봅니다
+$exitSourceText = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AbyssDeathExit'))
+$exitFunctionAst = [System.Management.Automation.Language.Parser]::ParseInput($exitSourceText, [ref]$null, [ref]$null).Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+function Get-ExitNodeCode { param($Node) return (((Remove-SourceComments -Text ([string]$Node.Extent.Text)) -replace '\s+', ' ').Trim()) }
+$exitLoops = @($exitFunctionAst.Body.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.WhileStatementAst]) -and ($_.Condition.Extent.Text -eq '$true') })
+Check-Equal '⑬ 퇴장 헬퍼: 최상위 while ($true) 1개' $exitLoops.Count 1
+Check-Equal '⑬ 마감 시계: $exitClock 생성 1 · 지역 마감 $deadline 0 · AddSeconds 0 · 단독 양보 마감 0 · 직접 차분 마감 0 · 시계 원소 대입 0 · AddMilliseconds 0' `
+  ('{0} · {1} · {2} · {3} · {4} · {5} · {6}' -f [regex]::Matches($exitBody, '\$exitClock = New-AbyssMemberClock -LimitSeconds \$TimeoutSeconds').Count, [regex]::Matches($exitBody, '\$deadline').Count,
+    [regex]::Matches($exitBody, 'AddSeconds').Count, [regex]::Matches($exitBody, 'Get-YieldAdjustedDeadline').Count, [regex]::Matches($exitBody, 'Get-FreezeAdjustedDeadline').Count,
+    [regex]::Matches($exitBody, '\.Deadline\s*=').Count, [regex]::Matches($exitBody, 'AddMilliseconds').Count) '1 · 0 · 0 · 0 · 0 · 0 · 0'
+$exitFreezeIfs = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$script:screenCaptureFailing') }, $true))
+$exitFreezeWhiles = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.WhileStatementAst]) -and ($node.Condition.Extent.Text -eq '$script:screenCaptureFailing') }, $true))
+$exitFreezeBody = $(if ($exitFreezeIfs.Count -eq 1) { Remove-SourceComments -Text $exitFreezeIfs[0].Clauses[0].Item2.Extent.Text } else { '(동결 if 없음)' })
+Check-Equal '⑬ 동결 블록: 조건이 정확히 $script:screenCaptureFailing 인 if 1 · while 0 · 본문의 시계 명령 · 마감 · 알 수 없음 상태 0 (되돌림 부활 변이 - 위 ⑩ 동결 꼴 단언은 꼴만 봄)' `
+  ('{0} · {1} · {2}' -f $exitFreezeIfs.Count, $exitFreezeWhiles.Count, [regex]::Matches($exitFreezeBody, 'New-AbyssMemberClock|Set-AbyssMemberClock|Suspend-AbyssMemberClock|Resume-AbyssMemberClock|Deadline|AddSeconds|AddMilliseconds|\$unknownClock|\$overlayTried|\$exitClock').Count) '1 · 0 · 0'
+$exitLoopStatements = $(if ($exitLoops.Count -eq 1) { @($exitLoops[0].Body.Statements) } else { @() })
+Check-Equal '⑬ 회전 차례: 일련번호 · 메타 비움 · 동결 · 양보 · 만료 · 탐침 복구 표식 · 판독 try · 1초 대기 (8문장)' `
+  ((@($exitLoopStatements | ForEach-Object { $_.GetType().Name -replace 'StatementAst$', '' -replace 'Ast$', '' })) -join ',') 'Assignment,Assignment,If,If,If,If,Try,Pipeline'
+Check-Equal '⑬ 탐침 복구 표식 블록: 만료 블록 바로 뒤 · 내용은 표식 끔 + 700ms + continue 뿐' $(if ($exitLoopStatements.Count -ge 6) { Get-ExitNodeCode $exitLoopStatements[5] } else { '' }) 'if ($freezeRecovered) { $freezeRecovered = $false; Start-Sleep -Milliseconds 700; continue }'
+Check-Equal '⑬ 탐침 복구 표식: $freezeRecovered 대입 셋(첫머리 거짓 · 동결 -not 플래그 · 표식 블록 거짓)' `
+  ((@($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$freezeRecovered') }, $true) | ForEach-Object { $_.Right.Extent.Text })) -join ' | ') '$false | -not $script:screenCaptureFailing | $false'
+$exitOuterTry = $(if ($exitLoopStatements.Count -ge 7) { $exitLoopStatements[6] } else { $null })
+$exitCatchCondition = $(if (($null -ne $exitOuterTry) -and ($exitOuterTry -is [System.Management.Automation.Language.TryStatementAst]) -and ($exitOuterTry.CatchClauses.Count -eq 1) -and ($exitOuterTry.CatchClauses[0].Body.Statements.Count -ge 1) -and ($exitOuterTry.CatchClauses[0].Body.Statements[0] -is [System.Management.Automation.Language.IfStatementAst])) {
+    (($exitOuterTry.CatchClauses[0].Body.Statements[0].Clauses[0].Item1.Extent.Text) -replace '\s+', ' ').Trim() } else { '' })
+Check-Equal '⑬ 창 좌표 catch: 판독 · 입력 구간 try 1 · catch 절 1(형식 없음) · finally 없음 · catch 본문 = if(조건) { throw } + continue · try 첫 문장 = 팝업 제목 판독' `
+  $(if ($exitOuterTry -is [System.Management.Automation.Language.TryStatementAst]) { '{0} · {1} · {2} · {3} · {4}' -f $exitOuterTry.CatchClauses.Count, $(if ($exitOuterTry.CatchClauses.Count -eq 1) { $exitOuterTry.CatchClauses[0].CatchTypes.Count } else { -1 }), [bool]$exitOuterTry.Finally,
+      $(if ($exitOuterTry.CatchClauses.Count -eq 1) { (@($exitOuterTry.CatchClauses[0].Body.Statements) | ForEach-Object { if ($_ -is [System.Management.Automation.Language.IfStatementAst]) { 'if{' + (Get-ExitNodeCode $_.Clauses[0].Item2) + '}' } else { Get-ExitNodeCode $_ } }) -join ' + ' } else { '' }),
+      ((Get-ExitNodeCode $exitOuterTry.Body.Statements[0]) -replace ' -ReferenceY.*$', '') } else { '(try 없음)' }) `
+  '1 · 0 · False · if{{ throw }} + continue · $popupTitle = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssExitPopupTitle[0]'
+Check-Equal '⑬ 창 좌표 catch 조건 = 선례 글자 그대로(실패 중 ∧ 원인 gameWindowGone ∧ 두 문구 정확 일치)' $exitCatchCondition "-not (`$script:screenCaptureFailing -and (`$script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains `$_.Exception.Message))"
+$exitGateTries = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.TryStatementAst]) -and (@($node.Body.Statements | Where-Object { (Get-ExitNodeCode $_) -eq '[void](Clear-EventOverlay -Game $Game -StartAttempt $overlayAttemptsUsed)' }).Count -eq 1) }, $true))
+Check-Equal '⑬ 정리 호출: 본문 Clear-EventOverlay 1곳 · 그 문장을 직접 담은 try 1 · Suspend 1 · Resume 1 · $overlayTried = $true 1' `
+  ('{0} · {1} · {2} · {3} · {4}' -f [regex]::Matches($exitBody, 'Clear-EventOverlay').Count, $exitGateTries.Count, [regex]::Matches($exitBody, 'Suspend-AbyssMemberClock').Count, [regex]::Matches($exitBody, 'Resume-AbyssMemberClock').Count,
+    [regex]::Matches($exitBody, '\$overlayTried = \$true').Count) '1 · 1 · 1 · 1 · 1'
+$exitGateOuterIf = $null
+if ($exitGateTries.Count -eq 1) {
+  $exitGateTry = $exitGateTries[0]
+  $exitGateBlock = @($exitGateTry.Parent.Statements)
+  $exitGateIndex = [array]::IndexOf($exitGateBlock, $exitGateTry)
+  # 11-22 설계 v1.4 · v1.5(확인 라운드 2 · 3): 정리는 그 연속에서 이미 쓴 시도 수부터(-StartAttempt) 부르고, finally 는 Resume 뒤 정리가 공개한 쓴 시도 수를 받아 둠
+  Check-Equal '⑬ 정리 try: 문장 셋(첫 시작이면 전용 진단 · 쓴 시도 수부터 정리 · 정상 반환 뒤 시도 표식) · catch 0 · finally = Resume · 쓴 시도 기록' `
+    ('{0} · {1} · {2}' -f ((@($exitGateTry.Body.Statements) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; '), $exitGateTry.CatchClauses.Count, $(if ($exitGateTry.Finally) { (@($exitGateTry.Finally.Statements) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; ' } else { '' })) `
+    ("if (`$overlayFirst) { [void](Save-AbyssDeathExitDiagnostics -Game `$Game -Context '던전 퇴장 이벤트 정리 전') } ; [void](Clear-EventOverlay -Game `$Game -StartAttempt `$overlayAttemptsUsed) ; `$overlayTried = `$true · 0 · Resume-AbyssMemberClock -Clock `$exitClock ; `$overlayAttemptsUsed = [int]`$script:eventOverlayAttempt")
+  Check-Equal '⑬ 정리 try 앞뒤: 바로 앞 Suspend · 그 앞 안내 if/else · $overlayStarted = $true · $overlayFirst = -not $overlayStarted / 뒤 연속 0 · continue' `
+    ('{0} / {1}' -f ((@($exitGateBlock[0..($exitGateIndex - 1)]) | ForEach-Object { (Get-ExitNodeCode $_) -replace '^if \(\$overlayFirst\) \{ Write-RunLog .*$', 'if-log' }) -join ' ; '),
+      ((@($exitGateBlock[($exitGateIndex + 1)..($exitGateBlock.Count - 1)]) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; ')) `
+    ('$overlayFirst = -not $overlayStarted ; $overlayStarted = $true ; if-log ; Suspend-AbyssMemberClock -Clock $exitClock / $fieldStreak = 0 ; $insideStreak = 0 ; continue')
+  $exitGateIf = $exitGateTry.Parent.Parent
+  $exitGateOuterIf = $(if ($exitGateIf.Parent.Parent -is [System.Management.Automation.Language.IfStatementAst]) { $exitGateIf.Parent.Parent } else { $null })
+  Check-Equal '⑬ 게이트 조건: 연속 시도 표식 거짓 ∧ 알 수 없음 시계 만료 ∧ 90초 시계 미만료 / 앞 갈래 = 시계 없으면 생성 / 바깥 = if ($hud) 다시 무장 · elseif ($exitClicks -gt 0)' `
+    $(if ($exitGateIf -is [System.Management.Automation.Language.IfStatementAst]) { '{0} / {1} / {2}' -f ((($exitGateIf.Clauses[1].Item1.Extent.Text) -replace '\s+', ' ').Trim()),
+        ((Get-ExitNodeCode $exitGateIf.Clauses[0].Item1) + ' => ' + (Get-ExitNodeCode $exitGateIf.Clauses[0].Item2)),
+        $(if ($exitGateIf.Parent.Parent -is [System.Management.Automation.Language.IfStatementAst]) { $outerHud = $exitGateIf.Parent.Parent; ((Get-ExitNodeCode $outerHud.Clauses[0].Item1) + ' => ' + (Get-ExitNodeCode $outerHud.Clauses[0].Item2) + ' | elseif ' + (Get-ExitNodeCode $outerHud.Clauses[1].Item1)) } else { '' }) } else { '' }) `
+    '(-not $overlayTried) -and (Test-AbyssMemberClockExpired -Clock $unknownClock) -and (-not (Test-AbyssMemberClockExpired -Clock $exitClock)) / $null -eq $unknownClock => { $unknownClock = New-AbyssMemberClock -LimitSeconds $memberUnknownOverlaySeconds } / $hud => { $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0 } | elseif $exitClicks -gt 0'
+}
+# 게이트 자리(설계 5.1 · 3.5): 판독 try 안에서 추적기 판독 → 바로 다음 문장이 HUD 판독 가드(회전 일련번호) → 그 뒤 분류 → 게이트(바깥 if ($hud) … elseif)
+#   앵커를 못 찾으면 거짓이라 FAIL (11-23 사전 리뷰: 옛 단언은 정리 호출 글자가 추적기 판독 글자보다 뒤인지만 봐서 앵커가 없으면 빈 참이 될 수 있었고, 기준도
+#   설계의 HUD 가드보다 한 문장 앞이었음 - 추적기 판독과 가드 사이에 게이트를 끼우는 변이는 D15 가 행동으로 잡지만 글자 계약도 맞춤)
+$exitTryStatements = $(if ($exitOuterTry -is [System.Management.Automation.Language.TryStatementAst]) { @($exitOuterTry.Body.Statements) } else { @() })
+$questReadIndex = -1
+for ($statementIndex = 0; $statementIndex -lt $exitTryStatements.Count; $statementIndex++) {
+  if ((Get-ExitNodeCode $exitTryStatements[$statementIndex]).StartsWith('$quest = $(if ($hud)', [StringComparison]::Ordinal)) { $questReadIndex = $statementIndex }
+}
+$hudGuardIndex = $(if (($questReadIndex -ge 0) -and (($questReadIndex + 1) -lt $exitTryStatements.Count) -and
+    ((Get-ExitNodeCode $exitTryStatements[$questReadIndex + 1]) -eq 'if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }')) { $questReadIndex + 1 } else { -1 })
+$gateOuterIndex = $(if ($null -ne $exitGateOuterIf) { [array]::IndexOf($exitTryStatements, $exitGateOuterIf) } else { -1 })
+Check-Equal '⑬ 게이트 자리: 추적기 판독 바로 뒤 HUD 판독 가드 · 게이트 바깥 if 는 그 가드 뒤 (판독 try 의 문장 차례 - 앵커 없으면 FAIL)' `
+  ('{0} · {1} · {2}' -f ($questReadIndex -ge 0), ($hudGuardIndex -ge 0), (($hudGuardIndex -ge 0) -and ($gateOuterIndex -gt $hudGuardIndex))) 'True · True · True'
+Check-Equal '⑬ 초기화 · 다시 무장: while 앞 두 줄($freezeRecovered = $false · 알 수 없음 상태 셋) · 본문 글자 개수 4(초기화 1 + 팝업 · 사망 · HUD 다시 무장 3) · 알 수 없음 시계 생성 1' `
+  ('{0} · {1} · {2} · {3}' -f (@($exitFunctionAst.Body.EndBlock.Statements | Where-Object { (Get-ExitNodeCode $_) -eq '$freezeRecovered = $false' }).Count),
+    (@($exitFunctionAst.Body.EndBlock.Statements | Where-Object { (Get-ExitNodeCode $_) -eq '$unknownClock = $null' }).Count),
+    [regex]::Matches($exitBody, '\$unknownClock = \$null; \$overlayTried = \$false; \$overlayStarted = \$false').Count,
+    [regex]::Matches($exitBody, '\$unknownClock = New-AbyssMemberClock -LimitSeconds \$memberUnknownOverlaySeconds').Count) '1 · 1 · 4 · 1'
+# 연속별 정리 시도 수(설계 v1.4 14.2): 초기화 · 다시 무장 세 곳에서 0 - 네 곳 모두 세 변수 묶음 바로 뒤 · while 앞 초기화 문장 1 · 대입은 그 넷과 finally 기록뿐
+Check-Equal '⑬ 연속별 정리 시도 수: 묶음 뒤 0 네 곳 · while 앞 초기화 1 · 대입 전체 5(0 넷 + finally 기록)' `
+  ('{0} · {1} · {2}' -f [regex]::Matches($exitBody, '\$overlayStarted = \$false; \$overlayAttemptsUsed = 0').Count,
+    (@($exitFunctionAst.Body.EndBlock.Statements | Where-Object { (Get-ExitNodeCode $_) -eq '$overlayAttemptsUsed = 0' }).Count),
+    [regex]::Matches($exitBody, '\$overlayAttemptsUsed = ').Count) '4 · 1 · 5'
+# 초기화 자리(설계 5.1): 탐침 복구 표식 · 알 수 없음 상태 · 연속별 시도 수의 초기화 문장이 모두 최상위 while 앞 (11-23 사전 리뷰: 위 단언은 개수만 봐서 자리를 못 지킴)
+$exitEndStatements = @($exitFunctionAst.Body.EndBlock.Statements)
+$exitWhileIndex = $(if ($exitLoops.Count -eq 1) { [array]::IndexOf($exitEndStatements, $exitLoops[0]) } else { -1 })
+$exitInitChecks = foreach ($initCode in @('$freezeRecovered = $false', '$unknownClock = $null', '$overlayAttemptsUsed = 0')) {
+  $initIndex = -1
+  for ($statementIndex = 0; $statementIndex -lt $exitEndStatements.Count; $statementIndex++) { if ((Get-ExitNodeCode $exitEndStatements[$statementIndex]) -eq $initCode) { $initIndex = $statementIndex } }
+  (($initIndex -ge 0) -and ($exitWhileIndex -gt $initIndex))
+}
+Check-Equal '⑬ 초기화 자리: 표식 · 알 수 없음 상태 · 연속별 시도 수 초기화 문장이 모두 while 앞' ((@($exitInitChecks) | ForEach-Object { [string]$_ }) -join ' · ') 'True · True · True'
+# 게이트 안내 줄의 초는 상수 변수(설계 3.8 '선분기 모양 - 초는 변수' · 11-23 사전 리뷰: D2 는 캡처한 값 30 과 비교해 글자 '30초' 를 박아도 통과)
+Check-Equal '⑬ 게이트 안내 줄: 초는 ${memberUnknownOverlaySeconds} 변수 1곳 · 글자 숫자 초 0' `
+  ('{0} · {1}' -f [regex]::Matches($exitBody, [regex]::Escape('알 수 없는 화면이 ${memberUnknownOverlaySeconds}초 이어져')).Count, [regex]::Matches($exitBody, '알 수 없는 화면이 \d+초').Count) '1 · 0'
+$exitCommandNames = ((@($exitFunctionAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { ([string]$_.GetCommandName()).ToLowerInvariant() }) | Sort-Object -Unique) -join ',')
+# 명령 허용 목록 = 설계 계약(설계안_v1.6.md 5.1) - 구현 결과에서 역산하지 않습니다. 바꾸려면 리뷰 사유를 적고 설계 문서를 먼저 고칩니다(키를 보낼 수 있는 호출은 정리 1곳)
+Check-Equal '⑬ 명령 허용 목록(설계 계약 - 본문 명령 이름 집합 정확 일치)' $exitCommandNames ((@('Get-GameRegionOcrText', 'Test-AbyssExitPopupText', 'Find-GameTextPoint', 'Get-DeathScreenInfo', 'Test-HomeEndEscHud', 'Test-InDungeonQuest',
+    'Focus-Game', 'Click-ScreenPoint', 'Click-GamePoint', 'Test-UserRecentlyActive', 'Wait-UserYieldEnd', 'Test-SafeStopDuringCaptureFail', 'Test-CaptureRecovered',
+    'New-AbyssMemberClock', 'Test-AbyssMemberClockExpired', 'Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock', 'Get-Date', 'Write-RunLog', 'Write-LifeDiagnostics',
+    'Save-AbyssDeathExitDiagnostics', 'Start-Sleep', 'Clear-EventOverlay') | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique) -join ',')
+$exitDiagBody = try { Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Save-AbyssDeathExitDiagnostics'))) } catch { '' }
+$exitDiagAst = [System.Management.Automation.Language.Parser]::ParseInput($exitDiagBody, [ref]$null, [ref]$null)
+Check-Equal '⑬ 전용 진단 함수: deathexit_ 이름 · deathexit_*.png 보관 · keepScreenshots · error_ 글자 0 · 캡처 계층 호출 0 · try 의 catch 1 · [진단] 줄 · 실패 줄' `
+  ('{0} · {1} · {2} · {3} · {4} · {5} · {6} · {7}' -f $exitDiagBody.Contains('"deathexit_$diagStamp.png"'), $exitDiagBody.Contains("-Filter 'deathexit_*.png'"), $exitDiagBody.Contains("'keepScreenshots'"),
+    [regex]::Matches($exitDiagBody, 'error_').Count, [regex]::Matches($exitDiagBody, 'Get-GameRegionCapture|Register-Capture').Count,
+    ((@($exitDiagAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.TryStatementAst] }, $true) | ForEach-Object { $_.CatchClauses.Count }) | Measure-Object -Sum).Sum),
+    $exitDiagBody.Contains('"[진단] $Context - 화면 캡처 저장: $diagShot"'), $exitDiagBody.Contains('[진단] 던전 퇴장 진단 저장 실패')) 'True · True · True · 0 · 0 · 1 · True · True'
+Check-Equal '⑬ 호출부 · 상수: 전용 진단 호출은 [void] 로 감쌈 1 · 알 수 없음 상수 머리 주석에 사망 퇴장 기재' `
+  ('{0} · {1}' -f [regex]::Matches($exitBody, "\[void\]\(Save-AbyssDeathExitDiagnostics -Game \`$Game -Context '던전 퇴장 이벤트 정리 전'\)").Count, $workerSource.Contains("사망 퇴장 대기(Invoke-AbyssDeathExit)의 '나가기' 뒤 알 수 없음")) '1 · True'   # 주석이라 원문($workerSource)에서 봅니다
 Check-Equal '⑩ 팝업 제목 판정: 실측 제목' (Test-AbyssExitPopupText -Text '던전에서 퇴장하시겠습니까?') $true
 Check-Equal '⑩ 팝업 제목 판정: 공백 제거·조각' (Test-AbyssExitPopupText -Text '던전에서 퇴장 하시겠') $true
 Check-Equal '⑩ 팝업 제목 판정: 음성 - 빈 문자열/사망 안내/보상 나가기/전멸 재도전 문구' ((@('', '행동불능 부활 제한 구역입니다', '나가기 다시 하기', '마지막 캠프파이어에서부터 재도전하시겠습니까?') | ForEach-Object { Test-AbyssExitPopupText -Text $_ }) -join ',') 'False,False,False,False'

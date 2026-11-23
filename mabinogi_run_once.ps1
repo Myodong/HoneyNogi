@@ -664,6 +664,7 @@ $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButt
 # 회귀 tests\test_abyss_party_member.ps1 §0 이 이 대입문을 소스에서 캡처해 범위(W 4.2 < 6 < 30, 스윕 한도 3)를 단언합니다.
 # D·P 만의 상수가 아닙니다 - 어비스 이어받기 시작 선분기(Invoke-AbyssHandoffStart · 구현 명세 ② 2.5)도 W·알 수 없음 30초·스윕 연속 한도를 같은 값으로
 # 씁니다(새 상수 없음). 값을 바꾸면 선분기의 필드 확정·이벤트 정리 1회·굶김 회전도 함께 바뀝니다 (회귀 tests\test_abyss_handoff_start.ps1 도 이 대입문을 캡처).
+# 사망 퇴장 대기(Invoke-AbyssDeathExit)의 '나가기' 뒤 알 수 없음 → 이벤트 정리 1회도 $memberUnknownOverlaySeconds 를 같은 값으로 씁니다(2026-11-22 - 값을 바꾸면 사망 퇴장 정리 시점도 바뀜).
 # 시간 지정 게이트에는 상수가 없습니다 - G 의 'time' 은 '지금 >= 지정 시각' 하나이고, 지정 시각 전에 이어 간 경계는 종료 코드 11 로
 # GUI 가 지정 시각을 다시 보지 않고 이어받습니다 (시간 지정 '그 판까지' 설계 4.1·4.7 - ⑥e ㉰ 의 여유는 폐기).
 $memberReadyLimitSeconds     = 300         # 준비 시계 - 준비 패널 첫 관측부터 입장까지 한도 (설계 3.6)
@@ -5751,20 +5752,71 @@ function Test-AbyssExitPopupText {
   return [bool]($normalized.Contains('퇴장') -or ($normalized.Contains('완료하') -and $normalized.Contains('도전이')))
 }
 
+function Save-AbyssDeathExitDiagnostics {
+  # 사망 퇴장 '나가기' 뒤 알 수 없는 화면 게이트의 진단 그림 1장 (2026-11-22 · 설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 2.5). 하루 한 번꼴인
+  # 06시 리셋 뒤 사슬 화면을 실사용에서 모으는 것이 목적이라 공용 error_*.png 풀(최신 keepScreenshots 장 - 이 PC 의 어비스 밤샘이면 2시간 안에 한 바퀴)을
+  # 쓰지 않고 접두를 deathexit_ 로 나눠 따로 보관합니다(선례 Save-DgCardDiagnostics 의 carddiag_ - error_* 를 쓰면 기존 보관 정리와 서로 밀어내 오류 세트가
+  # 조기 삭제됩니다). 캡처 계층을 거치지 않는 직접 CopyFromScreen 이라 캡처 실패 일련번호 · 플래그를 바꾸지 않고 탐침 구실도 하지 않습니다.
+  # 예외는 함수 안에서 삼키고(진단이 퇴장 흐름을 끊지 않게), 파이프라인 출력은 0 입니다(호출부 반환 계약 - 호출부도 [void]).
+  param([System.Diagnostics.Process]$Game, [string]$Context)
+  try {
+    if (-not $Game) { return }
+    $diagRect = New-Object HoneyNogiInput+RECT
+    if (-not [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$diagRect)) { return }
+    $diagWidth = $diagRect.Right - $diagRect.Left
+    $diagHeight = $diagRect.Bottom - $diagRect.Top
+    if (($diagWidth -le 0) -or ($diagHeight -le 0)) { return }
+    $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
+    $diagShot = Join-Path $logDir "deathexit_$diagStamp.png"
+    $diagBitmap = New-Object System.Drawing.Bitmap $diagWidth, $diagHeight
+    try {
+      $diagGraphics = [System.Drawing.Graphics]::FromImage($diagBitmap)
+      try { $diagGraphics.CopyFromScreen($diagRect.Left, $diagRect.Top, 0, 0, $diagBitmap.Size) }
+      finally { $diagGraphics.Dispose() }
+      $diagBitmap.Save($diagShot, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+      $diagBitmap.Dispose()
+    }
+    Write-RunLog "[진단] $Context - 화면 캡처 저장: $diagShot"
+    # 보관 정리: deathexit_* 전용 최신 keepScreenshots 장 (error_* · carddiag_* 정책과 분리)
+    $keepShots = Get-ConfigInteger $config @('diagnostics', 'keepScreenshots') 10 0 1000
+    if ($keepShots -gt 0) {
+      $oldShots = @(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip $keepShots)
+      foreach ($oldShot in $oldShots) {
+        Remove-Item -LiteralPath $oldShot.FullName -Force -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {
+    Write-RunLog "[진단] 던전 퇴장 진단 저장 실패: $($_.Exception.Message)"
+  }
+}
+
 function Invoke-AbyssDeathExit {
   param([System.Diagnostics.Process]$Game, [int]$TimeoutSeconds = 90)
   # 사망·전멸 화면에서 던전을 나갑니다 (2026-09-25 사용자 확정: 거점 부활 상한 뒤엔 부활 대신 퇴장 → 새 파티로 재입장).
   # 흐름(09-25 19:18 수동 조작 실측, 던전이미지\어비스\20260925_사망화면_던전퇴장_수동조작_흐름): 미니맵 옆 문 아이콘($ptAbyssDeathExit) 클릭
   # → 팝업 '던전에서 퇴장하시겠습니까? / 완료하지 못한 도전이 있습니다.' ([ESC] 취소 · [Space] 나가기) → '나가기' 클릭 → 로딩('이멘마하')
-  # → 필드(HUD + 추적기에 던전명 없음). Space 는 위험 화면 오입력 금지 정책상 쓰지 않고 팝업 버튼 영역에서 '나가기' 글자 위치를 클릭합니다.
+  # → 필드(HUD + 추적기에 던전명 없음). Space 는 위험 화면 오입력 금지 정책상 이 함수가 직접 쓰지 않고 팝업 버튼 영역에서 '나가기' 글자 위치를 클릭합니다.
+  #   예외 하나 - 아래 '나가기' 뒤 알 수 없는 화면 게이트에서 부르는 Clear-EventOverlay 는 지원품 영역에서 '지원' 낱말을 읽으면 Space 를 보냅니다
+  #   (낱말 하나 - 화면 확정 없음. 필드였다면 나침반 자동 이동 - 2026-11-22 사용자 결정 ③ 이 받아들인 대가. 시작부 · 복귀 루프와 같은 판정 · 같은 키).
   # 상태 기반(규칙 4): 아이콘은 '사망 화면이 보이고 팝업이 없을 때' 만, '나가기' 는 팝업 제목이 확인될 때만 - 생략·미수신이면 다음 회전이
-  # 같은 조건으로 재클릭. 캡처 실패는 동결(마감 되돌림, 규칙 15), 조작은 양보(Wait-UserYieldEnd, 마감은 양보 차분 연장).
+  # 같은 조건으로 재클릭. 조작은 양보(Wait-UserYieldEnd - 90초 마감 시계가 양보 시간을 스스로 뺌).
+  # 캡처 실패는 동결(규칙 15): 90초 마감은 파티원 시계라 만료 판정 때 양보 · 캡처 실패 누적 차분을 더하고 되돌리지 않으며, 탐침이 캡처를 되살린 다음 회전은
+  # 판정 · 클릭 없이 마감만 봅니다. 판독 · 입력 구간의 창 좌표 throw 는 캡처 실패(원인 gameWindowGone) 중의 두 문구만 받아 다음 회전 동결로 보냅니다(게임 종료 ·
+  # 창 소실이면 Test-SafeStopDuringCaptureFail 이 코드 4). 캡처 성공 직후 클릭 순간의 창 좌표 실패(실패 등록 없음)는 규칙 15 밖이라 그대로 던집니다(이슈 목록
+  # 1절 창 좌표 카드 - 선례 행 N4-L3″ 와 같은 결정).
+  # '나가기' 뒤 알 수 없는 화면(퇴장 팝업 · 사망/전멸 · HUD 아님)이 끊김 없이 $memberUnknownOverlaySeconds 초 이어지면 이벤트 정리를 부릅니다 (2026-11-22 -
+  # 11-17 07:04 06시 리셋 뒤 첫 마을 도착의 전체 화면 NPC 인사에서 아무것도 누르지 않고 90초 코드 1. 파티원 D · 이어받기 선분기와 같은 '알 수 없음 연속마다 1회'
+  # 꼴이고, 정리하는 동안 90초 마감은 멈춥니다 - 설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md).
   # 반환 'left' = 필드 확인(HUD + 던전명 없음 2연속) / 'stay' = '나가기' 를 누르기 전에 사망 화면이 사라지고 던전 안(HUD + 던전명 2연속 -
   # 사용자가 직접 부활 등). 마감 초과는 throw(오류 세트 - 원인 확인용).
-  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-  $seenYieldMs = [double]$script:userYieldTotalMs
+  $exitClock = New-AbyssMemberClock -LimitSeconds $TimeoutSeconds
   $fieldStreak = 0; $insideStreak = 0
   $iconClicks = 0; $exitClicks = 0; $popupMisses = 0; $insideAfterExitLogged = $false; $lastExitClickAt = $null
+  # 아래 상태는 함수 첫머리에서 반드시 초기화합니다 - 파티원 경로(관측 루프 D → 클리어 감시 → 이 함수)에서는 D 의 같은 이름 지역 변수가 동적 범위로 보입니다
+  $freezeRecovered = $false
+  $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0
   while ($true) {
     $turnSerial = $script:captureFailSerial
     $script:lastClickSkipReason = ''   # 직전 회전의 생략 메타가 남아 오발동하지 않게 (규칙 4)
@@ -5772,86 +5824,129 @@ function Invoke-AbyssDeathExit {
       Test-SafeStopDuringCaptureFail
       Start-Sleep -Seconds 2
       [void](Test-CaptureRecovered -Game $Game)
-      # 마감 되돌림은 복구 탐침 뒤에 (구현 리뷰 P2 선례). 연속 수는 유지(동결)
-      $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-      $seenYieldMs = [double]$script:userYieldTotalMs
+      # 마감은 되돌리지 않습니다 - 실패 구간(이 2초 포함)은 90초 시계가 다음 만료 판정 때 누적 차분으로 더합니다. 연속 수 · 알 수 없음 시계는 유지(동결)
+      $freezeRecovered = -not $script:screenCaptureFailing
       continue
     }
     # 조작 양보는 마감 판정보다 **앞** - 조작 중에 90초 경계를 넘으면 양보 대신 throw 가 나던 순서 (구현 리뷰 2차 P2, 규칙 4: 양보는 시간 상한 없음)
     if (Test-UserRecentlyActive) { $fieldStreak = 0; $insideStreak = 0; Wait-UserYieldEnd -Game $Game -Context '던전 퇴장'; continue }
-    if ((Get-Date) -ge (Get-YieldAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs))) {
+    if (Test-AbyssMemberClockExpired -Clock $exitClock) {
       # 마감 확정 전 캡처 탐침 1회 (구현 리뷰 2차 P2): 회전 서두의 플래그는 '마지막으로 시도한 캡처가 성공했다' 는 뜻일 뿐이라 직전 판독
       # 뒤 캡처 계층이 죽었으면 여기서 throw 하는 것이 실패 구간의 부정 판정이 됩니다(규칙 15). 진단 캡처(Write-LifeDiagnostics)는
-      # 캡처 계층을 거치지 않아 탐침이 못 되므로 Test-CaptureRecovered 로 실패를 등록시키고, 실패면 서두 동결 블록이 마감을 되돌립니다.
+      # 캡처 계층을 거치지 않아 탐침이 못 되므로 Test-CaptureRecovered 로 실패를 등록시키고, 실패면 서두 동결 블록이 이어받습니다(실패 시간은 시계가 마감에 더함)
       if (-not (Test-CaptureRecovered -Game $Game)) { continue }
       Write-LifeDiagnostics -Game $Game -Context '던전 퇴장 확인 초과' -CaptureOnly
       throw "사망 화면에서 던전 퇴장을 ${TimeoutSeconds}초 안에 확인하지 못했습니다 (문 아이콘 클릭 ${iconClicks}회, '나가기' 클릭 ${exitClicks}회)."
     }
-    # 1) 퇴장 확인 팝업이 떠 있으면 '나가기' (글자 위치 클릭 - 실측 (742,634), 취소는 (528,634))
-    $popupTitle = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssExitPopupTitle[0] -ReferenceY $rgAbyssExitPopupTitle[1] `
-        -RegionWidth $rgAbyssExitPopupTitle[2] -RegionHeight $rgAbyssExitPopupTitle[3] -Scale 3 -Engine $ocrKoreanEngine)
-    if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
-    if (Test-AbyssExitPopupText -Text $popupTitle) {
-      $fieldStreak = 0; $insideStreak = 0   # 팝업 회전은 필드/던전 안 '연속' 을 끊습니다 (구현 리뷰 2차 P3)
-      $exitWord = Find-GameTextPoint -Game $Game -ReferenceX $rgAbyssExitPopupButtons[0] -ReferenceY $rgAbyssExitPopupButtons[1] `
-        -RegionWidth $rgAbyssExitPopupButtons[2] -RegionHeight $rgAbyssExitPopupButtons[3] -SearchText '나가기'
+    # 탐침이 캡처를 되살린 다음 회전은 판정 · 클릭 없이 마감만 보고(바로 위) 대기합니다 (규칙 15 ① - 실패 시간이 마감에서 빠지므로 이 대기가 마감을 흘림.
+    # 양보로 continue 하면 표식이 남아 다음 회전이 다시 이 블록 - 복귀 루프 · 파티원 D 와 같은 700ms)
+    if ($freezeRecovered) { $freezeRecovered = $false; Start-Sleep -Milliseconds 700; continue }
+    try {
+      # 1) 퇴장 확인 팝업이 떠 있으면 '나가기' (글자 위치 클릭 - 실측 (742,634), 취소는 (528,634))
+      $popupTitle = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssExitPopupTitle[0] -ReferenceY $rgAbyssExitPopupTitle[1] `
+          -RegionWidth $rgAbyssExitPopupTitle[2] -RegionHeight $rgAbyssExitPopupTitle[3] -Scale 3 -Engine $ocrKoreanEngine)
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
-      if ($exitWord) {
+      if (Test-AbyssExitPopupText -Text $popupTitle) {
+        $fieldStreak = 0; $insideStreak = 0; $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0   # 팝업 회전은 필드/던전 안 '연속' 을 끊고(구현 리뷰 2차 P3) 알 수 없음 연속도 다시 무장
+        $exitWord = Find-GameTextPoint -Game $Game -ReferenceX $rgAbyssExitPopupButtons[0] -ReferenceY $rgAbyssExitPopupButtons[1] `
+          -RegionWidth $rgAbyssExitPopupButtons[2] -RegionHeight $rgAbyssExitPopupButtons[3] -SearchText '나가기'
+        if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
+        if ($exitWord) {
+          Focus-Game -Game $Game
+          Click-ScreenPoint -X $exitWord.X -Y $exitWord.Y
+          if ($script:lastClickPerformed) { $exitClicks++; $lastExitClickAt = Get-Date; Write-RunLog "$($script:contentTag) 퇴장 확인 팝업 - '나가기' 클릭 (${exitClicks}회)" }
+          # 사용자 조작으로 생략된 클릭은 마감(90초)을 먹지 않고 양보 뒤 새 판독으로 (규칙 4 - 구현 리뷰 2차 P2). 커서 미확인은 기존대로 소비
+          elseif ($script:lastClickSkipReason -eq 'user-active') { $fieldStreak = 0; $insideStreak = 0; Wait-UserYieldEnd -Game $Game -Context '던전 퇴장'; continue }
+        } else {
+          $popupMisses++
+          if (($popupMisses % 3) -eq 0) { Write-RunLog "[경고] 퇴장 확인 팝업에서 '나가기' 글자를 ${popupMisses}회 찾지 못했습니다 - 계속 시도합니다" }
+        }
+        Start-Sleep -Seconds 2
+        continue
+      }
+      # 2) 사망·전멸 화면이 그대로면 문 아이콘 (팝업이 아직 없을 때만)
+      $deathSerial = $script:captureFailSerial
+      $death = Get-DeathScreenInfo -Game $Game
+      if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $deathSerial) { continue }
+      if ($death.Dead -or $death.Wiped) {
+        $fieldStreak = 0; $insideStreak = 0; $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0   # 사망 표본도 알 수 없음 연속을 다시 무장
         Focus-Game -Game $Game
-        Click-ScreenPoint -X $exitWord.X -Y $exitWord.Y
-        if ($script:lastClickPerformed) { $exitClicks++; $lastExitClickAt = Get-Date; Write-RunLog "$($script:contentTag) 퇴장 확인 팝업 - '나가기' 클릭 (${exitClicks}회)" }
-        # 사용자 조작으로 생략된 클릭은 마감(90초)을 먹지 않고 양보 뒤 새 판독으로 (규칙 4 - 구현 리뷰 2차 P2). 커서 미확인은 기존대로 소비
-        elseif ($script:lastClickSkipReason -eq 'user-active') { $fieldStreak = 0; $insideStreak = 0; Wait-UserYieldEnd -Game $Game -Context '던전 퇴장'; continue }
-      } else {
-        $popupMisses++
-        if (($popupMisses % 3) -eq 0) { Write-RunLog "[경고] 퇴장 확인 팝업에서 '나가기' 글자를 ${popupMisses}회 찾지 못했습니다 - 계속 시도합니다" }
+        Click-GamePoint -Game $Game -ReferenceX $ptAbyssDeathExit[0] -ReferenceY $ptAbyssDeathExit[1]
+        if ($script:lastClickPerformed) {
+          $iconClicks++
+          if ($iconClicks -eq 1) { Write-RunLog "$($script:contentTag) 던전 나가기(미니맵 옆 문 아이콘) 클릭" }
+          elseif (($iconClicks % 3) -eq 0) { Write-RunLog "[경고] 던전 나가기 아이콘 ${iconClicks}회째 클릭 - 퇴장 확인 팝업이 아직 보이지 않습니다" }
+        }
+        elseif ($script:lastClickSkipReason -eq 'user-active') { Wait-UserYieldEnd -Game $Game -Context '던전 퇴장'; continue }   # 규칙 4 - 위 '나가기' 와 같은 계약
+        Start-Sleep -Milliseconds 1500
+        continue
       }
-      Start-Sleep -Seconds 2
+      # 3) 사망 화면도 팝업도 없음: 로딩(HUD 없음) → 필드(HUD + 던전명 없음 2연속) = 퇴장 확인 / 던전 안(HUD + 던전명 2연속) = 직접 부활 등
+      $hud = Test-HomeEndEscHud -Game $Game
+      $quest = $(if ($hud) { Test-InDungeonQuest -Game $Game } else { $false })
+      if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
+      if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 }
+      elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 }
+      else { $fieldStreak = 0; $insideStreak = 0 }
+      # 4) '나가기' 뒤 알 수 없는 화면 → 이벤트 정리 (2026-11-22 · 설계 v1.6 3.2 · 3.3). HUD 표본(필드 · 던전 안)은 알 수 없음 연속을 다시 무장합니다.
+      #    알 수 없음 시계는 '나가기' 를 1회 이상 실제로 보낸 뒤의 첫 알 수 없음 표본에서 시작하고(파티원 시계 - 양보 · 캡처 실패 시간은 스스로 뺌),
+      #    팝업 · 사망 · HUD 표본에서만 끊깁니다. 이 자리는 판독 가드 뒤라 동결 · 표식 · 판독 도중 실패 · catch 회전에서는 닿지 않습니다(판독 없는 회전에서
+      #    정리의 중앙 · X 후보 클릭을 여는 새 경로를 만들지 않음 - 규칙 8). 같은 회전의 판독 사이에 90초가 다 됐으면 정리하지 않습니다(선례 순서: 마감 → 정리).
+      if ($hud) { $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0 }
+      elseif ($exitClicks -gt 0) {
+        if ($null -eq $unknownClock) { $unknownClock = New-AbyssMemberClock -LimitSeconds $memberUnknownOverlaySeconds }
+        elseif ((-not $overlayTried) -and (Test-AbyssMemberClockExpired -Clock $unknownClock) -and
+                (-not (Test-AbyssMemberClockExpired -Clock $exitClock))) {
+          # 시도 표식은 정리가 정상 반환한 뒤에만 셉니다 - 정리 도중 창 좌표 throw 를 받아 동결로 보내므로, 호출 전에 세우면 캡처 실패가 이 연속의 유일한
+          # 시도를 소모합니다(규칙 15 ②). 안내 줄 · 진단 그림은 연속당 한 번($overlayStarted), 끊긴 정리를 복구 뒤 다시 시작할 때는 '다시 시도' 줄만.
+          # 다시 시작은 그 연속에서 이미 쓴 정리 시도 수($overlayAttemptsUsed)부터 이어 갑니다 - 0 부터 다시 부르면 끊김이 되풀이될 때 20회 안전 상한이
+          # 계속 환급됩니다(설계 리뷰 확인 라운드 2 P1 · 설계 v1.4 14.2). 다시 무장한 새 연속은 0 부터
+          $overlayFirst = -not $overlayStarted
+          $overlayStarted = $true
+          if ($overlayFirst) { Write-RunLog "[안내] 던전 퇴장: '나가기' 뒤 알 수 없는 화면이 ${memberUnknownOverlaySeconds}초 이어져 이벤트 화면 정리를 한 번 시도합니다" }
+          else { Write-RunLog '[안내] 던전 퇴장: 화면 캡처가 돌아와 멈췄던 이벤트 화면 정리를 다시 시도합니다' }
+          # 정리하는 동안 90초 마감은 멈춥니다(결정 ④ - 정리 1회 실측 59~101초). Suspend 가 먼저 접고 남은 시간을 보존하고, Resume 이 마감과 두 기준값을
+          # 한 곳(Set)에서 짝으로 다시 잡아 정리 안 양보 · 캡처 실패를 두 번 더하지 않습니다. Resume 은 finally - 정리가 throw 해도 시계가 멈춘 채 남지 않게
+          Suspend-AbyssMemberClock -Clock $exitClock
+          try {
+            if ($overlayFirst) { [void](Save-AbyssDeathExitDiagnostics -Game $Game -Context '던전 퇴장 이벤트 정리 전') }
+            [void](Clear-EventOverlay -Game $Game -StartAttempt $overlayAttemptsUsed)
+            $overlayTried = $true
+          } finally {
+            Resume-AbyssMemberClock -Clock $exitClock
+            $overlayAttemptsUsed = [int]$script:eventOverlayAttempt   # 정상 반환이든 끊김이든 이 연속에서 쓴 시도 수 - 다시 부를 때 이어 감
+          }
+          $fieldStreak = 0; $insideStreak = 0
+          continue
+        }
+      }
+      if ($fieldStreak -ge 2) {
+        # 퇴장 확정은 이 헬퍼가 '나가기' 를 실제로 보낸 뒤에만 - 보내기 전에 사망 화면이 사라지고 필드 증거가 보이면(사용자 직접 조작, 또는 보스
+        # 이펙트가 추적기를 덮어 던전 안을 필드로 읽는 오판 - 목록 1절 1번 ③, 관측 6건) 'stay' 로 돌려 바깥 루프가 재판정합니다 (자체 리뷰 P2)
+        if ($exitClicks -gt 0) {
+          Write-RunLog "$($script:contentTag) 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)"
+          return 'left'
+        }
+        return 'stay'
+      }
+      if ($insideStreak -ge 2) {
+        if ($exitClicks -eq 0) { return 'stay' }
+        # '나가기' 를 보낸 뒤에도 던전 안(HUD + 던전 목표 2연속): 정상 전환에서도 로딩 전 1~2초는 옛 화면이 남을 수 있고(실기: 클릭→필드 확인 7초),
+        # 사용자가 팝업을 취소해 직접 부활한 경우도 가능하지만 실측 0건 - 동작은 바꾸지 않고(규칙 8) 관측용 안내 1회만 중립 문구로 남깁니다
+        # (전송 수·마지막 전송 뒤 경과 포함 - 정상 전환 시간 분포와 구분할 재료). 마감(90초)까지 같은 조건으로 재시도 → throw (구현 리뷰 2차, 이슈 목록 2절)
+        if (-not $insideAfterExitLogged) {
+          $sinceExitSec = $(if ($null -ne $lastExitClickAt) { [int]((Get-Date) - $lastExitClickAt).TotalSeconds } else { -1 })
+          Write-RunLog "[안내] '나가기' 전송(${exitClicks}회, 마지막 ${sinceExitSec}초 전) 뒤에도 던전 안 화면(HUD + 던전 목표 2연속) - 전환 대기를 계속합니다 (관측용)"
+          $insideAfterExitLogged = $true
+        }
+      }
+    } catch {
+      # 창 좌표 throw 제한 catch (규칙 15 · 선례 재입장 대기 · 다른 던전 가기 대기) - 캡처 실패(원인 gameWindowGone) 중의 두 문구(공용 판독 · 클릭 경로)만 정확
+      # 일치로 받아 다음 회전 동결로 보냅니다. 그 밖(최소화 · 창 과소 · 원인 불일치 · 등록 없는 클릭 경로)은 그대로 다시 던집니다
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
       continue
-    }
-    # 2) 사망·전멸 화면이 그대로면 문 아이콘 (팝업이 아직 없을 때만)
-    $deathSerial = $script:captureFailSerial
-    $death = Get-DeathScreenInfo -Game $Game
-    if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $deathSerial) { continue }
-    if ($death.Dead -or $death.Wiped) {
-      $fieldStreak = 0; $insideStreak = 0
-      Focus-Game -Game $Game
-      Click-GamePoint -Game $Game -ReferenceX $ptAbyssDeathExit[0] -ReferenceY $ptAbyssDeathExit[1]
-      if ($script:lastClickPerformed) {
-        $iconClicks++
-        if ($iconClicks -eq 1) { Write-RunLog "$($script:contentTag) 던전 나가기(미니맵 옆 문 아이콘) 클릭" }
-        elseif (($iconClicks % 3) -eq 0) { Write-RunLog "[경고] 던전 나가기 아이콘 ${iconClicks}회째 클릭 - 퇴장 확인 팝업이 아직 보이지 않습니다" }
-      }
-      elseif ($script:lastClickSkipReason -eq 'user-active') { Wait-UserYieldEnd -Game $Game -Context '던전 퇴장'; continue }   # 규칙 4 - 위 '나가기' 와 같은 계약
-      Start-Sleep -Milliseconds 1500
-      continue
-    }
-    # 3) 사망 화면도 팝업도 없음: 로딩(HUD 없음) → 필드(HUD + 던전명 없음 2연속) = 퇴장 확인 / 던전 안(HUD + 던전명 2연속) = 직접 부활 등
-    $hud = Test-HomeEndEscHud -Game $Game
-    $quest = $(if ($hud) { Test-InDungeonQuest -Game $Game } else { $false })
-    if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
-    if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 }
-    elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 }
-    else { $fieldStreak = 0; $insideStreak = 0 }
-    if ($fieldStreak -ge 2) {
-      # 퇴장 확정은 이 헬퍼가 '나가기' 를 실제로 보낸 뒤에만 - 보내기 전에 사망 화면이 사라지고 필드 증거가 보이면(사용자 직접 조작, 또는 보스
-      # 이펙트가 추적기를 덮어 던전 안을 필드로 읽는 오판 - 목록 1절 1번 ③, 관측 6건) 'stay' 로 돌려 바깥 루프가 재판정합니다 (자체 리뷰 P2)
-      if ($exitClicks -gt 0) {
-        Write-RunLog "$($script:contentTag) 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)"
-        return 'left'
-      }
-      return 'stay'
-    }
-    if ($insideStreak -ge 2) {
-      if ($exitClicks -eq 0) { return 'stay' }
-      # '나가기' 를 보낸 뒤에도 던전 안(HUD + 던전 목표 2연속): 정상 전환에서도 로딩 전 1~2초는 옛 화면이 남을 수 있고(실기: 클릭→필드 확인 7초),
-      # 사용자가 팝업을 취소해 직접 부활한 경우도 가능하지만 실측 0건 - 동작은 바꾸지 않고(규칙 8) 관측용 안내 1회만 중립 문구로 남깁니다
-      # (전송 수·마지막 전송 뒤 경과 포함 - 정상 전환 시간 분포와 구분할 재료). 마감(90초)까지 같은 조건으로 재시도 → throw (구현 리뷰 2차, 이슈 목록 2절)
-      if (-not $insideAfterExitLogged) {
-        $sinceExitSec = $(if ($null -ne $lastExitClickAt) { [int]((Get-Date) - $lastExitClickAt).TotalSeconds } else { -1 })
-        Write-RunLog "[안내] '나가기' 전송(${exitClicks}회, 마지막 ${sinceExitSec}초 전) 뒤에도 던전 안 화면(HUD + 던전 목표 2연속) - 전환 대기를 계속합니다 (관측용)"
-        $insideAfterExitLogged = $true
-      }
     }
     Start-Sleep -Seconds 1
   }
@@ -7274,28 +7369,33 @@ function Close-WeeklyCoopResetPopup {
 }
 
 function Clear-EventOverlay {
-  param([System.Diagnostics.Process]$Game)
+  param([System.Diagnostics.Process]$Game, [int]$StartAttempt = 0)
 
   # 아침 6시 리셋 후 뜨는 출석/이벤트 화면(전체 화면 NPC 장면)을 자동으로 넘깁니다.
   # 실측 흐름(2026-07-15): NPC 대화(중앙 클릭으로 진행) → 출석부 1~N개 연쇄
   # ('출석부 건너뛰기' 클릭) → '출석 완료' 보상 요약('확인' 클릭, 보상은 우편 지급) → 복귀.
   # 알려진 화면이 이미 보이면 아무것도 하지 않고 false, 넘기기를 수행했으면 true 반환.
+  # 시작 시도 수(-StartAttempt, 기본 0): 사망 퇴장이 창 좌표 throw 로 끊긴 정리를 다시 부를 때 같은 연속에서 이미 쓴 시도 수를 넘겨 20회 상한과
+  # 격상 차례(말풍선이 없으면 6회째부터 X 후보 · 보여도 15회째부터 X 후보)를 이어 갑니다(2026-11-22 설계 리뷰 확인 라운드 2 P1 - 0 부터 다시 시작하면 끊김이 되풀이될 때
+  # 안전 상한이 계속 환급). 쓴 시도 수는 $script:eventOverlayAttempt 로 공개 - 첫 판독(Test-KnownScreen) 앞에서 시작 값으로 두어 앞선 다른 호출의 값이 남지 않게 하고,
+  # 회전마다 꼬리 판독 바로 앞에서 갱신합니다(입력 전 throw 는 세지 않음 - 루프 끝 주석). 다른 호출부 넷(파티원 D · 이어받기 선분기 · 생활 채집 준비 · 시작부)은 인자를 넘기지 않음
+  $maxAttempts = 20
+  $script:eventOverlayAttempt = [Math]::Min([Math]::Max(0, $StartAttempt), $maxAttempts)
   if (Test-KnownScreen -Game $Game) { return $false }
 
   Write-RunLog '[안내] 출석/이벤트 화면 추정 - 자동으로 넘깁니다'
-  # 캡처 실패 중에는 시도 횟수를 소모하지 않습니다 (다른 대기 루프의 '시간 동결'과 동일한 원칙).
-  # 아래(루프 끝)의 Test-KnownScreen OCR이 복구 탐침을 겸하므로 복구되면 자연히 이어집니다.
+  # 캡처 실패 중에는 시도 횟수를 소모하지 않습니다 (다른 대기 루프의 '시간 동결'과 동일한 원칙): 서두 동결 갈래는 세지 않고, 갈래 안에서 실패가 등록된 채
+  # 입력 없이 끝난 회전은 공통 후처리 ③ 이 되돌립니다(실패 뒤라도 입력이 나갔거나 커서 미확인 생략이면 셈). 아래(루프 끝)의 Test-KnownScreen OCR이 복구 탐침을 겸합니다.
   # 시도 상한 20회: 아침 리셋 체인이 길 수 있습니다
   # (NPC 대화 여러 줄 + 출석부 + 출석 완료 + 스텔라 픽 2단계 + 공지 팝업들 - 실측 기준 여유 포함)
-  $attempt = 0
-  $maxAttempts = 20
+  $attempt = $script:eventOverlayAttempt   # 시작 값(기본 0 - 위 머리 주석)
   $stellaPicks = 0   # '오늘의 스텔라 픽' 카드 선택 시도 횟수 (2회 후에는 닫기 X로 전환)
   # 사용자 조작 양보 (2026-09-11, 실측 09-10 23:51): 조작으로 생략된 클릭이 ①20회 예산
   # ②'6회부터 X 후보 순환' 격상 문턱 ③스텔라 카드 2회를 태웠습니다. X 후보 첫 좌표는 던전
   # 우상단 X 와 겹쳐 던전을 닫고 필드로 나간 실사고(07-28)가 있는 자리입니다.
   # 계약(설계 합의): 클릭 전송 → 시도 소모 / user-active 생략 → 미소모 + 로그 없음 /
-  # cursor-not-ready → 기존대로 소모(자동화의 실패 시도) / Space 전송 → 소모.
-  # 되돌림 횟수 상한은 두지 않습니다 - user-active 만 되돌리므로 '오래 조작했다'는 이유로
+  # cursor-not-ready → 기존대로 소모(자동화의 실패 시도) / Space 전송 → 소모 / 갈래 안 캡처 실패 + 입력 0 → 미소모(2026-11-22).
+  # 되돌림 횟수 상한은 두지 않습니다 - 되돌리는 것은 user-active 생략과 입력 0 인 캡처 실패뿐이라 '오래 조작했다' · '캡처가 오래 끊겼다'는 이유로
   # 예산을 깎는 셈이 됩니다. 시간 상한은 **없습니다** - Wait-UserYieldEnd 는 조작이 이어지는 한
   # 계속 기다리며 프로세스 종료·창 소실만 감시합니다(정상 캡처 중 F9 즉시 종료도 보장 안 함).
   # 이건 저장소의 양보 계약 그대로이고, 이번 수정이 시간 상한을 새로 둘 사유는 아닙니다 (구현 리뷰).
@@ -7320,6 +7420,10 @@ function Clear-EventOverlay {
       Wait-UserYieldEnd -Game $Game -Context '이벤트 화면 넘기기'
     } else {
       $attempt++
+      # 이 회전에 입력이 실제로 나갔는지 · 캡처 실패가 등록됐는지 보려고 회전 시작 값을 받아 둡니다(앞 회전의 전송 표식이 남지 않게 비움) -
+      # 아래 공통 후처리의 셋째 되돌림(갈래 안에서 흡수된 캡처 실패 · 입력 0)이 씁니다 (2026-11-22 설계 리뷰 확인 라운드 4 P1)
+      $iterationFailSerial = $script:captureFailSerial
+      $script:lastClickPerformed = $false
       # 0) '오늘의 스텔라 픽' 데일리 팝업(카드 3장 선택 - 실측 2026-07-16):
       #    좌상단 제목으로 감지해 가운데 카드를 골라 진행하고, 두 번 골라도 화면이
       #    남아 있으면(선택 불가 상태 등) 우상단 닫기(X)를 눌러 닫습니다.
@@ -7386,7 +7490,7 @@ function Clear-EventOverlay {
         # 타지 않고 아래 공통 후처리에서 시도 횟수만 돌려줍니다.
         # 건너뛰기/확인 버튼이 둘 다 없는 화면. 처리 우선순위:
         # 1) 말풍선에 글자가 보이면 NPC 대화(알리사 도입 장면 등)로 보고 중앙 클릭으로 진행
-        #    (대화가 길 수 있어 15회차까지 허용 - 실측 2026-07-17)
+        #    (대화가 길 수 있어 14회차까지(15회 미만) 허용 - 실측 2026-07-17)
         # 2) 초반(1~5회)에는 말풍선이 없어도 NPC 장면 전환 중일 수 있어 중앙 클릭
         # 3) 후반(6회부터)에는 전체 화면 UI(인벤토리 등)로 보고 알려진 닫기(X) 위치를 순환 클릭
         #    (실측 2026-07-16~17: 화면 우상단/웹뷰 공지 보드/중앙 공지 팝업)
@@ -7410,7 +7514,7 @@ function Clear-EventOverlay {
         }
         Start-Sleep -Seconds 2
       }
-      # 공통 후처리 - 이번 회전의 클릭이 사용자 조작으로 생략됐으면 시도 횟수를 돌려줍니다.
+      # 공통 후처리 - 이번 회전의 클릭이 사용자 조작으로 생략됐거나(① ②) 갈래 안에서 캡처 실패를 흡수하고 입력 없이 끝났으면(③) 시도 횟수를 돌려줍니다.
       # ① 헬퍼가 양보 후 돌아온 경우: 헬퍼 안에서 이미 기다렸으므로 횟수만 돌려줍니다.
       # ② 직접 클릭이 게이트 통과 뒤 클릭 직전 경합으로 생략된 경우: 기다린 뒤 돌려줍니다.
       # 두 조건을 **함께** 봅니다 - 'cursor-not-ready' 까지 돌려주면 커서가 계속 안 잡힐 때
@@ -7420,8 +7524,17 @@ function Clear-EventOverlay {
       } elseif (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
         Wait-UserYieldEnd -Game $Game -Context '이벤트 화면 넘기기'
         $attempt--
+      } elseif (($script:captureFailSerial -ne $iterationFailSerial) -and (-not $script:lastClickPerformed) -and
+                ($script:lastClickSkipReason -ne 'cursor-not-ready') -and ($eventOutcome -ne 'sent')) {
+        # ③ 갈래 안에서 캡처 실패를 흡수하고 입력 없이 끝난 회전(예: 주간 협동 팝업의 '닫기' 탐색 실패 - 클릭을 미루고 처리했다고 돌려줌)은 세지 않습니다
+        #    (규칙 15 ② - 캡처 실패는 시도를 소모하지 않음). 실패 뒤라도 입력이 나갔으면(맹목 폴백 클릭 · Space) · 커서 미확인 생략(계약상 소모)은 셉니다
+        $attempt--
       }
     }
+    # 쓴 시도 수 공개는 이 회전의 갈래 · 공통 후처리(생략 되돌림)가 끝난 뒤, 꼬리 판독 바로 앞 한 곳 - 갈래 안 판독은 모두 입력보다 앞이라
+    # 입력 전 판독이 창 좌표 throw 로 끊기면 이 회전은 세지 않고(앞 값 유지 - 규칙 15 ②), 입력 뒤 꼬리 판독에서 끊기면 이 회전까지 셉니다
+    # (2026-11-22 설계 리뷰 확인 라운드 3 P1 - 증가 직후에 공개하면 입력 0 인 회전이 시도를 소모). 갈래 안에 입력 뒤 판독을 더하는 변경은 이 공개 자리를 함께 볼 것
+    $script:eventOverlayAttempt = $attempt
     if (Test-KnownScreen -Game $Game) {
       Write-RunLog '[안내] 이벤트 화면을 지나 원래 화면으로 복귀했습니다'
       return $true

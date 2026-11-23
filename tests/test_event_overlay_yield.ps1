@@ -7,6 +7,8 @@
 # 여기서 고정하는 계약 (설계 합의):
 #   클릭 전송 → 시도 소모 + 로그 / user-active 생략 → 미소모 + 로그 없음 + 기다림 /
 #   cursor-not-ready → 기존대로 소모 / Space 전송 → 소모 / 헬퍼가 양보 후 $false → 폴백 안 탐
+#   12. 시작 시도 수 · 쓴 시도 수 공개 (2026-11-22 사망 퇴장 설계 v1.4 ~ v1.6): -StartAttempt 이어 가기(0~20 · 격상 차례 유지) / 공개 시점 = 입력 전 throw 는
+#       안 셈 · 꼬리 throw 는 셈 / 갈래 안 캡처 실패 + 입력 0 → 미소모(실패 뒤 커서 미확인 · 클릭 · Space 는 셈) / 시작 값을 넘기는 호출부는 사망 퇴장 1곳
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,6 +27,15 @@ function Check-Equal {
   else { "FAIL $Name (actual=$Actual expected=$Expected)"; $script:fails++ }
 }
 $game = Get-Process -Id $PID
+
+# 이 시험은 두 함수를 같은 프로세스에서 실물로 돌립니다 - 안에 exit 가 생기면 시험이 그 코드로 끝나 FAIL 줄 없이 통과로 보일 수 있음(러너는 종료 코드 · FAIL 줄만 봄).
+#   그래서 실물을 처음 부르기 전(여기)에 단언합니다 (11-23 사전 리뷰 - 9월부터 있던 빈틈. 사망 퇴장 시험 §0 과 같은 꼴)
+$overlayExitAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
+$overlayExitCounts = foreach ($exitCheckName in @('Clear-EventOverlay', 'Invoke-EventSkipOrConfirm')) {
+  $exitCheckFunction = $overlayExitAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $exitCheckName) }, $true)
+  if ($null -ne $exitCheckFunction) { @($exitCheckFunction.FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count } else { '없음' }
+}
+Check-Equal '구조: 실물로 돌리는 두 함수(정리 · 건너뛰기/확인) 안 exit 0건' (@($overlayExitCounts) -join ' · ') '0 · 0'
 
 # ── 화면 모형: 팝업은 상태이고, **실제로 전송된 클릭으로만** 사라집니다 ─────────────
 # 'known' = 자동화가 아는 화면 / 'notice' = 공지 보드 / 'stella' = 스텔라 픽 1단계 /
@@ -231,5 +242,166 @@ Check-Equal '구조: 헬퍼 양보를 폴백 조건에서 제외' ($fn -match '\
 Check-Equal '구조: 되돌림 횟수 상한 없음 (설계 합의)' ($fn -notmatch 'rollback|undoCount|restoreLimit') $true
 $unconditionalLogs = ([regex]::Matches($fn, '(?m)^\s*Click-(Game|Screen)Point[^\n]*\n\s*Write-RunLog')).Count
 Check-Equal '구조: 클릭 직후 무조건 로그가 남아 있지 않음' $unconditionalLogs 0
+
+# ── 12. 시작 시도 수 · 쓴 시도 수 공개 (2026-11-22 사망 퇴장 설계 v1.4 ~ v1.6 - 설계 리뷰 확인 라운드 2 ~ 4) ──
+# 사망 퇴장이 창 좌표 throw 로 끊긴 정리를 다시 부를 때 같은 연속에서 쓴 시도 수(-StartAttempt)부터 이어 갑니다(0 부터면 20회 안전 상한이 계속 환급).
+# 공개 값 $script:eventOverlayAttempt: 첫 Test-KnownScreen 앞에서 시작 값 · 회전마다 갈래와 공통 후처리 뒤(꼬리 판독 바로 앞)에서 갱신 →
+#   입력 전 판독의 throw 는 그 회전을 세지 않고, 입력 뒤 꼬리 판독의 throw 는 셉니다. 갈래 안에서 흡수된 캡처 실패 · 입력 0 회전도 세지 않습니다(규칙 15 ②)
+$WINDOW_THROW = 'OCR용 게임 창 좌표를 읽지 못했습니다.'
+function Get-GameRegionOcrTextBase {
+  param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  switch ($ReferenceX) {
+    1 { if ($script:screen -eq 'stella') { return '오늘의스텔라픽' }; return '' }
+    8 { if ($script:screen -eq 'reward') { return '지원품이지급되었습니다' }; return '' }
+    6 { return '' }
+  }
+  return ''
+}
+function Restore-OverlayStubs {
+  # 이 절이 바꿔 끼운 대역을 원래대로 - 함수 안이라 스크립트 범위를 직접 가리킴(그냥 ${function:X} 면 이 함수의 지역 정의로 끝남)
+  # 꼬리 Test-KnownScreen 은 실물처럼 캡처에 성공해 실패 플래그를 풂(Register-CaptureSuccess) - 흡수된 실패의 복구는 이 꼬리 판독이 맡음.
+  # 안전 중지(Test-SafeStopDuringCaptureFail)는 실물처럼 아무것도 풀지 않고 동결 회전 수만 셈(50회를 넘으면 멈춤 - 복구 경로가 막힌 변이가 무한 루프로 남지 않게)
+  #   (11-23 구현 리뷰 2 P2: 옛 대역은 안전 중지가 플래그를 풀어, 꼬리 복구가 막혀도 인위적으로 복구되어 통과할 수 있었음)
+  ${function:script:Get-GameRegionOcrText} = ${function:Get-GameRegionOcrTextBase}
+  ${function:script:Test-KnownScreen} = { param($Game) $script:screenCaptureFailing = $false; $script:screen -eq 'known' }
+  ${function:script:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix) $false }
+  ${function:script:Test-SafeStopDuringCaptureFail} = { $script:freezeTurns++; if ($script:freezeTurns -gt 50) { throw '__FREEZE_LIMIT__ 동결 회전이 50회를 넘었습니다(복구 경로 없음)' } }
+  $script:captureFailSerial = 0; $script:screenCaptureFailing = $false; $script:freezeTurns = 0
+}
+function Invoke-OverlayCase {
+  # 정리를 불러 '공개 값 / 클릭 / Space / 경고 줄 / throw 문구' 를 돌려줌
+  param([int]$StartAttempt, [switch]$Default)
+  $caseError = ''
+  try {
+    if ($Default) { [void](Clear-EventOverlay -Game $game) } else { [void](Clear-EventOverlay -Game $game -StartAttempt $StartAttempt) }
+  } catch { $caseError = [string]$_.Exception.Message }
+  return ('{0} / {1} / {2} / {3} / {4}' -f $script:eventOverlayAttempt, $script:clicks, $script:spacePresses, (Count-Log '자동 넘기기가 끝나지 않았습니다'), $caseError)
+}
+Restore-OverlayStubs
+# 12a 기본 호출(인자 없음): 지금과 같은 동작 + 공개 값 = 쓴 시도 1
+Reset-Case -Screen 'notice'
+Check-Equal '12a 기본 호출: 공개 1 · 클릭 1' (Invoke-OverlayCase -Default) '1 / 1 / 0 / 0 / '
+# 12b 시작 19: 그 회전이 20번째 - X 후보 순환 칸 (20-6)%3 = 2 → (959,180) · 로그 (20/20)
+Reset-Case -Screen 'unknown'
+Check-Equal '12b 시작 19: 공개 20 · 클릭 1' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
+Check-Equal '12b 시작 19: 격상 차례 이어짐(20번째 = X 후보 (959,180))' (Count-Log '닫기\(X\) 후보\(959,180\) 클릭 시도 \(20/20\)') 1
+# 12c 시작 20: 루프를 돌지 않음 - 입력 0 · 끝 경고 1
+Reset-Case -Screen 'unknown'
+Check-Equal '12c 시작 20: 공개 20 · 입력 0 · 경고 1' (Invoke-OverlayCase -StartAttempt 20) '20 / 0 / 0 / 1 / '
+# 12c′ · 12c″ 시작 값이 20 을 넘어도 상한 20 으로 공개(설계 14.3 '시작 값 20 이상 → 입력 0' · 11-23 구현 리뷰 2 P2: 정확히 20 만 보면 바깥 Min 을 지워도 통과)
+Reset-Case -Screen 'unknown'
+Check-Equal '12c′ 시작 21: 공개 20 · 입력 0 · 경고 1' (Invoke-OverlayCase -StartAttempt 21) '20 / 0 / 0 / 1 / '
+Reset-Case -Screen 'unknown'
+Check-Equal '12c″ 시작 Int32 최댓값: 공개 20 · 입력 0 · 경고 1' (Invoke-OverlayCase -StartAttempt ([int]::MaxValue)) '20 / 0 / 0 / 1 / '
+# 12d 시작 음수: 0 으로 - 첫 시도 (1/20)
+Reset-Case -Screen 'unknown'
+[void](Invoke-OverlayCase -StartAttempt -5)
+Check-Equal '12d 시작 음수: 0 부터(첫 로그 (1/20))' (Count-Log '중앙 클릭으로 진행 시도 \(1/20\)') 1
+# 12e 입력 전 throw: 시작 19 → 그 회전 첫 판독(스텔라 제목)이 창 좌표 throw → 공개 19(그 회전 증가 무효) · 입력 0
+Reset-Case -Screen 'unknown'
+${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) if ($ReferenceX -eq 1) { throw $WINDOW_THROW }; return '' }
+Check-Equal '12e 입력 전 throw: 공개 19 · 입력 0 · throw 그대로' (Invoke-OverlayCase -StartAttempt 19) ('19 / 0 / 0 / 0 / ' + $WINDOW_THROW)
+Restore-OverlayStubs
+# 12f 입력 뒤 꼬리 throw: 시작 19 → 폴백 클릭(입력) → 꼬리 Test-KnownScreen 이 throw → 공개 20
+Reset-Case -Screen 'unknown'
+$script:knownCalls = 0
+${function:Test-KnownScreen} = { param($Game) $script:knownCalls++; if ($script:knownCalls -ge 2) { throw $WINDOW_THROW }; $script:screen -eq 'known' }
+Check-Equal '12f 입력 뒤 꼬리 throw: 공개 20 · 클릭 1' (Invoke-OverlayCase -StartAttempt 19) ('20 / 1 / 0 / 0 / ' + $WINDOW_THROW)
+Restore-OverlayStubs
+# 12g 시작 값은 첫 Test-KnownScreen 보다 앞에서 공개 - 그 판독이 throw 해도 앞 호출 값(17)이 남지 않음
+Reset-Case -Screen 'unknown'
+$script:eventOverlayAttempt = 17
+${function:Test-KnownScreen} = { param($Game) throw $WINDOW_THROW }
+Check-Equal '12g 첫 판독 throw: 공개 = 시작 3(앞 호출 17 덮음)' (Invoke-OverlayCase -StartAttempt 3) ('3 / 0 / 0 / 0 / ' + $WINDOW_THROW)
+Restore-OverlayStubs
+# 12h 조작 생략 되돌림 뒤 꼬리 throw: 시작 10 → 폴백 클릭이 조작으로 생략(기다림 · 되돌림) → 꼬리 throw → 공개 10
+Reset-Case -Screen 'unknown' -SendSeq @('user-active')
+$script:knownCalls = 0
+${function:Test-KnownScreen} = { param($Game) $script:knownCalls++; if ($script:knownCalls -ge 2) { throw $WINDOW_THROW }; $script:screen -eq 'known' }
+Check-Equal '12h 생략 되돌림 뒤 꼬리 throw: 공개 10 · 클릭 0' (Invoke-OverlayCase -StartAttempt 10) ('10 / 0 / 0 / 0 / ' + $WINDOW_THROW)
+Restore-OverlayStubs
+# 12i 흡수된 캡처 실패 · 입력 0(확인 라운드 4 P1): 시작 19 → 주간 협동 팝업이 '닫기' 탐색 실패로 클릭을 미루고 처리했다고 돌려줌 → 세지 않음(19) →
+#     꼬리 Test-KnownScreen 의 캡처 성공이 플래그를 풂(실물 복구 경로) → 다음 회전은 동결 없이 20 에서 닫기 클릭 → 클릭 1 · 공개 20 · 경고 0 · 동결 회전 0
+#     (세면 20 에서 루프가 끝나 클릭 0 · 경고 1)
+Reset-Case -Screen 'weekly'
+$script:weeklyCalls = 0
+${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
+  $script:weeklyCalls++
+  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  Invoke-ClickModel; return $true }
+Check-Equal '12i 흡수된 실패 · 입력 0: 세지 않음 → 다음 시도로 닫음(공개 20 · 클릭 1 · 경고 0)' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
+Check-Equal '12i 꼬리 판독이 캡처를 되살려 동결 없이 다시 시도(동결 회전 0)' $script:freezeTurns 0
+Restore-OverlayStubs
+# 12i′ 꼬리 판독도 한 번 실패(캡처가 아직 안 돌아옴 - 플래그 그대로) → 다음 회전은 동결(시도 미소모 · 안전 중지는 아무것도 풀지 않음) → 그 회전 꼬리 판독이
+#     되살림 → 20 에서 닫기 클릭 → 클릭 1 · 공개 20 · 동결 회전 1 (11-23 구현 리뷰 2 P2 - 복구는 꼬리 판독만 맡음)
+#     꼬리 판독의 실패도 아래 대역 규약대로 일련번호 +1 · 플래그 참(11-23 보내기 전 점검 - 옛 대역은 플래그만 남겨 둠. 다음 회전이 동결이라 기대값은 같음)
+Reset-Case -Screen 'weekly'
+$script:weeklyCalls = 0; $script:knownCalls = 0
+${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
+  $script:weeklyCalls++
+  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  Invoke-ClickModel; return $true }
+${function:Test-KnownScreen} = { param($Game) $script:knownCalls++; if ($script:knownCalls -eq 2) { $script:captureFailSerial++; $script:screenCaptureFailing = $true } else { $script:screenCaptureFailing = $false }; $script:screen -eq 'known' }
+Check-Equal '12i′ 꼬리 판독도 실패 → 동결 → 꼬리 복구: 공개 20 · 클릭 1 · 경고 0' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
+Check-Equal '12i′ 동결 회전 1(시도 미소모)' $script:freezeTurns 1
+Restore-OverlayStubs
+# 12j 앞 회전 전송 표식이 남지 않음: 시작 18 → 1회째 클릭은 나갔지만 화면 그대로(셈 19) → 2회째 흡수된 실패 · 입력 0(세지 않음 19) → 꼬리 판독이 복구 →
+#     3회째 닫기(20) → 클릭 2 · 공개 20 (회전마다 표식을 비우지 않으면 2회째가 1회째의 '전송' 으로 세어 20 에서 끝남 - 클릭 1 · 경고 1)
+Reset-Case -Screen 'weekly'
+$script:weeklyCalls = 0
+${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
+  $script:weeklyCalls++
+  if ($script:weeklyCalls -eq 1) { $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''; $script:clicks++; return $true }
+  if ($script:weeklyCalls -eq 2) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  Invoke-ClickModel; return $true }
+Check-Equal '12j 앞 회전 전송 표식이 남지 않음: 공개 20 · 클릭 2 · 경고 0' (Invoke-OverlayCase -StartAttempt 18) '20 / 2 / 0 / 0 / '
+Check-Equal '12j 동결 회전 0' $script:freezeTurns 0
+Restore-OverlayStubs
+# 대역은 실물 캡처 계층의 꼴을 따릅니다: 판독이 캡처에 실패하면 일련번호 +1 · 플래그 참('' 반환), 다음 판독이 성공하면 플래그 거짓(Register-CaptureSuccess)
+#   (11-23 사전 리뷰: 12k · 12l 옛 대역은 일련번호만 올려 '같은 판독 안 복구' · '주간 헬퍼 안 실패 뒤 클릭' 처럼 실물에서 생길 수 없는 모양이었음 - 기대값은 같음)
+# 12k 실패 뒤 커서 미확인 생략: 계약상 소모(셈). 실물 꼴 = 회전 앞 판독(스텔라 제목)이 캡처 실패를 등록 → 주간 팝업 헬퍼의 판독이 성공해 플래그를 풀고 닫기 클릭이
+#     커서 미확인으로 생략 → 시작 19 → 20 에서 끝 · 클릭 0 · 경고 1 (헬퍼 자신의 '닫기' 판독이 실패하면 클릭 없이 흡수 - 그건 12i)
+Reset-Case -Screen 'weekly' -SendSeq @('cursor-not-ready')
+${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  return '' }
+${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix) $script:screenCaptureFailing = $false; Invoke-ClickModel; return $true }
+Check-Equal '12k 흡수된 실패 뒤 커서 미확인: 셈(공개 20 · 클릭 0 · 경고 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 0 / 0 / 1 / '
+Restore-OverlayStubs
+# 12l 실패 뒤 맹목 폴백 클릭: 말풍선 판독이 캡처 실패를 등록('' · 플래그 참)하고도 폴백 클릭이 나감(실물 클릭은 플래그를 보지 않음 - 11-17 닫은 카드 ② 의
+#     맹목 클릭) → 셈(공개 20 · 클릭 1). 플래그는 꼬리 판독의 캡처 성공이 풂(실물 복구 경로 - 안전 중지 대역은 풀지 않음)
+Reset-Case -Screen 'unknown'
+${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) if ($ReferenceX -eq 6) { $script:captureFailSerial++; $script:screenCaptureFailing = $true }; return '' }
+Check-Equal '12l 흡수된 실패 뒤 폴백 클릭: 셈(공개 20 · 클릭 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
+Restore-OverlayStubs
+# 12m 실패 뒤 Space: 스텔라 제목 판독이 캡처 실패를 등록하고 출석 완료 판독이 성공(플래그 풂)해 Space → 셈(공개 20 · Space 1)
+Reset-Case -Screen 'reward'
+${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  if ($ReferenceX -eq 8) { $script:screenCaptureFailing = $false; if ($script:screen -eq 'reward') { return '지원품이지급되었습니다' }; return '' }
+  return '' }
+Check-Equal '12m 흡수된 실패 뒤 Space: 셈(공개 20 · Space 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 0 / 1 / 0 / '
+Restore-OverlayStubs
+# 12n 구조(AST): 사망 퇴장 안의 호출은 시작 값을 넘기는 1곳이고, 그 밖 호출부(파티원 D · 이어받기 선분기 · 생활 채집 준비 · 시작부)는 인자가 '-Game <변수>' 하나뿐
+#     (설계 v1.6 14.3 '다른 호출부는 인자를 넘기지 않음' - 11-23 사전 리뷰: 옛 정규식은 줄 단위 이름 인자만 봐서 위치 인자 · 줄 이음을 놓쳤고 호출부 총수까지 고정했음.
+#     파티원 D 호출은 test_abyss_party_member 의 모의가 인자를 $args 로 삼켜 이 행이 유일한 방어)
+$workerAstForCalls = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
+$overlayCallAsts = @($workerAstForCalls.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Clear-EventOverlay') }, $true))
+$deathExitCallArguments = New-Object System.Collections.Generic.List[string]
+$otherCallProblems = New-Object System.Collections.Generic.List[string]
+foreach ($overlayCallAst in $overlayCallAsts) {
+  $ownerAst = $overlayCallAst.Parent
+  while (($null -ne $ownerAst) -and ($ownerAst -isnot [System.Management.Automation.Language.FunctionDefinitionAst])) { $ownerAst = $ownerAst.Parent }
+  $ownerName = $(if ($null -ne $ownerAst) { $ownerAst.Name } else { '(최상위)' })
+  $callElements = @($overlayCallAst.CommandElements)
+  $argumentText = ((@($callElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ')
+  if ($ownerName -eq 'Invoke-AbyssDeathExit') { $deathExitCallArguments.Add($argumentText) }
+  elseif (-not (($callElements.Count -eq 3) -and ($callElements[1] -is [System.Management.Automation.Language.CommandParameterAst]) -and ($callElements[1].ParameterName -eq 'Game') -and
+                ($callElements[2] -is [System.Management.Automation.Language.VariableExpressionAst]))) {
+    $otherCallProblems.Add(('{0}: {1}' -f $ownerName, $argumentText))
+  }
+}
+Check-Equal '12n 구조: 사망 퇴장 안 호출 = 시작 값을 넘기는 1곳 · 밖 호출은 모두 -Game <변수> 하나(어긋난 곳 목록 - 비어야 함)' `
+  ('{0} / {1} / {2}' -f ($deathExitCallArguments -join ' | '), ($otherCallProblems -join ' | '), [int]($overlayCallAsts.Count -gt $deathExitCallArguments.Count)) '-Game $Game -StartAttempt $overlayAttemptsUsed /  / 1'
 
 exit $fails
