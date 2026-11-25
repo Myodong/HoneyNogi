@@ -3164,7 +3164,8 @@ $pOrder = @(Get-OrderIndices $pLoop @(
 Check-True '§3 회전 순서(P, 설계 2.8): 서두 메타 < 표식 비움 < ① 동결 < ② 양보 < 표식 블록 < ③ 스윕 < sweep 무장 해제 < 생략 사유 분류 < ④ 판독 < 유효성 < 복구 표식 < 연속 수 비움 < interrupt < 분류 < 중단 < 커밋 < 즉시 반환 < sample < ⑫ 마감 < 굶김 continue < 복구 700ms continue < 첫 클릭' (
   (Test-Increasing $pOrder) -and (Test-ShapeAt $pLoop $pOrder[2] $freezeShape) -and (Test-ShapeAt $pLoop $pOrder[19] $starvedShape) -and (Test-ShapeAt $pLoop $pOrder[20] $recoveredShape)) ($pOrder -join ',')
 
-# 동결 블록: test_stall_guards 와 같은 AST 규칙(조건식이 정확히 `$script:screenCaptureFailing` 인 if 의 본문에 줄 머리 continue)으로 D·P 각 1곳,
+# 동결 블록: test_stall_guards 의 옛 규칙(조건식이 정확히 `$script:screenCaptureFailing` 인 if 의 본문에 줄 머리 continue - 2026-11-25 부터 test_stall_guards 는
+# 그 절에 속한 continue 를 AST 로 찾지만, D·P 의 동결 블록은 여러 줄이라 두 규칙의 결과가 같음)으로 D·P 각 1곳,
 # 그 밖에 조건식이 정확히 그것인 if·elseif·while 은 0건 (복구 회전 분기 포함)
 function Get-FreezeSpotCounts {
   param($Ast)

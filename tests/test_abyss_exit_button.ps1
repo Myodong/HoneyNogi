@@ -15,12 +15,15 @@
 #      ESC 메뉴는 증거 아님(2026-09-21 설계 합의 A4) / 재매칭 패널 → 'matching'(설계 합의 A3) / 커서 미확인 3회 → 'skipped' / 후속 판정 도중 캡처 실패는 동결(미소모)
 #      부모 마감(-ParentDeadline - ⑥e 설계 2.13, 09-30 리뷰4 P1-2): 판독 도중 캡처가 끊겼다 돌아오는 회전(같은 회전 복구·탐침 복구 뒤)만 이어지면
 #      미검출 예산·20초 창에 닿지 않으므로 그 회전에서 부모의 조정 마감(양보·캡처 실패 차분)만 보고 넘으면 'expired' (2-11~2-15)
-#   ③ 배선: 고정 좌표 클릭 0곳, 헬퍼 호출 5곳(복귀 루프 1 + 본류 3 + '다른 던전 가기' 끝 함수 1 - 모두 부모 마감 전달), 복구 루프는 헬퍼 FrozenMs 를 마감에 더하지 않음
+#   ③ 배선: 고정 좌표 클릭 0곳, 헬퍼 호출 6곳(복귀 루프 1 + 본류 3 + '다른 던전 가기' 끝 함수 1 + 재개 멈춤 끝 1 - 모두 부모 마감 전달, 호출부별 결과 사용은 AST 표), 복구 루프는 헬퍼 FrozenMs 를 마감에 더하지 않음
 #      (만료 판정이 캡처 실패 누적 차분이라 이중 가산 - ⑥e 설계 2.13), 부모 마감 분기 순서(양보 → 선택 화면 예외 → 조정 마감 → 300ms)
 #   ④ ⑥a(2026-09-26 설계 합의): 헬퍼 패널 게이트 3종 - 재매칭 'matching' / 준비 패널 'ready-panel' / 접힌 준비 패널 'entry-waiting' 은 전부
 #      클릭 0 (준비 패널 위 '나가기' 는 패널 닫기, 접힌 패널의 '나가기' 는 던전 퇴장 - 실기 -1), 파티원 보상 2버튼은 '나가기'@515 클릭.
 #      옛 4절 '파티원 두 출구' 행동 진리표는 ⑥e(2026-09-30)에서 두 출구가 관측 루프 D·퇴장 절차 P 로 바뀌며 지웠습니다 - D·P 는 이 헬퍼를
 #      쓰지 않고(커서가 가린 접힌 패널에서 (492,654) = 던전 퇴장을 누르는 헬퍼 - 09-29 재생), 행동은 tests\test_abyss_party_member.ps1 이 봅니다
+#   ⑤ 2026-11-25 (09-20 사후 리뷰의 테스트 지적 가운데 이 파일 몫 셋): 원본 헬퍼의 exit 4 를 자식 powershell.exe 에서 실제로 실행(4절 - 코드 4 ·
+#      호출 뒤 문장 없음 · 최상위 catch 를 거치지 않음, 대조 실행 둘, 뼈대 모양을 워커와 대조) / 호출부별 (든 함수 → 결과 사용 → 다음 문장 · 감싼 try)
+#      AST 표(3절) / 앞 단언에 딸린 중복 행 정리(1절)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -45,10 +48,11 @@ foreach ($name in @('Select-AbyssExitWord', 'Find-AbyssExitButtonPoint', 'Invoke
 Invoke-Expression $defs['Select-AbyssExitWord']
 Invoke-Expression $defs['Find-AbyssExitButtonPoint']
 Invoke-Expression $defs['Test-AbyssEntryWaitingText']   # 헬퍼가 같은 회전의 하단 판독문으로 접힌 준비 패널을 봄 (순수 판정 - 운영 코드 그대로)
-# exit 4 는 테스트 프로세스를 죽이므로 '기록 뒤 반환'으로 치환
+# 헬퍼 안 exit 는 테스트 프로세스를 죽이므로 '기록 뒤 반환' 으로 치환합니다 (2026-11-25: 값과 무관하게 - 정지 코드가 4 아닌 값으로 바뀌어도 이 파일이
+#   끝까지 돌아 2절 행들이 그 값을 짚고 4절이 원본으로 다시 봅니다. 옛 치환은 'exit 4' 줄만 바꿔, 다른 값이면 2절 첫 정지 경로에서 테스트가 그 코드로 끝났음)
 $clickDef = $defs['Invoke-AbyssExitClick']
 Check-Equal '추출: 헬퍼 안 exit 4 는 정확히 1곳 (위치·후속 화면 미확인)' ([regex]::Matches($clickDef, '(?m)^\s*exit 4\s*$').Count) 1
-$clickDef = $clickDef -replace '(?m)^(\s*)exit 4\s*$', '$1$script:exitCode = 4; return @{ Result = ''stopped''; FrozenMs = $frozenMs }'
+$clickDef = $clickDef -replace '(?m)^(\s*)exit (\d+)\s*$', '$1$script:exitCode = $2; return @{ Result = ''stopped''; FrozenMs = $frozenMs }'
 Invoke-Expression $clickDef
 
 # ── 1. 순수 판정 진리표 ─────────────────────────────────────────────────────────
@@ -71,7 +75,9 @@ Check-Equal "판정: '나'+'가기' 분리 → 선택 불가 ('가기' 는 다�
 Check-Equal '판정: 나가기 없음(다시 하기·다른 던전 가기만) → null' (Pick $noExit) 'null'
 Check-Equal '판정: 부분 일치가 앞에 있어도 정확 일치가 이김 (변이 검증 대상)' (Pick $partialThenExact) '478,654'
 Check-Equal '판정: 빈 목록 → null' (Pick @()) 'null'
-Check-Equal '판정: 636 (다시 하기 자리) 는 어느 케이스에서도 채택되지 않음' ((@((Pick $captureS3), (Pick $captureS4), (Pick $noExit), (Pick $splitNa)) | Where-Object { $_ -like '636,*' }).Count) 0
+# (2026-11-25 정리) '636 (다시 하기 자리) 는 어느 케이스에서도 채택되지 않음' 행을 지웠습니다 - 견주던 네 값을 위 행들이 정확한 값('478,654' 둘 ·
+#   'null' 둘)으로 이미 고정해, 위 행들이 통과하면 반드시 통과하는 행이었습니다. 판정이 입력에 없는 고정점 636 을 지어내는 변경도 위 'null' 행들이 먼저
+#   잡고, 636 자리 낱말을 고르는 경우는 옛 1버튼 배치 행('636,654')이 봅니다.
 
 # ── 2. 헬퍼 모의 실행 ───────────────────────────────────────────────────────────
 # 가상 시계: 헬퍼의 Get-Date 는 이 시계를 읽고, 모의 Start-Sleep 이 시계를 전진시킵니다 - 동결 시간(FrozenMs)과
@@ -426,6 +432,144 @@ $parentMainCalls = [regex]::Matches($workerSource, '\[void\]\(Invoke-AbyssExitCl
 $parentOtherCalls = [regex]::Matches($workerSource, '\$exitClick = Invoke-AbyssExitClick -Game \$Game [^\r\n]*-ParentDeadline \(\(Get-Date\)\.AddSeconds\(\$timeoutHud \+ \$timeoutAbyssMenu \+ \$timeoutAbyssSelect\)\)\s*\r?\n(?<indent>[ \t]*)if \([^\r\n]*\$exitClick\.Result[^\r\n]*\{\s*\r?\n(?:[^\r\n]*\r?\n)*?[^\r\n]*Wait-AbyssReentry -Game \$Game[^\r\n]*\r?\n(?:[^\r\n]*\r?\n)*?\k<indent>\}\s*\r?\n\k<indent>Return-ToAbyssSelection -Game \$Game -SafeStopExitCode \$returnExitCode').Count
 $parentResumeCalls = [regex]::Matches($workerSource, '\[void\]\(Invoke-AbyssExitClick -Game \$Game [^\r\n]*-ParentDeadline \(\(Get-Date\)\.AddSeconds\(\$timeoutHud \+ \$timeoutAbyssMenu \+ \$timeoutAbyssSelect\)\)\)\s*\r?\n\s*Return-ToAbyssSelection -Game \$Game -SafeStopExitCode 0[ \t]*\r?\n').Count
 Check-Equal '배선: -ParentDeadline 을 넘기는 헬퍼 호출 6곳 = 복귀 루프 1(조정 마감) + 본류 3 + 다른 던전 가기 끝 함수 1(복귀 루프 예산, 호출 E if 다음 문장 Return-ToAbyssSelection) + 재개 멈춤 끝 1(복귀 루프 예산, 다음 줄 Return-ToAbyssSelection -SafeStopExitCode 0)' ("$([regex]::Matches($workerSource, 'Invoke-AbyssExitClick -Game [^\r\n]*-ParentDeadline').Count)/$parentReturnCalls/$parentMainCalls/$parentOtherCalls/$parentResumeCalls") '6/1/3/1/1'
+# 호출부별 결과 사용 형태 (2026-11-25 - 09-20 사후 리뷰의 테스트 지적): 위 단언들은 줄 모양(같은 줄 · 바로 다음 줄)을 정규식으로 세어, 호출부가 어느 함수에
+# 있는지를 이름으로 말하지 못하고(본류와 함수 안을 `$game` · `$Game` 대소문자로 가름) 닻 글자('Invoke-AbyssExitClick -Game') 밖의 호출은 세지 못합니다.
+# AST 로 호출부마다 (든 함수 → 결과 사용 → 다음 문장 · 감싼 try)를 뽑아 원문 순서의 표로 고정합니다. 줄 바꿈 · 띄어쓰기 · 인자 순서와 무관하고,
+# 호출이 다른 함수로 옮겨 가거나 새 호출이 생기면 표가 달라집니다. if 의 조건 내용 · 인자 값은 위 정규식 행들이 봅니다.
+#   받음 = 대입문의 오른쪽 - 같은 함수에서 호출 뒤에 그 변수의 .Result 를 읽는지 봅니다(그 읽기가 바로 다음 문장인지는 보지 않음 - 위 정규식 행 몫)
+#   버림 = [void](…) - 결과를 보지 않으므로 바로 다음 문장이 화면 상태로 다시 판정하는 복귀 루프여야 합니다
+#   흘림 = 호출 파이프라인이 문장 블록에 바로 든 맨 호출 - 반환 해시가 그 블록의 출력으로 샙니다. 하위식 · 리디렉션 · if 식의 대입
+#          (`$a = $(…)` · `… > $null` · `$b = if (…) { … }`)도 이 이름으로 나오는데, 표가 달라지는 쪽이라 놓치지는 않습니다
+#   기타 = 그 밖의 모양(조건식 안 · 파이프 · void 아닌 형 변환) - 지금 워커에는 없습니다. 생기면 표가 달라져 이 행이 받을지 정하게 됩니다
+#   감싼 try = 같은 함수 안에서 호출을 try 블록에 품은 가장 가까운 try 의 catch 절 수 · finally 유무 - finally 는 헬퍼의 exit 뒤에도 돌고, 그 안의
+#          exit 는 종료 코드를 덮습니다(4절). 함수 정의 밖의 try 는 그 함수를 실행 때 감싸지 않으므로 보지 않습니다
+function Get-ExitClickCallRows {
+  param([string]$Source)
+  $parseTokens = $null; $parseErrors = $null
+  $sourceAst = [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$parseTokens, [ref]$parseErrors)
+  if ($parseErrors.Count -gt 0) { throw "호출부 표 소스 파서 오류: $($parseErrors[0].Message)" }
+  $rows = @()
+  foreach ($call in $sourceAst.FindAll({ param($n)
+        ($n -is [System.Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -eq 'Invoke-AbyssExitClick') }, $true)) {
+    # 든 함수 (함수 밖이면 본류)
+    $ownerName = '(본류)'; $ownerAst = $sourceAst
+    $parent = $call.Parent
+    while ($null -ne $parent) {
+      if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $ownerName = [string]$parent.Name; $ownerAst = $parent; break }
+      $parent = $parent.Parent
+    }
+    # 결과 사용 - 호출을 감싼 바로 바깥 구조로 가릅니다
+    $pipeline = $call.Parent
+    $consumer = $pipeline.Parent
+    $use = '기타(' + $consumer.GetType().Name + ')'
+    if ($pipeline.PipelineElements.Count -ne 1) {
+      $use = '기타(파이프)'
+    } elseif ($consumer -is [System.Management.Automation.Language.AssignmentStatementAst]) {
+      $variableText = [string]$consumer.Left.Extent.Text
+      $callEnd = $call.Extent.EndOffset
+      $resultReads = @($ownerAst.FindAll({ param($n)
+            ($n -is [System.Management.Automation.Language.MemberExpressionAst]) -and
+            ($n.Expression.Extent.Text -eq $variableText) -and ($n.Member.Extent.Text -eq 'Result') -and
+            ($n.Extent.StartOffset -gt $callEnd) }, $true)).Count
+      $use = '받음(' + $variableText + $(if ($resultReads -gt 0) { ' · Result 읽음' } else { ' · Result 안 읽음' }) + ')'
+    } elseif (($consumer -is [System.Management.Automation.Language.ParenExpressionAst]) -and
+              ($consumer.Parent -is [System.Management.Automation.Language.ConvertExpressionAst]) -and
+              ($consumer.Parent.Type.TypeName.Name -eq 'void')) {
+      $use = '버림'
+    } elseif (($consumer -is [System.Management.Automation.Language.StatementBlockAst]) -or
+              ($consumer -is [System.Management.Automation.Language.NamedBlockAst])) {
+      $use = '흘림'
+    }
+    # 다음 문장 - 호출이 든 문장(블록 바로 아래 문장)의 바로 뒤 문장
+    $statement = $call
+    while (($null -ne $statement.Parent) -and
+           -not (($statement.Parent -is [System.Management.Automation.Language.StatementBlockAst]) -or
+                 ($statement.Parent -is [System.Management.Automation.Language.NamedBlockAst]))) {
+      $statement = $statement.Parent
+    }
+    $nextName = '(끝)'
+    if ($null -ne $statement.Parent) {
+      $siblings = @($statement.Parent.Statements)
+      for ($index = 0; $index -lt $siblings.Count; $index++) {
+        if (-not [object]::ReferenceEquals($siblings[$index], $statement)) { continue }
+        if ($index + 1 -lt $siblings.Count) {
+          $next = $siblings[$index + 1]
+          if (($next -is [System.Management.Automation.Language.PipelineAst]) -and ($next.PipelineElements.Count -eq 1) -and
+              ($next.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst])) {
+            $nextName = [string]$next.PipelineElements[0].GetCommandName()
+          } elseif ($next -is [System.Management.Automation.Language.IfStatementAst]) { $nextName = 'if' }
+          else { $nextName = $next.GetType().Name }
+        }
+        break
+      }
+    }
+    # 감싼 try - 같은 함수 안에서 호출을 try 블록(catch · finally 가 아니라 본문)에 품은 가장 가까운 try
+    $tryText = 'try 없음'
+    $parent = $call.Parent
+    while (($null -ne $parent) -and -not ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst])) {
+      if (($parent -is [System.Management.Automation.Language.TryStatementAst]) -and
+          ($call.Extent.StartOffset -ge $parent.Body.Extent.StartOffset) -and ($call.Extent.EndOffset -le $parent.Body.Extent.EndOffset)) {
+        $tryText = 'try(catch {0} · finally {1})' -f $parent.CatchClauses.Count, $(if ($null -ne $parent.Finally) { '있음' } else { '없음' })
+        break
+      }
+      $parent = $parent.Parent
+    }
+    $rows += ('{0} → {1} → 다음 {2} · {3}' -f $ownerName, $use, $nextName, $tryText)
+  }
+  return $rows
+}
+# 분류기 표본 (실행하지 않고 읽기만): 워커의 여섯 호출은 모두 받음 · 버림이라, 흘림 · 기타 · 'Result 안 읽음' · 감싼 try 를 가려내는지는 표본으로 고정합니다.
+# $frozen 은 다른 멤버만 읽고, $unused 는 뒤쪽 다른 함수(Sample-Other)에서만 .Result 를 읽고, $early 는 호출 앞에서만 읽습니다 - 셋 다 '안 읽음' 이어야 합니다
+$exitCallSample = @'
+function Sample-Caller {
+  $picked = Invoke-AbyssExitClick -Game $Game
+  if ($picked.Result -eq 'expired') { return }
+  $unused = Invoke-AbyssExitClick -Game $Game
+  Write-RunLog 'next'
+  if ($early.Result -eq 'gone') { return }
+  $early = Invoke-AbyssExitClick -Game $Game
+  Write-RunLog 'after'
+  $frozen = Invoke-AbyssExitClick -Game $Game
+  if ($frozen.FrozenMs -gt 0) { Write-RunLog 'frozen' }
+  [void](Invoke-AbyssExitClick -Game $Game)
+  Return-ToAbyssSelection -Game $Game
+  Invoke-AbyssExitClick -Game $Game
+  Invoke-AbyssExitClick -Game $Game | Out-Null
+  if ((Invoke-AbyssExitClick -Game $Game).Result -eq 'gone') { return }
+  if ($flag) { Invoke-AbyssExitClick -Game $Game }
+  try { [void](Invoke-AbyssExitClick -Game $Game) } finally { Write-RunLog 'finally' }
+  try { Write-RunLog 'try' } catch { [void](Invoke-AbyssExitClick -Game $Game) }
+  [string](Invoke-AbyssExitClick -Game $Game)
+}
+function Sample-Other {
+  if ($unused.Result -eq 'gone') { return }
+}
+[void](Invoke-AbyssExitClick -Game $game)
+'@
+Check-Equal '배선(AST) 표본: 받음(읽음 · 안 읽음 · 다른 멤버만 · 호출 앞에서만 · 다른 함수에서만) · 버림 · 흘림(함수 본문 · if 블록) · 기타(파이프 · 조건식 안 · void 아닌 형 변환) · 감싼 try(본문만 - catch 안은 아님) · 본류를 가려냄' ((@(Get-ExitClickCallRows -Source $exitCallSample)) -join ' / ') (@(
+    'Sample-Caller → 받음($picked · Result 읽음) → 다음 if · try 없음',
+    'Sample-Caller → 받음($unused · Result 안 읽음) → 다음 Write-RunLog · try 없음',
+    'Sample-Caller → 받음($early · Result 안 읽음) → 다음 Write-RunLog · try 없음',
+    'Sample-Caller → 받음($frozen · Result 안 읽음) → 다음 if · try 없음',
+    'Sample-Caller → 버림 → 다음 Return-ToAbyssSelection · try 없음',
+    'Sample-Caller → 흘림 → 다음 PipelineAst · try 없음',
+    'Sample-Caller → 기타(파이프) → 다음 if · try 없음',
+    'Sample-Caller → 기타(ParenExpressionAst) → 다음 if · try 없음',
+    'Sample-Caller → 흘림 → 다음 (끝) · try 없음',
+    'Sample-Caller → 버림 → 다음 (끝) · try(catch 0 · finally 있음)',
+    'Sample-Caller → 버림 → 다음 (끝) · try 없음',
+    'Sample-Caller → 기타(ParenExpressionAst) → 다음 (끝) · try 없음',
+    '(본류) → 버림 → 다음 (끝) · try 없음') -join ' / ')
+# 워커의 여섯 호출: 결과를 받는 둘(복귀 루프의 복구 재시도 · '다른 던전 가기' 끝 함수의 폴백)은 .Result 를 읽고(다음 문장이 if - 그 if 가 .Result 를
+# 읽는지는 위 정규식 행이 봄), 결과를 버리는 넷(재개 멈춤 끝 · 본류의 시작 보상 · 시작 클리어 · 클리어 뒤)은 바로 다음 문장이 복귀 루프입니다.
+# 흘림 · 기타는 없고, 함수 안 셋은 감싼 try 가 없으며 본류 셋은 최상위 try(catch 하나 · finally 없음) 안입니다
+Check-Equal '배선(AST): 워커 호출부 6곳의 (든 함수 → 결과 사용 → 다음 문장 · 감싼 try) 표 - 원문 순서' ((@(Get-ExitClickCallRows -Source ([IO.File]::ReadAllText($workerPath)))) -join ' / ') (@(
+    'Return-ToAbyssSelection → 받음($exitClick · Result 읽음) → 다음 if · try 없음',
+    'Complete-AbyssOtherSelection → 받음($exitClick · Result 읽음) → 다음 if · try 없음',
+    'Complete-AbyssResumeStop → 버림 → 다음 Return-ToAbyssSelection · try 없음',
+    '(본류) → 버림 → 다음 Return-ToAbyssSelection · try(catch 1 · finally 없음)',
+    '(본류) → 버림 → 다음 Return-ToAbyssSelection · try(catch 1 · finally 없음)',
+    '(본류) → 버림 → 다음 Return-ToAbyssSelection · try(catch 1 · finally 없음)') -join ' / ')
 $returnDef = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection')))
 # ★ 뒤집음(⑥e 설계 2.13): 복구 루프의 만료 판정은 Get-FreezeAdjustedDeadline(캡처 실패 누적 차분 포함)이라 헬퍼 FrozenMs 를 더하면 같은 실패 시간이
 #   두 번 더해집니다(⑥a 필드 복귀 루프의 선례). 'expired' 는 호출 바로 다음 줄에서 break(→ 안전 중지가 없으면 throw, 있으면 while 뒤 마감 출구)
@@ -474,6 +618,192 @@ Check-Equal '헬퍼(⑥e): $probeRecovered 대입 1곳 = 하단 판독 바로 �
   ($probeReadsBlock.Contains('Test-HomeEndEscHud -Game $Game')) -and ($probeReadsBlock.Contains('Test-InDungeonQuest -Game $Game'))) 'True'
 $findCode = Remove-SourceComments -Text $defs['Find-AbyssExitButtonPoint']
 Check-Equal '탐색: Test-ExitButton 과 같은 영역(clearAndExitText)·배율 3' ([bool]($findCode -match 'rgClearExit\[0\][\s\S]{0,200}-Scale 3')) 'True'
+
+# ── 4. 원본 헬퍼의 exit 4 - 자식 powershell.exe 실행 (2026-11-25 - 09-20 사후 리뷰의 테스트 지적) ─────────────────────────
+# 2절은 헬퍼 안 exit 를 '기록 뒤 반환' 으로 바꾼 사본을 돌립니다(exit 는 이 테스트 프로세스를 끝내므로). 그래서 2절만으로는 원본의 exit 가 프로세스를
+# 실제로 코드 4 로 끝내는지, 호출 뒤 문장이 돌지 않는지, 최상위 catch(→ [오류] + 코드 1 + 오류 세트)를 거치지 않는지 알 수 없습니다.
+# 여기서는 **고치지 않은 원본 함수 본문**을 임시 스크립트에 싣고 워커 최상위와 같은 뼈대(시작 trap · try { [void](호출) } catch { …; exit 1 })로
+# 감싸 자식 powershell.exe 에서 실행합니다. 판독 모의는 2절과 같은 낱말 배치 · 가상 시계라 실제 대기는 없습니다.
+# 대조 실행 둘을 함께 둡니다 - '호출 뒤 문장 0 · catch 0' 이 자식이 다른 이유로 일찍 죽어서 나온 값이 아니려면, 같은 뼈대에서 호출 뒤 문장이
+# 실제로 도는 경우(나가기가 보임 → clicked → 코드 0)와 catch 가 실제로 받는 경우(판독 예외 → 코드 1)가 있어야 합니다.
+# 뼈대는 손으로 옮긴 사본이라, 워커 쪽 뼈대(스크립트 trap · 본류 호출을 감싼 try 의 catch · finally)와 같은 모양인지를 같은 함수로 재어 견줍니다 -
+# 워커 최상위에 finally 가 생기면(그 안의 exit 가 헬퍼의 exit 4 를 덮음) 이 절의 결론이 워커와 달라지기 때문입니다.
+# 보는 것은 powershell.exe -File 로 띄운 워커입니다(컨트롤 패널이 powershell 로 떴을 때와 같은 인자). 기본 운용인 exe 내장 호스트(--run)는 exit 를
+# 받아 종료 코드로 돌려주는 길이 따로이고(런처 쪽 계약), 이 절은 그 길을 보지 않습니다. 코드 4 를 받은 GUI 가 하는 일(계상 · 정지)도 이 헬퍼 밖입니다.
+$exitChildHead = @'
+param([string]$Scenario)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+trap { [Console]::Out.WriteLine('TRAP ' + $_.Exception.Message); exit 1 }
+$script:vclock = [datetime]'2026-09-18 21:00:00'
+function Get-Date { return $script:vclock }
+function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) $script:vclock = $script:vclock.AddMilliseconds($Milliseconds + $Seconds * 1000) }
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0
+$script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:readCalls = 0
+$rgClearExit = @(430, 570, 420, 125); $ocrKoreanEngine = 'ko'
+function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  $script:readCalls++
+  if ($script:readCalls -gt 200) { [Console]::Out.WriteLine('RUNAWAY'); exit 9 }
+  if ($Scenario -eq 'throw') { throw '모의 판독 예외' }
+  $words = @(@{ Text = '다세'; X = 615; Y = 654 }, @{ Text = '하기'; X = 657; Y = 654 }, @{ Text = '다른'; X = 759; Y = 654 },
+    @{ Text = '던전'; X = 794; Y = 654 }, @{ Text = '가기'; X = 829; Y = 654 })
+  if ($Scenario -eq 'clicked') { $words = @(@{ Text = '나가기'; X = 478; Y = 654 }) + $words }
+  return $words
+}
+function Get-AbyssPanelKind { param($Game) return 'none' }
+function Test-AbyssSelectionScreen { param($Game) return $false }
+function Test-HomeEndEscHud { param($Game) return $false }
+function Test-InDungeonQuest { param($Game) return $false }
+function Test-UserRecentlyActive { return $false }
+function Wait-UserYieldEnd { param($Game, $Context) }
+function Focus-Game { param($Game) }
+function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY)
+  $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''
+  [Console]::Out.WriteLine('CLICK ' + $ReferenceX + ',' + $ReferenceY)
+}
+function Test-SafeStopDuringCaptureFail { }
+function Get-CaptureFailTotalMs { return [double]0 }
+function Write-RunLog { param([string]$Message) [Console]::Out.WriteLine('LOG ' + $Message) }
+function Write-LifeDiagnostics { param($Game, $Context, [switch]$CaptureOnly) [Console]::Out.WriteLine('DIAG ' + $Context + ' CaptureOnly=' + [bool]$CaptureOnly) }
+'@
+$exitChildTail = @'
+try {
+  [Console]::Out.WriteLine('BEFORE-CALL')
+  [void](Invoke-AbyssExitClick -Game $null -LogPrefix '[어비스]' -Context '나가기 클릭' -ParentDeadline ((Get-Date).AddSeconds(190)))
+  [Console]::Out.WriteLine('AFTER-CALL')
+} catch {
+  [Console]::Out.WriteLine('CATCH ' + $_.Exception.Message)
+  exit 1
+}
+[Console]::Out.WriteLine('AFTER-TRY')
+exit 0
+'@
+function Invoke-ExitClickChild {
+  # 자식 실행 - 표준 출력을 줄 목록으로 받습니다. 러너처럼 `2>&1` 로 받으면 자식의 표준 오류가 이 프로세스의 종료 오류로 올라와
+  # ($ErrorActionPreference = 'Stop') 테스트가 통째로 죽으므로 프로세스 API 로 두 흐름을 따로 읽습니다
+  param([string]$ScriptPath, [string]$Scenario)
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = 'powershell.exe'
+  $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $ScriptPath + '" ' + $Scenario
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+  $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
+  $process = [System.Diagnostics.Process]::Start($startInfo)
+  try {
+    $outTask = $process.StandardOutput.ReadToEndAsync()
+    $errTask = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit(120000)) {
+      $process.Kill()
+      return @{ ExitCode = 'TIMEOUT'; Lines = @(); Err = '' }
+    }
+    # 출력은 아래 .Result 가 흐름 끝(EOF)까지 받습니다 - 두 흐름을 함께 비동기로 읽어 한쪽이 차서 막히는 일도 없습니다
+    return @{ ExitCode = $process.ExitCode; Lines = @(($outTask.Result -split "`r?`n") | Where-Object { $_ }); Err = [string]$errTask.Result }
+  } finally {
+    $process.Dispose()
+  }
+}
+function Count-ChildLine { param($Run, [string]$Pattern) @($Run.Lines | Where-Object { $_ -match $Pattern }).Count }
+function Get-ExitSkeletonShape {
+  # 자식 뼈대가 워커에서 옮겨 온 모양 - 스크립트 수준 trap 수와, 본류(함수 밖)에서 헬퍼를 부르는 자리를 감싼 try 의 모양
+  # (catch 절마다 형 지정 유무 · 마지막 문장이 exit 면 그 글, finally 유무). 워커와 자식 본문에 같은 함수를 돌려 견줍니다.
+  param([string]$Source)
+  $parseTokens = $null; $parseErrors = $null
+  $sourceAst = [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$parseTokens, [ref]$parseErrors)
+  if ($parseErrors.Count -gt 0) { throw "뼈대 소스 파서 오류: $($parseErrors[0].Message)" }
+  # 스크립트 수준 trap - 없으면 Traps 가 $null 이고 @($null).Count 는 1 이라, 그대로 세면 trap 이 없어도 1 이 됩니다(자식 trap 을 뺀 변이가 잡은 함정)
+  $scriptTraps = $sourceAst.EndBlock.Traps
+  $trapCount = $(if ($null -eq $scriptTraps) { 0 } else { $scriptTraps.Count })
+  $tryShapes = @(); $seenTryStarts = @()
+  foreach ($call in $sourceAst.FindAll({ param($n)
+        ($n -is [System.Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -eq 'Invoke-AbyssExitClick') }, $true)) {
+    $parent = $call.Parent; $inFunction = $false; $wrappingTry = $null
+    while ($null -ne $parent) {
+      if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $inFunction = $true; break }
+      if (($null -eq $wrappingTry) -and ($parent -is [System.Management.Automation.Language.TryStatementAst]) -and
+          ($call.Extent.StartOffset -ge $parent.Body.Extent.StartOffset) -and ($call.Extent.EndOffset -le $parent.Body.Extent.EndOffset)) {
+        $wrappingTry = $parent
+      }
+      $parent = $parent.Parent
+    }
+    if ($inFunction) { continue }
+    if ($null -eq $wrappingTry) { $tryShapes += 'try 없음'; continue }
+    if ($seenTryStarts -contains $wrappingTry.Extent.StartOffset) { continue }
+    $seenTryStarts += $wrappingTry.Extent.StartOffset
+    $catchParts = @(foreach ($catchClause in $wrappingTry.CatchClauses) {
+        $catchStatements = @($catchClause.Body.Statements)
+        $lastStatement = $(if ($catchStatements.Count -gt 0) { $catchStatements[$catchStatements.Count - 1] } else { $null })
+        '{0}:{1}' -f $(if ($catchClause.IsCatchAll) { '형 없음' } else { '형 있음' }),
+          $(if ($lastStatement -is [System.Management.Automation.Language.ExitStatementAst]) { [string]$lastStatement.Extent.Text } else { '그 밖' })
+      })
+    $tryShapes += ('try(catch {0} · finally {1})' -f ($catchParts -join ','), $(if ($null -ne $wrappingTry.Finally) { '있음' } else { '없음' }))
+  }
+  return ('trap {0} · {1}' -f $trapCount, ($tryShapes -join ' / '))
+}
+$exitChildDefs = @(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-YieldAdjustedDeadline', 'Get-FreezeAdjustedDeadline')) +
+  @($defs['Select-AbyssExitWord'], $defs['Find-AbyssExitButtonPoint'], $defs['Test-AbyssEntryWaitingText'], $defs['Invoke-AbyssExitClick'])
+$exitChildBody = $exitChildHead + "`r`n" + ($exitChildDefs -join "`r`n") + "`r`n" + $exitChildTail + "`r`n"
+# 자식 본문을 다시 파싱해 봅니다 - 헬퍼 정의가 하나이고 그 글이 원본 그대로이며, 값이 4 인 exit 는 그 정의 안 한 곳뿐(머리 · 꼬리 · 다른 함수 0).
+# PS 는 같은 이름 함수가 두 번 정의되면 나중 정의를 쓰므로, 정의 수까지 봐야 '자식이 돌린 헬퍼가 원본' 이 됩니다
+$childParseTokens = $null; $childParseErrors = $null
+$childAst = [System.Management.Automation.Language.Parser]::ParseInput($exitChildBody, [ref]$childParseTokens, [ref]$childParseErrors)
+$childHelperDefs = @($childAst.FindAll({ param($n)
+      ($n -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($n.Name -eq 'Invoke-AbyssExitClick') }, $true))
+$childHelperIsOriginal = ($childHelperDefs.Count -eq 1) -and ([string]$childHelperDefs[0].Extent.Text -ceq $defs['Invoke-AbyssExitClick'])
+$childExitFour = @($childAst.FindAll({ param($n)
+      ($n -is [System.Management.Automation.Language.ExitStatementAst]) -and ($null -ne $n.Pipeline) -and ([string]$n.Pipeline.Extent.Text -eq '4') }, $true))
+$childExitFourInHelper = @($childExitFour | Where-Object {
+    $exitOwner = $_.Parent
+    while (($null -ne $exitOwner) -and -not ($exitOwner -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $exitOwner = $exitOwner.Parent }
+    ($null -ne $exitOwner) -and ($exitOwner.Name -eq 'Invoke-AbyssExitClick') })
+Check-Equal '자식: 임시 스크립트의 헬퍼 정의 1개 = 원본 그대로 · 값 4 인 exit 는 그 정의 안 1곳뿐 (파서 오류 0)' `
+  ("$($childParseErrors.Count)/$($childHelperDefs.Count)/$childHelperIsOriginal/$($childExitFour.Count)/$($childExitFourInHelper.Count)") '0/1/True/1/1'
+$workerSkeleton = Get-ExitSkeletonShape -Source ([IO.File]::ReadAllText($workerPath))
+Check-Equal '자식 뼈대(워커 쪽): 스크립트 trap 1 · 본류 헬퍼 호출을 감싼 try 는 형 없는 catch 하나(마지막 문장 exit 1) · finally 없음' `
+  $workerSkeleton 'trap 1 · try(catch 형 없음:exit 1 · finally 없음)'
+Check-Equal '자식 뼈대(자식 쪽): 워커와 같은 모양 - trap · 감싼 try 의 catch · finally' (Get-ExitSkeletonShape -Source $exitChildBody) $workerSkeleton
+$exitChildPath = Join-Path ([IO.Path]::GetTempPath()) ('honeynogi_exit_click_{0}.ps1' -f [guid]::NewGuid().ToString('N'))
+[IO.File]::WriteAllText($exitChildPath, $exitChildBody, (New-Object System.Text.UTF8Encoding($true)))   # 한글 리터럴이 든 스크립트라 BOM 필수 (PS 5.1)
+try {
+  $runMissing = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'missing'
+  $runClicked = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'clicked'
+  $runThrow = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'throw'
+} finally {
+  Remove-Item -LiteralPath $exitChildPath -Force -ErrorAction SilentlyContinue
+}
+$failsBeforeChildRows = $fails
+# 4-1. 미검출(2-6 과 같은 배치): 원본 exit 4 가 프로세스를 코드 4 로 끝내고, 호출 뒤 문장 · catch · try 뒤 어느 것도 돌지 않음
+#      (시작 trap 은 워커 뼈대를 그대로 옮긴 것이고 세 실행 어디서도 타지 않습니다 - 탔다면 코드가 1 이 됩니다)
+$missingStderrEmpty = [int]([string]::IsNullOrWhiteSpace($runMissing.Err))
+Check-Equal '자식(미검출): 종료 코드 4, 표준 오류 없음' ("$($runMissing.ExitCode)/$missingStderrEmpty") '4/1'
+$missingBefore = Count-ChildLine $runMissing '^BEFORE-CALL$'; $missingAfter = Count-ChildLine $runMissing '^AFTER-CALL$'
+$missingCatch = Count-ChildLine $runMissing '^CATCH '; $missingAfterTry = Count-ChildLine $runMissing '^AFTER-TRY$'
+$missingClick = Count-ChildLine $runMissing '^CLICK '
+Check-Equal '자식(미검출): 호출 전 1 · 호출 뒤 문장 0 · catch 0 · try 뒤 0 · 클릭 0' ("$missingBefore/$missingAfter/$missingCatch/$missingAfterTry/$missingClick") '1/0/0/0/0'
+$missingReread = Count-ChildLine $runMissing "^LOG \[어비스\] 보상 화면 '나가기' 위치를 찾지 못했습니다 - 재판독 "
+$missingDone = Count-ChildLine $runMissing "^LOG \[완료\] 보상 화면에서 '나가기' 버튼 위치를 찾지 못했습니다 \(재판독 21회·20초, .*정지합니다$"
+$missingDiag = Count-ChildLine $runMissing '^DIAG 어비스 나가기 위치 미발견 CaptureOnly=True$'
+Check-Equal '자식(미검출): 재판독 21회 뒤 정지, 진단 캡처(CaptureOnly) 1회, [완료] 사유 1줄' ("$missingReread/$missingDiag/$missingDone") '21/1/1'
+# 4-2. 대조 - 나가기가 보이면 같은 뼈대에서 호출 뒤 문장과 try 뒤가 돈다 (코드 0)
+$clickedAfter = Count-ChildLine $runClicked '^AFTER-CALL$'; $clickedAfterTry = Count-ChildLine $runClicked '^AFTER-TRY$'
+$clickedCatch = Count-ChildLine $runClicked '^CATCH '; $clickedClick = Count-ChildLine $runClicked '^CLICK 478,654$'
+Check-Equal '자식(대조 - 나가기 보임): 코드 0, 클릭 (478,654) 1, 호출 뒤 문장 1 · try 뒤 1 · catch 0' ("$($runClicked.ExitCode)/$clickedClick/$clickedAfter/$clickedAfterTry/$clickedCatch") '0/1/1/1/0'
+# 4-3. 대조 - 헬퍼 안에서 예외가 나면 같은 뼈대의 최상위 catch 가 받아 코드 1 (exit 4 는 이 길을 타지 않는다는 4-1 의 근거)
+$throwAfter = Count-ChildLine $runThrow '^AFTER-CALL$'; $throwCatch = Count-ChildLine $runThrow '^CATCH 모의 판독 예외$'
+$throwAfterTry = Count-ChildLine $runThrow '^AFTER-TRY$'
+Check-Equal '자식(대조 - 판독 예외): 코드 1, 최상위 catch 1 · 호출 뒤 문장 0 · try 뒤 0' ("$($runThrow.ExitCode)/$throwCatch/$throwAfter/$throwAfterTry") '1/1/0/0'
+# 자식 행이 하나라도 틀리면 세 실행의 종료 코드 · 출력 앞부분 · 표준 오류를 남깁니다 - 숫자 조합만으로는 원인(모의에 없는 함수를 헬퍼가 부르게 돼
+# CommandNotFound → catch · 자식의 비정상 종료 · 시간 초과)을 볼 수 없고 임시 스크립트도 지워졌기 때문입니다. 줄 머리는 OK · FAIL · SKIP 이 아니게 둡니다
+if ($fails -gt $failsBeforeChildRows) {
+  foreach ($childRun in @(@('미검출', $runMissing), @('대조 - 나가기 보임', $runClicked), @('대조 - 판독 예외', $runThrow))) {
+    $runResult = $childRun[1]
+    '     └ 자식({0}): 종료 코드 {1} · 출력 {2}줄 · 표준 오류 {3}자' -f $childRun[0], $runResult.ExitCode, @($runResult.Lines).Count, ([string]$runResult.Err).Length
+    foreach ($childLine in @(@($runResult.Lines) | Select-Object -First 20)) { '     └   ' + $childLine }
+    foreach ($childLine in @((([string]$runResult.Err) -split "`r?`n") | Where-Object { $_ } | Select-Object -First 10)) { '     └   (표준 오류) ' + $childLine }
+  }
+}
 
 if ($fails -gt 0) { "FAIL: $fails 건"; exit 1 }
 "OK: 전부 통과"

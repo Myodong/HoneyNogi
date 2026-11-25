@@ -25,8 +25,13 @@ function Assert-Case {
   else { "FAIL {0}: 실제 [{1}] 기대 [{2}]" -f $Name, $Actual, $Expect; $script:fails++ }
 }
 # 배선 검사용 주석 제거 사본 (여러 섹션이 쓰므로 맨 앞에서 한 번 정의)
+# 2026-11-25 (09-20 사후 리뷰의 테스트 지적): 줄 머리가 '#' 인 줄만 버리던 방식은 줄 끝 주석과 블록 주석을 남겨, 코드를 지우고 그 글자를
+#   주석에만 남겨도 배선 단언이 통과할 수 있었습니다. 주석 토큰을 같은 길이의 공백으로 바꾸는 공용 Remove-SourceComments 로 통일합니다
+#   (이 파일의 주석 제거 사본 넷 모두 - 맨 끝 행이 사본에 주석이 남지 않았는지 봅니다). 줄 수 · 줄 끝은 원문 그대로라 `\s+` · `\r?\n` 으로
+#   문장 사이를 잇는 정규식은 그대로 맞지만, 글자 수로 재는 창 `[\s\S]{0,N}` 은 주석 줄이 지워지지 않고 공백으로 남아 거리가 늘어납니다 -
+#   그 꼴이던 세 행(생활 메뉴 재시도 · 냥 상인 안전 중지 순서 · 목표 던전 판정)은 문장 순서나 공백 아닌 글자 수로 고쳤습니다.
 $workerSource = [IO.File]::ReadAllText($workerPath)
-$workerCode = (($workerSource -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+$workerCode = Remove-SourceComments -Text $workerSource
 
 # ---- 공용 모의: 가상 시계 + 입력 경계 ----
 $script:vclock = [datetime]'2026-01-01 00:00:00'
@@ -302,10 +307,13 @@ Assert-Case '배선: 결과 화면 대기 루프 양보 4곳(서두 게이트 + 
 Assert-Case '배선: 시간 상한 루프 만료 판정 11곳이 while 조건의 Get-YieldAdjustedDeadline 경유 (+ 어비스 복귀 루프는 본문 -ge 형)' `
   ([regex]::Matches($workerCode, '-lt \(Get-YieldAdjustedDeadline -Deadline \(\[ref\]\$\w+\) -SeenYieldMs \(\[ref\]\$\w+\)\)\)').Count) 11
 # 2차 배치 잔여분 (생활·냥 상인·더블 루팅 정정) - 2026-09-08 사용자 지시로 전량 처리
+# 2026-11-25: 셋째 조건을 '양보 분기 → 대기 → $menuTry-- → continue' 의 문장 순서로 봅니다(아래 이웃 행 `…\s+\$xxTry--\s+continue` 와 같은 꼴).
+#   옛 창 `[\s\S]{0,200}?` 은 주석 제거 사본에서 그 분기의 설명 주석이 같은 길이의 공백으로 남아 닿지 않았고, 감소가 continue 뒤로 밀려
+#   죽은 코드가 돼도 참이었습니다.
 Assert-Case '생활: 메뉴 사이클 입력 5곳 양보 게이트 + 회전 미계상(while 전환)' `
   (([regex]::Matches($workerCode, 'Test-LifeYieldBeforeInput -Game \$Game -Step').Count -eq 5) -and
    ($workerCode.Contains('while ($menuTry -lt 3 -and -not $menuOk -and (Get-Date) -le (Get-LifeCycleDeadline))')) -and
-   ($workerCode -match '\$script:lifeMenuYielded\) \{[\s\S]{0,200}?\$menuTry--')) 'True'
+   ($workerCode -match '\$script:lifeMenuYielded\) \{\s+Wait-UserYieldEnd -Game \$Game -Context ''채집 메뉴 재시도''\s+\$menuTry--\s+continue')) 'True'
 Assert-Case '생활: 링크 클릭 전송 확인(생략이면 퀘스트 확인으로 안 넘어감)' `
   ($workerCode.Contains("[생활] '가까운 위치 찾기' 클릭이 전송되지 않았습니다")) 'True'
 # 시계 동결은 **두 경로 모두**(사전 게이트·경합 백업) 필요 - 하나만 세면 한쪽 제거를 놓칩니다
@@ -313,8 +321,15 @@ Assert-Case '생활: 링크 클릭 전송 확인(생략이면 퀘스트 확인�
 Assert-Case '냥 상인: 구매·재클릭·다시 뽑기 3곳 양보(재클릭 기회·구매 확인 시계 보호)' `
   (([regex]::Matches($workerCode, "Wait-UserYieldEnd -Game \`$Game -Context '냥 상인").Count -ge 5) -and
    ([regex]::Matches($workerCode, '\$purchaseWaitClock\.Stop\(\)\s+Wait-UserYieldEnd -Game \$Game -Context ''냥 상인 구매 확인''\s+\$purchaseWaitClock\.Start\(\)').Count -eq 2)) 'True'
-Assert-Case '냥 상인: 안전 중지 확인은 여전히 클릭 직전 마지막 동작(양보 게이트는 그 앞)' `
-  ([bool]($workerCode -match "if \(Test-UserRecentlyActive\) \{\s+Wait-UserYieldEnd -Game \`$Game -Context '냥 상인 다시 뽑기'\s+continue\s+\}[\s\S]{0,900}Test-Path -LiteralPath \`$safeStopFlagPath")) 'True'
+# 2026-11-25: 다시 뽑기 앞 양보 게이트는 두 곳(앵커 판독 앞 · 앵커 판독 뒤)이고, 안전 중지 확인은 둘째 게이트 바로 다음 문장이어야 합니다. 옛 창
+#   `…\}[\s\S]{0,900}Test-Path …` 은 주석 제거 사본에서 사이 설명 주석이 공백으로 남아 첫 게이트가 닿지 않고 둘째 게이트로만 맞아, 결과가 주석
+#   길이에 좌우됐습니다(첫 게이트를 지워도 통과). 게이트 개수와 '둘째 게이트 → 안전 중지 확인' 인접으로 봅니다 - 사이에 대기 · 판독이 끼면
+#   '클릭 직전 마지막 동작' 계약이 깨집니다.
+$nyanRerollGatePattern = 'if \(Test-UserRecentlyActive\) \{\s+Wait-UserYieldEnd -Game \$Game -Context ''냥 상인 다시 뽑기''\s+continue\s+\}'
+$nyanRerollGates = [regex]::Matches($workerCode, $nyanRerollGatePattern).Count
+$nyanGateThenSafeStop = [regex]::Matches($workerCode, $nyanRerollGatePattern + '\s+if \(Test-Path -LiteralPath \$safeStopFlagPath\) \{').Count
+Assert-Case '냥 상인: 안전 중지 확인은 여전히 클릭 직전 마지막 동작(양보 게이트 두 곳은 그 앞, 둘째 게이트 바로 다음이 안전 중지 확인)' `
+  "$nyanRerollGates/$nyanGateThenSafeStop" '2/1'
 Assert-Case '더블 루팅 정정 2곳: 양보 후 소모량 재확인으로 정정 필요성 재판단' `
   (([regex]::Matches($workerCode, "Wait-UserYieldEnd -Game \`$Game -Context '더블 루팅 정정'").Count -eq 2) -and
    ([regex]::Matches($workerCode, '양보 중 공물 소모량이 예상').Count -eq 2)) 'True'
@@ -328,8 +343,10 @@ Assert-Case '어비스: 난이도 루프 재개(대기 → 목표 던전 확정 
    ($workerCode.Contains("`$abyssDiffStopReason = '양보 후 목표 던전 상세 화면을 확인하지 못함'; break"))) 'True'
 # 제목이 읽히면 목표 일치 필수, 안 읽히면 3회 재판독 후 거짓 (Test-DetailTitleMatches 의 '입장 버튼만으로
 # 통과'는 양보 재개에 쓰면 다른 던전도 통과 - Codex P1)
+# 2026-11-25: 두 거리를 '공백이 아닌 글자 수' 로 잽니다 - 주석 제거 사본에서 함수 머리 설명 주석이 같은 길이의 공백으로 남아, 옛 글자 수 창은
+#   주석 몇 줄만 더해도 코드가 그대로인데 닿지 않았습니다.
 Assert-Case '어비스: 양보 재개 전용 목표 던전 판정(fail-closed)' `
-  (($workerCode -match 'function Test-AbyssDetailTargetConfirmed[\s\S]{0,700}if \(\$titleNow\) \{ return \$titleNow\.Contains\(\$dungeonMatch\) \}[\s\S]{0,200}return \$false')) 'True'
+  (($workerCode -match 'function Test-AbyssDetailTargetConfirmed(?:\s*\S){0,200}?\s*if \(\$titleNow\) \{ return \$titleNow\.Contains\(\$dungeonMatch\) \}(?:\s*\S){0,100}?\s*return \$false')) 'True'
 Assert-Case '어비스: 탭 확인 실패는 정지(반환을 버리지 않음) 4곳' `
   ([regex]::Matches($workerCode, "if \(-not \(Confirm-TabSelected -Game \`$game[^\r\n]*\)\) \{").Count) 4
 Assert-Case '탭 확인: 양보 시 재클릭 기회 미소모 + 경합 pending' `
@@ -454,8 +471,7 @@ Assert-Case '조사: 받침 없음 → 를' ((Get-KoreanObjectParticle -Word "'�
 Assert-Case '조사: 한글 아님 → 을(를)' (Get-KoreanObjectParticle -Word 'ABC') '을(를)'
 
 # ---- 6. 배선 가드 (주석 제거 사본) ----
-$workerSource = [IO.File]::ReadAllText($workerPath)
-$workerCode = (($workerSource -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+# (맨 앞에서 만든 주석 제거 사본 $workerCode 를 그대로 씁니다 - 2026-11-25 같은 파일을 다시 읽어 같은 사본을 만들던 두 줄을 뺐습니다)
 Assert-Case '배선: 던전 탭 전환 사전 게이트(대기 → tabTry 미소모 → 도달 확인)' `
   ([regex]::Matches($workerCode, "Wait-UserYieldEnd -Game \`$Game -Context `"'\`$tabTargetLabel' 탭 전환`"\s+\`$tabTry--\s+if \(Test-DgTabProbeMatchesMode").Count) 2
 Assert-Case '배선: 커스텀 난이도 루프 양보 2곳(사전+경합, diffTry 미소모)' `
@@ -475,13 +491,13 @@ Assert-Case '배선: 선택 화면 복귀 경합 백업(backInputs 되돌림)' `
 Assert-Case '배선: 사냥터 난이도 재개(재탐색) + 정정 양보' `
   (($workerCode.Contains("if (`$script:lastClickSkipReason -eq 'user-active') { `$diffDispatchTry--; `$htDiffRefind = `$true; continue }")) -and
    ($workerCode.Contains("Wait-UserYieldEnd -Game `$Game -Context `"난이도 '`$htDifficulty' 정정`""))) 'True'
-$clickUntilCode = ((([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-ClickUntil'))) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+$clickUntilCode = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-ClickUntil')))
 Assert-Case '배선: 허브 ClickUntil 마감 연장 2곳 + 기준값 갱신 3곳(시작·캡처 실패·연장)' `
   (([regex]::Matches($clickUntilCode, '\$deadline = \$deadline\.AddMilliseconds\(\[double\]\$script:userYieldTotalMs - \$seenYieldMs\)').Count -eq 2) -and
    ([regex]::Matches($clickUntilCode, '\$seenYieldMs = \[double\]\$script:userYieldTotalMs').Count -eq 4)) 'True'
 Assert-Case '배선: 허브 ClickUntil 클릭 전 생략 메타 초기화(잔존 user-active 오발동 방지)' `
   ([bool]($clickUntilCode -match "\`$script:lastClickSkipReason = ''\s+if \(\`$sourceStillVisible\)")) 'True'
-$verifiedExitCode = ((([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-VerifiedContentExit'))) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+$verifiedExitCode = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-VerifiedContentExit')))
 Assert-Case '배선: 허브 VerifiedExit 마감 연장 2곳 + 재클릭 전 메타 초기화' `
   (([regex]::Matches($verifiedExitCode, '\$verifyDeadline = \$verifyDeadline\.AddMilliseconds').Count -eq 2) -and
    ($verifiedExitCode -match "\`$script:lastClickSkipReason = ''[^\r\n]*\r?\n\s+& \`$ReclickIfSource")) 'True'   # 줄 끝 인라인 주석 허용
@@ -489,9 +505,24 @@ Assert-Case '배선: 양보 시간 누적 2경로(Wait-UserYieldEnd + 커서 대
   ([regex]::Matches($workerCode, '\$script:userYieldTotalMs = \[double\]\$script:userYieldTotalMs \+ \$\w+\.Elapsed\.TotalMilliseconds').Count) 2
 # 저수준 계약 유지: Click-ScreenPoint 는 조작 중 '취소만' (내부 대기 = 대기 후 호출부의 연속 클릭이
 # 재판독 없이 나가는 B1 위험 - Codex 기각). 주석 제거 사본으로 검사.
-$clickCode = ((([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint'))) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+$clickCode = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint')))
 Assert-Case '계약: Click-ScreenPoint 는 내부에서 양보 대기하지 않음(취소 후 즉시 반환)' `
   (-not $clickCode.Contains('Wait-UserYieldEnd')) 'True'
+
+
+# ---- 7. 주석 제거 사본 확인 (2026-11-25) ----
+# 위 사본들이 정말 주석 없는 사본인지 봅니다 - 옛 방식(줄 머리 '#' 줄만 버림)이나 원문으로 되돌리면 줄 끝 주석이 남아 이 행이 잡습니다
+# (줄 끝 주석이 없는 함수 사본은 옛 방식과 구별되지 않습니다 - 원문과는 구별됩니다).
+function Get-CommentTokenCount {
+  param([string]$Text)
+  $commentTokens = $null; $commentErrors = $null
+  [void][System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$commentTokens, [ref]$commentErrors)
+  return @($commentTokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Comment }).Count
+}
+$strippedCopies = [ordered]@{ '$workerCode' = $workerCode; '$clickUntilCode' = $clickUntilCode; '$verifiedExitCode' = $verifiedExitCode; '$clickCode' = $clickCode }
+$commentLeft = @($strippedCopies.Keys | Where-Object { (Get-CommentTokenCount -Text $strippedCopies[$_]) -gt 0 })
+if ($commentLeft.Count -gt 0) { "     └ 주석이 남은 사본: $($commentLeft -join ', ')" }
+Assert-Case "주석 제거 사본 $($strippedCopies.Count)개 모두 주석 토큰 0" $commentLeft.Count 0
 
 if ($fails -gt 0) { Write-Output "FAIL 합계: $fails"; exit 1 }
 Write-Output '전체 통과'
