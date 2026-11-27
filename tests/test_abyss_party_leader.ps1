@@ -43,7 +43,7 @@
 #   구현 단위 5b-8(재매칭 패널 ESC 취소 → 필드 확정이면 곧바로 정지 - 구현 명세 5b-8 3절)이 더한 계열: §6 FC-P(필드 결과 열) · §7 FC-L · §8b 정적 FC-S ·
 #   §10 FC-X · FC-J · 정적 FC-S15 · FC-S16 · FC-S19 (GUI 결합은 test_abyss_handoff_gui.ps1 FC-G · 보존 줄은 test_log_tail_offset.ps1)
 #   구현 단계 ⑤c(재입장 재개) 5c-1 이 더한 계열: §6a RG(재개 유예 판정 순수 진리표) · 정적 RG-S · R5-P2 · R5-P14 갱신(구현 명세 ⑤c 3.2 (가) · 3.4)
-#   ⑤c 5c-2(선분기 Role resume 열 · 재개 끝 'timeout' 까지 · 공유 정지 함수)가 고친 계수: N4-P2 · FC-S13 · FC-S14 · FC-S15~S17 · FC-S22 · P0 · P5d-1 · R6-P10 ·
+#   ⑤c 5c-2(선분기 Role resume 열 · 재개 끝 'timeout' 까지 · 공유 정지 함수)가 고친 계수: N4-P2 · FC-S13 · FC-S14 · FC-S15~S17 · FC-S22 · P0 · P5d-1 ·
 #   §10 하니스의 대상 · 센티널 · 올림(Stop-AbyssReentryFieldCancelled) (구현 명세 ⑤c 3.2 (나) - 재개 워커 행은 test_abyss_resume_reentry.ps1)
 #   ⑤c 5c-3(재평가 · 재클릭 · 멈춤 끝 · 끝(other) -ExitOnly)이 고친 계수: P5b-2 · R3 S2 · R3 S5 · P0 · P5d-1 · P5e-9 (구현 명세 ⑤c 3.2 (다) - P5e-9 는 재개 판단 줄이 같은 끝말을
 #   하나 더해 같이 고침)
@@ -3924,7 +3924,7 @@ Check-Equal "FC-S21 ⑤ 판독 if(try 안) 차례 · 필드 결과 if(앞 분류
     ("차례=[promptNow,bottomText,promptLevel,promptScoreOk,if `$promptNow -and (`$promptLevel -eq 'weak'),panelKind,hudNow,questNow,selectionNow,menuNow,if `$ReportFieldReturn] · 필드 결과 if=[`$earlyScreen = Resolve-AbyssHandoffStartScreen -PromptVisible `$promptNow -BottomText `$bottomText " +
         "-PanelKind `$panelKind -HudVisible `$hudNow -InDungeonQuest `$questNow ; if (`$earlyScreen -eq 'field') { `$selectionNow = Test-AbyssSelectionScreen -Game `$Game if (-not `$selectionNow) { `$menuNow = Test-AbyssMenu -Game `$Game } }]")
 
-# ── §9 ⑤b3 '다른 던전 가기' 대기 · 끝 함수 - 행(대기 66 · 끝 33) · 정적(R6-P · R5-P · SEL · WAIT 의 other 몫 22) (구현 명세 ⑤b3 2.2 · 3.1 · 3.2 - 비교는 -ceq) ──
+# ── §9 ⑤b3 '다른 던전 가기' 대기 · 끝 함수 - 행(대기 66 · 끝 33) · 정적(R6-P · R5-P · SEL · WAIT 의 other 몫 21) (구현 명세 ⑤b3 2.2 · 3.1 · 3.2 - 비교는 -ceq) ──
 # 대상(구현 명세 ⑤b3 1.2 · 1.3): Wait-AbyssOtherSelection(대기 - 결과 @{ Result; Sends; LastKind }) · Complete-AbyssOtherSelection(끝 - ReadySelection · 정지 끝 B ·
 #   폴백 ②③). 워커 안 호출은 끝 함수의 대기 1뿐입니다(본류 배선은 5b-5 - 아래 정적 P0). 원문을 그대로 올립니다(사본 재구현 금지) - 대기는 exit 0 을 확인한 뒤
 #   그대로, 끝 함수는 exit 를 센티널 throw('__EXIT__N')로 바꿔 올립니다. 둘 중 하나라도 워커에 없으면 'FAIL 준비' 로 끝납니다(§9 의 행·정적이 돌지 않음 - 명세 0.4)
@@ -4595,7 +4595,7 @@ Check-Equal 'SS3-real-win 예약 + 원문 대기 unconfirmed(OW28 꼴 - 확인 �
     ('{0} · {1}|{2}/{3}|{4}|{5}' -f $script:otherRealWaitEnd, $realFinishError, $script:safeStopRemoves, [bool]$script:safeStopFlagMock, $script:otherWaitDiagnostics.Count, $realFinishLast) `
     ('unconfirmed/1/0/True · __EXIT__4|0/True|1|' + $OTHER_DONE_UNCONFIRMED_SENT)
 
-# ── §9 정적 (명세 3.2 - 주석 뺀 사본 · AST · 22줄) ──
+# ── §9 정적 (명세 3.2 - 주석 뺀 사본 · AST · 21줄 - 명세의 22줄에서 R6-P10 결번) ──
 $otherWaitWhile = @($otherWaitNode.FindAll({ param($candidate) $candidate -is [WhileStatementAst] }, $true)) | Select-Object -First 1
 $otherWaitText = $workerCode.Substring($otherWaitNode.Extent.StartOffset, $otherWaitNode.Extent.EndOffset - $otherWaitNode.Extent.StartOffset)       # 주석 뺀 원문(줄 구조 그대로)
 $otherFinishText = $workerCode.Substring($otherFinishNode.Extent.StartOffset, $otherFinishNode.Extent.EndOffset - $otherFinishNode.Extent.StartOffset)
@@ -4791,13 +4791,6 @@ Check-Equal 'R6-P7(⑤b3) 시각 읽기 - 대기 / 끝 함수 0' ('{0}/{1}' -f [
 
 # R6-P8 - 복귀 루프 매개변수 무변경
 Check-Equal 'R6-P8(⑤b3) Return-ToAbyssSelection 매개변수 = Game · SafeStopExitCode · LeaveEntryReason' ((Get-DeclaredParameterNames -FunctionName 'Return-ToAbyssSelection') -join ',') 'Game,SafeStopExitCode,LeaveEntryReason'
-
-# R6-P10 - post-clear 표지 새 글자 0 (워커 전체: ' (post-clear)' 문자열 0 - 그 꼬리를 담은 마지막 줄(재개 꺼짐 정지 S19)이 ⑤c 5c-2 에서 없어짐 · 'post-clear-stop' 1 - 지금 그대로 ·
-#   $script:postClearCommitted 0)
-$postClearStrings = @($workerAst.FindAll({ param($candidate) (($candidate -is [StringConstantExpressionAst]) -or ($candidate -is [ExpandableStringExpressionAst])) -and ([string]$candidate.Value).Contains(' (post-clear)') }, $true)).Count
-$postClearStops = @($workerAst.FindAll({ param($candidate) ($candidate -is [StringConstantExpressionAst]) -and ([string]$candidate.Value -ceq 'post-clear-stop') }, $true)).Count
-$postClearFlags = @($workerAst.FindAll({ param($candidate) ($candidate -is [VariableExpressionAst]) -and ($candidate.VariablePath.UserPath -eq 'script:postClearCommitted') }, $true)).Count
-Check-Equal "R6-P10(⑤b3) ' (post-clear)' 문자열 / 'post-clear-stop' 글자 / `$script:postClearCommitted" ('{0}/{1}/{2}' -f $postClearStrings, $postClearStops, $postClearFlags) '0/1/0'
 
 # R6-P13 - 복구 기동 갈래 둘(Consume-Handoff 의 복구 선행 if · 본류 복구 시작 선택 화면 if) 안 journal 읽기·쓰기 0 (사용자 결정 U-R6-1 (가))
 $recoveryIfs5b3 = @((Get-WorkerFunction 'Consume-Handoff').FindAll({ param($candidate) ($candidate -is [IfStatementAst]) -and (Test-IsVariable $candidate.Clauses[0].Item1 'script:customRecoveryOnly') }, $true))

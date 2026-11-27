@@ -9669,15 +9669,13 @@ function ConvertFrom-AbyssJournalTime {
 }
 
 function Get-AbyssJournalStageRank {
-  # 단계 순위: entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4. post-clear-stop 은 '클리어 이상'
-  # 판정에만 쓰는 종료 표지라 cleared 와 같은 1(그 안의 세밀한 순서는 없음). 모르는 값은 -1 - '클리어 이상' 에서 빠집니다.
+  # 단계 순위: entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4. 모르는 값은 -1 - '클리어 이상' 에서 빠집니다.
   param([string]$Stage)
   if ($Stage -eq 'entered') { return 0 }
   if ($Stage -eq 'cleared') { return 1 }
   if ($Stage -eq 'retry-attempt') { return 2 }
   if ($Stage -eq 'retry-clicked') { return 3 }
   if ($Stage -eq 'reentered') { return 4 }
-  if ($Stage -eq 'post-clear-stop') { return 1 }
   return -1
 }
 

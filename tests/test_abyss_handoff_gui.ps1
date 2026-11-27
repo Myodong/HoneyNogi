@@ -35,13 +35,13 @@
 #   단계 2.6 구현 리뷰 반영(2026-10-09 - P2 해당 없음 + 단언 · P3 2): 비커스텀 0·11 끝 처리의 '사용 중' 은 '기동을 보류하고 정지 (기록 보존)'(E8 비커스텀
 #       행 · H33′) · 대기열 기록·반영 실패가 '사용 중' 이면 정지 문구에 잠금 파일 안내, 손상은 안내 없음(H18′·H18″·H29′·H29‴) · 필수 기록이 retry-* 를
 #       reentered 로 보정한 저장의 최상위 savedBy = gui(H10′ - 작성자 표지는 GUI 원문의 스크립트 수준 대입 값을 그대로 씀).
-# 지키는 것 (단계 2.7 - 종료 처리 코드 4. 설계 v10 6.1 'GUI 계상 규칙(코드 4)' · v11 R1 3.7 표 4행 · 구현 명세 ① 2.7 · 5절 A5·B1·B2·B3·B13):
-#   [W]  표지 판별 Get-WorkerDoneMarkers(순수) - 사용 중·선택 화면·ESC 메뉴·클리어 뒤 표지와 재입장 nonce(코드 0·11 판별과 같은 함수).
+# 지키는 것 (단계 2.7 - 종료 처리 코드 4. 설계 v10 6.1 'GUI 계상 규칙(코드 4)' · v11 R1 3.7 표 4행 · 구현 명세 ① 2.7 · 5절 A5·B1·B3·B13):
+#   [W]  표지 판별 Get-WorkerDoneMarkers(순수) - 사용 중·선택 화면·ESC 메뉴 표지와 재입장 nonce(코드 0·11 판별과 같은 함수).
 #   [P4] 계상 결정 Get-Code4JournalPlan(순수) - 마커 경로 · 기록 규칙은 범위·읽기 성공에서만 · 유효 = 클리어 이상·owner(세대 포함)·미적용 · 진입 컨텍스트
-#        없음이면 대조 0 · 사유 표지 폴백 · 계상 0. 끝 정지 계획 Get-Code4StopPlan(순수 - H32d·H32e 의 표).
+#        없음이면 대조 0 · 계상 0. 끝 정지 계획 Get-Code4StopPlan(순수 - H32d·H32e 의 표).
 #   [C4] 행동 - 실제 타이머 틱의 코드 4 갈래가 실제 Invoke-Code4Accounting(마커 경로 포함 - 명세 5절 A5 ③)을 돕니다: v10 코드 4 행(비커스텀 클리어 기록 +1
 #        정확히 1 · 나가기 위치 미발견 +1 · 커스텀 마커 유효 + 기록 → 마커 경로 1 · 마커 무효·무시 중 + 기록 → 기록 경로 1 + 전진 · 전진 실패 → 기록·마커
-#        보존 정지 · 클리어 전 0 · 같은 기록 두 번 → 1 · 실행 id·세대 불일치 0 · 코드 0 뒤 잔존 0 · 사유 표지 폴백) · 재전달 예외(사용 중·선택 화면·ESC 메뉴 →
+#        보존 정지 · 클리어 전 0 · 같은 기록 두 번 → 1 · 실행 id·세대 불일치 0 · 코드 0 뒤 잔존 0 · 목록 밖 낱말 꼬리는 상태줄에 그대로) · 재전달 예외(사용 중·선택 화면·ESC 메뉴 →
 #        nonce launched 유지·마커 정리 0 → 다음 기동이 같은 항목) · 커스텀 재개 보류 / 비커스텀 재개 계상 1 · 순서 주입(종료 직전 표지 줄 - 복구 로그 변형) ·
 #        H32d·H32e · 완료 기록 읽기 실패(사용 중·손상·읽기 실패·예외 → 오류 정지 · 기록 규칙 0 · 마커 경로는 셈) · 끝 처리 실패(정지 1번) · 진입 컨텍스트
 #        $null(명세 5절 B13 - 한 번 못 읽으면 다시 읽지 않음) · 처리 중 예외 · 결합 행(실제 기동의 RUN_ID·OWNER env → 클리어 기록 → 코드 4).
@@ -63,8 +63,8 @@
 #        읽거나 어비스 섹션이 없으면 세대 기준을 건너뜀(커스텀 기록 보존) · 항목 20건 상한(applied ∧ launched 아님 ∧ 대기열이 가리키지 않는 오래된 것부터 -
 #        재입장 항목은 done 일 때만: 다음 기동의 이어받기 후보는 남김, ST3′) · applied = 남은 항목 nonce 와의 교집합 · 지울 것 없으면 쓰기 0 · 실패는 [경고]
 #        한 줄(예외 0) · 저장소 복구 경고 · 정적(설정 이전 바로 다음 문장). 설정 읽기는 모의 Read-Config($script:staleConfig - $null = 읽기 실패)입니다.
-#   단계 2.7~2.9 구현 검증 보강(2026-10-09 - 생존 변이 18 · 명세 대조 P3-1): 코드 4 = 재개가 아닌 기동의 사용 중 표지는 보류가 아님(C4-13″) · 클리어 뒤
-#       표지는 재전달 표지가 아님(C4-14′) · 진입 컨텍스트 $null 이어도 마커 경로는 예전 그대로·경고 0(C4-18′) · 범위 밖은 경고 0(C4-18″). 코드 1 = 꺼짐 정지가
+#   단계 2.7~2.9 구현 검증 보강(2026-10-09 - 생존 변이 18 · 명세 대조 P3-1): 코드 4 = 재개가 아닌 기동의 사용 중 표지는 보류가 아님(C4-13″) ·
+#       진입 컨텍스트 $null 이어도 마커 경로는 예전 그대로·경고 0(C4-18′) · 범위 밖은 경고 0(C4-18″). 코드 1 = 꺼짐 정지가
 #       안전 중지보다 먼저(RT1′) · 재개 횟수 기록의 실제 -Expect(RT6′) · reentered 가 재입장 요청보다 먼저(단계 우선′) · 주인 확인 불가는 '클리어 이상' 만
 #       셈(F2″). stale = 상한 정리가 S0 가 반영한 재입장을 지우지 않음(ST3′ - 정리 뒤 실제 후보 고르기가 그 항목을 next 로 고름).
 #   단계 2.7·2.8 구현 리뷰 반영(2026-10-09 - P2 1 · P3 2):
@@ -336,10 +336,9 @@ $RECOVERY_DONE_LINE = '[커스텀] 마무리 복구 완료 - 다음 항목으로
 $INJECTED_RESET_EXCEPTION = '주입: 진행 초기화 예외'                       # 완주 처리 안의 예외(H30′ - 완주 함수의 catch 계약)
 $FINISH_EXCEPTION_FORMAT = '마무리 실행 완주 처리 중 예외 - 정지 ({0})'
 
-# 종료 처리 코드 4 (단계 2.7) - 사용자 문구는 설계 v10 6.1 'GUI 계상 규칙(코드 4)' · v11 R1 3.7 · 명세 2.7·5절 B2·B13 의 글자를 고정합니다.
+# 종료 처리 코드 4 (단계 2.7) - 사용자 문구는 설계 v10 6.1 'GUI 계상 규칙(코드 4)' · v11 R1 3.7 · 명세 2.7·5절 B13 의 글자를 고정합니다.
 # 정지 문구의 뒷부분은 실제 상태(단계 2.6 구현 리뷰 기준): 코드 4 는 다음 기동이 없어 '기동' 을 적지 않고, 계상 앞에서 멈추면 '계상을 보류'(커스텀은
 # 마커도 그대로 - 비커스텀은 마커가 없음), 마커 경로가 센 뒤 멈추면 '완료 표시를 남기지 못함 (진행은 반영됨)'
-$C4_POST_CLEAR_WARNING = '[경고] 완료 기록 없이 계상(사유 표지)'
 $C4_NO_CONTEXT_WARNING = '[경고] 커스텀 진행 위치를 읽지 못해 완료 기록 대조를 건너뜁니다 - 다음 시작에서 이어받습니다'
 $C4_STEP_FAIL_MARKER = '조건 정지 판의 커스텀 진행 기록 저장 실패 - 완료 마커를 보존하고 정지'   # 마커 경로(예전 갈래 원문)
 $C4_STEP_FAIL_JOURNAL = '조건 정지 판의 커스텀 진행 기록 저장 실패 - 완료 기록을 보존하고 정지'  # 기록 경로(명세 2.7 ③ ②)
@@ -2970,13 +2969,13 @@ function Test-CaseExitEnd {
         ((@($NONCE_C, $NONCE_B, $NONCE_D, $NONCE_A) | ForEach-Object { Get-EntryText $rowOwner.Journal $_ }) -join ' · ') 'cleared/pending/0 · cleared/pending/0 · cleared/pending/1 · entered/launched/0'
     # E7 비커스텀은 이 실행 id 의 '클리어 이상' 만 소비 · 재입장 오류 연속: 0·11 성공 → 0 / 코드 10 → 그대로
     $plainCleared = New-FixtureEntry -Stage 'cleared' -Owner $runOwner -Nonce $NONCE_C
-    $otherCleared = New-FixtureEntry -Stage 'post-clear-stop' -Owner ([pscustomobject]@{ runId = 'run-other' }) -Nonce $NONCE_B
+    $otherCleared = New-FixtureEntry -Stage 'cleared' -Owner ([pscustomobject]@{ runId = 'run-other' }) -Nonce $NONCE_B
     $plainEntered = New-FixtureEntry -Stage 'entered' -Owner $runOwner -Nonce $NONCE_D
     $rowPlain = Invoke-EndRow -Setup @{ Entries = @($plainCleared, $otherCleared, $plainEntered); AbyssErrorStreak = 2 } -CallArgs @{ ExitCode = 0 }
     $rowPlain10 = Invoke-EndRow -Setup @{ Entries = @($plainCleared); AbyssErrorStreak = 2 } -CallArgs @{ ExitCode = 10 }
     Assert-Case 'E7 비커스텀 코드 0 → 이 실행의 cleared 소비 · 다른 실행·entered 그대로 · 재입장 오류 연속 2 → 0 || 코드 10 → 소비 · 연속 2 그대로' `
         ('{0} · {1} · {2} · {3} || {4} · {5}' -f (Get-EntryText $rowPlain.Journal $NONCE_C), (Get-EntryText $rowPlain.Journal $NONCE_B), (Get-EntryText $rowPlain.Journal $NONCE_D), $rowPlain.AbyssErrorStreak,
-            (Get-EntryText $rowPlain10.Journal $NONCE_C), $rowPlain10.AbyssErrorStreak) 'cleared/pending/1 · post-clear-stop/pending/0 · entered/pending/0 · 0 || cleared/pending/1 · 2'
+            (Get-EntryText $rowPlain10.Journal $NONCE_C), $rowPlain10.AbyssErrorStreak) 'cleared/pending/1 · cleared/pending/0 · entered/pending/0 · 0 || cleared/pending/1 · 2'
     # E8 실패 → 오류 정지 + 빨강 + 거짓 · 파일 그대로. 사용 중: 커스텀 0 첫 호출(진행 전진·기동) / 전진 뒤 -ConsumeOnly(기동) / 일반 코드 10(기동 ·
     #     기록 보존 - 단계 2.7) / 비커스텀 0·11(기동 · 기록 보존) / 코드 4(완료 표시를 남기지 못함 · 기록 보존 - 단계 2.7) · 손상 · 교체 실패 · 예외 ·
     #     사유에 재입장 표지가 있으면 꼬리 · 실패면 재입장 오류 연속 그대로 · 마무리 실행 기동의 끝은 '마무리 실행 완료 표시를 남기지 못함'
@@ -3227,28 +3226,27 @@ function Test-CaseExitStatic {
 
 # ===== W 표지 판별 Get-WorkerDoneMarkers (명세 2.7 ① - 순수, 코드 0·11 재입장 판별과 같은 함수) =====
 function Test-CaseDoneMarkers {
-    # 결과 '사용 중/선택 화면/ESC 메뉴/시작 화면 미확인/놓아줌/클리어 뒤/재입장 nonce' - 사유는 워커 [완료] 원문(화면 변환 전). 시작 화면 미확인(StartUnknown -
+    # 결과 '사용 중/선택 화면/ESC 메뉴/시작 화면 미확인/놓아줌/재입장 nonce' - 사유는 워커 [완료] 원문(화면 변환 전). 시작 화면 미확인(StartUnknown -
     # 재전달 표지)·놓아줌(Release - 재전달 집합 밖, 넘긴 nonce 를 지금처럼 닫음) 칸은 구현 명세 ② 2.7 G2(설계 v11 R4 3.3 · J22)
     $markerRows = @(
-        @{ N = 'W1 표지 없음'; Reason = $CODE4_REASON; Want = 'False/False/False/False/False/False/' }
-        @{ N = 'W2 사용 중'; Reason = ($CODE4_REASON + ' (locked)'); Want = 'True/False/False/False/False/False/' }
-        @{ N = 'W3 선택 화면'; Reason = ($CODE4_REASON + ' (selection-overlay)'); Want = 'False/True/False/False/False/False/' }
-        @{ N = 'W4 ESC 메뉴'; Reason = ($CODE4_REASON + ' (menu-overlay)'); Want = 'False/False/True/False/False/False/' }
-        @{ N = 'W5 클리어 뒤'; Reason = ($CODE4_REASON + ' (post-clear)'); Want = 'False/False/False/False/False/True/' }
-        @{ N = 'W6 재입장 nonce(소문자)'; Reason = ($IH_REASON + ($IH_TAIL_FORMAT -f $IH_NONCE_LOWER)); Want = ('False/False/False/False/False/False/{0}' -f $IH_NONCE_LOWER) }
-        @{ N = 'W7 재입장 nonce(대문자)'; Reason = ($IH_REASON + ($IH_TAIL_FORMAT -f $IH_NONCE_UPPER)); Want = ('False/False/False/False/False/False/{0}' -f $IH_NONCE_UPPER) }
-        @{ N = 'W8 빈 사유'; Reason = ''; Want = 'False/False/False/False/False/False/' }
+        @{ N = 'W1 표지 없음'; Reason = $CODE4_REASON; Want = 'False/False/False/False/False/' }
+        @{ N = 'W2 사용 중'; Reason = ($CODE4_REASON + ' (locked)'); Want = 'True/False/False/False/False/' }
+        @{ N = 'W3 선택 화면'; Reason = ($CODE4_REASON + ' (selection-overlay)'); Want = 'False/True/False/False/False/' }
+        @{ N = 'W4 ESC 메뉴'; Reason = ($CODE4_REASON + ' (menu-overlay)'); Want = 'False/False/True/False/False/' }
+        @{ N = 'W6 재입장 nonce(소문자)'; Reason = ($IH_REASON + ($IH_TAIL_FORMAT -f $IH_NONCE_LOWER)); Want = ('False/False/False/False/False/{0}' -f $IH_NONCE_LOWER) }
+        @{ N = 'W7 재입장 nonce(대문자)'; Reason = ($IH_REASON + ($IH_TAIL_FORMAT -f $IH_NONCE_UPPER)); Want = ('False/False/False/False/False/{0}' -f $IH_NONCE_UPPER) }
+        @{ N = 'W8 빈 사유'; Reason = ''; Want = 'False/False/False/False/False/' }
         # 표지 글자는 앞 공백 + 괄호 + 그 낱말 + 닫는 괄호까지 - 공백 없는 괄호·다른 낱말·더 긴 낱말은 표지가 아님(시작 화면 미확인·놓아줌의 근접 낱말 포함 - 명세 ② 3.4. 공백 없는 괄호는 두 표지에도 - 단계 2.7 변이 검증)
-        @{ N = 'W9 비슷한 글자'; Reason = '사용자 조작(locked) 감지 (unlocked) (post-clear-stop) (selection) (menu) (start-unknown-x) (start) (released) (release-x) 화면(start-unknown) 판(release)'
-           Want = 'False/False/False/False/False/False/' }
-        @{ N = 'W10 nonce 꼴이 아닌 재입장 꼬리'; Reason = ($IH_REASON + ' [terminal=InsideHandoff nonce=]'); Want = 'False/False/False/False/False/False/' }
-        @{ N = 'W11 시작 화면 미확인'; Reason = ($CODE4_REASON + ' (start-unknown)'); Want = 'False/False/False/True/False/False/' }
-        @{ N = 'W12 놓아줌'; Reason = ($CODE4_REASON + ' (release)'); Want = 'False/False/False/False/True/False/' }
+        @{ N = 'W9 비슷한 글자'; Reason = '사용자 조작(locked) 감지 (unlocked) (selection) (menu) (start-unknown-x) (start) (released) (release-x) 화면(start-unknown) 판(release)'
+           Want = 'False/False/False/False/False/' }
+        @{ N = 'W10 nonce 꼴이 아닌 재입장 꼬리'; Reason = ($IH_REASON + ' [terminal=InsideHandoff nonce=]'); Want = 'False/False/False/False/False/' }
+        @{ N = 'W11 시작 화면 미확인'; Reason = ($CODE4_REASON + ' (start-unknown)'); Want = 'False/False/False/True/False/' }
+        @{ N = 'W12 놓아줌'; Reason = ($CODE4_REASON + ' (release)'); Want = 'False/False/False/False/True/' }
     )
     foreach ($markerRow in $markerRows) {
         $markers = Get-WorkerDoneMarkers -Reason $markerRow.Reason
-        Assert-Case ('{0} → 사용 중/선택 화면/ESC 메뉴/시작 화면 미확인/놓아줌/클리어 뒤/재입장 nonce' -f $markerRow.N) `
-            ('{0}/{1}/{2}/{3}/{4}/{5}/{6}' -f $markers.Locked, $markers.SelectionOverlay, $markers.MenuOverlay, $markers.StartUnknown, $markers.Release, $markers.PostClear,
+        Assert-Case ('{0} → 사용 중/선택 화면/ESC 메뉴/시작 화면 미확인/놓아줌/재입장 nonce' -f $markerRow.N) `
+            ('{0}/{1}/{2}/{3}/{4}/{5}' -f $markers.Locked, $markers.SelectionOverlay, $markers.MenuOverlay, $markers.StartUnknown, $markers.Release,
                 $markers.InsideHandoffNonce) $markerRow.Want
     }
 }
@@ -3275,10 +3273,10 @@ function Test-CaseCode4Plan {
         # ① 마커 경로는 범위·읽기와 무관(예전 갈래 그대로)
         @{ N = 'P1 마커 유효 · 읽기 사용 중이어도'; Args = @{ MarkerValid = $true; InRange = $true; ReadStatus = 'locked' }; Want = 'marker/' }
         @{ N = 'P1′ 마커 유효 · 범위 밖(던전 커스텀)'; Args = @{ MarkerValid = $true; InRange = $false }; Want = 'marker/' }
-        # 범위 밖이면 기록 규칙 없음(사유 표지도) - 어비스 밖 실행은 완료 기록을 열지 않음
-        @{ N = 'P2 범위 밖 + 클리어 뒤 표지'; Args = @{ InRange = $false; PostClear = $true }; Want = 'none/' }
-        # 읽기 실패 = 기록 규칙(②③④) 셋 다 보류 - 유효 기록·표지가 있어도
-        @{ N = 'P3 읽기 사용 중 + 유효 기록 + 표지'; Args = @{ InRange = $true; ReadStatus = 'locked'; Journal = (New-PlanJournal -Entries @($runCleared)); Owner = $runContext; PostClear = $true }; Want = 'held/' }
+        # 범위 밖이면 기록 규칙 없음 - 어비스 밖 실행은 완료 기록을 열지 않음
+        @{ N = 'P2 범위 밖'; Args = @{ InRange = $false }; Want = 'none/' }
+        # 읽기 실패 = 기록 규칙(②③) 보류 - 유효 기록이 있어도
+        @{ N = 'P3 읽기 사용 중 + 유효 기록'; Args = @{ InRange = $true; ReadStatus = 'locked'; Journal = (New-PlanJournal -Entries @($runCleared)); Owner = $runContext }; Want = 'held/' }
         @{ N = 'P3′ 읽기 손상'; Args = @{ InRange = $true; ReadStatus = 'corrupt'; Owner = $runContext }; Want = 'held/' }
         @{ N = 'P3″ 읽기 실패'; Args = @{ InRange = $true; ReadStatus = 'io-failed'; Owner = $runContext }; Want = 'held/' }
         @{ N = 'P3‴ 읽기 예외'; Args = @{ InRange = $true; ReadStatus = 'error'; Owner = $runContext }; Want = 'held/' }
@@ -3288,22 +3286,18 @@ function Test-CaseCode4Plan {
         @{ N = 'P4″ 적용된 기록 → 0'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @($runCleared) -Applied @($NONCE_A)) }); Want = 'none/' }
         @{ N = 'P4‴ 클리어 전(entered) → 0'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'entered' -Owner $runOwner -Nonce $NONCE_A)) }); Want = 'none/' }
         @{ N = 'P4⁗ 다른 실행 id → 0'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'cleared' -Owner ([pscustomobject]@{ runId = 'run-other' }) -Nonce $NONCE_A)) }); Want = 'none/' }
-        # '클리어 이상' 단계(설계 v10 6.1 '유효' 정의) - 재입장 요청·재입장·클리어 뒤 정지도 클리어를 지난 판 / 모르는 단계는 아님
+        # '클리어 이상' 단계(설계 v10 6.1 '유효' 정의) - 재입장 요청·재입장도 클리어를 지난 판 / 모르는 단계는 아님
         @{ N = 'P4 단계 retry-clicked'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'retry-clicked' -Owner $runOwner -Nonce $NONCE_A)) }); Want = 'journal/NA' }
         @{ N = 'P4 단계 reentered'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'reentered' -Owner $runOwner -Nonce $NONCE_A)) }); Want = 'journal/NA' }
-        @{ N = 'P4 단계 post-clear-stop'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'post-clear-stop' -Owner $runOwner -Nonce $NONCE_A)) }); Want = 'journal/NA' }
         @{ N = 'P4 모르는 단계'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @(New-FixtureEntry -Stage 'mystery' -Owner $runOwner -Nonce $NONCE_A)) }); Want = 'none/' }
         # ② 커스텀 - 진입 컨텍스트 i 의 5필드 + 세대
         @{ N = 'P5 커스텀 같은 판·세대'; Args = @{ InRange = $true; ReadStatus = 'ok'; Journal = (New-PlanJournal -Entries @($customCleared)); Owner = $fixture.OwnerNow; Generation = $H_GENERATION }; Want = 'journal/NC' }
         @{ N = 'P5′ 커스텀 세대 다름 → 0'; Args = @{ InRange = $true; ReadStatus = 'ok'; Journal = (New-PlanJournal -Entries @($customCleared)); Owner = $fixture.OwnerNow; Generation = ($H_GENERATION + 1) }; Want = 'none/' }
         @{ N = 'P5″ 커스텀 다른 칸(i+1) → 0'; Args = @{ InRange = $true; ReadStatus = 'ok'; Journal = (New-PlanJournal -Entries @($customCleared)); Owner = $fixture.OwnerNext; Generation = $H_GENERATION }; Want = 'none/' }
-        # 진입 컨텍스트 없음(명세 5절 B13) - 같은 판 기록이 있어도 대조하지 않음 · 사유 표지는 표지대로(명세 5절 B2)
+        # 진입 컨텍스트 없음(명세 5절 B13) - 같은 판 기록이 있어도 대조하지 않음
         @{ N = 'P6 컨텍스트 없음 + 같은 판 기록'; Args = @{ InRange = $true; ReadStatus = 'ok'; Journal = (New-PlanJournal -Entries @($customCleared)); Owner = $null; Generation = $H_GENERATION }; Want = 'none/' }
-        @{ N = 'P6′ 컨텍스트 없음 + 클리어 뒤 표지'; Args = @{ InRange = $true; ReadStatus = 'ok'; Journal = (New-PlanJournal -Entries @($customCleared)); Owner = $null; PostClear = $true }; Want = 'post-clear/' }
-        # ④ 유효 기록 없음 + 표지 → 표지로 / 유효 기록이 있으면 기록이 이김(한 번만 셈) / ⑤ 둘 다 없음 → 0
-        @{ N = 'P7 기록 없음 + 표지'; Args = ($okArgs + @{ Journal = (New-PlanJournal); PostClear = $true }); Want = 'post-clear/' }
-        @{ N = 'P7′ 유효 기록 + 표지 → 기록'; Args = ($okArgs + @{ Journal = (New-PlanJournal -Entries @($runCleared)); PostClear = $true }); Want = 'journal/NA' }
-        @{ N = 'P8 기록 없음 · 표지 없음'; Args = ($okArgs + @{ Journal = (New-PlanJournal) }); Want = 'none/' }
+        # ⑤ 유효 기록 없음 → 0
+        @{ N = 'P8 유효 기록 없음'; Args = ($okArgs + @{ Journal = (New-PlanJournal) }); Want = 'none/' }
     )
     foreach ($planRow in $planRows) {
         $planArgs = $planRow.Args
@@ -3418,18 +3412,13 @@ function Test-CaseCode4Count {
     $four = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON
     Assert-Case 'C4-9 코드 0 뒤 남은 기록(소비됨) → 코드 4 추가 계상 0' ('{0} · {1} → {2} · {3}' -f (Get-EntryText $zero.Journal $NONCE_A), $zero.Completed, $four.Completed, $four.Flow) `
         ('cleared/pending/1 · 1 → 1 · {0}' -f $C4_STOP)
-    # C4-10 사유 표지 폴백: 유효한 기록 없음 + ' (post-clear)' → +1 + [경고] (비커스텀 / 커스텀 - 전진 0, 명세 5절 B2) || 유효한 기록 + 표지 → 기록 규칙 1번(경고 0)
-    $postReason = $CODE4_REASON + ' (post-clear)'
-    $postStop = 'stop|조건 정지: {0}|False' -f $postReason
-    Initialize-HandoffRow
-    $rowPlain = Invoke-HandoffTick -ExitCode 4 -Reason $postReason
-    Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now
-    $rowCustom = Invoke-HandoffTick -ExitCode 4 -Reason $postReason
+    # C4-10 목록 밖 낱말 꼬리(표지처럼 생긴 영문 낱말 - 숨김 목록의 여섯이 아님)가 붙은 사유 + 유효한 기록 → 기록 규칙 1번(완료 줄 · 계상 1) · 상태줄은
+    #       그 꼬리를 그대로 둠(타이머의 꼬리 제거는 목록의 낱말만 - 창 줄 쪽 짝은 test_log_tail_offset 의 근접 변형 단언)
+    $nearReason = $CODE4_REASON + ' (locked-x)'
     Initialize-HandoffRow -Entries @($cleared)
-    $rowBoth = Invoke-HandoffTick -ExitCode 4 -Reason $postReason
-    Assert-Case 'C4-10 표지 폴백 비커스텀 → [경고] · 계상 1 || 커스텀 → [경고] · 계상 1 · 전진 0 || 기록 + 표지 → 완료 줄 · 계상 1 · 경고 0' `
-        ('{0} · {1} || {2} · {3} · {4} || {5} · {6}' -f $rowPlain.Flow, $rowPlain.Completed, $rowCustom.Flow, $rowCustom.Completed, $rowCustom.Steps, $rowBoth.Flow, $rowBoth.Completed) `
-        ('gui|{0} / {1} · 1 || gui|{0} / {1} · 1 · 0 || gui|=== 1회차 완료 === / {1} · 1' -f $C4_POST_CLEAR_WARNING, $postStop)
+    $rowNear = Invoke-HandoffTick -ExitCode 4 -Reason $nearReason
+    Assert-Case 'C4-10 목록 밖 낱말 꼬리 + 유효 기록 → 완료 줄 · 계상 1 · 상태줄에 꼬리 그대로' ('{0} · {1}' -f $rowNear.Flow, $rowNear.Completed) `
+        ('gui|=== 1회차 완료 === / stop|조건 정지: {0}|False · 1' -f $nearReason)
 }
 
 # ===== C4 행동 - 재전달 예외 · 재개 보류 · 순서 주입 · 끝 정지 계획 (설계 v10 6.1 · v11 R1 3.7 표 4행 · 명세 5절 B1) =====
@@ -3539,19 +3528,6 @@ function Test-CaseCode4Relay {
     $row = Invoke-HandoffTick -ExitCode 4 -Reason ($CODE4_REASON + ' (selection-overlay)')
     Assert-Case "C4-14 비커스텀 재개 + ' (selection-overlay)' → 완료 줄 · 계상 1 · 소비 · launched 유지 · 상태줄 꼬리 0" ('{0} · {1} · {2}' -f $row.Flow, $row.Completed, (Get-EntryText $row.Journal $NONCE_D)) `
         ('gui|=== 1회차 완료 === / {0} · 1 · retry-clicked/launched/1' -f $C4_STOP)
-    # C4-14′ 클리어 뒤 표지(' (post-clear)')는 재전달 표지가 아닙니다(재전달은 사용 중·선택 화면·ESC 메뉴 셋 - 설계 v10 6.1): 비커스텀 next(넘긴 NA - 적용됨) → 표지로
-    #        계상 1 · NA done || 커스텀 재개 + 유효 마커 → 보류 아님: 마커 경로 1 · 재입장 요청 기록 소비 · ND done (단계 2.7~2.9 구현 검증 - 생존 변이 '재전달 표지에
-    #        클리어 뒤 표지도' 를 가름: 클리어 뒤 표지 행에 넘긴 nonce·재개 기동이 없었음)
-    $postReason = $CODE4_REASON + ' (post-clear)'
-    Initialize-HandoffRow -Entries @(New-FixtureEntry -Stage 'reentered' -Owner $runOwner -NextOwner $runOwner -LaunchState 'launched' -Nonce $NONCE_A) -Applied @($NONCE_A) -LaunchKind 'next' -LaunchNonce $NONCE_A
-    $rowPlain = Invoke-HandoffTick -ExitCode 4 -Reason $postReason
-    Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($retryEntry) -LaunchKind 'resume' -LaunchNonce $NONCE_D
-    Write-ContextMarker -Context $fixture.Now
-    $rowResume = Invoke-HandoffTick -ExitCode 4 -Reason $postReason
-    Assert-Case "C4-14′ ' (post-clear)' 는 재전달 아님: 비커스텀 next → [경고] 표지 계상 1 · NA done || 커스텀 재개 + 유효 마커 → 마커 경로 1 · 요청 기록 소비 · ND done" `
-        ('{0} · {1} · {2} || {3}/{4}/{5} · {6}' -f $rowPlain.Flow, $rowPlain.Completed, (Get-EntryText $rowPlain.Journal $NONCE_A), $rowResume.Completed, $rowResume.Steps, $rowResume.MarkerClears,
-            (Get-EntryText $rowResume.Journal $NONCE_D)) `
-        ('gui|{0} / stop|조건 정지: {1}|False · 1 · reentered/done/1 || 1/1/1 · retry-clicked/done/1' -f $C4_POST_CLEAR_WARNING, $postReason)
 
     # C4-15 순서 주입(dev:989 '통상 tail 뒤·HasExited 전 [완료] … (selection-overlay) 추가'): 커스텀 재개 + 유효 마커인데 표지 줄이 종료 직전에만 쓰임 →
     #       갈래 앞 공통 최종 수집이 계상보다 먼저 잡아 보류가 성립(마커 경로 0) || 같은 줄이 복구 로그에만 쓰인 변형. 상태줄 꼬리 0 - 최종 수집이 잡은 원문 사유로
@@ -3672,17 +3648,17 @@ function Test-CaseCode4Failure {
                 ('stop|완료 기록 파일을 읽지 못해 {0} (예외: {1})|True' -f $C4_HELD_PLAIN, $INJECTED_READ_EXCEPTION)) | ForEach-Object { '{0} · 0 · 1 · Firebrick' -f $_ }) -join ' || ')
     # C4-16′ 커스텀 유효 마커 + 같은 판 기록 + 사용 중 → 마커 경로는 마커로 셈(완료 줄 · 전진 · 마커 정리) → 정지(완료 표시를 남기지 못함 · 진행은 반영됨 + 안내) ·
     #        기록 그대로(전진 뒤라 owner 가 달라 다음 시작에서 stale - 이중 계상 없음, 설계 v10 6.1) || 마커 없음 + 같은 판 기록 + 사용 중 → 계상 0 · 전진 0 ·
-    #        정지(계상 보류 · 기록·마커 보존 + 안내) || 사용 중 + 클리어 뒤 표지(비커스텀·기록 없음) → 표지 폴백도 보류 · 계상 0
+    #        정지(계상 보류 · 기록·마커 보존 + 안내) || 비커스텀 · 기록 파일 없음 + 사용 중 → 계상 0 · 정지(계상 보류 · 기록 보존 + 안내 - 저장소 읽기는 파일이 없어도 잠금부터 봄)
     Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($clearedNow)
     Write-ContextMarker -Context $fixture.Now
     $rowMarker = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON -HoldLock
     Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($clearedNow)
     $rowNoMarker = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON -HoldLock
     Initialize-HandoffRow
-    $rowPost = Invoke-HandoffTick -ExitCode 4 -Reason ($CODE4_REASON + ' (post-clear)') -HoldLock
-    Assert-Case 'C4-16′ 사용 중 + 커스텀 마커 경로 → 셈 뒤 정지(진행은 반영됨) || 마커 없음 → 계상 보류(기록·마커 보존) || 클리어 뒤 표지 → 보류' `
+    $rowNoFile = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON -HoldLock
+    Assert-Case 'C4-16′ 사용 중 + 커스텀 마커 경로 → 셈 뒤 정지(진행은 반영됨) || 마커 없음 → 계상 보류(기록·마커 보존) || 비커스텀 · 기록 파일 없음 → 계상 보류(기록 보존)' `
         ('{0} · {1}/{2}/{3} · {4} || {5} · {6}/{7} · {8} || {9} · {10}' -f $rowMarker.Flow, $rowMarker.Completed, $rowMarker.Steps, $rowMarker.MarkerClears, (Get-EntryText $rowMarker.Journal $NONCE_C),
-            $rowNoMarker.Flow, $rowNoMarker.Completed, $rowNoMarker.Steps, (Get-EntryText $rowNoMarker.Journal $NONCE_C), $rowPost.Flow, $rowPost.Completed) `
+            $rowNoMarker.Flow, $rowNoMarker.Completed, $rowNoMarker.Steps, (Get-EntryText $rowNoMarker.Journal $NONCE_C), $rowNoFile.Flow, $rowNoFile.Completed) `
         (('{0} / step / stop|완료 기록 파일이 사용 중 - {1} {2}|True · 1/1/1 · cleared/pending/0 || stop|완료 기록 파일이 사용 중 - {3} {2}|True · 0/0 · cleared/pending/0 || ' +
             'stop|완료 기록 파일이 사용 중 - {4} {2}|True · 0') -f $doneNow, $C4_HELD_APPLIED, $LOCKED_GUIDE, $C4_HELD_CUSTOM, $C4_HELD_PLAIN)
     # C4-16″ 손상(본 파일·직전본) + 커스텀 → 문구는 사용 중과 같은 실제 상태 + 파일 위치 안내(단계 2.7·2.8 구현 리뷰 P3): 유효 마커 → 마커 경로가 셈(완료 줄 · 전진 ·
@@ -3705,18 +3681,18 @@ function Test-CaseCode4Failure {
     # C4-18 진입 컨텍스트 $null(명세 5절 B13 - 설정 파일 일시 읽기 실패: 첫 읽기만 $null) → 기록 대조 건너뜀(계상 0 · 전진 0 · 소비 0 - 기록을 남겨 다음 시작이
     #       이어받음) + [경고] 1줄 · 이 처리 안에서 다시 읽지 않음(위치 읽기 1) · 넘긴 nonce(own NA)는 열어 둠(구현 명세 ② 2.7 G5 · R-6 (나) - 계상 0 인 own 기동의
     #       클리어 전 정지: 클리어 기록은 미소비로 남아 다음 시작 S3 의 마무리 복구 기동이 그 nonce 를 다시 넘기고 그 코드 0 끝 처리가 닫음 · 소비도 done 도 없어 저장 0) ||
-    #       클리어 뒤 표지면 표지로 1회(경고 둘 · 전진 0 · 넘긴 nonce 없는 기동 - 술어 밖. 클리어 뒤 표지 꼬리는 상태줄에 그대로 - R6·⑤)
+    #       넘긴 nonce 없는 기동(기동 종류 none)도 같은 [경고] → 정지 · 계상 0 · 전진 0 · 기록 미소비(닫을 nonce 가 없어 저장 0)
     $ownLaunched = New-FixtureEntry -Stage 'entered' -Owner $fixture.FiveNow -Generation $H_GENERATION -LaunchState 'launched' -Section $ABYSS_SECTION -Nonce $NONCE_A
     Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($clearedNow, $ownLaunched) -LaunchKind 'own' -LaunchNonce $NONCE_A
     $script:contextNullReads = 1
     $row = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON
     Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($clearedNow)
     $script:contextNullReads = 1
-    $rowPost = Invoke-HandoffTick -ExitCode 4 -Reason ($CODE4_REASON + ' (post-clear)')
-    Assert-Case 'C4-18 진입 컨텍스트 $null → [경고] → 정지 · 계상/전진 0 · 위치 읽기 1 · 기록 미소비 · NA launched(열어 둠 - R-6 (나)) · 읽기 1·저장 0 || 클리어 뒤 표지 → 표지 [경고] → 대조 [경고] → 정지 · 계상 1 · 전진 0' `
-        ('{0} · {1}/{2} · {3} · {4} · {5} · {6}/{7} || {8} · {9}/{10}' -f $row.Flow, $row.Completed, $row.Steps, $row.ContextReads, (Get-EntryText $row.Journal $NONCE_C), (Get-EntryText $row.Journal $NONCE_A),
-            $row.Reads, $row.Updates, $rowPost.Flow, $rowPost.Completed, $rowPost.Steps) `
-        ('gui|{0} / {1} · 0/0 · 1 · cleared/pending/0 · entered/launched/0 · 1/0 || gui|{2} / gui|{0} / stop|조건 정지: {3} (post-clear)|False · 1/0' -f $C4_NO_CONTEXT_WARNING, $C4_STOP, $C4_POST_CLEAR_WARNING, $CODE4_REASON)
+    $rowNoNonce = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON
+    Assert-Case 'C4-18 진입 컨텍스트 $null → [경고] → 정지 · 계상/전진 0 · 위치 읽기 1 · 기록 미소비 · NA launched(열어 둠 - R-6 (나)) · 읽기 1·저장 0 || 넘긴 nonce 없는 기동 → [경고] → 정지 · 계상/전진 0 · 기록 미소비 · 읽기 1·저장 0' `
+        ('{0} · {1}/{2} · {3} · {4} · {5} · {6}/{7} || {8} · {9}/{10} · {11} · {12}/{13}' -f $row.Flow, $row.Completed, $row.Steps, $row.ContextReads, (Get-EntryText $row.Journal $NONCE_C), (Get-EntryText $row.Journal $NONCE_A),
+            $row.Reads, $row.Updates, $rowNoNonce.Flow, $rowNoNonce.Completed, $rowNoNonce.Steps, (Get-EntryText $rowNoNonce.Journal $NONCE_C), $rowNoNonce.Reads, $rowNoNonce.Updates) `
+        ('gui|{0} / {1} · 0/0 · 1 · cleared/pending/0 · entered/launched/0 · 1/0 || gui|{0} / {1} · 0/0 · cleared/pending/0 · 1/0' -f $C4_NO_CONTEXT_WARNING, $C4_STOP)
     # C4-18′ 진입 컨텍스트 $null(첫 읽기만) + 유효 완료 마커 → 마커 경로는 예전 그대로(명세 5절 B13 - 마커 유효 판정은 자기 읽기로 소유자를 대조): 회차 완료 줄(진입
     #        위치를 몰라 회차 모양) → 전진 → 정지 · 계상/전진/마커 정리 1 · 대조 건너뜀 [경고] 0(마커 경로가 셈 - '다음 시작에서 이어받음' 은 틀린 안내) · 클리어 기록 미소비
     #        (-Context $null) || C4-18″ 범위 밖(던전 커스텀) + 진입 컨텍스트 $null → 정지만 · [경고] 0 · 완료 기록 읽기 0 (단계 2.7~2.9 구현 검증 - 생존 변이 '$null 이면 마커
@@ -3750,12 +3726,12 @@ function Test-CaseCode4Failure {
             $rowCorrupt.Flow, $rowCorrupt.Completed, $rowCorrupt.Steps, $rowCorrupt.ContextReads, $rowMarker.Flow, $rowMarker.Completed, $rowMarker.Steps) `
         (('gui|{0} / stop|완료 기록 파일이 사용 중 - {1} {2}|True · 0/0 · 1 || gui|{0} / stop|완료 기록 파일 손상 - {1} {3}|True · 0/0 · 1 || ' +
             'gui|=== 1회차 완료 === / step / stop|완료 기록 파일이 사용 중 - {4} {2}|True · 1/1') -f $C4_NO_CONTEXT_WARNING, $C4_HELD_CUSTOM, $LOCKED_GUIDE, $CORRUPT_GUIDE, $C4_HELD_APPLIED)
-    # C4-19 처리 중 예외(사유 표지 계상 뒤 [경고] 줄에서 주입) → 계상 함수의 catch 가 오류 정지 하나 · 타이머 오류 줄 0 · 코드 4 정상 정지 없음 · 예외 0 (명세 5절 A4)
-    Initialize-HandoffRow
-    $row = Invoke-HandoffTick -ExitCode 4 -Reason ($CODE4_REASON + ' (post-clear)') -GuiLogThrowMatch '완료 기록 없이 계상'
+    # C4-19 처리 중 예외(기록 경로 계상 뒤 완료 줄에서 주입) → 계상 함수의 catch 가 오류 정지 하나 · 타이머 오류 줄 0 · 코드 4 정상 정지 없음 · 예외 0 (명세 5절 A4)
+    Initialize-HandoffRow -Entries @($cleared)
+    $row = Invoke-HandoffTick -ExitCode 4 -Reason $CODE4_REASON -GuiLogThrowMatch '회차 완료'
     Assert-Case 'C4-19 계상 처리 중 예외 → 정지 1번(처리 중 예외 + 메시지) · 빨강 · 타이머 오류 줄 0 · 예외 0' `
         ('{0} · {1} · {2} · [{3}]' -f $row.Flow, $row.Color, @($row.Events | Where-Object { $_.StartsWith('gui|[오류] 내부 타이머') }).Count, $row.Thrown) `
-        ('gui|{0} / stop|{1}|True · Firebrick · 0 · []' -f $C4_POST_CLEAR_WARNING, ($C4_EXCEPTION_FORMAT -f $INJECTED_GUILOG_EXCEPTION))
+        ('gui|=== 1회차 완료 === / stop|{0}|True · Firebrick · 0 · []' -f ($C4_EXCEPTION_FORMAT -f $INJECTED_GUILOG_EXCEPTION))
 }
 
 # ===== C4 결합 행 - 실제 기동의 env → 워커의 실제 클리어 기록 → GUI 코드 0·4 (명세 3.3 '① 실동작 결합 행' · 2.10 끝 회귀) =====
@@ -4717,7 +4693,7 @@ function Test-CaseCode4Static {
     # S16 새 함수 서명(명세 2.7 - 계상 실행은 무인자, 선택 인자는 형식 없이)
     $signatureText = (@('Get-WorkerDoneMarkers', 'Get-Code4JournalPlan', 'Invoke-Code4Accounting', 'Get-Code4StopPlan') | ForEach-Object { '{0}({1})' -f $_, (Get-ParamSignature $guiAst $_) }) -join ' / '
     Assert-Case 'S16 코드 4 함수 서명' $signatureText `
-        ('Get-WorkerDoneMarkers(String $Reason) / Get-Code4JournalPlan(Boolean $MarkerValid, Boolean $InRange, String $ReadStatus, Object $Journal, Object $Owner, Object $Generation, Boolean $PostClear) / ' +
+        ('Get-WorkerDoneMarkers(String $Reason) / Get-Code4JournalPlan(Boolean $MarkerValid, Boolean $InRange, String $ReadStatus, Object $Journal, Object $Owner, Object $Generation) / ' +
         'Invoke-Code4Accounting((매개변수 없음)) / Get-Code4StopPlan(String $Code4Reason, String $LaunchKind, Object $Hold)')
     # S17 호출 소유자: 계상·끝 정지 계획 = 타이머 1곳씩 · 결정 = 계상 함수 · 표지 판별 = 코드 0·11 재입장 판별 + 코드 4 계상(같은 함수 - 명세 2.7 ①)
     Assert-Case 'S17 호출 소유자: 계상 = 타이머 · 끝 정지 계획 = 타이머 · 결정 = 계상 · 표지 판별 = 재입장 판별·계상' `
@@ -4761,7 +4737,7 @@ function Test-CaseCode4Static {
     #      거짓으로 돌려 두 값의 행동이 같아 행동 행(C4-13)으로는 가를 수 없습니다 - 술어에 resume 을 넣지 않기로 한 구현 단계 ⑤c G6(코드 변경 0 으로 닫힘)
     #      뒤에도 그대로라 정적으로 고정합니다(단계 2.7 구현 검증 - 그 변이가 수정 전 ⑯ 전체를 통과함)
     #   ④ 숨김 2곳(5절 B13 = 꼬리 제거 함수 정의 1 · 호출 2): 호출 소유자 = 로그 줄 변환 + 타이머 · 두 호출 문장 원문(타이머는 꼬리 제거 → 공백 정규화 순서 -
-    #      J11) · 꼬리 목록 대입 1 · 그 목록에 ' (start-unknown)' 1 · ' (release)' 1 · ' (post-clear)' 0(G3 · 설계 R6 4절 - 워커가 그 표지를 내지 않아 숨길 줄이 없음, 판별 자리만 남음)
+    #      J11) · 꼬리 목록 대입 1 · 그 목록에 ' (start-unknown)' 1 · ' (release)' 1
     $markersAst = Get-GuiFunctionAstByName 'Get-WorkerDoneMarkers'
     $markerPairs = @($markersAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $true) | ForEach-Object { $_.KeyValuePairs } |
             ForEach-Object { '{0}={1}' -f $_.Item1.Extent.Text, ((Remove-SourceComments -Text $_.Item2.Extent.Text) -replace '\s+', ' ').Trim() })
@@ -4788,14 +4764,14 @@ function Test-CaseCode4Static {
     $tailValues = @($(if ($tailListAssigns.Count -eq 1) {
                 $tailListAssigns[0].Right.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { [string]$_.Value }
             }))
-    $tailCounts = (@(' (start-unknown)', ' (release)', ' (post-clear)') | ForEach-Object { $tailText = $_; @($tailValues | Where-Object { $_ -ceq $tailText }).Count }) -join '/'
+    $tailCounts = (@(' (start-unknown)', ' (release)') | ForEach-Object { $tailText = $_; @($tailValues | Where-Object { $_ -ceq $tailText }).Count }) -join '/'
     $convertCode = Remove-SourceComments -Text $guiFunctionTexts['Convert-WorkerLogLineForGui']
     $timerTailCall = '$code4Reason = ((Remove-WorkerDoneMarkerTails -Text $script:lastWorkerDoneReason) -replace ''\s+'', '' '').Trim()'
-    Assert-Case 'R4-P11(GUI) · P22(GUI) ④ 숨김 2곳: 꼬리 제거 함수 정의 1 · 호출 소유자 = 로그 줄 변환 + 타이머 · 로그 줄 변환 호출 원문 1 · 타이머 코드 4 상태줄 가공 원문 1 · 꼬리 목록 대입 1 · 시작 화면 미확인/놓아줌/클리어 뒤 = 1/1/0' `
+    Assert-Case 'R4-P11(GUI) · P22(GUI) ④ 숨김 2곳: 꼬리 제거 함수 정의 1 · 호출 소유자 = 로그 줄 변환 + 타이머 · 로그 줄 변환 호출 원문 1 · 타이머 코드 4 상태줄 가공 원문 1 · 꼬리 목록 대입 1 · 시작 화면 미확인/놓아줌 = 1/1' `
         ('{0} · {1} · {2} · {3} · {4} · {5}' -f $tailsDefinitions.Count, (Get-GuiCallOwners 'Remove-WorkerDoneMarkerTails'),
             [regex]::Matches($convertCode, [regex]::Escape('$Line = Remove-WorkerDoneMarkerTails -Text $Line')).Count, [regex]::Matches($code4Clause, [regex]::Escape($timerTailCall)).Count,
             $tailListAssigns.Count, $tailCounts) `
-        '1 · 2|(함수 밖),Convert-WorkerLogLineForGui · 1 · 1 · 1 · 1/1/0'
+        '1 · 2|(함수 밖),Convert-WorkerLogLineForGui · 1 · 1 · 1 · 1/1'
 }
 
 # ===== 단계 2.8 하니스 =====
@@ -5096,16 +5072,13 @@ function Test-CaseCode1Legacy {
     $tokenNow = Format-CustomItemToken -Item $ABYSS_ITEMS[0]
 
     # A10 커스텀 · 완료 마커 없음 · 이 판(i)의 미적용 클리어 기록 → 'legacy-cleared' → 마커처럼 마무리 복구(같은 항목 재입장 0): 복구 문구 → 기동(RECOVERY·RESTART 1 · PREV = i) ·
-    #     계상 0 · 전진 0 · 클리어 기록 미소비(복구 워커의 코드 0 이 전진 뒤 소비 - 명세 5절 A6ⓐ) · 오류 연속 1 → 2 || 클리어 뒤 정지 기록(post-clear-stop - '클리어 이상')도 같은 복구
+    #     계상 0 · 전진 0 · 클리어 기록 미소비(복구 워커의 코드 0 이 전진 뒤 소비 - 명세 5절 A6ⓐ) · 오류 연속 1 → 2
     Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($clearedNow)
     $row = Invoke-HandoffTick -ExitCode 1
-    $postStop = New-FixtureEntry -Stage 'post-clear-stop' -Owner $fixture.FiveNow -Generation $H_GENERATION -Section $ABYSS_SECTION -Nonce $NONCE_C
-    Initialize-HandoffRow -Custom $true -DiskContext $fixture.Now -Entries @($postStop)
-    $rowPost = Invoke-HandoffTick -ExitCode 1
-    Assert-Case 'A10 커스텀 · 마커 없음 · 미적용 cleared(i) + 코드 1 → 복구 문구 → 기동 · RECOVERY|RESTART 1 · PREV = i · 계상/전진 0 · cleared 미소비 · 오류 연속 2 || post-clear-stop → 같은 복구 · 미소비' `
-        ('{0} · {1}|{2} · {3} · {4}/{5} · {6} · {7} || {8} · {9}' -f $row.Flow, $row.LaunchEnv['HONEYNOGI_CUSTOM_RECOVERY'], $row.LaunchEnv['HONEYNOGI_CUSTOM_RESTART'], [int]($row.PrevItem -ceq $tokenNow), $row.Completed,
-            $row.Steps, (Get-EntryText $row.Journal $NONCE_C), $row.CustomErrorStreak, $rowPost.Flow, (Get-EntryText $rowPost.Journal $NONCE_C)) `
-        ('gui|{0} / launch|powershell.exe / gui|=== 1회차 시작(1/3) === · 1|1 · 1 · 0/0 · cleared/pending/0 · 2 || gui|{0} / launch|powershell.exe / gui|=== 1회차 시작(1/3) === · post-clear-stop/pending/0' -f $C1_RECOVER_NOTICE)
+    Assert-Case 'A10 커스텀 · 마커 없음 · 미적용 cleared(i) + 코드 1 → 복구 문구 → 기동 · RECOVERY|RESTART 1 · PREV = i · 계상/전진 0 · cleared 미소비 · 오류 연속 2' `
+        ('{0} · {1}|{2} · {3} · {4}/{5} · {6} · {7}' -f $row.Flow, $row.LaunchEnv['HONEYNOGI_CUSTOM_RECOVERY'], $row.LaunchEnv['HONEYNOGI_CUSTOM_RESTART'], [int]($row.PrevItem -ceq $tokenNow), $row.Completed,
+            $row.Steps, (Get-EntryText $row.Journal $NONCE_C), $row.CustomErrorStreak) `
+        ('gui|{0} / launch|powershell.exe / gui|=== 1회차 시작(1/3) === · 1|1 · 1 · 0/0 · cleared/pending/0 · 2' -f $C1_RECOVER_NOTICE)
     # A10′ 이 판이 아닌 클리어 기록(다른 칸 i+1 · 적용됨 · 다른 세대) → 'legacy' → 예전처럼 같은 항목 재시작([경고] 재시도 줄 · RECOVERY 빈 값 · RESTART 1)
     $otherCases = @(
         @{ N = '다른 칸'; Entries = @(New-FixtureEntry -Stage 'cleared' -Owner $fixture.FiveNext -Generation $H_GENERATION -Section $ABYSS_SECTION -Nonce $NONCE_C); Applied = @() }

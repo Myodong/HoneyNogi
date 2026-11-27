@@ -496,15 +496,13 @@ function ConvertFrom-AbyssJournalTime {
 }
 
 function Get-AbyssJournalStageRank {
-  # 단계 순위: entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4. post-clear-stop 은 '클리어 이상'
-  # 판정에만 쓰는 종료 표지라 cleared 와 같은 1(그 안의 세밀한 순서는 없음). 모르는 값은 -1 - '클리어 이상' 에서 빠집니다.
+  # 단계 순위: entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4. 모르는 값은 -1 - '클리어 이상' 에서 빠집니다.
   param([string]$Stage)
   if ($Stage -eq 'entered') { return 0 }
   if ($Stage -eq 'cleared') { return 1 }
   if ($Stage -eq 'retry-attempt') { return 2 }
   if ($Stage -eq 'retry-clicked') { return 3 }
   if ($Stage -eq 'reentered') { return 4 }
-  if ($Stage -eq 'post-clear-stop') { return 1 }
   return -1
 }
 
@@ -1382,7 +1380,6 @@ function Remove-WorkerDoneMarkerTails {
   #  ' (start-unknown)'                        : 이어받기 시작 화면을 확인하지 못한 정지 - 재전달 표지
   #  ' (ownFreshEntry)'                        : 받은 항목 없이 새 입장을 확인한 진행 줄(정지 아님)
   #  ' (release)'                              : 놓아줌 - 워커가 그 항목의 판이 끝났다고 정한 정지
-  # ' (post-clear)' 는 넣지 않습니다 - 워커가 이 표지를 내지 않습니다(설계 R6 4절 - 계상은 그 판의 기록이 맡고, 표지를 담은 마지막 줄인 재개 꺼짐 정지 줄은 구현 단계 ⑤c 에서 없어졌습니다).
   # (문자열 가공뿐인 순수 함수라 실패 경로가 없습니다)
   param([AllowEmptyString()][string]$Text)
   $markerTails = @(' (selection-overlay)', ' (menu-overlay)', ' (locked)', ' (start-unknown)', ' (ownFreshEntry)', ' (release)')
@@ -8822,7 +8819,7 @@ function Add-AbyssPendingEntry {
   # (Invoke-AbyssPendingAdvance). 원소 = { owner(5필드 fingerprint·orderKey·lap·index·item), generation, nonce, stage, createdAt } - 세대는
   # journal 항목처럼 owner 의 형제 필드라 반영 쪽이 항목과 같은 대조(Test-AbyssJournalOwnerMatch)를 씁니다.
   #  -Stage      : inside-handoff(재입장 실행부의 진행 저장 실패) · code1-routed(코드 1 재입장 경로의 같은 실패) · finish-only-complete(마무리
-  #                실행 완주) 셋만 받습니다(명세 5절 B7 - post-clear-stop 은 받지 않습니다: 설계 R6 4.5 로 그 기록을 쓰지 않습니다)
+  #                실행 완주) 셋만 받습니다(명세 5절 B7)
   #  -Owner      : 그 판의 owner(Get-CustomCanonicalOwner 반환·보류 Owner·journal 의 nextOwner - 해시테이블·JSON 객체 공용). 5필드만 옮깁니다
   #  -Generation : 그 판의 진행 세대(0 이상 정수)   -Nonce : 그 판의 완료 기록 nonce(반영 때 applied 에 들어감 - 같은 판의 원소 둘이 같은
   #                nonce 일 수 있음)
@@ -10559,7 +10556,7 @@ function Get-WorkerDoneMarkers {
   # 워커 [완료] 사유의 표지 판별 (순수 - 구현 명세 ① 2.7 ① · 설계 v10 6.1 'GUI 계상 규칙' · v11 R1 3.2). 사유는 화면 변환 전 원문
   # ($script:lastWorkerDoneReason - 갈래 앞 공통 최종 수집까지 끝낸 값)이고, 코드 4 계상(Invoke-Code4Accounting)과 코드 0·11 재입장 판별
   # (Get-AbyssExitHandoffKind)이 이 판별 하나를 씁니다. 표지 = 워커가 [완료] 사유에 붙이는 영문 꼬리(앞 공백 + 괄호 + 그 낱말 + 닫는 괄호 - 창·상태줄에서는
-  # Remove-WorkerDoneMarkerTails 가 지웁니다. 클리어 뒤 표지와 재입장 꼬리는 그 함수 밖):
+  # Remove-WorkerDoneMarkerTails 가 지웁니다. 재입장 꼬리는 그 함수 밖):
   #  - Locked            ' (locked)'            : 워커가 완료 기록을 읽지 못해 넘겨받은 항목을 쓰지 못한 기동 - 그 nonce 를 done 으로 닫지 않음(재전달)
   #  - SelectionOverlay  ' (selection-overlay)' / MenuOverlay ' (menu-overlay)' : 선택 화면(상세 화면 포함)·ESC 메뉴에서 던전 안·밖을 몰라 조작 없이 멈춘
   #                      기동 - 같은 재전달, 커스텀 재개(resume) 기동이면 계상 자체를 보류
@@ -10567,10 +10564,9 @@ function Get-WorkerDoneMarkers {
   #                      (구현 명세 ② 2.7 G2 · 설계 v11 R4 3.3 - 안·밖 불명이면 판 소유권을 바꾸는 기록 없이 넘긴 기록을 보존)
   #  - Release           ' (release)'           : 놓아줌 - 워커가 그 항목의 판이 끝났다고 스스로 정한 정지(next 의 3버튼 보상 화면 시작(S 는 ⑤d 부터 마무리) · 이어받기 입장 대기 마감 ·
   #                      새 판 기록 실패). 재전달 집합에 넣지 않고 지금처럼 닫습니다 - Test-AbyssKeepLaunchOnStop 의 열어 둠도 이 표지로 끕니다(구현 명세 ② J22)
-  #  - PostClear         ' (post-clear)'        : 클리어 뒤 조건 정지 - 유효한 클리어 기록이 없을 때 이 표지로 1회 계상(설계 v10 6.1 ④) - 지금 워커는 이 표지를 내지 않습니다(설계 R6 4절 - 판별 자리만 남겨 진리표로 지킵니다)
   #  - InsideHandoffNonce : 재입장 완료 줄 꼬리 '[terminal=InsideHandoff nonce=<guid>]' 의 nonce(없으면 빈 값)
   # 잠금 표지는 어비스 시작의 완료 기록 읽기(워커 Consume-Handoff)가, 선택 화면·ESC 메뉴·시작 화면 미확인·놓아줌 표지는 이어받기 기동(own·next - 선택 화면·ESC 메뉴 표지는 재개도)이 냅니다
-  # (구현 명세 ② 2.1·2.5). 재입장 꼬리는 어비스 '다시 하기' 의 재입장 확인이 냅니다(구현 명세 ⑤b4·⑤b5). 클리어 뒤 표지는 워커가 내지 않습니다(설계 R6 4절) - 판별 자리만 남아 진리표로 지킵니다.
+  # (구현 명세 ② 2.1·2.5). 재입장 꼬리는 어비스 '다시 하기' 의 재입장 확인이 냅니다(구현 명세 ⑤b4·⑤b5).
   # own·next·마무리 실행 기동의 클리어 전 정지는 표지와 무관하게 넘긴 nonce 를 열어 둡니다(구현 명세 ② 5절 A-2 R-6 (나) · ⑤b5 G3 - 코드 4·코드 1 정지 끝 처리가 부르는
   # Test-AbyssKeepLaunchOnStop) - 그중 놓아줌 표지만 닫습니다
   param([string]$Reason)
@@ -10583,7 +10579,6 @@ function Get-WorkerDoneMarkers {
     MenuOverlay        = $markerText.Contains(' (menu-overlay)')
     StartUnknown       = $markerText.Contains(' (start-unknown)')
     Release            = $markerText.Contains(' (release)')
-    PostClear          = $markerText.Contains(' (post-clear)')
     InsideHandoffNonce = $handoffNonce
   }
 }
@@ -10594,7 +10589,7 @@ function Test-AbyssKeepLaunchOnStop {
   # 입장 직후 키를 다시 보내지 않습니다(닫으면 다음 던전 안 시작이 이어받을 항목 없이 새 기록을 만들어 같은 판에 입장 직후 키(음식 포함)를 한 번 더 보냄). 안·밖 불명이면
   # 판 소유권을 바꾸는 기록 없이 nonce 를 보존한다는 원칙(설계 v10 6.1 dev:530 v7 ② - 정지는 판정이 아니라 보류)과 같습니다.
   #  -LaunchKind : 이번 기동 종류($script:lastLaunchKind - none / next / own / resume / finish-only)
-  #  -AfterClear : 클리어 근거 - 코드 4 = 이번 계상(완료 마커·완료 기록·클리어 뒤 표지 경로) / 코드 1 정지 = 복구 대기·유효 마커·이 판의 미적용 클리어 기록
+  #  -AfterClear : 클리어 근거 - 코드 4 = 이번 계상(완료 마커·완료 기록 경로) / 코드 1 정지 = 복구 대기·유효 마커·이 판의 미적용 클리어 기록
   #                (같은 항목 3회째 정지는 $markerExists, 그 밖 오류 정지는 라우팅의 'legacy-cleared') - 클리어한 판은 지금처럼 닫습니다
   #  -Release    : 놓아줌 표지 ' (release)'(Get-WorkerDoneMarkers) - 워커가 그 항목의 판이 끝났다고 스스로 정한 정지는 지금처럼 닫습니다(코드 4 만 넘김)
   # 마무리 실행(finish-only) 기동도 같습니다 - 그 워커는 같은 항목을 Role next 로 받은 기동이라 클리어 전 정지면 다음 수동 시작이 같은 항목을 이어받습니다(커스텀 - 비커스텀은 시작마다 실행 id 가 새로 나 이어받지 못하고 이어받기 없이 시작, 구현 명세 ⑤b5 5 A ③)
@@ -11100,14 +11095,14 @@ function Complete-FinishOnlyCycle {
 function Get-Code4JournalPlan {
   # 코드 4(조건 정지)의 완료 기록 계상 결정 (순수 - 구현 명세 ① 2.7 ③ · 설계 v10 6.1 'GUI 계상 규칙(코드 4)' ①~⑤). 실행은 Invoke-Code4Accounting.
   #  ① 커스텀 + 지금 항목의 유효한 완료 마커(-MarkerValid) → 'marker' - 예전 마커 경로로 1회(그 판의 클리어 기록은 끝 처리가 소비만)
-  #  기록 규칙(②③④)은 어비스 완료 기록 실행(-InRange)에서만 보고, 잠금 읽기(-ReadStatus)가 'ok' 가 아니면 'held'(셋 다 보류 - 부른 쪽이 오류 정지)
+  #  기록 규칙(②③)은 어비스 완료 기록 실행(-InRange)에서만 보고, 잠금 읽기(-ReadStatus)가 'ok' 가 아니면 'held'(기록 규칙 보류 - 부른 쪽이 오류 정지)
   #  ②③ 지금 owner(-Owner: 커스텀 = 진입 컨텍스트의 5필드 + 세대 / 비커스텀 = 이번 실행 id)의 유효한 클리어 기록 → 'journal'. 유효 = 단계가
   #     '클리어 이상' ∧ owner 일치(커스텀 5필드 + 세대 · 비커스텀 runId) ∧ nonce 가 applied 밖. 여럿이면 가장 최근(배열 뒤쪽)의 nonce.
   #     커스텀인데 진입 컨텍스트를 못 읽었으면(-Owner $null) 대조하지 않습니다 - 기록을 그대로 남겨 다음 시작이 이어받게(명세 5절 B13)
-  #  ④ 유효한 클리어 기록 없음 + 사유 표지 ' (post-clear)'(-PostClear) → 'post-clear' - 표지로 1회(커스텀도 계상만, 전진 없음 - 명세 5절 B2)
+  #  ④ 는 두지 않습니다 - 설계의 '사유 표지로 1회 계상' 은 워커가 그 표지를 내지 않아 뺐습니다(설계 R6 4절)
   #  ⑤ 그 밖 → 'none'(계상 0)
   # 반환 @{ Rule; Nonce } - Nonce = 'journal' 이 고른 클리어 기록의 nonce(그 밖 빈 값)
-  param([bool]$MarkerValid, [bool]$InRange, [string]$ReadStatus = '', $Journal = $null, $Owner = $null, $Generation = 0, [bool]$PostClear = $false)
+  param([bool]$MarkerValid, [bool]$InRange, [string]$ReadStatus = '', $Journal = $null, $Owner = $null, $Generation = 0)
   if ($MarkerValid) { return @{ Rule = 'marker'; Nonce = '' } }
   if (-not $InRange) { return @{ Rule = 'none'; Nonce = '' } }
   if ($ReadStatus -ne 'ok') { return @{ Rule = 'held'; Nonce = '' } }
@@ -11123,13 +11118,12 @@ function Get-Code4JournalPlan {
     }
   }
   if ($clearedNonce) { return @{ Rule = 'journal'; Nonce = $clearedNonce } }
-  if ($PostClear) { return @{ Rule = 'post-clear'; Nonce = '' } }
   return @{ Rule = 'none'; Nonce = '' }
 }
 
 function Invoke-Code4Accounting {
   # 코드 4(조건 정지)의 계상 - 완료 마커와 어비스 완료 기록(handoff journal)으로 끝난 판을 셀지 정하고 실행합니다 (구현 명세 ① 2.7 · 설계
-  # v10 6.1 'GUI 계상 규칙(코드 4)' · 명세 5절 A5 ③·B1·B2·B3·B13). 타이머 코드 4 갈래의 첫 문장이 부르고, 사유 계산·끝 정지는 타이머가 합니다.
+  # v10 6.1 'GUI 계상 규칙(코드 4)' · 명세 5절 A5 ③·B1·B3·B13). 타이머 코드 4 갈래의 첫 문장이 부르고, 사유 계산·끝 정지는 타이머가 합니다.
   # 예전 갈래의 마커 경로 본문(조건식·완료 줄 원문 그대로)도 여기로 옮겼습니다 - 타이머 스크립트블록은 이름으로 추출할 수 없어 회귀
   # (tests\test_abyss_handoff_gui.ps1)가 마커 경로까지 이 함수 이름으로 실행합니다.
   #  0 보류: 커스텀 재개(resume) 기동이 재전달 표지(사용 중·선택 화면·ESC 메뉴·시작 화면 미확인)로 끝났으면 아무것도 하지 않습니다 - 계상·전진·마커 정리·
@@ -11142,12 +11136,12 @@ function Invoke-Code4Accounting {
   #    마커 경로가 세지 않았으면 대조를 건너뛴다는 [경고] 1줄, 아래 4 의 읽기 실패로 멈출 때도 그 정지 앞에)
   #  2 어비스 완료 기록 실행(Test-AbyssHandoffRunActive)이면 잠금 읽기 1번 → 결정 Get-Code4JournalPlan
   #  3 실행 - 'marker': 예전 마커 경로 그대로(+1 · 완료 줄 · PREV · 전진 · 마커 정리) / 'journal': +1 · 완료 줄 · (커스텀) 전진 - 전진 저장이
-  #    실패하면 기록을 건드리지 않고 오류 정지(다음 시작이 그 기록으로 마무리를 복구) / 'post-clear': +1 + [경고] / 'none': 0
+  #    실패하면 기록을 건드리지 않고 오류 정지(다음 시작이 그 기록으로 마무리를 복구) / 'none': 0
   #  4 읽기 실패(사용 중·손상·읽기 실패·예외)면 기록 규칙은 보류하고(마커 경로는 마커로 셈 - 설계 v10 6.1 'locked' 호출부 규칙) 오류 정지 - 코드 4
   #    사유는 워커 [완료] 줄로 창에 이미 있습니다(명세 5절 B3). 문구는 넷 다 실제 상태(계상 보류 · 마커 경로가 셌으면 진행은 반영됨)와 보존 범위를 적습니다
   #  5 끝 처리 Complete-AbyssExitJournal -ExitCode 4 -Context i: 지금 owner 의 미적용 클리어 기록 소비 + 이번 기동 nonce done. 재전달 표지가
   #    있거나 own·next·마무리 실행(finish-only - 구현 명세 ⑤b5 G3) 기동의 클리어 전 정지(이번 계상 'none')면 nonce 를 열어 둡니다(-KeepLaunched - 다음 시작이 같은 항목을 다시 받음 · own·next 는 구현
-  #    명세 ② 2.7 G5 · 5절 A-2 R-6 (나) - 이어받은 판의 입장 직후 키를 다시 보내지 않게). 계상한 판(마커·기록·클리어 뒤 표지)과 놓아줌 표지 ' (release)' 는
+  #    명세 ② 2.7 G5 · 5절 A-2 R-6 (나) - 이어받은 판의 입장 직후 키를 다시 보내지 않게). 계상한 판(마커·기록)과 놓아줌 표지 ' (release)' 는
   #    지금처럼 닫습니다. 소비(applied)는 열어 두어도 그대로 합니다. i 를 못 읽었으면 $null 을 그대로 넘겨 소비를 건너뜁니다
   # 반환 $true = 이어서 타이머가 사유대로 정지 / $false = 이 함수 안에서 오류 정지까지 함(타이머는 return - 정지 두 번 금지).
   # 예외를 밖으로 내지 않습니다(명세 5절 A4) - 타이머 종료 처리는 $script:worker = $null 뒤라 예외가 나가면 정지도 기동도 없이 남습니다
@@ -11195,7 +11189,7 @@ function Invoke-Code4Accounting {
       $journalGeneration = [int]$finishedContext.Generation
     }
     $plan = Get-Code4JournalPlan -MarkerValid $markerValid -InRange $inRange -ReadStatus $readStatus -Journal $journal -Owner $journalOwner `
-      -Generation $journalGeneration -PostClear ([bool]$doneMarkers.PostClear)
+      -Generation $journalGeneration
     $markerCounted = $false
     if ($plan.Rule -eq 'marker') {
       # 커스텀 + 완료 마커: 클리어 확정(결과 화면 도달) 후 마무리 단계에서 조건 정지된 판이므로
@@ -11234,10 +11228,6 @@ function Invoke-Code4Accounting {
       } else {
         Add-GuiLog "=== $($script:completedCycles)회차 완료 ==="
       }
-    } elseif ($plan.Rule -eq 'post-clear') {
-      # 유효한 클리어 기록 없이 사유 표지만 있음 - 표지로 1회 계상하고 그 사실을 알립니다(설계 v10 6.1 ④ · 커스텀도 전진 없음 - 명세 5절 B2)
-      $script:completedCycles++
-      Add-GuiLog '[경고] 완료 기록 없이 계상(사유 표지)'
     }
     # 진입 컨텍스트를 못 읽어 기록 대조를 건너뛴 사실(명세 5절 B13)은 아래 읽기 실패 정지보다 먼저 남깁니다 - 읽기도 실패해 멈추는 판에서도 대조를
     # 건너뛴 이유가 창에 남게(단계 2.7·2.8 구현 리뷰 P3). 조건은 그대로: 범위 안 ∧ 마커 경로가 세지 않음(셌으면 '다음 시작에서 이어받음' 이 틀린 안내)
@@ -11265,7 +11255,7 @@ function Invoke-Code4Accounting {
       return $false
     }
     # 이번 기동 nonce 를 열어 둘지(위 5): 재전달 표지 넷($relayMarker) 또는 own·next·마무리 실행 기동의 클리어 전 정지(구현 명세 ② 2.7 G5 · 5절 A-2 R-6 (나) · ⑤b5 G3 -
-    # Test-AbyssKeepLaunchOnStop). 클리어 근거 = 이번 코드 4 가 계상한 판(규칙 marker·journal·post-clear - 계상한 판은 지금처럼 닫음)이고, 놓아줌 표지
+    # Test-AbyssKeepLaunchOnStop). 클리어 근거 = 이번 코드 4 가 계상한 판(규칙 marker·journal - 계상한 판은 지금처럼 닫음)이고, 놓아줌 표지
     # ' (release)'(워커가 그 항목의 판이 끝났다고 정한 정지)도 지금처럼 닫습니다. 위 0 의 재개 보류는 $relayMarker 그대로입니다
     $keepLaunched = [bool]($relayMarker -or (Test-AbyssKeepLaunchOnStop -LaunchKind ([string]$script:lastLaunchKind) -AfterClear ([string]$plan.Rule -ne 'none') -Release ([bool]$doneMarkers.Release)))
     if (-not (Complete-AbyssExitJournal -ExitCode 4 -Context $finishedContext -KeepLaunched:$keepLaunched)) { return $false }
@@ -11353,7 +11343,7 @@ function Invoke-Code1JournalRouting {
   #    retry-attempt·retry-clicked - 재입장 요청 뒤 죽음(던전 안일 수 있음): 자동 재개는 한 번뿐(resumeAttempts ≥ 1 이면 정지). 스위치를 끈 빌드는
   #                   기록을 보존하고 정지. 그 밖: 안전 중지면 재개 없이 정지(안내 끝말은 커스텀 · 비커스텀이 다름 - 사용자 결정 U-⑤c-2) / resumeAttempts +1
   #                   기록 → 재개(resume) 기동 1회(마커는 정리하지 않고 넘김 -PreserveMarker - 설계 v10 6.1)
-  #    클리어(cleared·post-clear-stop) → 'legacy-cleared' / 없음 → 'legacy'
+  #    클리어(cleared) → 'legacy-cleared' / 없음 → 'legacy'
   # 소비(applied)는 하지 않습니다 - 미적용 기록이 다음 시작의 마무리 복구 근거로 남습니다(명세 5절 A6ⓐ). 기동(실행부·재개)은 try 밖 마지막 한 번 -
   # 기동 뒤 예외가 방금 띄운 워커를 정지로 죽이지 않게(설계 R1 3.4 와 같은 이유). 예외를 밖으로 내지 않습니다(명세 5절 A4 - 잡아서 오류 정지)
   # 정지 경로의 끝 처리(단계 2.7·2.8 구현 리뷰 P2): 4 의 정지 넷(재입장 오류 상한 · 재개 1회 뒤 · 재개 기능 꺼짐 · 안전 중지)은 정지 바로 앞에서 이번 기동
@@ -12000,7 +11990,7 @@ function Get-AbyssStartJournalAction {
   #    refuse(주인을 가릴 수 없어 지우지 않고 멈춤 - 명세 5절 A11: 그냥 흘리면 마커 없는 클리어 판은 마커 게이트도 건너뛰어 같은 항목을 다시 돕니다),
   #    없으면 none(마커 게이트가 자기 재시도로 판단)
   #  3 지금 owner(5필드 + 진행 세대)의 미적용 기록: 재입장 요청(retry-attempt·retry-clicked) → resume(수동 1회 - 재개 횟수는 보지 않음. 스위치를 끈 빌드는
-  #    refuse - 명세 5절 B10) / 클리어(cleared·post-clear-stop - 재입장 요청 전) → recover(완료 마커가 없어도 마커와 같은
+  #    refuse - 명세 5절 B10) / 클리어(cleared - 재입장 요청 전) → recover(완료 마커가 없어도 마커와 같은
   #    근거 - dev:947 '마커 등가') / 없음 → none. 같은 단계가 여럿이면 가장 최근(배열 뒤쪽). reentered 는 S0 몫이라 보지 않습니다(S0 가 반영했거나
   #    그 실패로 시작이 이미 멈춤)
   # 반환 @{ Action(none / recover / resume / refuse); Nonce; Reason; Context } - Reason = refuse 의 [오류] 줄, Context = 읽은 진행 컨텍스트(복구 예약의 PREV)

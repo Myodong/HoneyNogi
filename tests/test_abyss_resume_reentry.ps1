@@ -11,9 +11,9 @@
 #   - 시나리오 키 FlagAt · SweepYieldMs · RetrySend · OtherSend · PairMiss · HelperResult 와 행 값($dungeonMode · 지정 시각 두 길 · 마지막 판 · 마무리 실행 · 재개 워커의 세 표식 $null 시작)
 #   행 묶음(구현 명세 ⑤c 3.5): A 시계 · 유예(WA-D) · A 'reclick' 칸(WA-D4 (나)(다) · WA-D6 · WA-D9) · A′ 선분기 유예 변형(GR - test_abyss_party_leader 대기 함수 N4-L 꼴을 선분기로) ·
 #   B 필드(WA-F · S) · C 시작 화면(ST) · D 승계의 입장 끝 행(RS · RE) · D 재평가 · 판단값(RS3~RS9′ · WA-X9 · RE-3 · RE-5 · DV - 경계 T 는 같은 입력을 지정 시각 없이 돌려 잰 첫 재판단
-#   가상 초에서 정함) · E 패널 뒤 취소 · 필드 취소(RS10 · RS11 · WA-X11 · RF) · F 재클릭 · 상한 · 폴백 · 기록 실패(RCK · RE-4 · FB · OW) · 정적 5C-S1~S13 · exit 이름별 수 · HS0.
+#   가상 초에서 정함) · E 패널 뒤 취소 · 필드 취소(RS10 · RS11 · WA-X11 · RF) · F 재클릭 · 상한 · 폴백 · 기록 실패(RCK · RE-4 · FB · OW) · 정적 5C-S1~S13(S12 결번) · exit 이름별 수 · HS0.
 #   5c-2 의 'reclick' 미처리 중간 행 RC0 과 5C-S2 접두부는 5c-3 에서 RCK 행 · 5C-S2 전체 꼴로 바꿨습니다(재개 끝이 'reclick' 을 받아 재평가 · 재클릭 · 멈춤 끝으로 가고 돌아오지 않음)
-# 모든 행의 공통 단언(구현 명세 ⑤c 3.0): 'post-clear-stop' 0 · ' (post-clear)' 0 · ' (start-unknown)' 0 · 이벤트 정리 0 · 키 0 · 예외 0 · StartScreen 빈 값 · exit 있음.
+# 모든 행의 공통 단언(구현 명세 ⑤c 3.0 의 여덟 칸 가운데 여섯): ' (start-unknown)' 0 · 이벤트 정리 0 · 키 0 · 예외 0 · StartScreen 빈 값 · exit 있음.
 # 시간 값은 전부 소스 캡처(W · Q · Tpm · T45 · 선분기 회전 대기)이고, 소스 상수와의 대소 관계에만 뜻이 있는 행 입력은 행 앞 전제 단언으로 둡니다(값이 바뀌면 공허 통과가 아니라 FAIL).
 # 코드와 진리표는 같은 모델이라 함께 틀릴 수 있습니다 - 통과는 실기를 대신하지 않습니다(규칙 9).
 using namespace System.Management.Automation.Language
@@ -1969,7 +1969,7 @@ function Test-InsideScriptBlockExpression {
 
 # ===== ⑲ 소스 캡처 · 행 하니스 (구현 명세 ⑤c 3.3) =====
 $timeoutEntry = Get-SourceAssignmentValue 'timeoutEntry'   # 혼자하기 모드 예산(T45) - ⑱′ 캡처에 없어 더함
-$RESUME_COMMON_WANT = 'post-clear-stop 0 · post-clear 0 · start-unknown 0 · 이벤트 정리 0 · 키 0 · 예외 [] · StartScreen [] · exit 있음 True'
+$RESUME_COMMON_WANT = 'start-unknown 0 · 이벤트 정리 0 · 키 0 · 예외 [] · StartScreen [] · exit 있음 True'
 $RESUME_NEVER = 2900   # 행 끝까지 이어지는 창의 끝(가상 시간 상한 $VIRTUAL_TIME_LIMIT 안)
 $RESUME_WAITING_STRINGS = @('ready', 'matching', 'popup', 'entry-waiting', 'unknown', 'prompt', 'field')   # 기다리는 상태 분류 문자열(유예 창이 아님 - 구현 명세 ⑤c 1.5)
 $RESUME_UNTIL_TOKEN = '$($script:abyssUntil.ToString(''HH:mm''))'   # 지정 시각 HH:mm 자리(재개 판단 'time' 사유 · 직전 판단 시간 줄의 원문 글자) - 기대 줄은 행 지정 시각으로 채움
@@ -2211,15 +2211,12 @@ function Invoke-ResumeRow {
 }
 
 function Get-ResumeCommonText {
-    # 공통 단언 값(구현 명세 ⑤c 3.0): 'post-clear-stop' 0(로그 · 항목 stage) · ' (post-clear)' 0 · ' (start-unknown)' 0 · 이벤트 정리 0 · 키 입력 0 · 예외 · StartScreen · exit 있음
+    # 공통 단언 값(구현 명세 ⑤c 3.0): ' (start-unknown)' 0 · 이벤트 정리 0 · 키 입력 0 · 예외 · StartScreen · exit 있음
     param($Result)
     $allLines = @($Result.Lines)
-    $postClearStop = @($allLines | Where-Object { $_.Contains('post-clear-stop') }).Count + [int]([string]$Result.Stage -eq 'post-clear-stop')
-    $postClearTail = @($allLines | Where-Object { $_.Contains(' (post-clear)') }).Count
     $startUnknown = @($allLines | Where-Object { $_.Contains(' (start-unknown)') }).Count
     $keyInputs = @(@(([string]$Result.InputList) -split ' / ') | Where-Object { $_.StartsWith('Press-Key') }).Count
-    return ('post-clear-stop {0} · post-clear {1} · start-unknown {2} · 이벤트 정리 {3} · 키 {4} · 예외 [{5}] · StartScreen [{6}] · exit 있음 {7}' -f $postClearStop, $postClearTail,
-        $startUnknown, @($Result.Overlays).Count, $keyInputs, $Result.Thrown, $Result.StartScreen, ([string]$Result.ExitCode -ne ''))
+    return ('start-unknown {0} · 이벤트 정리 {1} · 키 {2} · 예외 [{3}] · StartScreen [{4}] · exit 있음 {5}' -f $startUnknown, @($Result.Overlays).Count, $keyInputs, $Result.Thrown, $Result.StartScreen, ([string]$Result.ExitCode -ne ''))
 }
 
 function Assert-ResumeCommon {
@@ -2686,10 +2683,10 @@ function Test-ResumeRowsB {
     $r = Invoke-ResumeRow @{ Name = 'S1'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'F', ($W - 2), 'I')) } }
     Assert-ResumeCommon 'S1' $r
     Assert-Case 'S1 F@0~(W−2) · I · I → 끝-IH(코드 0) · 선분기 필드 확정 줄 0' (J @((Get-ResumeEndIH $r), @(Get-PatternLines -Result $r -Pattern $S3_PATTERN).Count)) (J @((Get-ResumeEndIHWant '0'), 0))
-    # S2 - F 연속 ≥ W → 끝-필드 · 꼬리 없음(정지 줄 = 소스 글자 그대로)
+    # S2 - F 연속 ≥ W → 끝-필드(정지 줄 = 소스 글자 그대로)
     $r = Invoke-ResumeRow @{ Name = 'S2'; Scenario = @{ Timeline = $fieldTimeline } }
     Assert-ResumeCommon 'S2' $r
-    Assert-Case 'S2 F 지속 → 끝-필드(꼬리 없음 - 정지 줄 = 재개 필드 정지 줄 원문)' (Get-ResumeEndField $r) $fieldWant
+    Assert-Case 'S2 F 지속 → 끝-필드(정지 줄 = 재개 필드 정지 줄 원문)' (Get-ResumeEndField $r) $fieldWant
     # S3 - F · U 교대(각 F 구간 < W) → 끝-none · 이벤트 정리 0
     $r = Invoke-ResumeRow @{ Name = 'S3'; AtClicked = ([int]$capturedTimeoutPartyMatch - 60); Scenario = @{ Cycle = @('U', 'U', 'U', 'F') } }
     Assert-ResumeCommon 'S3' $r
@@ -3360,9 +3357,6 @@ function Test-ResumeStatic {
     $resumeReturns = @($resumeClauses | ForEach-Object { $_.Item2.FindAll({ param($node) $node -is [ReturnStatementAst] }, $true) }).Count
     $resumeStartScreens = @($resumeClauses | ForEach-Object { $_.Item2.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$script:handoff.StartScreen') }, $true) }).Count
     Assert-Case "5C-S11 '`$resumeRole' 항 갈래 - 갈래 수 · 안 return 0 · StartScreen 대입 0" (J @(($resumeClauses.Count -ge 8), $resumeReturns, $resumeStartScreens)) (J @('True', 0, 0))
-    # 5C-S12 - 재개 끝 문구에 ' (post-clear)' · 'post-clear-stop' 0
-    $waitEndStrings = @(Get-StringNodes -Node (Get-FlowFunctionNode 'Complete-AbyssResumeWait') | Where-Object { ([string]$_.Value).Contains(' (post-clear)') -or ([string]$_.Value).Contains('post-clear-stop') }).Count
-    Assert-Case "5C-S12 재개 끝 문자열에 ' (post-clear)' · 'post-clear-stop' 0 (정의 있음)" (J @(($null -ne (Get-FlowFunctionNode 'Complete-AbyssResumeWait')), $waitEndStrings)) (J @('True', 0))
     # 5C-S8 - 재개 끝 exit 0 · 새 함수 둘(공유 정지 함수 · 멈춤 끝)의 exit 은 줄 단독(줄 글자 = 그 exit 문 - ④ §10 센티널이 줄 정규식으로 치환하고 명세 1.13 '새 exit 는 줄 단독')
     $s8WaitExits = $(if ($null -ne $waitNode) { @($waitNode.FindAll({ param($node) $node -is [ExitStatementAst] }, $true)).Count } else { -1 })
     $s8Lines = @(foreach ($s8Name in @('Stop-AbyssReentryFieldCancelled', 'Complete-AbyssResumeStop')) {

@@ -1035,7 +1035,7 @@ if ($clearedSuccessTexts.Count -eq 1 -and $clearedWarningTexts.Count -eq 1 -and 
 # 캡처합니다(확장 문자열의 변수 자리는 표본 값으로 채움) - 한쪽만 바뀌면(워커 문구·GUI 규칙) 개발자 메모가 창에 뜨므로(명세 ② 0.4 ⑤) 두 소스를 함께 지나는 단언입니다.
 #  ① 꼬리 6종 H1 ' (selection-overlay)' · H2 ' (menu-overlay)' · H3 ' (locked)' · H4 ' (start-unknown)' · H5 ' (ownFreshEntry)' · H12 ' (release)' (명세 ② 2.7 G3):
 #     Remove-WorkerDoneMarkerTails 가 줄 끝 꼬리 하나만 지우고(앞 공백 + 괄호 + 정확한 낱말 + 줄 끝) 본문은 그대로, 창 줄 변환도 같은 결과. 꼬리 없는 같은 줄 ·
-#     근접 변형(꼬리 뒤 글자 · 앞 공백 없음 · 비슷한 낱말 · 문장 중간 인용) · ' (post-clear)'(넣지 않음 - 워커가 내지 않음, 설계 R6 4절 · 판별 자리만 남음)은 그대로
+#     근접 변형(꼬리 뒤 글자 · 앞 공백 없음 · 비슷한 낱말 · 문장 중간 인용)은 그대로
 #  ② 줄 전체 숨김 7규칙 H6 R2 닫기 성공 · H7 own 닫기 성공 · H8 [어비스] 입장 계측 · H9 [어비스] 이어받기 시작 계측 · H10 [파티원] 입장 계측 · H11 입장 기록 저장 ·
 #     H13 [파티원] 퇴장 절차 계측: 시각 접두 있음·없음 모두 숨김, 근접 변형(뒤에 글이 더 붙음 · 다른 태그 · 다른 줄 안에 인용)은 그대로. H10 은 파티원 경로라 혼자
 #     실기(G-H1)로 못 보는 줄이어서(명세 ② 4.3) 워커 -f 의 왼쪽 형식 문자열 원문을 표본 값으로 채워 실제 변환에 넣는 것으로 대신합니다. H13(파티원 P 계측 줄 -
@@ -1221,14 +1221,9 @@ foreach ($doneTailId in @($doneTailSamples.Keys)) {
       (Convert-WorkerLogLineForGui ('12:00:00 ' + $doneTailNear.Line) $false) ('12:00:00 ' + $doneTailNear.Line)
   }
 }
-# ' (post-clear)' 는 꼬리 목록에 넣지 않습니다(명세 ② 2.7 G3 · 설계 R6 4절 - 워커가 내지 않음). 그 꼬리를 담은 마지막 워커 줄(재개 꺼짐 정지)은 구현 단계 ⑤c 에서 없어졌습니다
-$postClearNodes = @($workerAst.FindAll({ param($node)
-      ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
-       $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and ([string]$node.Value).Contains(' (post-clear)') }, $true))
-Check-Equal "워커: ' (post-clear)' 를 담은 문자열 = 0 (R6 결정: 새로 내지 않음 - 되살리면 이 절을 함께 손볼 것)" $postClearNodes.Count 0
-$postClearRaw = '[완료] 표본 사유 (post-clear)'   # GUI 판별 자리는 남아 있어 숨기지 않는다는 계약은 표본 줄로 봅니다
-Check-Equal "GUI: ' (post-clear)' 꼬리는 꼬리 제거 함수가 지우지 않음" (Remove-WorkerDoneMarkerTails -Text $postClearRaw) $postClearRaw
-Check-Equal "GUI: ' (post-clear)' 꼬리 줄은 창 줄 그대로" (Convert-WorkerLogLineForGui ('12:00:00 ' + $postClearRaw) $true) ('12:00:00 ' + $postClearRaw)
+# 커스텀 창 줄에서도 목록 밖 낱말 꼬리는 그대로입니다(위 근접 변형의 창 줄 단언은 비커스텀으로 돎 - 꼬리 제거 호출은 모드와 무관)
+$doneTailCustomRaw = '[완료] 표본 사유' + $doneTailNearWords['H3'][0]
+Check-Equal 'GUI: 목록 밖 낱말 꼬리 줄은 커스텀 창 줄도 그대로' (Convert-WorkerLogLineForGui ('12:00:00 ' + $doneTailCustomRaw) $true) ('12:00:00 ' + $doneTailCustomRaw)
 
 # ② 줄 전체 숨김 7규칙 - 계측 줄의 필드 모양 구간 꼬리는 워커 원문(선분기의 확장 문자열 · 파티원 관측 루프의 -f 형식)을 표본 1.4초로 채웁니다
 $hideHandoffStartAst = $workerAst.Find({ param($node)

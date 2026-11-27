@@ -3843,7 +3843,7 @@ function Get-DiskClearedText {
 function Invoke-GuiCode4Plan {
     # 코드 4 계상의 판정 - gui Invoke-Code4Accounting 의 판정 입력 문장과 같은 식으로 GUI 원문 판정을 부릅니다(재개 기동 보류 갈래는 resume 전용이라 뺌): 사유 표지
     #   (Get-WorkerDoneMarkers - 원문 사유) · 지금 항목의 유효한 소유자 마커(커스텀 - Test-CustomMarkerValidForCurrent, 지금 항목 = 행 컨텍스트) · 범위 · 잠금 읽기 1번 · 기록
-    #   대조 owner(커스텀 = 진입 컨텍스트 / 비커스텀 = 실행 id) → Get-Code4JournalPlan(① 마커 규칙 · ②③ 기록 규칙 · ④ 표지 · ⑤ none) → 넘긴 nonce 열어 둠(재전달 표지 ∨
+    #   대조 owner(커스텀 = 진입 컨텍스트 / 비커스텀 = 실행 id) → Get-Code4JournalPlan(① 마커 규칙 · ②③ 기록 규칙 · ⑤ none) → 넘긴 nonce 열어 둠(재전달 표지 ∨
     #   Test-AbyssKeepLaunchOnStop - 클리어 근거 = 규칙이 none 이 아님). 계상 실행(+1 · 전진 · 마커 정리)은 ⑯ 몫이라 판정만 돌려줍니다 → @{ Plan = '<규칙>/<고른 기록>'; Keep }
     param([string]$WorkerReason)
     $script:lastWorkerDoneReason = $WorkerReason
@@ -3866,7 +3866,7 @@ function Invoke-GuiCode4Plan {
         $journalGeneration = [int]$finishedContext.Generation
     }
     $plan = Get-Code4JournalPlan -MarkerValid $markerValid -InRange $inRange -ReadStatus ([string]$planRead.Status) -Journal $planRead.Journal -Owner $journalOwner `
-        -Generation $journalGeneration -PostClear ([bool]$doneMarkers.PostClear)
+        -Generation $journalGeneration
     $keepLaunched = [bool]($relayMarker -or (Test-AbyssKeepLaunchOnStop -LaunchKind ([string]$script:lastLaunchKind) -AfterClear ([string]$plan.Rule -ne 'none') -Release ([bool]$doneMarkers.Release)))
     return [pscustomobject]@{ Plan = ('{0}/{1}' -f [string]$plan.Rule, (Get-NonceLabel ([string]$plan.Nonce))); Keep = $keepLaunched }
 }
@@ -3938,7 +3938,7 @@ function Test-RowOKSPlanSource {
     }
     $guiParts = Get-Code4PlanInputParts -FunctionNode $guiNodes[0]
     $helperParts = Get-Code4PlanInputParts -FunctionNode $helperNodes[0]
-    Assert-Case 'OK-S′ 판정 도우미 원문 대조 - GUI 쪽 대조 대상 수(대입 · if · 판정 인자 · 판정 호출 - 0 이면 아래 셋이 빈 글자끼리 통과하므로 수를 고정)' $guiParts.Counts '대입 13 · if 2 · 판정 인자 5 · 판정 호출 1'
+    Assert-Case 'OK-S′ 판정 도우미 원문 대조 - GUI 쪽 대조 대상 수(대입 · if · 판정 인자 · 판정 호출 - 0 이면 아래 셋이 빈 글자끼리 통과하므로 수를 고정)' $guiParts.Counts '대입 13 · if 2 · 판정 인자 4 · 판정 호출 1'
     Assert-Case 'OK-S′ 판정 도우미 = GUI Invoke-Code4Accounting 원문 - 대입 문장 열(이름 아홉 · 나온 순서)' $helperParts.Assigns $guiParts.Assigns
     Assert-Case 'OK-S′ 판정 도우미 = GUI Invoke-Code4Accounting 원문 - 소유자·컨텍스트 대입을 품은 if' $helperParts.Ifs $guiParts.Ifs
     Assert-Case 'OK-S′ 판정 도우미 = GUI Invoke-Code4Accounting 원문 - 판정 호출 인자(읽기 결과 ReadStatus · Journal 뺌)' $helperParts.PlanArgs $guiParts.PlanArgs

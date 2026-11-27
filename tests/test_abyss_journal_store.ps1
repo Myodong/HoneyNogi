@@ -1713,8 +1713,8 @@ function Test-CaseJ13 {
         (Test-AbyssJournalOwnerMatch -Entry $noGenerationEntry -Owner @{ fingerprint = 'f'; orderKey = ''; lap = 0; index = 0; item = 'i' } -Generation 0),
         (Test-AbyssJournalOwnerMatch -Entry $runEntry -Owner $null))
     Assert-Case "$prefix J13 owner 비교(runId 같음 / 다름 / nextOwner / 항목 generation 없음 / owner 없음)" ($runResults -join ',') 'True,False,True,False,False'
-    $ranks = @(@('entered', 'cleared', 'retry-attempt', 'retry-clicked', 'reentered', 'post-clear-stop', '', 'unknown') | ForEach-Object { Get-AbyssJournalStageRank -Stage $_ })
-    Assert-Case "$prefix J13 단계 순위(entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4 · post-clear-stop = cleared · 모름 -1)" ($ranks -join ',') '0,1,2,3,4,1,-1,-1'
+    $ranks = @(@('entered', 'cleared', 'retry-attempt', 'retry-clicked', 'reentered', '', 'unknown') | ForEach-Object { Get-AbyssJournalStageRank -Stage $_ })
+    Assert-Case "$prefix J13 단계 순위(entered 0 < cleared 1 < retry-attempt 2 < retry-clicked 3 < reentered 4 · 모름 -1)" ($ranks -join ',') '0,1,2,3,4,-1,-1'
     $parsed = ConvertFrom-AbyssJournalTime -Text '2026-10-08T18:28:21.0934628+09:00'
     $timeResults = @(($null -eq (ConvertFrom-AbyssJournalTime -Text '')), ($null -eq (ConvertFrom-AbyssJournalTime -Text 'not-a-time')),
         $parsed.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffffff'), (ConvertFrom-AbyssJournalTime -Text (Get-AbyssJournalTimeText)).GetType().Name)

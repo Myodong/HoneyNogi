@@ -52,7 +52,7 @@
 #       시작 복구 · 명세 리뷰 3 P1(커스텀 코드 0 + 마커 없음 + 클리어 기록 + 진행 저장 실패 - 타이머 코드 0·11 갈래 본문을 AST 로 잘라 점소싱) → 다음 시작 복구
 #       예약 1·재입장 0.
 #   단계 2.7~2.9 구현 검증 보강(2026-10-09 - 생존 변이 9): S3 판정 안의 예외 → 거부(SG2′ - 진행 위치 읽기 예외 주입 $script:contextThrows) · 주인 확인 불가는
-#       '클리어 이상' 만 셈(SG3″) · 적용된 cleared 는 복구 근거가 아님·post-clear-stop 은 복구(SG4′·SG4″) · 재개 횟수 기록 예외·실제 -Expect 거절 → 거부(SG5″·SG5‴) ·
+#       '클리어 이상' 만 셈(SG3″) · 적용된 cleared 는 복구 근거가 아님(SG4′) · 재개 횟수 기록 예외·실제 -Expect 거절 → 거부(SG5″·SG5‴) ·
 #       지문 검사·완주 판정(S1)이 S0 의 전진을 봄(SG8′) · S0 처리 중 예외 → 거부 + [오류] 줄(SG9′).
 # 지키는 것 (구현 명세 ⑤b5 - PC5. 설계 v11 R6 7.4 PC5 · 8.1 · 명세 ⑤b5 3.1 ⑰ · B-8 G3):
 #   [PC5] 마무리 실행(진행 저장 실패 보류)이 그 판을 클리어(실제 워커 모양 - 클리어 기록이 같은 저장에서 넘긴 nonce 를 닫음)하고 'unconfirmed' 코드 4 → 타이머 코드 4
@@ -733,10 +733,10 @@ function Test-CaseRecordReject {
         ('{0} · {1} · {2}' -f ($accepted -join ','), (Get-PendingText), $script:guiLogLines.Count) '1:True,1:True,1:True · A1:N1:1/0,C1:N1:1/0,A2:N1:1/0 · 0'
     $stateBefore = Get-JournalState
     Reset-Observation
-    $rejected = foreach ($stage in @('post-clear-stop', 'Inside-Handoff', '')) { Get-ResultText @(Add-AbyssPendingEntry -Stage $stage -Owner $owner -Generation $GENERATION -Nonce $NONCE_1) }
-    Assert-Case 'Q4 그 밖 단계(post-clear-stop · 대소문자 다름 · 빈 값) → 거짓 · 저장 0 · 파일 그대로 · [오류] 형식 줄' `
+    $rejected = foreach ($stage in @('cleared', 'retry-clicked', 'Inside-Handoff', '')) { Get-ResultText @(Add-AbyssPendingEntry -Stage $stage -Owner $owner -Generation $GENERATION -Nonce $NONCE_1) }
+    Assert-Case 'Q4 그 밖 단계(기록 단계 cleared · retry-clicked · 대소문자 다름 · 빈 값) → 거짓 · 저장 0 · 파일 그대로 · [오류] 형식 줄' `
         ('{0} · {1} · {2} · {3}' -f ($rejected -join ','), $script:updateCalls, ((Get-JournalState) -ceq $stateBefore), (Format-LogLines)) `
-        ('1:False,1:False,1:False · 0 · True · ' + ((@("단계 'post-clear-stop'", "단계 'Inside-Handoff'", "단계 ''") | ForEach-Object { $SHAPE_FAIL_FORMAT -f $_ }) -join ' ¶ '))
+        ('1:False,1:False,1:False,1:False · 0 · True · ' + ((@("단계 'cleared'", "단계 'retry-clicked'", "단계 'Inside-Handoff'", "단계 ''") | ForEach-Object { $SHAPE_FAIL_FORMAT -f $_ }) -join ' ¶ '))
 
     # Q5 반영 쪽이 대조할 수 없는 원소는 쓰지 않음 - owner 없음·필드 없음 · 세대가 0 이상 정수가 아님(빠뜨림 포함) · nonce 없음
     Use-CaseFolder 'q5_shape'
@@ -1185,7 +1185,7 @@ function Test-CasePendingTag {
         @{ N = '성공'; Before = 'locked'; Stage = $STAGE_A2 },
         @{ N = '잠금'; Before = ''; Stage = $STAGE_A2; Hold = 'journal-lock' },
         @{ N = '교체 실패'; Before = ''; Stage = $STAGE_A2; Hold = 'main-read' },
-        @{ N = '형식 오류'; Before = 'locked'; Stage = 'post-clear-stop' },
+        @{ N = '형식 오류'; Before = 'locked'; Stage = 'cleared' },
         @{ N = '예외'; Before = 'locked'; Stage = $STAGE_A2; Throw = $true })
     foreach ($recordRow in $recordRows) {
         Reset-Observation
@@ -2166,10 +2166,9 @@ function Test-CaseStartS3 {
         ($sg4 -join ' || ') `
         ('마커 False: launched · 복구 안내 1 · 마커 정리 0 · 마커 그대로 True · 기동 recover 1번 · RESTART [1] · 재입장 0 · PREV 그 항목 True · cleared/pending/0 || ' +
             '마커 True: launched · 복구 안내 1 · 마커 정리 0 · 마커 그대로 True · 기동 recover 1번 · RESTART [1] · 재입장 0 · PREV 그 항목 True · cleared/pending/0')
-    # SG4′ 지금 칸의 cleared 가 이미 적용됨(그 판은 계상됨 - 예: 일반 코드 10 의 소비) → S3 none(미적용만 근거 - dev:947) → 마커 없음 → 복구 안내 0 · 첫 기동 새 입장 ||
-    #      SG4″ 지금 칸의 post-clear-stop(클리어 이상 - 재입장 요청 전) → cleared 와 같은 마무리 복구(코드 1 라우팅의 'legacy-cleared' 와 같은 분류) (단계 2.7~2.9 구현 검증 -
-    #      생존 변이 'S3 가 applied 를 보지 않음' · 'post-clear-stop 을 복구로 보지 않음' 을 가름)
-    $sg4More = foreach ($moreCase in @(@{ N = '적용된 cleared'; Stage = 'cleared'; Applied = @($NONCE_1) }, @{ N = 'post-clear-stop'; Stage = 'post-clear-stop'; Applied = @() })) {
+    # SG4′ 지금 칸의 cleared 가 이미 적용됨(그 판은 계상됨 - 예: 일반 코드 10 의 소비) → S3 none(미적용만 근거 - dev:947) → 마커 없음 → 복구 안내 0 · 첫 기동 새 입장
+    #      (단계 2.7~2.9 구현 검증 - 생존 변이 'S3 가 applied 를 보지 않음' 을 가름)
+    $sg4More = foreach ($moreCase in @(@{ N = '적용된 cleared'; Stage = 'cleared'; Applied = @($NONCE_1) })) {
         Initialize-StartCase ('sg4_more_' + $moreCase.Stage)
         Write-TestConfig -Lap 1 -Index 0
         Write-TestJournal -Entries @(New-StartEntry -Stage $moreCase.Stage -Nonce $NONCE_1) -Applied $moreCase.Applied
@@ -2177,8 +2176,8 @@ function Test-CaseStartS3 {
         $moreOutcome = Invoke-ManualStart
         '{0}: {1} · 복구 안내 {2} · {3}' -f $moreCase.N, $moreOutcome, @($script:guiLogLines | Where-Object { $_ -ceq $SG_RECOVER_NOTICE }).Count, (Get-LaunchText)
     }
-    Assert-Case 'SG4′ 지금 칸의 적용된 cleared → 복구 안내 0 · 첫 기동 fresh(새 입장) || SG4″ post-clear-stop → 마무리 복구(복구 안내 1 · recover)' ($sg4More -join ' || ') `
-        ('적용된 cleared: launched · 복구 안내 0 · 기동 fresh 1번 · RESTART [] · 재입장 1 || post-clear-stop: launched · 복구 안내 1 · 기동 recover 1번 · RESTART [1] · 재입장 0')
+    Assert-Case 'SG4′ 지금 칸의 적용된 cleared → 복구 안내 0 · 첫 기동 fresh(새 입장)' ($sg4More -join ' || ') `
+        ('적용된 cleared: launched · 복구 안내 0 · 기동 fresh 1번 · RESTART [] · 재입장 1')
 
     # SG5 S3 재입장 요청(retry-clicked) - 스위치를 끈 빌드(행 안 거짓 - 구현 명세 ⑤c 3.2 (라)-1) → 시작 거부(해제 방법 안내 - 명세 5절 B10) · 파일 그대로 · 기동 0 / 켜진 빌드(행 안 참)
     #     → 재개 수동 1회: 재개 횟수 0 → 1 · [경고] 안내 · 첫 기동 = 재개(RESUME 1 · HANDOFF_NONCE = 그 항목 · RESTART·RECOVERY 빈 값) · 마커 정리 0(-PreserveMarker) ·
@@ -2482,8 +2481,8 @@ function Test-CasePc5FinishUnconfirmed {
     #   -CloseKeyNonce). → 타이머 코드 4 갈래(실제 본문 점소싱): 그 자리 계상 0(마커 i+1 · NS 는 지금 진행 i 와 맞지 않음) · N1 은 이미 done 이라 열어 둠(G3)이 닿지 않음 ·
     #   보류 사유 오류 정지 → 다음 수동 시작(실제 S0 · S3 · 마커 게이트 · 첫 기동): S0 대기열 반영 1/0 → 1/1 → S3 가 i+1 의 미적용 cleared(NS)로 마무리 복구 → 첫 기동
     #   recover(넘길 nonce 없음 - Resolve none · 복구 워커는 완료 기록을 읽지 않음 - ⑳ R6-RC1) → 그 복구 워커가 출처 없는 선택 화면 코드 4(워커 원문 [완료] 사유) → 마커
-    #   경로 +1 · 전진 1/2 · NS 소비 → 다음 시작의 후보 고르기 = 없음(Status none). 그 판(i+1)의 계상 총 1(R6 4.3 '수용 결과 기록' - 사유는 워커 원문 상수라 실행 중
-    #   꼬리(R6-M15)는 이 행이 못 봄). 명세 1.7 의 판정('G3 로 열린 nonce 가 총 1 · 다음 시작 후보에 닿는지') = 닿지 않음 - 열어 둘 nonce 가 코드 4 전에 이미 닫혀 있음
+    #   경로 +1 · 전진 1/2 · NS 소비 → 다음 시작의 후보 고르기 = 없음(Status none). 그 판(i+1)의 계상 총 1(R6 4.3 '수용 결과 기록').
+    #   명세 1.7 의 판정('G3 로 열린 nonce 가 총 1 · 다음 시작 후보에 닿는지') = 닿지 않음 - 열어 둘 nonce 가 코드 4 전에 이미 닫혀 있음
     #   (명세 B-8 (가) 그대로 · G3 의 행은 클리어 전 정지인 test_abyss_handoff_gui KP0 · KP8 · H32e - 2026-10-25 내부 검토 반영: 앞 판의 'N1 launched + cleared NS'
     #   픽스처는 워커가 만들지 않는 모양이었음)
     $workerAstPc5 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $projectRoot 'mabinogi_run_once.ps1'), [ref]$null, [ref]$null)
