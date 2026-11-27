@@ -787,8 +787,8 @@ foreach ($tidy6Kind in @($tidy6Assigned | Select-Object -Unique)) {
 }
 
 # ── InsideHandoff 꼬리 숨김 (2026-10-08 사용자 결정 Q9 · 구현 명세 ① 2.4 · v11 R1 3.1·6.2) - 파일 원본·판별은 원문, 화면에서만 지움 ──
-# 워커 문구는 설계 R1 2.2 순서 4 그대로이고 nonce 는 GUID 'D' 형식입니다 (워커가 이 줄을 내는 단위는 ⑤ - 실로그가 생기면 그 원문을 더할 것)
-$ihBody = "[완료] '다시 하기' 재입장 확인 - 직전 판을 회차로 계상, 다음 실행이 이 판을 이어받습니다"
+# 워커 문구 그대로(2026-11-26 사용자 결정으로 설계 R1 2.2 순서 4 의 계상·이어받기 설명을 뺀 짧은 본문)이고 nonce 는 GUID 'D' 형식입니다 (워커가 이 줄을 내는 단위는 ⑤ - 실로그가 생기면 그 원문을 더할 것)
+$ihBody = "[완료] '다시 하기' 재입장 확인"
 $ihTail = ' [terminal=InsideHandoff nonce=0f8fad5b-d9cb-469f-a165-70867728950e]'
 Check-Equal 'GUI Q9: InsideHandoff 완료 줄의 꼬리 0·본문 그대로' `
   (Convert-WorkerLogLineForGui "12:00:00 $ihBody$ihTail" $false) "12:00:00 $ihBody"

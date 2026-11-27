@@ -235,8 +235,8 @@ $PREPARED_REASON = '어비스 선택 화면 복귀 완료 (준비 실행 - 회�
 $CHECKPOINT_NOTICE = 'gui|[안내] 사망 화면에서 던전을 나왔습니다(거점 부활 상한 또는 부활 불가 대기 초과) - 회차로 세지 않고 새 파티로 재입장합니다'
 $PREPARED_NOTICE = 'gui|[안내] 화면 복귀(준비 실행)만 수행 - 회차로 세지 않고 이어서 시작합니다'
 $CODE4_FALLBACK_STOP = 'stop|조건 충족으로 정지 - 은동전 소진 등 (자세한 내용은 로그 참고)|False'
-# InsideHandoff 완료 줄(설계 R1 2.2 순서 4 - 워커 문구 그대로, 꼬리의 nonce 는 GUID 'D' 형식)
-$IH_BODY = "[완료] '다시 하기' 재입장 확인 - 직전 판을 회차로 계상, 다음 실행이 이 판을 이어받습니다"
+# InsideHandoff 완료 줄(워커 문구 그대로 - 2026-11-26 사용자 결정으로 설계 R1 2.2 순서 4 의 계상·이어받기 설명을 뺀 짧은 본문, 꼬리의 nonce 는 GUID 'D' 형식)
+$IH_BODY = "[완료] '다시 하기' 재입장 확인"
 $IH_NONCE_LOWER = '0f8fad5b-d9cb-469f-a165-70867728950e'
 $IH_NONCE_UPPER = '7C9E6679-7425-40DE-944B-E07FC1F90AE7'
 

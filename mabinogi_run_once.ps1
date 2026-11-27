@@ -17272,13 +17272,13 @@ function Complete-AbyssInsideHandoff {
   param([string]$Nonce)
 
   # '다시 하기' 재입장 확인의 끝 (구현 명세 ⑤b4 1.4 · 설계 v11 R1 2.2 · R3 3.6·3.7). 재입장 완료 기록(실패해도 계속) → 지정 시각 전에 정한 판이면 안내 1줄 →
-  # 재입장 완료 줄(표지 꼬리 - 컨트롤 패널 판별) → 코드 11('continue') / 0. 완료 줄부터 종료까지 시각을 읽지 않습니다 - 판단은 commit 에서 고정(설계 v11 R1 6.4).
+  # 재입장 완료 줄(짧은 본문 + 표지 꼬리 - 컨트롤 패널 판별은 꼬리만 봄 · 본문의 계상·이어받기 설명은 2026-11-26 사용자 결정으로 뺌) → 코드 11('continue') / 0. 완료 줄부터 종료까지 시각을 읽지 않습니다 - 판단은 commit 에서 고정(설계 v11 R1 6.4).
   # 이 워커는 입장 직후 키를 보내지 않습니다 - 다음 워커가 인덱스 계약으로 보냅니다(설계 v10 B5)
   Set-AbyssJournalReentered -Nonce $Nonce
   if ($script:abyssRetryTimeVerdict -eq 'continue') {
     Write-RunLog "[어비스] 지정 시간 $($script:abyssUntil.ToString('HH:mm')) 전에 '다시 하기'로 이어 가기로 정했습니다 - 다음 판에 들어갔고 다음 워커가 이어받습니다"
   }
-  Write-RunLog "[완료] '다시 하기' 재입장 확인 - 직전 판을 회차로 계상, 다음 실행이 이 판을 이어받습니다 [terminal=InsideHandoff nonce=$Nonce]"
+  Write-RunLog "[완료] '다시 하기' 재입장 확인 [terminal=InsideHandoff nonce=$Nonce]"
   if ($script:abyssRetryTimeVerdict -eq 'continue') {
     exit 11
   }
