@@ -471,6 +471,85 @@ foreach ($cutsceneCase in $cutsceneRenderCases) {
 }
 $script:contentTag = $cutsceneSavedTag
 
+# ── 조건 정지의 '[중단] 중지:' 줄이 워커 [완료] 사유를 한 번 더 찍지 않음 (2026-11-27 사용자 요청) ──
+# 실사례(11-27 16:09): '16:09:37 [완료] 옵션 화면에서 구역 2-1 카드를 찾지 못해 … 다시 시작해 주세요' 바로 아래에 '16:09:38 [중단] 중지: 조건 정지: <같은 사유>' 가
+# 찍혀 같은 글이 두 줄로 겹쳐 보였습니다. 사유는 [완료] 줄로 창에 이미 있으므로 [중단] 줄은 '조건 정지' 까지만 남깁니다 - 상태줄('중지됨 - 조건 정지: <사유>')은 그대로.
+# 순수부 Get-StopLogReason 의 진리표 + Stop-AllRun 배선(로그 줄만 이 함수를 거치고 상태줄 두 곳은 넘겨받은 사유 그대로).
+# 함수가 아직 없어도 이 파일이 중간에 죽지 않게 따로 뽑습니다(없으면 아래 행들이 '(함수 없음)' 으로 FAIL)
+$stopLogFunctionText = ''
+try { $stopLogFunctionText = [string](Get-SourceFunctionDefinitions -Path $guiPath -Names @('Get-StopLogReason')) } catch { $stopLogFunctionText = '' }
+Check-Equal 'GUI: 정지 로그 사유 함수 Get-StopLogReason 이 있음' ($stopLogFunctionText.Length -gt 0) $true
+if ($stopLogFunctionText) { Invoke-Expression $stopLogFunctionText }
+function Get-StopLogReasonForTest {
+  param([string]$Reason, [string]$WorkerReason, [bool]$CustomActive = $false)
+  if (-not (Get-Command -Name 'Get-StopLogReason' -CommandType Function -ErrorAction SilentlyContinue)) { return '(함수 없음)' }
+  return (Get-StopLogReason -Reason $Reason -WorkerReason $WorkerReason -CustomActive $CustomActive)
+}
+$stopRealReason = '옵션 화면에서 구역 2-1 카드를 찾지 못해 진행하지 않습니다 (미해금이거나 화면 인식 실패) - 던전 구역 선택 화면을 열어 두고 다시 시작해 주세요'
+$stopLongReason = '아주 긴 사유 ' + ('가나다라마바사아자차' * 12)   # 80자를 넘는 워커 사유 - 상태줄 사유는 80자 + '…' 로 잘림
+$stopLongShown = $stopLongReason.Substring(0, 80) + '…'
+$stopHoldTail = ' (마무리 실행 전 오류: 커스텀 진행 기록 저장 실패)'
+$stopLogCases = @(
+  # 코드 4 + 워커 [완료] 사유가 창에 보임 → '조건 정지' 까지만
+  @{ N = '실사례 16:09 (사유 그대로)'; Reason = ('조건 정지: ' + $stopRealReason); Worker = $stopRealReason; Custom = $false; Want = '조건 정지' }
+  @{ N = '80자에서 잘린 상태줄 사유'; Reason = ('조건 정지: ' + $stopLongShown); Worker = $stopLongReason; Custom = $false; Want = '조건 정지' }
+  @{ N = '워커 사유 끝의 판별 표지는 상태줄 사유에 없음'; Reason = '조건 정지: 시작 화면을 확인하지 못했습니다'; Worker = '시작 화면을 확인하지 못했습니다 (selection-overlay)'; Custom = $true; Want = '조건 정지' }
+  @{ N = '정지 계획이 붙인 마무리 실행 전 오류 꼬리는 그대로'; Reason = ('조건 정지: ' + $stopRealReason + $stopHoldTail); Worker = $stopRealReason; Custom = $true; Want = ('조건 정지' + $stopHoldTail) }
+  @{ N = '그 꼬리는 줄 끝에 있을 때만 꼬리 (가운데 있는 같은 글은 사유의 일부)'; Reason = '조건 정지: 앞 글 (마무리 실행 전 오류: 가짜) 뒤 글'; Worker = '앞 글 (마무리 실행 전 오류: 가짜) 뒤 글'; Custom = $false; Want = '조건 정지' }
+  # 사유를 그대로 두는 경우 - 창에 사유 줄이 없거나 조건 정지가 아님
+  @{ N = '폴백 범용 문구(워커 사유 없음)'; Reason = '조건 충족으로 정지 - 은동전 소진 등 (자세한 내용은 로그 참고)'; Worker = ''; Custom = $false; Want = '조건 충족으로 정지 - 은동전 소진 등 (자세한 내용은 로그 참고)' }
+  @{ N = '워커 사유를 모르면 그대로(창에 사유 줄이 없음)'; Reason = ('조건 정지: ' + $stopRealReason); Worker = ''; Custom = $false; Want = ('조건 정지: ' + $stopRealReason) }
+  @{ N = '그 [완료] 줄이 화면에서 숨겨지는 줄이면 그대로'; Reason = '조건 정지: [설정] 처럼 보이는 사유'; Worker = '[설정] 처럼 보이는 사유'; Custom = $false; Want = '조건 정지: [설정] 처럼 보이는 사유' }
+  @{ N = '커스텀에서만 숨겨지는 줄 - 커스텀이면 그대로'; Reason = '조건 정지: [커스텀] 완료 마커 기록 (가상)'; Worker = '[커스텀] 완료 마커 기록 (가상)'; Custom = $true; Want = '조건 정지: [커스텀] 완료 마커 기록 (가상)' }
+  @{ N = '커스텀에서만 숨겨지는 줄 - 커스텀이 아니면 창에 보이므로 줄임'; Reason = '조건 정지: [커스텀] 완료 마커 기록 (가상)'; Worker = '[커스텀] 완료 마커 기록 (가상)'; Custom = $false; Want = '조건 정지' }
+  @{ N = "머리가 '조건 정지: ' 가 아님(공백 없음)"; Reason = '조건 정지:사유'; Worker = '사유'; Custom = $false; Want = '조건 정지:사유' }
+  @{ N = '조건 정지 판의 저장 실패(오류 정지 사유)'; Reason = '조건 정지 판의 커스텀 진행 기록 저장 실패 - 완료 마커를 보존하고 정지'; Worker = $stopRealReason; Custom = $true; Want = '조건 정지 판의 커스텀 진행 기록 저장 실패 - 완료 마커를 보존하고 정지' }
+  @{ N = '안전 중지'; Reason = '안전 중지'; Worker = $stopRealReason; Custom = $false; Want = '안전 중지' }
+  @{ N = '지정 횟수 완료'; Reason = '지정 횟수 완료'; Worker = $stopRealReason; Custom = $false; Want = '지정 횟수 완료' }
+  @{ N = '즉시 중지'; Reason = '즉시 중지'; Worker = ''; Custom = $false; Want = '즉시 중지' }
+  @{ N = '오류 종료'; Reason = '오류 종료(코드 1) - 로그 확인'; Worker = $stopRealReason; Custom = $false; Want = '오류 종료(코드 1) - 로그 확인' }
+)
+foreach ($stopLogCase in $stopLogCases) {
+  Check-Equal ('GUI 정지 로그 사유: {0}' -f $stopLogCase.N) `
+    (Get-StopLogReasonForTest -Reason $stopLogCase.Reason -WorkerReason $stopLogCase.Worker -CustomActive $stopLogCase.Custom) $stopLogCase.Want
+}
+# 실사례 두 줄을 화면 표시 그대로 다시 만들어 겹침이 없어졌는지 봅니다 - 윗줄은 변환을 거친 워커 줄, 아랫줄은 Stop-AllRun 이 만드는 줄의 사유 부분
+$stopShownWorkerLine = Convert-WorkerLogLineForGui ('16:09:37 [완료] ' + $stopRealReason) $false
+$stopShownGuiLine = '[중단] 중지: ' + (Get-StopLogReasonForTest -Reason ('조건 정지: ' + $stopRealReason) -WorkerReason $stopRealReason -CustomActive $false)
+Check-Equal 'GUI 정지 로그: 실사례 두 줄 - [완료] 줄은 사유 그대로 · [중단] 줄은 사유를 되풀이하지 않음' `
+  ('{0} || {1} || 겹침 {2}' -f $stopShownWorkerLine, $stopShownGuiLine, $stopShownGuiLine.Contains('옵션 화면에서')) `
+  ('16:09:37 [완료] {0} || [중단] 중지: 조건 정지 || 겹침 False' -f $stopRealReason)
+# 배선: 로그 줄만 순수부를 거칩니다(주석 뺀 사본). 상태줄 두 곳(커스텀 · 비커스텀)은 넘겨받은 사유 그대로 - 사유가 상태줄에서도 사라지면 멈춘 까닭을 한눈에 볼 곳이 없습니다
+$stopGuiCode = Remove-SourceComments -Text (Get-Content -LiteralPath $guiPath -Raw -Encoding UTF8)
+$stopAllRunText = ''
+try { $stopAllRunText = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $guiPath -Names @('Stop-AllRun'))) } catch { $stopAllRunText = '' }
+Check-Equal 'GUI 배선: Stop-AllRun 의 로그 줄 = 태그 + 중지: + Get-StopLogReason(사유 · 워커 [완료] 사유 원문 · 정지 전 커스텀 여부) 1곳 · 옛 줄(사유 그대로) 0' `
+  ('{0}/{1}' -f ([regex]::Matches($stopAllRunText, [regex]::Escape('Add-GuiLog "$(if ($IsError) { ''[오류]'' } else { ''[중단]'' }) 중지: $(Get-StopLogReason -Reason $Reason -WorkerReason ([string]$script:lastWorkerDoneReason) -CustomActive $wasCustom)"')).Count),
+    ([regex]::Matches($stopAllRunText, [regex]::Escape('중지: $Reason"')).Count)) '1/0'
+Check-Equal 'GUI 배선: 상태줄 두 곳은 사유 그대로("중지됨 - $Reason (") · 순수부 호출은 GUI 전체에서 Stop-AllRun 한 곳' `
+  ('{0}/{1}' -f ([regex]::Matches($stopAllRunText, [regex]::Escape('$lblStatus.Text = "중지됨 - $Reason (')).Count), ([regex]::Matches($stopGuiCode, 'Get-StopLogReason -Reason').Count)) '2/1'
+# 만드는 쪽과 읽는 쪽을 잇습니다 (2026-11-27 검토 반영). 위 진리표는 사유를 손으로 조립하므로, 만드는 쪽 글자(타이머의 접두 '조건 정지: ' · 정지 계획이 붙이는
+# ' (마무리 실행 전 오류: …)' 꼬리)만 바뀌면 읽는 쪽(Get-StopLogReason)이 못 알아봐도 진리표는 그대로 통과합니다 - 접두가 어긋나면 같은 글 두 줄이 되살아나고,
+# 꼬리가 어긋나면 '[오류] 중지: 조건 정지' 에서 다른 줄에 없는 오류 꼬리가 빠집니다. 접두는 GUI 소스의 대입문에서, 꼬리는 실제 정지 계획이 돌려준 사유에서 가져옵니다
+$stopProducerPrefixMatches = [regex]::Matches($stopGuiCode, '\$code4Reason = "([^"$]*)\$code4Reason"')
+$stopProducerPrefix = $(if ($stopProducerPrefixMatches.Count -gt 0) { $stopProducerPrefixMatches[0].Groups[1].Value } else { '(대입문 없음)' })
+$stopReaderPrefixMatch = [regex]::Match((Remove-SourceComments -Text $stopLogFunctionText), '\$conditionPrefix = ''([^'']*)''')
+$stopReaderPrefix = $(if ($stopReaderPrefixMatch.Success) { $stopReaderPrefixMatch.Groups[1].Value } else { '(리터럴 없음)' })
+Check-Equal 'GUI: 코드 4 사유의 접두 - 만드는 쪽(타이머 대입문 1곳) = 읽는 쪽(Get-StopLogReason 의 접두 리터럴)' `
+  ('{0}|{1}|{2}' -f $stopProducerPrefixMatches.Count, $stopProducerPrefix, $stopReaderPrefix) '1|조건 정지: |조건 정지: '
+$stopPlanFunctionText = ''
+try { $stopPlanFunctionText = [string](Get-SourceFunctionDefinitions -Path $guiPath -Names @('Get-Code4StopPlan')) } catch { $stopPlanFunctionText = '' }
+if ($stopPlanFunctionText) { Invoke-Expression $stopPlanFunctionText }
+$stopPlanBody = $stopProducerPrefix + $stopRealReason
+$stopPlanReason = '(Get-Code4StopPlan 없음)'
+if (Get-Command -Name 'Get-Code4StopPlan' -CommandType Function -ErrorAction SilentlyContinue) {
+  $stopPlanReason = [string](Get-Code4StopPlan -Code4Reason $stopPlanBody -LaunchKind 'finish-only' -Hold @{ IsError = $true; Reason = '커스텀 진행 기록 저장 실패' }).Reason
+}
+$stopPlanTail = $(if ($stopPlanReason.StartsWith($stopPlanBody, [System.StringComparison]::Ordinal)) { $stopPlanReason.Substring($stopPlanBody.Length) } else { '(정지 계획 사유가 코드 4 사유로 시작하지 않음)' })
+Check-Equal 'GUI 정지 로그 사유: 실제 정지 계획(Get-Code4StopPlan · 마무리 실행 기동의 오류 보류)이 만든 사유 → 조건 정지 + 계획이 붙인 꼬리 그대로' `
+  ('{0}|{1}' -f ($stopPlanTail.Length -gt 0), (Get-StopLogReasonForTest -Reason $stopPlanReason -WorkerReason $stopRealReason -CustomActive $true)) `
+  ('True|조건 정지{0}' -f $stopPlanTail)
+
 # ── 좌표·개발자 메모 정리 2차 (2026-10-02 사용자 확정) - 파일 원본은 그대로, 화면에서만 정리 ──
 # ① 닫기(X) 후보 좌표 ② '(호출부가 오류 처리…)' ③ 커서 대피 실패의 좌표·반복 안내(+ 클릭 보류·목록 스크롤 좌표)
 # ④ 게임 창 정보의 위치 ⑤ 게임 창 정렬 → 크기 조정/위치 조정. 전부 실사용·실기 로그 원문이고, 앞 11줄은 바뀌는 줄,

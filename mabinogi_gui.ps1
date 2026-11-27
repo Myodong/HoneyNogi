@@ -10426,6 +10426,25 @@ function Start-NextCycle {
   }
 }
 
+function Get-StopLogReason {
+  # '[중단]/[오류] 중지:' 로그 줄에 쓸 사유 (순수 - 2026-11-27 사용자 요청). 코드 4(조건 정지)는 상태줄 사유를 '조건 정지: <워커 [완료] 사유>' 로 만드는데,
+  # 그 사유는 워커의 [완료] 줄로 창에 이미 보입니다. 로그 줄에 같은 글을 또 붙이면 두 줄이 겹쳐 보여서(11-27 16:09 실사례: '[완료] 옵션 화면에서 구역 2-1 카드를 …'
+  # 바로 아래 '[중단] 중지: 조건 정지: 옵션 화면에서 구역 2-1 카드를 …') 로그 줄은 '조건 정지' 까지만 남깁니다. 정지 계획(Get-Code4StopPlan)이 사유 뒤에 붙인
+  # '(마무리 실행 전 오류: …)' 꼬리는 다른 줄에 없는 말이라 그대로 둡니다. 상태줄은 이 함수를 거치지 않습니다 - 멈춘 까닭을 한눈에 보는 자리라 사유 그대로.
+  # 아래일 때는 사유를 그대로 돌려줍니다(창에 사유 줄이 없으면 이 줄이 사유를 보여 주는 유일한 자리):
+  #  - '조건 정지: ' 로 시작하지 않는 사유 (안전 중지 · 지정 횟수 · 오류 정지 · 코드 4 의 폴백 범용 문구 '조건 충족으로 정지 - …')
+  #  - 워커 [완료] 사유를 모름(빈 값)
+  #  - 그 [완료] 줄이 화면 변환(Convert-WorkerLogLineForGui)에서 숨겨지는 줄 - 커스텀 여부는 정지 전 값으로 받습니다(변환 규칙 일부가 커스텀에서만 숨김)
+  param([string]$Reason, [string]$WorkerReason, [bool]$CustomActive)
+  $conditionPrefix = '조건 정지: '
+  if (-not $Reason.StartsWith($conditionPrefix, [System.StringComparison]::Ordinal)) { return $Reason }
+  if (-not $WorkerReason) { return $Reason }
+  if ($null -eq (Convert-WorkerLogLineForGui -Line ('[완료] ' + $WorkerReason) -CustomActive $CustomActive)) { return $Reason }
+  $holdTail = ''
+  if ($Reason -match '( \(마무리 실행 전 오류: .*\))$') { $holdTail = $Matches[1] }
+  return ('조건 정지' + $holdTail)
+}
+
 function Stop-AllRun {
   # IsError: 이 정지가 **오류**인지(빨강 + 오류 배지) 정상/사용자 정지인지.
   # ★ 예전에는 사유를 태그 없이 `"중지: $Reason"` 으로만 남겼습니다. 그러면 심각도가
@@ -10515,7 +10534,8 @@ function Stop-AllRun {
     $lblStatus.Text = "중지됨 - $Reason (완료: $($script:completedCycles)회)"
   }
   $lblStatus.ForeColor = [System.Drawing.Color]::DimGray
-  Add-GuiLog "$(if ($IsError) { '[오류]' } else { '[중단]' }) 중지: $Reason"
+  # 로그 줄의 사유만 순수부를 거칩니다 - 조건 정지(코드 4)에서 워커 [완료] 줄과 같은 사유를 또 찍지 않으려고 (2026-11-27). 상태줄은 위에서 사유 그대로 썼습니다
+  Add-GuiLog "$(if ($IsError) { '[오류]' } else { '[중단]' }) 중지: $(Get-StopLogReason -Reason $Reason -WorkerReason ([string]$script:lastWorkerDoneReason) -CustomActive $wasCustom)"
 }
 
 # ===== 종료 처리의 완료 기록(handoff) 처리 - 설계 v11 R1 3.2~3.7·4 · R2 3.7 · 구현 명세 ① 2.6·2.7·2.8 =====
