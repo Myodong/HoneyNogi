@@ -6,7 +6,9 @@
 #   자리 1: 전송 → 클릭 +1 / user-active → 사유 로그 + Wait-UserYieldEnd + $popupTry-- (시도 미소모, 같은 번호 재탐색)
 #           / cursor-not-ready → 시도 소모. 4회째는 클릭 없이 잔존 판정(클릭보다 앞이라 되돌림은 1~3회에서만).
 #   자리 2: 사유 3갈래 로그만. user-active 도 **기다리지 않고** 1초 뒤 다음 감지 (600초 감시형 - 컷신 처리와 같은 방식).
-#           여신상 전환 판정(가루 부활 직후)은 사유와 무관하게 성립.
+#           가루 부활 직후의 표시(PowderPopupSeen - 가루 부족 판단은 다음 유효 표본, 2026-11-26)는 사유와 무관하게 서고, 마감 · 정착 창은 건드리지 않음.
+#           정착 창이 지난 시각 · 전투 연장 한도 · 일반 갈래(새 상태 포함)의 표시 안 섬도 고정 (2026-11-26 검토).
+#           블록 실행의 로그는 갈래마다 한 줄뿐 · 팝업을 본 순간에는 가루 부족을 말하지 않음 · 소스 단언은 공용 주석 제거 사본으로 (2026-11-27 사후 리뷰).
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -120,8 +122,21 @@ $popupLoop = [scriptblock]::Create("for (`$__once = 0; `$__once -lt 1; `$__once+
 $script:contentTag = '[심층]'
 # 2026-09-25 상태 머신: 블록이 Register-RevivePurchasePopup 을 부르므로 운영 정의를 추출해 둡니다 (사본 재구현 금지)
 Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Register-RevivePurchasePopup')))
+Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('New-ReviveState')))   # 2026-11-26: 훅이 표시 말고 다른 키를 바꾸지 않는지 운영 상태 키 전부로 봄
+# 2026-11-27 사후 리뷰 뒤 내부 검토: 갈래마다 남는 로그 한 줄의 글자 (창이 지난 시각 · 다른 종류 pending 에서도 정확히 이 줄 하나 - 로그 문자열 안 $(if …) 로 조건부 꼬리를 붙이는 꼴을 잡음)
+$powderLogByClick = @{
+  'sent'             = '[심층] 부활 직후 구매 팝업 - 닫기 클릭'
+  'user-active'      = '[심층] 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)'
+  'cursor-not-ready' = '[심층] 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)'
+}
+$plainLogByClick = @{
+  'sent'             = '[심층] 구매 팝업 감지 - 닫기 클릭'
+  'user-active'      = '[심층] 구매 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)'
+  'cursor-not-ready' = '[심층] 구매 팝업 감지 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)'
+}
+$powderWords = '가루 부족|가루가|재료 부족|부족 추정'   # 팝업을 본 순간에 나오면 안 되는 말 (옛 문구 '재료 부족 추정' 포함)
 function Run-PopupBlock {
-  param([bool]$Pending, [string]$Kind, [string]$Click)
+  param([bool]$Pending, [string]$Kind, [string]$Click, $Pnb = [datetime]'2026-01-01 00:00:05', [bool]$Episode = $true, [int]$Dispatched = 1, [bool]$SeenBefore = $false)
   $script:vclock = [datetime]'2026-01-01 00:00:00'
   $script:logs = @(); $script:yieldCalls = 0; $script:clicksSent = 0; $script:reachedAfter = $false
   $script:userBusyMs = 3000
@@ -129,13 +144,25 @@ function Run-PopupBlock {
   $script:popupChain = 1
   $popupClosePoint = [pscustomobject]@{ X = 640; Y = 500 }
   # 2026-09-25 상태 머신: 팝업 훅은 $reviveState.Pending/.PendingKind 를 읽고 Register-RevivePurchasePopup 이 해시테이블을 제자리 갱신
-  $reviveState = @{ Pending = $Pending; PendingKind = $Kind; StatueMode = $false; Dispatched = 1; Episode = $true }
+  # 2026-11-26: 상태는 운영 New-ReviveState 위에 채웁니다 - 정착 창(PendingNotBefore)은 미래 시각(훅이 창 안 팝업을 건너뛰거나 창을 지우는 변이를 잡으려고),
+  # 마감($deadline)도 미리 정해 훅이 건드리지 않는지 보고, 블록 뒤 PowderPopupSeen 말고 바뀐 키가 없는지 키 전부를 견줍니다
+  $reviveState = New-ReviveState
+  $reviveState.Pending = $Pending; $reviveState.PendingKind = $Kind; $reviveState.Dispatched = $Dispatched; $reviveState.Episode = $Episode
+  $reviveState.EpisodeSince = $(if ($Episode) { [datetime]'2026-01-01 00:00:00' } else { $null }); $reviveState.PendingNotBefore = $Pnb
+  $reviveState.PowderPopupSeen = $SeenBefore   # 2026-11-27: 표시가 이미 선 상태(같은 R 의 둘째 팝업 회전)로도 돌려 봅니다 - 그 회전에만 마감 · 상태를 건드리는 꼴
+  $stateBefore = @{}; foreach ($stateKey in @($reviveState.Keys)) { $stateBefore[$stateKey] = $reviveState[$stateKey] }
+  $deadline = [datetime]'2026-01-01 00:10:00'
+  $extendLimit = [datetime]'2026-01-01 00:30:00'   # 2026-11-26 검토 tests-1: 훅이 전투 연장 한도도 건드리지 않는지 (밀면 닫히지 않는 팝업에서 연장 절이 영영 열림)
   $Game = $null
   # 점소싱(.) 으로 실행 - & 로 부르면 새 스코프라 블록 안의 지역 변수 대입이 이 함수의 지역 변수에 닿지 않는다
   # (PS 5.1: 읽기는 부모로 올라가지만 쓰기는 새 변수를 만듦)
-  . $popupLoop
+  # 2026-11-27: 블록이 내보내는 값을 받아 둡니다 - 팝업 블록은 클리어 대기 함수 안에서 돌므로 값이 새면 그 함수의 반환값('clear' · 'left' 등)에 섞입니다. @( ) 안의 점소싱도 같은 스코프입니다
+  $blockOut = @(. $popupLoop)
   return [pscustomobject]@{
-    Statue = $reviveState.StatueMode; Pending = $reviveState.Pending; Dispatched = $reviveState.Dispatched
+    Out = $blockOut.Count
+    Statue = $reviveState.StatueMode; Pending = $reviveState.Pending; Dispatched = $reviveState.Dispatched; Seen = [bool]$reviveState.PowderPopupSeen
+    DeadlineSame = ($deadline -eq [datetime]'2026-01-01 00:10:00'); PnbSame = ($reviveState.PendingNotBefore -eq $Pnb); ExtendSame = ($extendLimit -eq [datetime]'2026-01-01 00:30:00')
+    KeysChanged = ((@(@($reviveState.Keys) | Where-Object { ($_ -ne 'PowderPopupSeen') -and -not ($stateBefore.ContainsKey($_) -and ("$($stateBefore[$_])" -eq "$($reviveState[$_])")) }) + @(@($stateBefore.Keys) | Where-Object { -not $reviveState.ContainsKey($_) })) -join ',')
     Sleep = (($script:vclock - [datetime]'2026-01-01 00:00:00').TotalSeconds)
     Yield = $script:yieldCalls; After = $script:reachedAfter; Logs = $script:logs
   }
@@ -148,28 +175,68 @@ Check-Equal '클리어 일반/user-active: 사유 로그 + 기다리지 않음(1
 Check-Equal '클리어 일반/user-active: 커서 실패 문구 아님' (@($r.Logs | Where-Object { $_ -match '커서 확인 실패' }).Count) 0
 $r = Run-PopupBlock -Pending $false -Kind '' -Click 'cursor-not-ready'
 Check-Equal '클리어 일반/커서 실패: 기존 문구 + 1초 + continue' ("$((@($r.Logs | Where-Object { $_ -match '커서 확인 실패로 닫기 클릭을 건너뜀' })).Count)/$($r.Sleep)/$($r.After)") '1/1/False'
-# 가루 부활 pending × 클릭 3종 - 여신상 전환은 사유와 무관하게 성립
+# 2026-11-26 검토 tests-4: 일반 상태(pending · 종류 없음)와 사망 에피소드 밖 새 상태에서도 클릭 3종 모두 표시 안 섬 · 바뀐 키 없음 · 연장 한도 그대로
+foreach ($c in @('sent','user-active','cursor-not-ready')) {
+  $r = Run-PopupBlock -Pending $false -Kind '' -Click $c
+  Check-Equal ("클리어 일반/{0}: 표시 안 섬 · 전환 없음 · 바뀐 키 없음 · 연장 한도 그대로" -f $c) ("$($r.Seen)/$($r.Statue)/[$($r.KeysChanged)]/$($r.ExtendSame)") 'False/False/[]/True'
+  Check-Equal ("클리어 일반/{0}: 로그는 한 줄뿐 · 가루 부족 말 없음 (2026-11-27 사후 리뷰 P3)" -f $c) ("$(@($r.Logs).Count)/$((@($r.Logs | Where-Object { $_ -match $powderWords })).Count)") '1/0'
+  Check-Equal ("클리어 일반/{0}: 로그 글자 그대로 · 마감 그대로 · 내보내는 값 0 (2026-11-27 내부 검토)" -f $c) ("$(@($r.Logs) -join '|')/$($r.DeadlineSame)/$($r.Out)") ("$($plainLogByClick[$c])/True/0")
+}
+$r = Run-PopupBlock -Pending $false -Kind '' -Click 'sent' -Pnb $null -Episode $false -Dispatched 0
+Check-Equal '클리어 에피소드 밖 새 상태/전송: 표시 안 섬 · 전환 없음 · 바뀐 키 없음 + 일반 닫기 로그' ("$($r.Seen)/$($r.Statue)/[$($r.KeysChanged)]/$((@($r.Logs | Where-Object { $_ -match '구매 팝업 감지 - 닫기 클릭$' })).Count)") 'False/False/[]/1'
+# 가루 부활 pending × 클릭 3종 - 표시만 (2026-11-26: 팝업을 본 순간 여신상 전환 · pending 해제를 하지 않음 - 판단은 다음 유효 표본, 표시는 사유와 무관)
 foreach ($c in @('sent','user-active','cursor-not-ready')) {
   $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click $c
-  Check-Equal ("클리어 가루부활/{0}: 여신상 전환 + pending 해제 (사유 무관) + 에피소드 전송 수 유지" -f $c) ("$($r.Statue)/$($r.Pending)/$($r.Dispatched)") 'True/False/1'
-  Check-Equal ("클리어 가루부활/{0}: 재료 부족 로그 1 + 양보 없음" -f $c) ("$((@($r.Logs | Where-Object { $_ -match '재료 부족 추정' })).Count)/$($r.Yield)") '1/0'
+  Check-Equal ("클리어 가루부활/{0}: 표시만 - 전환 없음 + pending 유지 + 전송 수 유지 + 표시 참 + 1초 + 마감 · 정착 창 · 연장 한도 그대로 + 표시 말고 바뀐 키 없음 (사유 무관)" -f $c) ("$($r.Statue)/$($r.Pending)/$($r.Dispatched)/$($r.Seen)/$($r.Sleep)/$($r.DeadlineSame)/$($r.PnbSame)/$($r.ExtendSame)/[$($r.KeysChanged)]") 'False/True/1/True/1/True/True/True/[]'
+  Check-Equal ("클리어 가루부활/{0}: '부활 직후 구매 팝업 - ' 로그 1 + 전환 말 없음 + 양보 없음 + continue" -f $c) ("$((@($r.Logs | Where-Object { $_ -match '부활 직후 구매 팝업 - ' })).Count)/$((@($r.Logs | Where-Object { $_ -match '전환' })).Count)/$($r.Yield)/$($r.After)") '1/0/0/False'
+  # 2026-11-27 사후 리뷰 P3: 훅은 그 한 줄만 남깁니다 - 팝업을 본 순간(확정 전)에 가루 부족을 말하는 줄이 끼면 FAIL (위 행은 원하는 문구만 걸러 세어 덧붙은 줄을 못 봤음)
+  Check-Equal ("클리어 가루부활/{0}: 로그는 그 한 줄뿐 · 가루 부족 말 없음 (확정 안내는 판정 뒤에만)" -f $c) ("$(@($r.Logs).Count)/$((@($r.Logs | Where-Object { $_ -match $powderWords })).Count)") '1/0'
+  Check-Equal ("클리어 가루부활/{0}: 로그 글자 그대로 · 내보내는 값 0 (2026-11-27 내부 검토 - 표시 헬퍼가 값을 내보내면 클리어 대기 반환값이 오염)" -f $c) ("$(@($r.Logs) -join '|')/$($r.Out)") ("$($powderLogByClick[$c])/0")
 }
+# 2026-11-26 검토 tests-1: 실사고 팝업은 R 뒤 5~6초(정착 창 끝이나 그 뒤) - 창이 지난 시각에도 표시만 (창 시각을 보고 옛 규칙으로 돌아가는 꼴을 잡음)
+foreach ($c in @('sent','user-active','cursor-not-ready')) {
+  $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click $c -Pnb ([datetime]'2025-12-31 23:59:58')
+  Check-Equal ("클리어 가루부활/{0} · 정착 창이 지난 뒤: 표시만 - 전환 없음 + pending 유지 + 전송 수 유지 + 표시 참 + 1초 + 마감 · 정착 창 · 연장 한도 그대로 + 바뀐 키 없음" -f $c) ("$($r.Statue)/$($r.Pending)/$($r.Dispatched)/$($r.Seen)/$($r.Sleep)/$($r.DeadlineSame)/$($r.PnbSame)/$($r.ExtendSame)/[$($r.KeysChanged)]") 'False/True/1/True/1/True/True/True/[]'
+  # 2026-11-27 사후 리뷰 뒤 내부 검토: 실사고의 팝업 줄은 늘 이 시각대입니다 - 위 문구 행은 창 안 시각으로만 돌아, 창이 지난 뒤에만 '(가루 부족 추정)' 을 덧붙이는 꼴을 못 봤음
+  Check-Equal ("클리어 가루부활/{0} · 정착 창이 지난 뒤: 로그 글자 그대로 한 줄 · 가루 부족 말 없음 · 내보내는 값 0" -f $c) ("$(@($r.Logs) -join '|')/$((@($r.Logs | Where-Object { $_ -match $powderWords })).Count)/$($r.Out)") ("$($powderLogByClick[$c])/0/0")
+}
+# 2026-11-27 사후 리뷰 뒤 내부 검토: 표시가 이미 선 상태로 블록을 다시 돕니다(닫히지 않은 팝업의 둘째 회전) - 그 회전에만 마감을 미루거나 가루 부족을 확정하는 꼴
+foreach ($c in @('sent','user-active','cursor-not-ready')) {
+  $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click $c -Pnb ([datetime]'2025-12-31 23:59:58') -SeenBefore $true
+  Check-Equal ("클리어 가루부활/{0} · 표시가 이미 선 둘째 회전: 전환 없음 + pending 유지 + 전송 수 유지 + 표시 참 + 1초 + 마감 · 정착 창 · 연장 한도 그대로 + 바뀐 키 없음 + 로그 글자 그대로" -f $c) ("$($r.Statue)/$($r.Pending)/$($r.Dispatched)/$($r.Seen)/$($r.Sleep)/$($r.DeadlineSame)/$($r.PnbSame)/$($r.ExtendSame)/[$($r.KeysChanged)]/$(@($r.Logs) -join '|')") ("False/True/1/True/1/True/True/True/[]/$($powderLogByClick[$c])")
+}
+$r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'sent'
+Check-Equal '클리어 가루부활/전송: 문구 그대로' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 닫기 클릭$' }).Count) 1
 $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'user-active'
-Check-Equal '클리어 가루부활/user-active: 사유가 사용자 조작' (@($r.Logs | Where-Object { $_ -match '재료 부족 추정\) - 사용자 조작으로' }).Count) 1
+Check-Equal '클리어 가루부활/user-active: 문구 그대로(사용자 조작)' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 \(다음 감지에서 재시도\)$' }).Count) 1
+$r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'cursor-not-ready'
+Check-Equal '클리어 가루부활/커서 실패: 문구 그대로(커서 확인 실패)' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 \(다음 감지에서 재시도\)$' }).Count) 1
 # 다른 종류 pending / pending 없이 종류만 남음 → 여신상 전환 없음, 일반 분기
 $r = Run-PopupBlock -Pending $true -Kind '여신상 부활' -Click 'sent'
 Check-Equal '클리어 다른 부활 pending: 여신상 전환 없음, 일반 닫기 로그' ("$($r.Statue)/$((@($r.Logs | Where-Object { $_ -match '구매 팝업 감지 - 닫기 클릭$' })).Count)") 'False/1'
+# 2026-11-26: 표시는 가루 부활 pending 에서만 - 다른 종류 pending · 종류만 남은 경우는 클릭 3종 모두 표시 안 섬 (일반 갈래)
+foreach ($kind in @('여신상 부활', '전멸 재도전', '캠프파이어 부활')) {
+  foreach ($c in @('sent','user-active','cursor-not-ready')) {
+    $r = Run-PopupBlock -Pending $true -Kind $kind -Click $c
+    Check-Equal ("클리어 {0} pending/{1}: 표시 안 섬 · 전환 없음 · pending 그대로 · 바뀐 키 없음" -f $kind, $c) ("$($r.Seen)/$($r.Statue)/$($r.Pending)/[$($r.KeysChanged)]") 'False/False/True/[]'
+    # 2026-11-27 사후 리뷰 뒤 내부 검토: 다른 종류 pending 의 로그도 일반 갈래의 그 한 줄 - pending 일 때만 '재료 부족 추정' 을 덧붙이는 꼴 · 마감을 건드리는 꼴
+    Check-Equal ("클리어 {0} pending/{1}: 로그는 일반 갈래 글자 그대로 한 줄 · 가루 부족 말 없음 · 마감 그대로 · 내보내는 값 0" -f $kind, $c) ("$(@($r.Logs) -join '|')/$((@($r.Logs | Where-Object { $_ -match $powderWords })).Count)/$($r.DeadlineSame)/$($r.Out)") ("$($plainLogByClick[$c])/0/True/0")
+  }
+}
 $r = Run-PopupBlock -Pending $false -Kind '가루 부활' -Click 'sent'
-Check-Equal '클리어 pending 없음(종류만 잔존): 여신상 전환 없음' $r.Statue $false
+Check-Equal '클리어 pending 없음(종류만 잔존): 전환 없음 · 표시 안 섬' ("$($r.Statue)/$($r.Seen)") 'False/False'
 # 주기 게이트: 구매 팝업 탐색을 **직접** 감싸는 조건이 % 2 인지 (함수 전체가 아니라 탐색 줄 바로 앞)
 $clearBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-ForDungeonClearScreen'))
-$clearCode = (($clearBody -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+# 2026-11-27 사후 리뷰 P3: 줄 머리 '#' 만 지우던 옛 방식은 줄 끝 주석과 블록 주석(<# … #>)을 남겨, 게이트를 바꾸고 옛 줄을 블록 주석으로 남기면 아래 행이 거짓 통과했습니다
+#   → 공용 Remove-SourceComments(주석 토큰을 같은 길이 공백으로 - 줄 구조 유지)로 통일
+$clearCode = Remove-SourceComments -Text $clearBody
 # 2026-09-25 구현 리뷰 P1: 사망 에피소드 중에는 매 폴 - 짝수 폴에만 보면 R키 뒤 홀수 폴의 구매 팝업이 사망 판독을 덮어 허위 '부활 완료'
 Check-Equal '클리어 대기: 구매 팝업 탐색이 (% 2 또는 사망 에피소드) 게이트 바로 안에' ($clearCode -match '(?s)if \(\(\(\$pollCounter % 2\) -eq 0 -or \$reviveState\.Episode\) -and -not \$script:screenCaptureFailing\) \{\s*Move-CursorOutsideGame -Game \$Game\s*\$popupClosePoint = Find-GameTextPoint') $true
 
 # ── 6. 자리 1 소스 구조 단언 ──────────────────────────────────────────────────
 $entryBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys'))
-$entryCode = (($entryBody -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
+# 2026-11-27: 위 클리어 대기 사본과 같은 공용 주석 제거로 통일합니다(줄 끝 · 블록 주석까지). 주석만 있던 줄은 공백 줄로 남으므로 걷어 내 아래 글자 창(.{0,300} 등)의 거리를 예전과 같게 둡니다
+$entryCode = ((Remove-SourceComments -Text $entryBody) -split "`r?`n" | Where-Object { $_.Trim() -ne '' }) -join "`n"
 Check-Equal '입장 직후: 회전 서두 사유 메타 초기화' ($entryCode -match "for \(\`$popupTry = 1; \`$popupTry -le 4; \`$popupTry\+\+\) \{\s*\`$script:lastClickSkipReason = ''") $true
 Check-Equal '입장 직후: 취소 되돌림이 Wait-UserYieldEnd 뒤, 1초 대기 앞' ($entryCode -match "(?s)elseif \(\`$script:lastClickSkipReason -eq 'user-active'\) \{.{0,300}?Wait-UserYieldEnd.{0,60}?\`$popupTry--\s*continue\s*\}\s*Start-Sleep -Seconds 1") $true
 Check-Equal '입장 직후: 4회째 잔존 판정이 클릭보다 앞 (되돌림은 1~3회에서만)' ($entryCode.IndexOf('$popupTry -ge 4') -lt $entryCode.IndexOf('Click-ScreenPoint -X $entryPopupPoint.X')) $true

@@ -4775,12 +4775,14 @@ function Wait-ForDungeonClearScreen {
     # 옮기면 continue 가 어디서 나와도 매 바퀴 반드시 거침 - 리뷰 승인).
     # 마감 블록 안의 탐침(사망 표본·전투 연장·성공 화면·보상 화면) 도중 캡처가 실패하면 그 탐침의 $false 는 '아님' 이 아니라 '판독 불가'
     # 입니다. 뒤 탐침의 성공이 플래그를 풀어 버리므로 플래그만으로는 못 잡고 일련번호로 잡습니다 (구현 리뷰 2차 P2 - 규칙 15).
+    # 부활 대기 물러섬(아래 첫 elseif)은 R 뒤 구매 팝업에 막힌 pending(PowderPopupSeen)을 빼고 봅니다 (2026-11-26) - 팝업이 닫히지 않으면 판정 표본이 오지
+    # 않아 마감이 영영 오지 않으므로(옛 코드는 팝업이 pending 을 지워 이 창이 없었음 - 마감 동작을 그때와 같게). 팝업을 닫은 뒤 사망 화면이면 Test-DeathScreenValid 가 그대로 미룹니다
     $deadlineSerial = $script:captureFailSerial
     if ((Get-Date) -ge $deadline) {
       if ($script:screenCaptureFailing) {
         # 캡처 실패 중에는 연장 판독이 불가 - throw 하지 않고 아래 캡처 실패 처리(시간 동결)에
         # 맡깁니다 (리뷰 조건: 실패 중 마감 도달을 오류로 확정하지 않음)
-      } elseif ($reviveEnabled -and ($reviveState.Pending -or (Test-DeathScreenValid -Game $Game))) {
+      } elseif ($reviveEnabled -and (($reviveState.Pending -and -not $reviveState.PowderPopupSeen) -or (Test-DeathScreenValid -Game $Game))) {
         # 부활 입력을 보내고 확인을 기다리는 중이거나 유효 판독이 사망·전멸 화면이면 마감을 이 회전에 확정하지 않습니다 - 성공 확인
         # (마감 초기화)·무효 전송 확정(재전송 또는 예산·상한 코드 4)은 아래 부활 상태 머신이 하고, 그쪽이 마감·연장보다 앞입니다
         # (설계 합의 B. 구현 리뷰 P1: 옛 코드는 전송 시점에 마감을 초기화해 이 창이 없었고, 사망 화면에서 추적기가 안 읽히면
@@ -4970,8 +4972,8 @@ function Wait-ForDungeonClearScreen {
     }
 
     # 구매 제안 팝업(회복 물약 부족 등)이 떠 있으면 화면 중앙을 덮어 감지가 가려지므로
-    # '닫기'를 찾아 클릭합니다(부하를 줄이려고 2회 폴링마다 확인). 부활 시도 직후에 떴다면
-    # 부활 재료(불사의 가루) 부족으로 판단하고 이후 부활은 여신상으로 전환합니다.
+    # '닫기'를 찾아 클릭합니다(부하를 줄이려고 2회 폴링마다 확인). R키(가루 부활) 직후에 떴다면 표시만 하고, 닫은 뒤의 화면으로
+    # 판단합니다(살아 있으면 R 성공 · 정착 창 뒤에도 개인 사망이면 가루 부족 → 이후 개인 부활은 거점 · 전멸 표본은 표시만 지움 - 2026-11-26).
     # 사망 에피소드 중(전송 대기 포함)에는 **매 폴** 먼저 확인합니다 - 짝수 폴에만 보면 R키 뒤 홀수 폴에 뜬 팝업이 사망 영역 판독을 덮어
     # Dead=false 로 읽혀 허위 '부활 완료' 가 됩니다 (구현 리뷰 P1). 평시는 2폴 주기 그대로.
     # ★ 사망 표본 유효성의 기준 시점은 **이 스윕 앞** (구현 리뷰 2차 P2): 스윕 도중 캡처가 실패해 팝업을 못 닫았는데 뒤의 사망 판독만
@@ -4999,18 +5001,20 @@ function Wait-ForDungeonClearScreen {
         # '가루 부족' 해석은 R키 가루 부활 직후에만 (2026-08-01 전수 점검: 여신상/전멸 부활은
         # 가루를 안 쓰므로 그 직후의 임의 구매 팝업(물약 부족 등)을 재료 부족으로 오인해
         # 여신상 전환이 영구 고정되던 문제 - 리뷰 승인. 완료 로그용 pending 은 종류 무관 유지)
+        # 2026-11-26: 그 R키 직후에도 팝업만으로는 정하지 않습니다 - 물약이 0 이면 R 로 살아난 순간 물약 구매 팝업이 떠(09:28 · 09:36 관측), 옛 '즉시 여신상 전환 +
+        #   R 무효' 가 성공한 R 을 지우고 어비스 상한 0 에서 불필요한 퇴장을 냈습니다. 여기서는 표시만 하고, 가루 부족은 팝업을 닫은 뒤 다음 유효 표본이 정합니다
+        #   (Resolve-ReviveSample - 생존 = R 성공, 정착 창 뒤 개인 사망 = 가루 부족 → 판정 뒤 안내 1줄)
         if ($reviveState.Pending -and $reviveState.PendingKind -eq '가루 부활') {
-          Register-RevivePurchasePopup -State $reviveState   # 거점 전환 + 그 R키 전송은 무효 처리 (에피소드 전송 수는 유지 - 설계 합의)
+          Register-RevivePurchasePopup -State $reviveState   # 표시만 - pending · 정착 창 · 전송 수 유지
           # 이 분기도 '닫았다'를 실제 클릭 여부로 구분합니다 (형제 두 분기와 같은 계약 -
-          # 5차 점검에서 여기만 빠져 있었음). 여신상 전환 판정 자체는 팝업이 뜬 사실만으로
-          # 성립하므로 클릭 성패와 무관하게 그대로 둡니다.
-          # 사유 3갈래 (2026-09-13). 여신상 전환 판정은 위에서 이미 확정 - 사유와 무관 (설계 합의).
+          # 5차 점검에서 여기만 빠져 있었음). 표시는 팝업이 뜬 사실만으로 서므로 클릭 성패와 무관합니다.
+          # 사유 3갈래 (2026-09-13).
           if ($script:lastClickPerformed) {
-            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업(재료 부족 추정) - 닫고 이후 부활은 여신상으로 전환"
+            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 닫기 클릭"
           } elseif ($script:lastClickSkipReason -eq 'user-active') {
-            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업(재료 부족 추정) - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도, 이후 부활은 여신상으로 전환)"
+            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)"
           } else {
-            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업(재료 부족 추정) - 커서 확인 실패로 닫기 클릭을 건너뜀 (이후 부활은 여신상으로 전환)"
+            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)"
           }
         } elseif ($script:lastClickPerformed) {
           Write-RunLog "$($script:contentTag) 구매 팝업 감지 - 닫기 클릭"
@@ -5094,6 +5098,7 @@ function Wait-ForDungeonClearScreen {
           }
         }
       }
+      $statueModeBefore = [bool]$reviveState.StatueMode   # 이 표본이 가루 부족을 확정했는지 보려고 (2026-11-26 - 안내 1줄 · StatueMode 를 바꾸는 것은 아래 판정 호출뿐)
       # 에피소드에서 거점 앵커·안내를 관측했으면(CheckpointSeen) 이번 표본의 남은 횟수·안내 판독이 비어도 거점 필요 - 상한 판정(leave)이 클릭 경로와
       # 같은 근거를 보게 (구현 리뷰 3라운드 P2: 정착 중 관측 → 다음 공백 표본에서 leave 대신 dispatch 로 상한 우회하던 경로)
       $checkpointNeeded = [bool]($checkpointNeeded -or $reviveState.CheckpointSeen)
@@ -5101,6 +5106,11 @@ function Wait-ForDungeonClearScreen {
         -CheckpointNeeded $checkpointNeeded -CheckpointLimit $reviveCheckpointLimit -LeaveOnLimit (-not $DungeonMode) `
         -Now (Get-Date) -DispatchBudget $reviveDispatchBudget `
         -CaptureFailTotalMs (Get-CaptureFailTotalMs) -YieldTotalMs ([double]$script:userYieldTotalMs) -BlockedWaitSeconds $reviveBlockedWaitSeconds
+      if ((-not $statueModeBefore) -and $reviveState.StatueMode) {
+        # R 뒤 구매 팝업을 닫은 뒤에도 정착 창이 지나 사망 화면 = 가루 부족 확정 (2026-11-26). 이 표본의 판정(상한이면 leave · 예산이면 stop · 아니면 거점 dispatch)은
+        # 아래 갈래가 그대로 합니다 - 그래서 문구는 결과(퇴장 · 캠프파이어 · 여신상)를 단정하지 않고, 다음 줄이 실제 행동을 적습니다
+        Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업을 닫아도 사망 화면 그대로 - 가루 부족으로 판단"
+      }
       if ($reviveAction -eq 'confirmed') {
         # 성공 확인 시점에만 계상·완료 로그·클리어 마감 초기화 (전송 시점이 아님 - 무효 전송이 마감을 늘리던 것도 함께 막습니다)
         $reviveDoneKind = $(if ($reviveState.LastConfirmedKind) { "($($reviveState.LastConfirmedKind))" } else { '' })
@@ -5209,6 +5219,7 @@ function Wait-ForDungeonClearScreen {
         } elseif ($death.Dead) {
           # 판독 공백(Remaining=$null)이라도 우하단 '부활할 수 없습니다' 안내가 있으면 거점 경로 - R 헛전송 방지 (09-26 실사고: 공백 판독에 R 1회 소모)
           # $checkpointNeeded(같은 회전의 사전 앵커 적중) · CheckpointSeen(이 에피소드에서 앵커/안내 관측)도 거점 경로 - 판독 공백 회전에 R 이 새지 않게 (구현 리뷰 2라운드 P2)
+          # StatueMode 항은 이 표본의 판정 호출이 막 세운 가루 부족 확정도 받습니다 - $checkpointNeeded 는 판정 앞 값이라 그 확정을 모릅니다 (2026-11-26)
           if ($reviveState.StatueMode -or ($null -ne $death.Remaining -and $death.Remaining -le 0) -or $death.Blocked -or $blockedNow -or $checkpointNeeded -or $reviveState.CheckpointSeen) {
             $statueReason = if ($reviveState.StatueMode) { '부활 재료 부족' } else { '남은 부활 횟수 없음' }
             if ($blockedNow) {
@@ -5618,7 +5629,9 @@ function New-ReviveState {
   #   LastConfirmedKind: 직전에 성공이 확인된 부활 종류 (호출부가 완료 로그에 표기)
   #   Episode          : 유효 사망·전멸 표본을 본 뒤 유효 생존 표본을 아직 못 봄 (Dead↔Wiped 전환은 같은 에피소드)
   #   EpisodeSince     : 에피소드가 열린 시각 (거점 버튼 등장 정착 $reviveAnchorSettleMs 판정용 - 실기 2 첫 클릭 미수신 3/3)
-  #   StatueMode       : 가루 부족(R키 직후 구매 팝업)이 확인돼 이후 개인 부활은 거점으로
+  #   StatueMode       : 가루 부족이 확인돼 이후 개인 부활은 거점으로 - R키(가루 부활) 직후 구매 팝업을 본 뒤 정착 창이 지나도 개인 사망 표본일 때 (2026-11-26)
+  #   PowderPopupSeen  : R키(가루 부활) pending 중 구매 팝업을 봄 - 판단은 다음 유효 표본이 합니다(생존 = R 성공, 정착 창 뒤 개인 사망 = 가루 부족, 전멸 = 표시만 지움).
+  #                      2026-11-26 실사고: 물약이 0 이면 R 로 살아난 순간 물약 구매 팝업이 떠, 팝업만 보고 정하던 옛 규칙이 성공한 R 을 무효로 지우고 여신상으로 전환했음
   #   SkipElapsedMs    : 입력 생략(커서 미확인·전면 미확인)이 **연속된** 회전 사이의 경과 합 (20초 상한). user-active 생략은 0 으로 되돌리고,
   #                      시도 자체가 없던 회전(앵커 미탐 등)은 SkipLastAt 을 비워 그 사이 시간을 세지 않음 (규칙 4, 구현 리뷰 P1)
   #   SkipLastAt       : 직전 생략 시각 (연속 판정용) / SkipLastYieldMs: 그때의 양보 누적(userYieldTotalMs) - 두 생략 사이에 간접 양보(구매 팝업
@@ -5626,7 +5639,7 @@ function New-ReviveState {
   #                      사유군 ('user'/'auto', 바뀌면 다시 안내)
   return @{
     PowderConfirmed = 0; CheckpointConfirmed = 0; Dispatched = 0; Pending = $false; PendingKind = ''; PendingNotBefore = $null; LastConfirmedKind = ''
-    Episode = $false; EpisodeSince = $null; StatueMode = $false; SkipElapsedMs = [double]0; SkipLastAt = $null; SkipLastYieldMs = [double]0; SkipLoggedReason = ''
+    Episode = $false; EpisodeSince = $null; StatueMode = $false; PowderPopupSeen = $false; SkipElapsedMs = [double]0; SkipLastAt = $null; SkipLastYieldMs = [double]0; SkipLoggedReason = ''
     # 부활 불가 화면(안내 + 거점 앵커 미탐 - 09-26 실사고) 대기: 시작 시각 / 그때의 캡처 실패 누적·양보 누적(둘 다 대기 시간에서 뺌 - 규칙 4·15) / 안내 로그 1회
     BlockedSince = $null; BlockedFailMs = [double]0; BlockedYieldMs = [double]0; BlockedLogged = $false
     # 이 에피소드에서 거점 앵커 또는 '부활할 수 없습니다' 안내를 관측함 → 개인 사망은 거점 경로로 고정(R 금지). 생존 표본에서 해제 (구현 리뷰 2라운드 P2:
@@ -5642,7 +5655,7 @@ function Resolve-ReviveSample {
   #   'skip'           : 무효 표본(캡처 실패 중 / 판독 도중 실패) - 성공도 실패도 아님. 카운터·pending 전부 유지 (규칙 15)
   #   'none'           : 유효 생존 표본, 에피소드 없음
   #   'confirmed'      : 유효 생존 표본 + pending → 부활 성공 확인. 종류별 계수 +1, 에피소드 종료 (호출부: 완료 로그·클리어 마감 초기화)
-  #   'cleared'        : 유효 생존 표본 + 에피소드 중이지만 pending 없음(입력이 전부 생략됐거나 팝업으로 무효 처리) → 계상 없이 종료
+  #   'cleared'        : 유효 생존 표본 + 에피소드 중이지만 pending 없음(입력이 전부 생략됐거나 정착 창 뒤 사망으로 무효 확정 - R 뒤 구매 팝업은 pending 을 지우지 않음, 2026-11-26) → 계상 없이 종료
   #   'settling'       : 유효 사망 표본이지만 전송 뒤 정착 창(PendingNotBefore) 안 - 아직 성공·실패 어느 쪽도 아님 (생존 표본은 창과 무관하게 즉시 확인)
   #   'stop-exhausted' : 유효 사망 표본인데 이 에피소드의 전송이 예산을 다 씀 → 조건부 정지 (마지막 전송 '직후' 가 아니라 그 뒤 표본에서)
   #   'leave'          : 유효 사망 표본이고 **거점 부활이 필요한데**(CheckpointNeeded: 남은 횟수 0·거점 전환·전멸) 거점 부활 성공 수가 상한 이상
@@ -5659,6 +5672,7 @@ function Resolve-ReviveSample {
     return 'skip'
   }
   if (-not ($Dead -or $Wiped)) {
+    $State.PowderPopupSeen = $false   # R 뒤 구매 팝업을 봤어도 살아 있으면 가루 부족이 아님 (2026-11-26 - 물약 0 의 물약 구매 팝업)
     $State.SkipElapsedMs = [double]0; $State.SkipLastAt = $null; $State.SkipLoggedReason = ''
     $State.BlockedSince = $null; $State.BlockedLogged = $false; $State.CheckpointSeen = $false
     if ($State.Pending) {
@@ -5678,6 +5692,13 @@ function Resolve-ReviveSample {
   if (-not $State.Episode) { $State.EpisodeSince = $Now }
   $State.Episode = $true
   $State.Pending = $false; $State.PendingNotBefore = $null   # 보냈는데 정착 창이 지나도 사망 화면이 그대로 = 그 전송은 무효 (Dispatched 는 그대로 - 예산 소모)
+  if ($State.PowderPopupSeen) {
+    # R 뒤 구매 팝업을 닫고 정착 창이 지나도 사망 화면 = 가루 부족 (2026-11-26 - 판단 시점을 팝업에서 이 표본으로 옮김). 이번 표본의 상한 판정(leave)도 거점이
+    # 필요한 사망으로 봅니다 - 옛 규칙에서 팝업 뒤 첫 사망 표본이 받던 판정과 같음. 전멸 표본은 R 이 먹은 뒤 파티가 무너진 것일 수 있어 가루 부족으로 보지 않고
+    # 표시만 지웁니다 - 다음 개인 사망이 R 을 다시 보내 같은 판단을 거칩니다
+    $State.PowderPopupSeen = $false
+    if (-not $Wiped) { $State.StatueMode = $true; $CheckpointNeeded = $true }
+  }
   if ($Wiped) { $State.BlockedSince = $null; $State.BlockedLogged = $false }   # 전멸 화면에는 여신상 버튼이 있다 - 부활 불가 대기 해제
   if ($null -ne $State.BlockedSince) {
     # 부활 불가 화면 대기 중 (09-26 실사고): 캡처 실패·양보 누적의 차분을 빼고 센다. 상한 전에는 'dispatch' 로 돌려 호출부가 앵커를 다시 찾는다
@@ -5702,11 +5723,11 @@ function Register-ReviveDispatch {
 
 function Register-RevivePurchasePopup {
   param([hashtable]$State)
-  # R키(가루 부활) 직후 구매 팝업 = 불사의 가루 부족. 이후 개인 부활은 거점으로 전환하고, 그 R키 전송은 무효로 처리합니다
-  # (pending 해제). 에피소드·전송 수는 유지 - 같은 사망에서 거점 시도가 이어지므로 예산을 새로 주지 않습니다 (설계 합의).
-  $State.StatueMode = $true
-  $State.Pending = $false
-  $State.PendingNotBefore = $null
+  # R키(가루 부활) pending 중 구매 팝업을 봄 - 이 순간에는 가루 부족을 정하지 않고 표시만 합니다 (2026-11-26 실사고 · 설계 .claude\설계\물약팝업가루오판\설계_v1.1.md).
+  # 물약이 0 이면 R 로 살아난 순간 물약 구매 팝업이 뜹니다(11-26 09:28 · 09:36 관측). 옛 규칙(팝업 = 가루 부족 → 곧바로 거점 전환 + pending 해제)은 성공한 R 을
+  # 무효로 지웠고, 어비스 거점 상한 0 에서는 다음 사망에 남은 부활이 있는데도 던전을 나갔습니다. 판단은 팝업을 닫은 뒤 다음 유효 표본(Resolve-ReviveSample)이 합니다 -
+  # pending · 정착 창 · 에피소드 · 전송 수는 그대로 둡니다. '가루가 없으면 R 뒤 구매 팝업' 자체는 관측 0 입니다 (규칙 8 - 그래서 팝업 글자로 정하지 않음).
+  $State.PowderPopupSeen = $true
 }
 
 function Get-ReviveEpisodeAgeMs {
