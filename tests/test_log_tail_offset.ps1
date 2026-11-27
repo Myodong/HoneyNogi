@@ -391,6 +391,86 @@ foreach ($escCase in $escRenderCases) {
     (Convert-WorkerLogLineForGui ('12:00:00 ' + $escRendered) $false) '12:00:00 [어비스] ESC 클릭'
 }
 
+# 컷신 '장면 넘기기 클릭' 줄의 좌표 꼬리 (2026-11-27 사용자 요청 - 누른 자리를 파일에만 남기고 화면에는 안 보이게): 11-27 15:25 컷신 넘기기 클릭 5초 뒤
+# 게임이 꺼졌을 때(게임 쪽 충돌 기록) '창의 X 를 누른 것 아니냐' 를 로그만으로는 가릴 수 없었습니다. 꼬리는 어비스 메뉴 · ESC 클릭과 같은
+# ' (글자 탐색 화면좌표 x,y)' 라 GUI 의 진단 꼬리 규칙이 화면에서 지웁니다. 워커 AST 에서 그 문구를 담은 문자열을 모두 찾아 = Write-RunLog 첫 인자 2곳
+# (클리어 대기 · 결과 화면 대기)이고 둘 다 좌표 꼬리로 끝나는지 고정한 뒤, 표본 좌표로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 정확 일치로 단언합니다.
+# 건너뜀 줄('… 장면 넘기기 클릭을 건너뜀')은 누르지 않은 것이라 좌표가 없고 이 문구에 걸리지 않습니다
+$cutsceneClickNodes = @($workerAst.FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+       $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+      $node.Value.Contains('컷신 - 장면 넘기기 클릭') }, $true))
+$cutsceneClickActual = @(foreach ($cutsceneNode in $cutsceneClickNodes) {
+    $cutsceneOwner = $cutsceneNode.Parent
+    $cutsceneIsFirstArg = ($cutsceneOwner -is [System.Management.Automation.Language.CommandAst] -and
+                           $cutsceneOwner.GetCommandName() -eq 'Write-RunLog' -and $cutsceneOwner.CommandElements.Count -ge 2 -and
+                           [object]::ReferenceEquals($cutsceneOwner.CommandElements[1], $cutsceneNode))
+    $cutsceneFunction = $cutsceneNode.Parent
+    while ($cutsceneFunction -and -not ($cutsceneFunction -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $cutsceneFunction = $cutsceneFunction.Parent }
+    '{0}|{1}|{2}' -f $cutsceneIsFirstArg, $(if ($cutsceneFunction) { $cutsceneFunction.Name } else { '(최상위)' }), $cutsceneNode.Extent.Text
+  })
+$cutsceneClickWant = @(
+  'True|Wait-ForDungeonClearScreen|"$($script:contentTag) 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 $([int]$skipScenePoint.X),$([int]$skipScenePoint.Y))"'
+  'True|Wait-ForResultScreen|"$($script:contentTag) 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 $([int]$skipScene.X),$([int]$skipScene.Y))"'
+)
+Check-Equal "워커: '컷신 - 장면 넘기기 클릭' 문자열 = Write-RunLog 첫 인자 2곳 · 둘 다 ' (글자 탐색 화면좌표 x,y)' 꼬리 (소속 함수 · 템플릿 그대로)" `
+  ((@($cutsceneClickActual) | Sort-Object) -join "`n") ((@($cutsceneClickWant) | Sort-Object) -join "`n")
+# 꼬리의 좌표가 '누른 자리' 라는 계약 (2026-11-27 검토 반영): 로그 줄 바로 앞의 Click-ScreenPoint 가 받은 -X · -Y 인자 원문이 로그 템플릿이 찍는 식과 같아야
+# 합니다. 클릭 줄만 다른 점으로 바꾸고 로그를 그대로 두면 누르지 않은 자리가 '누른 자리' 로 남습니다(ESC 클릭 꼬리는 test_audit_fixes 가 같은 방식으로 고정).
+# 기대값은 로그 템플릿에서 뽑습니다 - 템플릿에서 좌표 식을 못 찾거나 앞에 클릭이 없으면 그 사실이 값 자리에 찍혀 FAIL
+$cutsceneClickArgRows = @(foreach ($cutsceneNode in $cutsceneClickNodes) {
+    $cutsceneFunction = $cutsceneNode.Parent
+    while ($cutsceneFunction -and -not ($cutsceneFunction -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $cutsceneFunction = $cutsceneFunction.Parent }
+    $cutscenePriorClicks = @()
+    if ($cutsceneFunction) {
+      $cutscenePriorClicks = @($cutsceneFunction.FindAll({ param($node)
+            ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Click-ScreenPoint') }, $true) |
+          Where-Object { $_.Extent.StartOffset -lt $cutsceneNode.Extent.StartOffset } | Sort-Object { $_.Extent.StartOffset })
+    }
+    $cutsceneClickArgs = @{ X = '(앞에 클릭 없음)'; Y = '(앞에 클릭 없음)' }
+    if ($cutscenePriorClicks.Count -gt 0) {
+      $cutsceneClickArgs = @{ X = '(-X 없음)'; Y = '(-Y 없음)' }
+      $cutsceneElements = $cutscenePriorClicks[$cutscenePriorClicks.Count - 1].CommandElements
+      for ($cutsceneIndex = 1; $cutsceneIndex -lt ($cutsceneElements.Count - 1); $cutsceneIndex++) {
+        $cutsceneElement = $cutsceneElements[$cutsceneIndex]
+        if (($cutsceneElement -is [System.Management.Automation.Language.CommandParameterAst]) -and ($cutsceneElement.ParameterName -in @('X', 'Y'))) {
+          $cutsceneClickArgs[$cutsceneElement.ParameterName] = $cutsceneElements[$cutsceneIndex + 1].Extent.Text
+        }
+      }
+    }
+    $cutsceneTemplateMatch = [regex]::Match($cutsceneNode.Extent.Text, '화면좌표 \$\(\[int\](\$\w+\.X)\),\$\(\[int\](\$\w+\.Y)\)\)')
+    [pscustomobject]@{
+      Function = $(if ($cutsceneFunction) { $cutsceneFunction.Name } else { '(최상위)' })
+      Clicked  = ('-X {0} -Y {1}' -f $cutsceneClickArgs.X, $cutsceneClickArgs.Y)
+      Logged   = $(if ($cutsceneTemplateMatch.Success) { '-X {0} -Y {1}' -f $cutsceneTemplateMatch.Groups[1].Value, $cutsceneTemplateMatch.Groups[2].Value } else { '(로그 템플릿에서 좌표 식을 못 찾음)' })
+    }
+  })
+Check-Equal '워커: 컷신 클릭 좌표 대조 대상 = 로그 줄 2곳' $cutsceneClickArgRows.Count 2
+foreach ($cutsceneClickArgRow in $cutsceneClickArgRows) {
+  Check-Equal ('워커: {0} 의 컷신 로그 좌표 식 = 바로 앞 Click-ScreenPoint 가 받은 -X · -Y (누른 자리)' -f $cutsceneClickArgRow.Function) $cutsceneClickArgRow.Clicked $cutsceneClickArgRow.Logged
+}
+$cutsceneSavedTag = $script:contentTag
+$skipScenePoint = @{ X = 2731; Y = 98 }   # 1914x1079@(966,0) 창의 위쪽 띠 안 표본 점 (제목줄 아래)
+$skipScene = @{ X = 2740; Y = 101 }
+$cutsceneRenderCases = @(
+  @{ Tag = '[던전]'; Node = 0; Raw = '[던전] 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 2731,98)' }
+  @{ Tag = '[어비스]'; Node = 0; Raw = '[어비스] 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 2731,98)' }
+  @{ Tag = '[심층]'; Node = 1; Raw = '[심층] 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 2740,101)' }
+  @{ Tag = '[사냥터]'; Node = 1; Raw = '[사냥터] 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 2740,101)' }
+)
+foreach ($cutsceneCase in $cutsceneRenderCases) {
+  $script:contentTag = $cutsceneCase.Tag
+  $cutsceneRendered = $(if ($cutsceneClickNodes.Count -gt $cutsceneCase.Node) { $ExecutionContext.InvokeCommand.ExpandString($cutsceneClickNodes[$cutsceneCase.Node].Value) } else { '(문자열 노드 없음)' })
+  Check-Equal ('워커 템플릿 펼침: {0}' -f $cutsceneCase.Raw) $cutsceneRendered $cutsceneCase.Raw
+  # 화면에는 좌표가 붙기 전과 똑같이 보여야 합니다 - 꼬리 없는 옛 줄의 화면 표시와 견주고(변환 규칙이 이 줄을 다르게 다루게 바뀌어도 함께 움직임), 그 글자도 고정
+  $cutsceneShown = Convert-WorkerLogLineForGui ('15:25:49 ' + $cutsceneRendered) $false
+  $cutscenePlain = Convert-WorkerLogLineForGui ('15:25:49 {0} 컷신 - 장면 넘기기 클릭' -f $cutsceneCase.Tag) $false
+  Check-Equal ('GUI: 컷신 클릭 좌표 꼬리 제거 - 화면 표시는 꼬리 없는 줄과 같고 좌표 글자 없음: {0}' -f $cutsceneCase.Raw) `
+    ('{0}|{1}|{2}' -f ($cutsceneShown -eq $cutscenePlain), ([string]$cutsceneShown -match '화면좌표|\d{3},\d'), $cutsceneShown) `
+    ('True|False|15:25:49 {0} 컷신 - 장면 넘기기 클릭' -f $cutsceneCase.Tag)
+}
+$script:contentTag = $cutsceneSavedTag
+
 # ── 좌표·개발자 메모 정리 2차 (2026-10-02 사용자 확정) - 파일 원본은 그대로, 화면에서만 정리 ──
 # ① 닫기(X) 후보 좌표 ② '(호출부가 오류 처리…)' ③ 커서 대피 실패의 좌표·반복 안내(+ 클릭 보류·목록 스크롤 좌표)
 # ④ 게임 창 정보의 위치 ⑤ 게임 창 정렬 → 크기 조정/위치 조정. 전부 실사용·실기 로그 원문이고, 앞 11줄은 바뀌는 줄,

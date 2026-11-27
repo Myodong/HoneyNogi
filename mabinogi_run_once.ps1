@@ -5388,9 +5388,9 @@ function Wait-ForDungeonClearScreen {
         # 실패 시 클릭을 건너뛰는데, 그걸 눌렀다고 기록하면 로그가 거짓이 됩니다
         # (2026-08-10 실기: 커서 확인 실패 [경고] **바로 다음 줄**에 '장면 넘기기 클릭'이
         #  찍혀, 저조차 '재시도해서 성공했다'고 잘못 읽었습니다. 팝업 닫기·카드 토글·생활
-        #  정리는 5~8차에 이 구분을 넣었는데 컷신 2곳만 빠져 있었습니다).
+        #  정리는 5~8차에 이 구분을 넣었는데 컷신 2곳만 빠져 있었습니다). 누른 자리는 꼬리 '(글자 탐색 화면좌표 x,y)' 로 파일에만 남깁니다 - GUI 가 화면에서 지움 (2026-11-27: 컷신 넘기기 5초 뒤 게임이 꺼졌을 때 창의 X 를 눌렀는지 로그로 가릴 수 없었음)
         if ($script:lastClickPerformed) {
-          Write-RunLog "$($script:contentTag) 컷신 - 장면 넘기기 클릭"
+          Write-RunLog "$($script:contentTag) 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 $([int]$skipScenePoint.X),$([int]$skipScenePoint.Y))"
         } elseif ($script:lastClickSkipReason -eq 'user-active') {
           # 사유를 구분해 기록합니다 (2026-09-08 18:16 실기: 조작으로 생략된 클릭이 '커서 확인 실패'로
           # 적혀 진단이 헛돌음). 이 루프는 600초 감시형이라 대기 없이 다음 감지에서 재시도합니다.
@@ -8551,9 +8551,9 @@ function Wait-ForResultScreen {
       Focus-Game -Game $Game
       Click-ScreenPoint -X $skipScene.X -Y $skipScene.Y
       # 클리어 대기 쪽과 같은 계약 - 실제 클릭일 때만 '클릭'이라고 기록합니다 (2026-08-10).
-      # 생략 원인이 사용자 조작이면(게이트~클릭 사이 경합) 같은 양보 경로.
+      # 생략 원인이 사용자 조작이면(게이트~클릭 사이 경합) 같은 양보 경로. 누른 자리는 클리어 대기 쪽과 같은 좌표 꼬리로 파일에만 남깁니다 (2026-11-27).
       if ($script:lastClickPerformed) {
-        Write-RunLog "$($script:contentTag) 컷신 - 장면 넘기기 클릭"
+        Write-RunLog "$($script:contentTag) 컷신 - 장면 넘기기 클릭 (글자 탐색 화면좌표 $([int]$skipScene.X),$([int]$skipScene.Y))"
       } elseif ($script:lastClickSkipReason -eq 'user-active') {
         Invoke-UserYieldWithDeadline -Game $Game -Context '결과 화면 대기' -Deadline ([ref]$resultDeadline) -SeenYieldMs ([ref]$seenYieldMs)
         $yieldedHere = $true
