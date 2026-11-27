@@ -34,14 +34,14 @@ if (-not $ocrKoreanEngine) {
 
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
-    -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Test-CustomTitleStageMatch', 'Read-DgTitleText', 'Get-DgStageEnterButtonText')) {
+    -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Test-CustomTitleStageMatch', 'Read-DgTitleText', 'Get-DgStageEnterButtonText', 'Get-DgDungeonIdFromTitle')) {
   Invoke-Expression $definition
 }
 # 영역 변수는 사본을 박지 않고 소스 대입식을 그대로 실행해 캡처합니다 (배선 원칙)
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 $config = $null
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
-foreach ($regionName in @('rgDgTitle', 'rgDgEnterBtn')) {
+foreach ($regionName in @('rgDgTitle', 'rgDgEnterBtn', 'dgNamePatterns')) {   # dgNamePatterns = 제목 조각 → 던전 ID 표 (2026-11-27 '문다' 캡처 블록이 씀)
   $regionAssign = $sourceAst.Find({
       param($node)
       ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
@@ -498,6 +498,64 @@ if (@($pillBrokenFrames | Where-Object { -not (Test-Path -LiteralPath $_) }).Cou
         }
       } finally { $sourceBitmap.Dispose() }
     }
+  }
+}
+
+# ── 2026-11-27 16:09 실사용 캡처 (1908x1076 · 창 DPI 144 · 150%): 옵션 제목 '룬다 던전 2층 3구역' 이 '문다던전2층3구역' 으로 읽혀 던전 ID 불명 →
+#    배치표(예비 좌표) 경로가 막힌 채 구역 2-1 라벨까지 못 읽어 커스텀 구역 전환이 조건 정지했다(같은 창 15:55 ~ 17:19 의 11판이 모두 '문다' · 그중 넷이 정지).
+#    같은 창 15:53:26 에는 ID 가 섰을 때('른다') 예비 좌표 클릭으로 2-1 전환이 됐다 → '문다' 를 룬다의 오독 이형으로 등록.
+#    이 블록은 그 캡처를 배포될 판독 경로(Read-DgTitleText)로 다시 읽어 ① 제목이 구역까지 읽히고 ② 그 제목에서 던전 ID 가 '룬다' 로 서는지 봅니다.
+#    판독 글자 자체는 엔진에 따라 달라질 수 있어 정보로만 찍고 끝 결과(ID)를 단언합니다 - 등록 전에는 ② 가 빈 값이었습니다.
+#    ③ 사슬의 끝(2026-11-27 검토 반영) - 그 ID 로 닿는 구역 2-1 예비 좌표의 클릭 픽셀이 이 캡처에서 카드 색인지 봅니다. 이 렌더(창 DPI 144)는 옵션 지도가
+#    배치표보다 왼쪽이라(16:09 로그의 라벨 2-2(841,249) · 2-3(934,302) ↔ 배치표 (874,238) · (979,295)) 예비 좌표가 2-1 카드 오른쪽 끝 가까이에 떨어진다 -
+#    11-27 실측: 그 줄의 카드 색 구간 1279..1313 · 클릭 x 1311 · 오른쪽 여유 2px (정보 줄로 찍음). 5점 표본(Test-DgCardPixelAt)은 옆 2-3 카드에 걸쳐 이 점이
+#    2-1 카드 위인지 틈인지 가르지 못하므로 클릭 픽셀 한 점을 봅니다. 실제 클릭이 먹은 근거는 같은 창의 15:53:26 로그(근거 폴더의 발췌)이고,
+#    이 단언은 배치표나 환산이 바뀌어 그 점이 카드 밖(틈)으로 나가면 알립니다
+$mundaCapturePath = Join-Path $projectRoot '던전이미지\던전\20261127_v2113_제목오독문다_구역2-1카드미발견\error_20261127_h16m09s37.png'
+if (-not (Test-Path -LiteralPath $mundaCapturePath)) {
+  "SKIP 11-27 실사용 캡처가 없어 '문다' 재현을 건너뜁니다: $mundaCapturePath"
+} else {
+  $sourceBitmap = [System.Drawing.Bitmap]::FromFile($mundaCapturePath)
+  try {
+    $mundaTitle = Read-DgTitleText -Game $null
+    "정보(11-27): 제목 사다리 결과='$mundaTitle' (실사용 로그의 판독 '문다던전2층3구역')"
+    Assert-Case '11-27 캡처: 제목 사다리가 구역까지 읽고 2-3 과 매치' (Test-CustomTitleStageMatch -TitleText $mundaTitle -Stage '2-3') 'match'
+    Assert-Case "11-27 캡처: 그 제목에서 던전 ID = 룬다 ('문다' 등록 전에는 불명)" ([string](Get-DgDungeonIdFromTitle -TitleText $mundaTitle)) '룬다'
+    foreach ($mundaDefinition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-DgCardColor', 'Get-DgOptStageFallbackPoint')) { Invoke-Expression $mundaDefinition }
+    foreach ($mundaTableName in @('dgLayoutTable', 'dgOptStagePoints')) {
+      $mundaTableAssign = $sourceAst.Find({
+          param($node)
+          ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+          ($node.Left.Extent.Text -eq ('$' + $mundaTableName))
+        }, $true)
+      if (-not $mundaTableAssign) { "FAIL 본체에서 `$$mundaTableName 정의를 찾지 못했습니다"; exit 1 }
+      Invoke-Expression $mundaTableAssign.Extent.Text
+    }
+    $mundaId = [string](Get-DgDungeonIdFromTitle -TitleText $mundaTitle)
+    $mundaLayoutType = $(if ($mundaId -and $dgLayoutTable.ContainsKey($mundaId)) { [string]$dgLayoutTable[$mundaId][1] } else { '' })
+    $mundaFallback = $(if ($mundaLayoutType) { Get-DgOptStageFallbackPoint -Stage '2-1' -LayoutType $mundaLayoutType } else { $null })
+    $mundaClickOnCard = '(예비 좌표 없음 - ID 또는 배치 유형 불명)'
+    if ($mundaFallback) {
+      # 워커 Get-ScaledScreenPoint 와 같은 환산(창 왼쪽 위 = 캡처 원점)
+      $mundaClickX = [int][Math]::Round($mundaFallback.X * $sourceBitmap.Width / $referenceWidth)
+      $mundaClickY = [int][Math]::Round($mundaFallback.Y * $sourceBitmap.Height / $referenceHeight)
+      $mundaIsCardAt = {
+        param([int]$PixelX)
+        if ($PixelX -lt 0 -or $PixelX -ge $sourceBitmap.Width) { return $false }
+        $mundaPixel = $sourceBitmap.GetPixel($PixelX, $mundaClickY)
+        return [bool](Test-DgCardColor -R $mundaPixel.R -G $mundaPixel.G -B $mundaPixel.B)
+      }
+      $mundaClickOnCard = [bool](& $mundaIsCardAt $mundaClickX)
+      $mundaRunStart = $mundaClickX; $mundaRunEnd = $mundaClickX
+      if ($mundaClickOnCard) {
+        while (& $mundaIsCardAt ($mundaRunStart - 1)) { $mundaRunStart-- }
+        while (& $mundaIsCardAt ($mundaRunEnd + 1)) { $mundaRunEnd++ }
+      }
+      "정보(11-27): 구역 2-1 예비 좌표 ($($mundaFallback.X),$($mundaFallback.Y) · 배치 $mundaLayoutType) → 캡처 픽셀 ($mundaClickX,$mundaClickY) · 그 줄의 카드 색 구간 $mundaRunStart..$mundaRunEnd · 오른쪽 끝까지 $($mundaRunEnd - $mundaClickX)px (11-27 실측 1279..1313 · 2px)"
+    }
+    Assert-Case '11-27 캡처: 제목 → ID → 2층 배치 → 구역 2-1 예비 좌표의 클릭 픽셀이 카드 색 (이 창에서는 카드 오른쪽 끝 가까이)' $mundaClickOnCard $true
+  } finally {
+    $sourceBitmap.Dispose()
   }
 }
 
