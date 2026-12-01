@@ -33,6 +33,14 @@
 #   ⑬ 복귀 마감 연장과 마감 뒤 안전 중지 (2026-11-04 구현 명세 복귀연장 1절 · 3절 - RLX0~RLX8): 아는 창에 입력을 실제로 보낸 회전에서만 마감을 그 시점에 기본 예산이 남게 늘리고(전체 상한은 양보 · 캡처 실패를 뺀 시간),
 #      X 후보 · '확인' 낱말 · 복귀 본 동작은 사유가 아닙니다. 마감이 끝났을 때 안전 중지가 걸려 있으면 오류가 아니라 호출부 코드로 끝내고(신호 소비 → [완료] 세 갈래 → 진단 캡처 · 로그 사본 → exit, 열쇠 항목은 닫지 않음), 없으면 지금처럼 throw.
 #      추가 건 (RLX1l~r): 공지 게시판이 HUD 까지 가리면 '알 수 없는 화면' 쪽에서 탭 글자로 알아봐 바로 닫습니다 - 판독은 앞 경로 뒤 · 캡처 실패 가드 앞, 소비는 가드 뒤 · X 후보 앞
+#   ⑭ 필드 표본 분류기 C 호출부 단계 2 (2026-11-28 - .claude\설계\필드표본분류기\설계_v1.2.md 2절 '복귀 루프' 행 · 3절 · 4.2 · 9절, RLU0~RLU8): HUD 분기의 표본을 분류기
+#      (Resolve-AbyssLocationSample)로 나눕니다 - 던전명은 지금처럼 던전 안, 필드 후보는 지금처럼 W, HUD 보임 미정(빈 판독 · 던전 조각 · 던전 시계)은 세 대입(던전 안 연속 ·
+#      알 수 없음 시계 비움) 뒤 700ms + continue 로 W 를 잇지 않고 토큰도 버리지 않습니다. 미정 수는 W 확정 줄 바로 뒤와 복귀 마감 출구(안전 중지 if 앞)의 [진단] 한 줄로만
+#      남습니다(판정에 쓰지 않음 · 0 이면 줄 없음). 모의 추적기 판독문은 화면마다 실측 판독문 한 개이고(진리표 자료 location_corpus.json 의 strings - RLU0 이 대조), 미정 화면
+#      'fieldUndecided' · 'fieldTimer' · 'fieldEmpty' 는 ESC 를 받으면 던전 안 메뉴입니다 - 미정을 필드로 세는 변이가 W 뒤 ESC · 던전 안 '어비스' 로 드러납니다
+#   ⑮ 분류기 C ① 고침 (2026-11-29 - .claude\설계\필드표본분류기\고침_추적기깨짐\설계_v1.md v1.3 E5 · E6): W 6 → 12 와 복귀 기본 예산 B = max(설정 합, min(설정 합 + W 재증명 몫, 전체 상한 C)).
+#      하니스 B 는 워커와 같은 식입니다(몫 · C 는 소스 캡처). 마감 60초를 박았던 행은 B 로, W 에 묶였던 시각표 행(RL7(b) · RLU1(b) · RLU2 · RLU8)은 W 에서 계산한 시각으로 둡니다.
+#      그대로 통과하지만 '마감 경계' 를 재던 시각이 60초에 묶였던 행(7f · RLP4(b) · RLX8b · RLX8d · RLX6i)도 B 기준으로 옮겼고, 설정 합 경계(RLX3e - C − 몫 − 1 ~ C + 1)를 1초 단위로 봅니다
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -70,28 +78,68 @@ $loopDef = $loopDef -replace '(?m)^(\s*)exit 4\s*$', '$1$script:exitCode = 4; $s
 $loopDef = $loopDef -replace '(?m)^(\s*)exit \$SafeStopExitCode\s*$', '$1$script:exitCode = $SafeStopExitCode; $script:exitAt = (Elapsed); [void]$script:exitOrder.Add(''종료''); return'
 Check-Equal '추출: 치환 뒤 복귀 루프에 남은 exit 문 0' (Get-ExitStatementCount -Text $loopDef) 0
 Invoke-Expression $loopDef
-# 필드 확정 폭 W 와 키워드·영역 · 복귀 전체 상한은 소스 대입문에서 캡처 (숫자를 테스트에 다시 박지 않음 - 소스가 바뀌면 기대도 함께 움직임)
+# 위치 표본 분류 함수 넷 · 미정 집계 함수 넷 (분류기 C 호출부 단계 2 - 설계 v1.2 4.2 '하니스'): 복귀 루프 HUD 분기가 부르는 운영 함수 그대로입니다 (사본 재구현 금지).
+#   위 이름 목록은 하나라도 없으면 시험을 멈추므로 이 여덟은 따로 올립니다 - 없는 이름은 아래 행이 FAIL 로 알리고(그 함수를 부르는 회전은 모르는 명령으로 throw) 나머지 행은 그대로 돕니다
+$RL_LOCATION_FUNCTIONS = @('Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample',
+  'New-AbyssLocationUndecidedTally', 'Step-AbyssLocationUndecidedTally', 'Format-AbyssLocationUndecidedLine', 'Write-AbyssLocationUndecidedLine')
+$rlLocationMissing = @()
+$rlLocationDefs = @()
+foreach ($name in $RL_LOCATION_FUNCTIONS) {
+  try { $rlLocationDefs += [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)) } catch { $rlLocationMissing += $name }
+}
+Check-Equal '추출: 위치 표본 분류 함수 넷 · 미정 집계 함수 넷이 워커에 있음 (분류기 C 단계 2 - 복귀 루프 HUD 분기가 부름)' ($rlLocationMissing -join ', ') ''
+# 같은 프로세스 실행이라 이 함수들 안의 exit 는 FAIL 줄 없이 시험을 끝냅니다 (러너는 종료 코드 0 이면 통과로 침) - 정의하기 전에 세고, 있으면 여기서 멈춥니다
+$rlLocationExits = 0
+foreach ($rlLocationDef in $rlLocationDefs) { $rlLocationExits += Get-ExitStatementCount -Text $rlLocationDef }
+Check-Equal '추출: 올린 위치 표본 함수 안 exit 0건 (같은 프로세스 실행)' $rlLocationExits 0
+if ($rlLocationExits -gt 0) { exit 1 }
+foreach ($rlLocationDef in $rlLocationDefs) { Invoke-Expression $rlLocationDef }
+# 필드 확정 폭 W 와 키워드·영역 · 복귀 전체 상한 · W 재증명 몫은 소스 대입문에서 캡처 (숫자를 테스트에 다시 박지 않음 - 소스가 바뀌면 기대도 함께 움직임).
+#   몫이 목록에서 빠지면 하니스 안 워커 식이 $null 을 0 으로 더해 기본 예산이 설정 합으로 조용히 줄어듭니다 - 목록에 두면 소스에 없을 때 아래에서 FAIL 로 멈춥니다
+# 위치 표본 분류 상수 여섯(표지 · 조각 · 시계 꼴 - 분류기 C, 설계 v1.2 1.1)도 같습니다: 없으면 분류 함수가 빈 목록 · null 로 돌아 판독문이 있는 회전마다 조용히 갈래가 바뀌거나 throw 합니다
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
 $config = $null
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
-foreach ($sourceVar in @('memberFieldSettleSeconds', 'allDungeonKeywords', 'rgAbyssCards', 'rgAbyssSelect', 'ptEscButton', 'ptEscButtonLarge', 'escLargeWindowMinWidth', 'abyssReturnTotalLimitSeconds', 'rgEventSkip', 'rgEventReward', 'rgEventConfirm', 'noticeCloseCenterRatio', 'noticeCloseTopRatio', 'noticeCloseTryLimit')) {
+foreach ($sourceVar in @('memberFieldSettleSeconds', 'allDungeonKeywords', 'rgAbyssCards', 'rgAbyssSelect', 'ptEscButton', 'ptEscButtonLarge', 'escLargeWindowMinWidth', 'abyssReturnTotalLimitSeconds', 'abyssReturnReproofAllowanceSeconds', 'rgEventSkip', 'rgEventReward', 'rgEventConfirm', 'noticeCloseCenterRatio', 'noticeCloseTopRatio', 'noticeCloseTryLimit',
+    'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
   $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
   if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
   Invoke-Expression $assign.Extent.Text
 }
 Check-True '캡처: 필드 확정 폭 W 는 소스 값 (입장 과도 4.2초 < W < 스윕 대기 30초 - 설계 ㉷)' ($memberFieldSettleSeconds -gt 4.2 -and $memberFieldSettleSeconds -lt 30) "(W=$memberFieldSettleSeconds)"
+# 모의 추적기 판독문 (분류기 C 호출부 단계 2 - 설계 v1.2 4.2): 화면마다 실측 판독문 한 개입니다. 진리표 자료 던전이미지\어비스\20261123_필드표본분류기_진리표\location_corpus.json 의
+#   strings 에서 글자 그대로 옮겼습니다(RLU0b 가 그 파일과 대조 - 개발 PC 전용 자료라 없으면 SKIP). 분류(운영 Resolve-AbyssLocationSample)와 던전명 유무(소스 키워드 목록)는 RLU0 이
+#   행으로 고정합니다 - 던전명 판정(Test-InDungeonQuest 의 반환)은 아래 모의가 화면 이름('inside')으로 정하므로 판독문과 어긋나면 그 행이 알립니다
+$RL_TRACKER_FIELD = '[주간목표]모험가길드의정기의뢰|口회길=이고난도심査곹럌'     # T100 필드 - 표지 '[주간' 이 맨 앞이라 조각을 볼 범위가 비어 필드 후보
+$RL_TRACKER_INSIDE = 'C1031뮈스트十수허상의정박灾r클리어부활6회이내로글리어'       # T004 던전 안 - 던전명이 읽혀 던전 안
+$RL_TRACKER_MISREAD = '꾸`따표0\l-\\로글己\'                                    # T008 던전 안인데 필드 후보로 남는 오독(남은 6/104 꼴) - 'fieldMisread'
+$RL_TRACKER_NOTICE = '추전十퀘스트수요일던전소탕던전으로'                         # T086 필드 - 표지가 읽히지 않은 판독(공지가 가린 꼴)이지만 조각 · 시계가 없어 필드 후보
+$RL_TRACKER_FRAGMENT = '01029뮈스트十수허상의경박자클리어부활6회이내로클i'        # T003 던전 안 - '정박' 이 깨져 던전명 없음 · 조각 '허상' 으로 미정(fragment)
+$RL_TRACKER_TIMER = ',兮10:33뮈스트十'                                           # T045 던전 안 - 던전 시계 '10:33' 으로 미정(timer)
+$RL_TRACKER_TEXTS = @{
+  'field' = $RL_TRACKER_FIELD; 'inside' = $RL_TRACKER_INSIDE; 'fieldMisread' = $RL_TRACKER_MISREAD; 'notice' = $RL_TRACKER_NOTICE
+  'fieldUndecided' = $RL_TRACKER_FRAGMENT; 'fieldTimer' = $RL_TRACKER_TIMER; 'fieldEmpty' = ''   # 빈 판독은 이 명시 화면에서만 (캡처 실패의 '' 와 따로 - 실패 회전은 가드가 분류 전에 끝냄)
+}
+$RL_UNDECIDED_REASONS = @{ 'fieldUndecided' = 'fragment'; 'fieldTimer' = 'timer'; 'fieldEmpty' = 'empty' }   # 미정 화면 → 분류 사유 (RLU 행의 기대 수)
+$RL_UNDECIDED_HEAD = '[진단] 위치 표본 미정 - '                                    # [진단] 미정 줄 머리 (설계 v1.2 3절 꼴 - 뒤에 자리 · 수 · 마지막 판독문)
 
-# ── 운영 상수 (값은 계약과 무관 - 마감 60초·영역 좌표만 형식을 맞춤) ──
+# ── 운영 상수 (값은 계약과 무관 - 설정 세 시간 · 영역 좌표만 형식을 맞춤. 기본 예산 B 는 아래 워커 식) ──
 $timeoutHud = 30; $timeoutAbyssMenu = 15; $timeoutAbyssSelect = 15
+$RL_HARNESS_TIMEOUTS = @($timeoutHud, $timeoutAbyssMenu, $timeoutAbyssSelect)   # 설정 세 시간을 바꾸는 행(RLX3d · RLX3e)이 끝나면 되돌릴 하니스 값
 $safeStopFlagPath = 'HoneyNogi_safe_stop_test.flag'
 $rgAbyssMenu = @(850, 180, 350, 520); $rgHomeEndEsc = @(1000, 40, 260, 90); $ocrEnglishEngine = 'en'
 $rgStellaTitle = @(0, 0, 10, 10); $ocrKoreanEngine = 'ko'; $ptStellaCard = @(0, 0); $rgStellaPickBtn = @(0, 0, 10, 10)
 $rgClearExit = @(430, 570, 420, 125)
 $refocusEverySeconds = 0
-# 복귀 전체 상한 C 는 소스 값, 기본 예산 B 는 위 하니스 값입니다 (소스 대입은 Get-ConfigInteger 라 캡처되지 않음). 새 상수가 캡처에서 빠지면 연장 예산이 음수라 조용히 연장 0 입니다 - 여기서 먼저 막습니다
-$rlxBase = $timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect
+# 복귀 전체 상한 C 와 W 재증명 몫은 소스 값, 설정 세 시간은 위 하니스 값입니다 (소스 대입은 Get-ConfigInteger 라 캡처되지 않음). 기본 예산 B 는 워커 Return-ToAbyssSelection 과 같은 식
+# max(설정 합, min(설정 합 + 몫, C)) 입니다 (분류기 C ① 고침 설계 v1.3 E6b - 설정 합이 C 이상이면 그 합 그대로, 미만이면 몫을 C 까지만 더함). C 를 먼저 세워야 식이 섭니다.
+# 새 상수가 캡처에서 빠지면 연장 예산이 음수라 조용히 연장 0 입니다 - 여기서 먼저 막습니다
 $rlxLimit = $abyssReturnTotalLimitSeconds
+function BaseOf { param([int]$Configured) return [Math]::Max($Configured, [Math]::Min($Configured + $abyssReturnReproofAllowanceSeconds, $rlxLimit)) }   # 설정 합 → 기본 예산 (워커 식 그대로 - RLX3d · RLX3e 도 이 식)
+$rlxBase = BaseOf ($timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect)
 Check-True '캡처: 복귀 전체 상한 C 는 기본 예산 B 보다 큼 (없으면 조용히 연장 0)' ($rlxLimit -gt $rlxBase) "(C=$rlxLimit, B=$rlxBase)"
+# 몫이 0 이하면 B 가 설정 합과 같아 W 재증명 몫이 없는 옛 예산입니다 - 기본 예산 안의 재증명 수를 재는 행(RLI6 · RLE5 · RLE8 등)이 W 와 어긋난 예산으로 돕니다
+Check-True '캡처: W 재증명 몫은 소스 값이고 0 보다 커 기본 예산 B 가 설정 합보다 큼 (분류기 C ① 고침 E6)' ($abyssReturnReproofAllowanceSeconds -gt 0 -and $rlxBase -gt ($timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect)) "(몫 $abyssReturnReproofAllowanceSeconds, 설정 합 $($timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect), B $rlxBase)"
 # 아는 창 (구현 단위 복귀 연장 3.1): 그 창을 닫는 점과 그 창에서만 읽히는 글자입니다. 판독 모의는 판독만 하고 메타는 클릭(Send-Mock)이 세웁니다 - 판독 모의가 메타를 직접 세우면 헛모형입니다.
 # 같은 좌표라도 다른 화면이면 그 밖의 클릭입니다. 'stella1' 의 점은 운영 $ptStellaCard, 고스트는 '나중에' 실측 자리, 세 헬퍼의 점은 운영 본문의 좌표 · 표본입니다
 $windowPoints = @{
@@ -143,6 +191,8 @@ function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) Advance ($Millis
 function Write-RunLog { param([string]$Message)
   [void]$script:logs.Add(('{0:N1} {1}' -f (Elapsed), $Message))
   if ($Message.StartsWith('[완료]')) { [void]$script:exitOrder.Add('완료줄') }   # 소비 · [완료] 줄 · 진단 · 종료의 순서 (구현 단위 복귀 연장 M1)
+  # 복귀 마감 출구의 [진단] 미정 줄 (분류기 C 단계 2 - 설계 v1.2 3절): 안전 중지 소비보다 앞인지 잽니다. 이 자리 머리만 셉니다 - '[진단]' 전체로 넓히면 헬퍼가 내는 다른 [진단] 줄이 기존 순서를 바꿈
+  if ($Message.StartsWith($RL_UNDECIDED_HEAD + '복귀 루프 마감까지', [StringComparison]::Ordinal)) { [void]$script:exitOrder.Add('진단줄') }
 }
 function Write-LifeDiagnostics { param($Game, $Context, [switch]$CaptureOnly, [switch]$WithLogCopy)
   $script:diagCalls++; $script:diagContext = $Context
@@ -250,7 +300,9 @@ function Test-SafeStopDuringCaptureFail {
 #                  'panel'(재매칭 패널) / 'readyPanel'(파티 준비 패널) / 'entryWaiting'(접힌 준비 패널) / 'unknown' /
 #                  구현 단위 복귀 연장 3.1 의 아는 창 - 'notice'(공지 게시판 - 07-19 타 PC 모양: 가장자리 HUD 가 읽혀 HUD 분기가 받음) / 'notice-covered'(공지 게시판 - 11-04 기준선 1272 모양: HUD 판독 거짓 · 탭 줄 판독 참이라 5) 분기가 받음) /
 #                  'ghost' / 'stella1'(카드) / 'stella2'(확정 버튼) /
-#                  운영 헬퍼 본문이 읽는 'skipBook'(출석부 건너뛰기) / 'attendDone'(출석 완료 지원품) / 'confirmWord'('확인' 낱말) / 'coopBoard'(협동 전체 창) / 'network' / 'weekly'
+#                  운영 헬퍼 본문이 읽는 'skipBook'(출석부 건너뛰기) / 'attendDone'(출석 완료 지원품) / 'confirmWord'('확인' 낱말) / 'coopBoard'(협동 전체 창) / 'network' / 'weekly' /
+#                  분류기 C 단계 2 의 미정 화면 'fieldUndecided'(추적기 T003 - 던전 조각) / 'fieldTimer'(T045 - 던전 시계) / 'fieldEmpty'(빈 판독): HUD 참 · 던전명 없음이라
+#                  옛 판정으로는 필드 모양이고, ESC 를 받으면 던전 안 메뉴입니다('fieldMisread' 처럼 - 셋의 진리값은 던전 안 쪽, 빈 판독은 양쪽 관측)
 function Get-AbyssPanelKind { param($Game)
   $script:panelReads++   # 회전의 첫 판독 - 회전 번호 역할
   if ($script:screenAtPanelRead.ContainsKey($script:panelReads)) { $script:screen = $script:screenAtPanelRead[$script:panelReads] }
@@ -299,14 +351,19 @@ function Test-AbyssMenu { param($Game)
   }
   return $r
 }
-function Test-HomeEndEscHud { param($Game) return (Read-Mock 'Test-HomeEndEscHud' ($script:screen -eq 'field' -or $script:screen -eq 'fieldMisread' -or $script:screen -eq 'inside' -or $script:screen -eq 'notice')) }
+function Test-HomeEndEscHud { param($Game) return (Read-Mock 'Test-HomeEndEscHud' ($script:screen -eq 'field' -or $script:screen -eq 'fieldMisread' -or $script:screen -eq 'inside' -or $script:screen -eq 'notice' -or
+  $script:screen -eq 'fieldUndecided' -or $script:screen -eq 'fieldTimer' -or $script:screen -eq 'fieldEmpty')) }
 function Test-InDungeonQuest { param($Game)
-  # 추적기 판독문 진단 (설계 v2 10.3 ③ · 6.4 - 운영 Test-InDungeonQuest 는 판독마다 정규화 판독문을 $script:lastQuestTrackerText 에 남김, 판정에는 안 씀):
-  # 유효한 필드 판독 = 'FIELDMOCK'(복귀 루프가 토큰 발급 줄에서 떠 두어 아이콘 찾음 줄 꼬리에 남기는지 RLI1 이 봄 - 변이 V18), 던전 안 = 'INSIDEMOCK',
-  # 캡처 실패 = ''(운영은 빈 OCR 결과)
+  # 추적기 판독문 (설계 v2 10.3 ③ · 6.4 - 운영 Test-InDungeonQuest 는 판독마다 정규화 판독문을 $script:lastQuestTrackerText 에 남김): 유효한 판독 = 그 화면의 실측
+  # 판독문(위 $RL_TRACKER_TEXTS - 복귀 루프가 토큰 발급 줄에서 떠 두어 아이콘 찾음 줄 꼬리에 남기는지 RLI1 이 봄 · 변이 V18. 분류기 C 단계 2 부터는 HUD 분기가 이 값을
+  # 지역값으로 떠 분류 입력으로 씀), 캡처 실패 = ''(운영은 빈 OCR 결과). 판독마다 시각 · 화면 · 판독문 · 유효를 남깁니다 - RLU 행의 [진단] 미정 수 · 마지막 판독문 기대가 이 기록에서 나옵니다
   $questSerialBefore = $script:captureFailSerial
   $questInside = Read-Mock 'Test-InDungeonQuest' ($script:screen -eq 'inside')
-  $script:lastQuestTrackerText = $(if ($script:captureFailSerial -ne $questSerialBefore) { '' } elseif ($questInside) { 'INSIDEMOCK' } else { 'FIELDMOCK' })
+  $questValid = ($script:captureFailSerial -eq $questSerialBefore)
+  if (-not $questValid) { $script:lastQuestTrackerText = '' }
+  elseif ($RL_TRACKER_TEXTS.ContainsKey([string]$script:screen)) { $script:lastQuestTrackerText = [string]$RL_TRACKER_TEXTS[[string]$script:screen] }
+  else { throw "__TRACKER_SCREEN_$($script:screen)__" }   # HUD 가 참인 화면에서만 불립니다 - 표에 없는 화면이면 모형의 빈틈이라 조용히 넘기지 않음
+  [void]$script:trackerReads.Add([pscustomobject]@{ At = (Elapsed); Screen = [string]$script:screen; Text = [string]$script:lastQuestTrackerText; Valid = $questValid })
   return $questInside
 }
 function Test-ExitButton { param($Game) return (Read-Mock 'Test-ExitButton' ($script:screen -eq 'reward')) }
@@ -490,13 +547,16 @@ function Find-AbyssExitButtonPoint { param($Game)
 
 # ── 모의: 클릭·키 ─────────────────────────────────────────────────────────────
 function Invoke-EscButtonTransition {
-  # ESC 버튼이 눌린 화면 전이: 필드 → 메뉴 / 던전 안(필드 오독 포함) → 던전 안 메뉴 / 메뉴 → 닫힘
+  # ESC 버튼이 눌린 화면 전이: 필드 → 메뉴 / 던전 안(필드 오독 · 미정 화면 셋 포함) → 던전 안 메뉴 / 메뉴 → 닫힘
   switch ($script:screen) {
-    'field'        { $script:screen = 'menu' }
-    'fieldMisread' { $script:screen = 'menuInside' }
-    'inside'       { $script:screen = 'menuInside' }
-    'menu'         { $script:screen = 'field' }
-    'menuInside'   { $script:screen = 'inside' }
+    'field'          { $script:screen = 'menu' }
+    'fieldMisread'   { $script:screen = 'menuInside' }
+    'fieldUndecided' { $script:screen = 'menuInside' }
+    'fieldTimer'     { $script:screen = 'menuInside' }
+    'fieldEmpty'     { $script:screen = 'menuInside' }
+    'inside'         { $script:screen = 'menuInside' }
+    'menu'           { $script:screen = 'field' }
+    'menuInside'     { $script:screen = 'inside' }
   }
 }
 function Send-Mock { param([int]$X, [int]$Y, [string]$Force = '')
@@ -606,6 +666,7 @@ function Reset-Case {
   # 불러도 누르지 않아 '클릭 0' 이 그대로 통과함) / 메뉴 판정 신호 'exit-label'(관측 4건 모양 - 'abyss-text' 가 기본이면 아이콘 사례가 전부 호출 0 이 됨)
   $script:textAbyssMode = 'found'; $script:iconMode = 'found'; $script:menuSignalMode = 'exit-label'
   $script:lastAbyssMenuSignal = ''; $script:lastQuestTrackerText = ''
+  $script:trackerReads = New-Object 'System.Collections.Generic.List[object]'   # 추적기 판독 기록 (시각 · 화면 · 판독문 · 유효 - 분류기 C 단계 2 RLU 행)
   $script:iconCalls = 0; $script:iconTimes = New-Object 'System.Collections.Generic.List[double]'; $script:iconScreens = New-Object 'System.Collections.Generic.List[string]'
   # ESC 클릭 자리 탐색 (구현 명세 ESC탐색 3.2): 기본은 일반 판독이 찾는 평상시 - 기존 사례가 그대로 지납니다. events = 대피 · 진단 · 글자 · 고정점 사건 순서열
   $script:escNormalSeq = @(); $script:escNormalIdx = 0; $script:escNormalDefault = 'found'
@@ -632,7 +693,7 @@ function Count-Log { param([string]$Pattern) @($script:logs | Where-Object { $_ 
 function Done { return (Count-Log '선택 화면 복귀 확인') }          # 출처 있는 완료 (완료 문구는 복귀 루프에 1곳)
 function Unprov { return (Count-Log '출처 없음') }                  # 출처 없는 선택 화면 안내 (루프당 1회)
 function ThrewTimeout { return [int]($script:threw -like '*복귀 대기 시간이 초과*') }
-# (가상 경과 − 누적 캡처 실패 − 누적 양보) 초 - 조정 마감 60초가 실패·양보를 뺀 시간으로 흐르는지 봅니다
+# (가상 경과 − 누적 캡처 실패 − 누적 양보) 초 - 조정 마감(기본 예산 B)이 실패·양보를 뺀 시간으로 흐르는지 봅니다
 function Adj { return [math]::Round($script:endAt - ($script:failTotalMs / 1000.0) - ($script:userYieldTotalMs / 1000.0), 1) }
 function MaxGap { param($Times, $From, $Until)
   $t = @($Times | Where-Object { $_ -ge $From -and $_ -lt $Until } | Sort-Object)
@@ -736,7 +797,7 @@ Run-Loop
 Check-Equal '복구 분기 진입 시 토큰 폐기: ESC 1, 어비스 0, 던전 안 클릭 0, 메뉴 닫기 1, 코드 4, 누적 양보 0' ("$($script:escClicksSent)/$($script:abyssClicksSent)/$($script:abyssClickedFromInside)/$($script:keyVerified)/$($script:exitCode)/$([int]$script:userYieldTotalMs)") '1/0/0/1/4/0'
 
 # ── 7. ⑥a 파티 준비 패널·접힌 준비 패널 (2026-09-26 설계 합의 4.2 - 실기 -1 L4·L5·M3·M6) ─────────────────
-#    준비 패널이 마감(60초 + 양보 0)까지 이어짐 → 어떤 클릭·키도 없이(ESC 0, 어비스 0, X 후보 0, 메뉴 닫기 0) 진단 + 코드 4, throw 없음.
+#    준비 패널이 마감(기본 예산 B + 양보 0)까지 이어짐 → 어떤 클릭·키도 없이(ESC 0, 어비스 0, X 후보 0, 메뉴 닫기 0) 진단 + 코드 4, throw 없음.
 Reset-Case -Screen 'readyPanel'
 Run-Loop
 $readyStopLogs = Count-Log '파티 준비 패널이 마감까지 이어져'
@@ -761,15 +822,16 @@ Reset-Case -Screen 'readyPanel'
 $script:screenAtPanelRead = @{ 4 = 'field' }
 Run-Loop
 Check-Equal '준비 패널 → 필드: ESC 1 → 어비스 1 → 복귀 확인 1, 코드 없음, 진단 0' ("$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$($script:exitCode)/$($script:diagCalls)") '1/1/1//0'
-#    7f. ★ 뒤집음 = RLP7 (⑥e 설계 2.14 - 09-30 리뷰5 ⑤): 준비 패널 → 60초에 선택 화면(워커 클릭 없음)은 출처가 없어 완료가 아님 → 코드 4(진단 문맥),
-#        throw 없음, 클릭·키 0, 출처 없음 안내 1. 마감 경계의 '완료가 만료보다 먼저'(⑥a 구현 리뷰 2차 P1)는 RLP4(b) 가 출처 있는 배치로 지킵니다
+#    7f. ★ 뒤집음 = RLP7 (⑥e 설계 2.14 - 09-30 리뷰5 ⑤): 준비 패널 → 마감(B)에 선택 화면(워커 클릭 없음)은 출처가 없어 완료가 아님 → 코드 4(진단 문맥),
+#        throw 없음, 클릭·키 0, 출처 없음 안내 1. 마감 경계의 '완료가 만료보다 먼저'(⑥a 구현 리뷰 2차 P1)는 RLP4(b) 가 출처 있는 배치로 지킵니다.
+#        전환 시각은 B 입니다 (기본 예산 60 때 60초 - 고정 시각이면 B 가 늘 때 마감 앞에서 선택 화면을 오래 지켜보는 행이 되어 경계를 재지 못함)
 Reset-Case -Screen 'readyPanel'
-$script:schedule = @(, @(60, 'selection'))
+$script:schedule = @(, @($rlxBase, 'selection'))
 Run-Loop
 Check-Equal '준비 패널 → 마감 경계에서 선택 화면(RLP7 - 출처 없음): 복귀 확인 0, throw 없음, 코드 4, 진단 문맥, 클릭·키 0, 출처 없음 안내 1' ("$(Done)/$($script:threw)/$($script:exitCode)/$($script:diagContext)/$(AllInput)/$(Unprov)") '0//4/어비스 복귀 중 출처 없는 선택 화면/0/1'
-#    7g. 마감 경계에서 필드로 바뀐 경우(패널 사라짐)는 성공이 아니므로 그 회전에서 일반 만료 → throw (안전 중지 없음 - 있으면 RLX6, 필드 ESC 전송 없이)
+#    7g. 마감 경계(B)에서 필드로 바뀐 경우(패널 사라짐)는 성공이 아니므로 그 회전에서 일반 만료 → throw (안전 중지 없음 - 있으면 RLX6, 필드 ESC 전송 없이)
 Reset-Case -Screen 'readyPanel'
-$script:schedule = @(, @(60, 'field'))
+$script:schedule = @(, @($rlxBase, 'field'))
 Run-Loop
 Check-Equal '준비 패널 → 마감 경계에서 필드: 일반 만료 throw, 코드 4 없음, ESC 0' ("$(ThrewTimeout)/$($script:exitCode)/$($script:escClicksSent)") '1//0'
 
@@ -794,18 +856,18 @@ Check-True '짧은 입력②: 옛 토큰 미사용 - 어비스 클릭은 필드 
 
 # ── 9. RL1~RL7 종료 보장 (⑥e 설계 2.13 - 미관측, 종료 보장 확인: 판독 도중 캡처가 끊겼다 돌아오는 모양이 이어져도 유한하게 끝남) ─────
 # RL1. 같은 회전 복구 영구 (패널 판독 실패 → 같은 회전 선택 화면 판독이 복구, 실패 주입 0초): (a) 필드 (b) 준비 패널. 복구 회전은 판정·조작 없이
-#      조정 마감만 → 60초에 break → throw (안전 중지가 없을 때 - 있으면 RLX6g) ((b) 도 복구 회전에는 유효한 패널 표본이 없어 코드 4 가 아님). ⑥a 작업 트리는 이 회전을 두 만료 판정의
+#      조정 마감만 → 기본 예산 B 에 break → throw (안전 중지가 없을 때 - 있으면 RLX6g) ((b) 도 복구 회전에는 유효한 패널 표본이 없어 코드 4 가 아님). ⑥a 작업 트리는 이 회전을 두 만료 판정의
 #      일련번호 조건으로 건너뛰어 끝나지 않았음(VTIMEOUT)
 foreach ($rl1Screen in @('field', 'readyPanel')) {
   Reset-Case -Screen $rl1Screen
   $script:planActive = $true; $script:plan = @{ 'Get-AbyssPanelKind' = 'fail' }
   Run-Loop
   Check-Equal "RL1($rl1Screen) 같은 회전 복구 영구: ESC 0, 어비스 0, 메뉴 닫기 0, X 후보 0, throw '복귀 대기 시간이 초과', 코드 없음" ("$($script:escClicksSent)/$($script:abyssClicksSent)/$($script:keyVerified)/$($script:otherClicksSent)/$(ThrewTimeout)/$($script:exitCode)") '0/0/0/0/1/'
-  Check-True "RL1($rl1Screen): 정지 가상 시각 = 한도 60 ± 1초 (누적 실패 0)" ([math]::Abs($script:endAt - 60) -le 1.01) "(실제 $($script:endAt)초)"
+  Check-True "RL1($rl1Screen): 정지 가상 시각 = 한도 B ± 1초 (누적 실패 0)" ([math]::Abs($script:endAt - $rlxBase) -le 1.01) "(실제 $($script:endAt)초, B $rlxBase)"
 }
 # RL2. 섞인 모양 (재매칭 패널 - 클릭 없이 기다리다 마감이면 break → throw, 동결 회전은 그 회전 판독 전부 실패 → 다음 회전 동결 블록 탐침이 복구, 실패마다 가상 3초)
 #      (a) 8회전마다 동결 회전 (b) RL1 의 같은 회전 복구를 매 회전 + 20회전마다 (a) 의 동결 회전. 동결 블록이 마감을 되돌리면(HEAD·v6) 동결 회전마다 마감이
-#      60초로 돌아가 끝나지 않습니다(VTIMEOUT)
+#      기본 예산 B 로 돌아가 끝나지 않습니다(VTIMEOUT)
 foreach ($rl2 in @('a', 'b')) {
   Reset-Case -Screen 'panel'
   if ($rl2 -eq 'a') { $script:panelReadHook = { if ($script:panelReads % 8 -eq 0) { Register-Fail; Advance 3000; $script:persistFail = $true } } }
@@ -814,14 +876,15 @@ foreach ($rl2 in @('a', 'b')) {
     $script:panelReadHook = { if ($script:panelReads % 20 -eq 0) { Register-Fail; Advance 3000; $script:persistFail = $true } }
   }
   Run-Loop
-  Check-True "RL2($rl2) 섞인 모양: throw, (가상 경과 − 누적 실패) = 60 ± 2초, 클릭·키 0, 안전 확인 1 이상, VTIMEOUT 없음" ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - 60) -le 2 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), 안전 확인 $($script:safeStopCalls), throw '$($script:threw)')"
+  Check-True "RL2($rl2) 섞인 모양: throw, (가상 경과 − 누적 실패) = B ± 2초, 클릭·키 0, 안전 확인 1 이상, VTIMEOUT 없음" ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - $rlxBase) -le 2 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), B $rlxBase, 안전 확인 $($script:safeStopCalls), throw '$($script:threw)')"
 }
 # RL3. 헬퍼 안 복구 회전 (09-30 리뷰4 P1-2): 보상 화면 → 4) 분기가 **운영 헬퍼**를 부름 (이 케이스 동안만 Invoke-AbyssExitClick·Test-AbyssEntryWaitingText 를
 #      소스에서 추출해 모의 헬퍼 대신 정의 - 헬퍼 exit 4 는 '기록 뒤 반환'). 헬퍼 안 판독만 실패하도록 하단 판독 모의가 그 회전의 실패 자리를 예약합니다.
 #      (a) 같은 회전 복구 영구 - 하단 위치 없음·패널 none·선택 화면 판독 실패(1초) → HUD 판독 복구 (b) 교대 영구 - 하단 위치 있음·패널 판독 실패(1초) →
 #      다음 회전 하단 판독 복구 (c) (a) + 헬퍼를 부르는 복귀 루프 회전에서 일반 판정 뒤 메뉴 판독 실패(10초) → HUD 판독 복구
-#      기대: 헬퍼 'expired' → break → throw, 복귀 루프의 헬퍼 호출 정확히 1, 헬퍼 하단 판독 유한((a)(c) 약 200 · (b) 약 400 - 60 / 0.3), 클릭 0,
-#      재판독(미검출) 로그 0·exit 4 0, (가상 − 누적 실패) = 60 ± 1. 옛 헬퍼(부모 마감 없음)는 그 회전이 미검출 예산·20초 창을 쓰지 않아 끝나지 않았음
+#      기대: 헬퍼 'expired' → break → throw, 복귀 루프의 헬퍼 호출 정확히 1, 헬퍼 하단 판독 유한((a)(c) 약 B / 0.3 · (b) 약 2B / 0.3 - 헬퍼 복구 회전은 실패 1초 뒤
+#      대기 0.3초라 실패를 뺀 시간 B 에 그 회전이 B / 0.3 번, (b) 는 회전마다 하단 판독 둘 · 기본 예산 60 때 200 · 400), 클릭 0, 재판독(미검출) 로그 0·exit 4 0, (가상 − 누적 실패) = B ± 1.
+#      옛 헬퍼(부모 마감 없음)는 그 회전이 미검출 예산·20초 창을 쓰지 않아 끝나지 않았음
 $exitClickReal = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AbyssExitClick'))
 $exitClickReal = $exitClickReal -replace 'function Invoke-AbyssExitClick', 'function Invoke-AbyssExitClickReal'
 $exitClickReal = $exitClickReal -replace '(?m)^(\s*)exit 4\s*$', '$1$script:exitCode = 4; return @{ Result = ''stopped''; FrozenMs = $frozenMs }'
@@ -836,10 +899,10 @@ foreach ($rl3 in @('a', 'b', 'c')) {
   if ($rl3 -eq 'b') { $script:rl3FailName = 'Get-AbyssPanelKind'; $script:rl3WithPoint = $true } else { $script:rl3FailName = 'Test-AbyssSelectionScreen' }
   if ($rl3 -eq 'c') { $script:failOnceAt = @{ 'Test-AbyssMenu' = 1 }; $script:failOnceSlowMs = 10000 }
   Run-Loop
-  $rl3Expect = $(if ($rl3 -eq 'b') { 400 } else { 200 })
+  $rl3Expect = [math]::Round($(if ($rl3 -eq 'b') { 2 } else { 1 }) * $rlxBase / 0.3)   # 실패를 뺀 시간 B 를 복구 회전 대기 0.3초로 나눈 수 (위 주석)
   $rl3Rereads = Count-Log '재판독'
   Check-Equal "RL3($rl3) 헬퍼 안 복구 회전: throw '복귀 대기 시간이 초과', 헬퍼 호출 1, 클릭·키 0, 재판독 로그 0, 코드 없음" ("$(ThrewTimeout)/$($script:helperCalls)/$(AllInput)/$rl3Rereads/$($script:exitCode)") '1/1/0/0/'
-  Check-True "RL3($rl3): 헬퍼 하단 판독 $rl3Expect ± 2 (유한), (가상 − 누적 실패) = 60 ± 1초" ([math]::Abs($script:helperBottomReads - $rl3Expect) -le 2 -and [math]::Abs((Adj) - 60) -le 1.01) "(하단 판독 $($script:helperBottomReads), adj $(Adj), throw '$($script:threw)')"
+  Check-True "RL3($rl3): 헬퍼 하단 판독 $rl3Expect ± 2 (유한), (가상 − 누적 실패) = B ± 1초" ([math]::Abs($script:helperBottomReads - $rl3Expect) -le 2 -and [math]::Abs((Adj) - $rlxBase) -le 1.01) "(하단 판독 $($script:helperBottomReads), adj $(Adj), B $rlxBase, throw '$($script:threw)')"
 }
 Invoke-Expression $mockHelperDef   # 모의 헬퍼 되살림
 # RL4(b). Test-AbyssSelectionScreen 판독 순서 진리표 (09-30 리뷰4 P3-1 - 선택 화면 예외의 근거): 운영 함수를 이름을 바꿔 추출하고 카드·제목 판독·패널·
@@ -871,7 +934,7 @@ foreach ($row in $rl4Rows) {
 Reset-Case -Screen 'unknown'
 $script:planActive = $true; $script:plan = @{ 'Test-AbyssEntryWaiting' = 'failPersist' }; $script:planSlowMs = 1000
 Run-Loop
-Check-True 'RL5 교대 모양: throw, (가상 경과 − 누적 실패) = 60 ± 1초, 클릭·키 0(X 후보 포함), 안전 확인 1 이상, VTIMEOUT 없음' ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - 60) -le 1.01 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), 안전 확인 $($script:safeStopCalls), throw '$($script:threw)')"
+Check-True 'RL5 교대 모양: throw, (가상 경과 − 누적 실패) = B ± 1초, 클릭·키 0(X 후보 포함), 안전 확인 1 이상, VTIMEOUT 없음' ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - $rlxBase) -le 1.01 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), B $rlxBase, 안전 확인 $($script:safeStopCalls), throw '$($script:threw)')"
 # RL6. 판정 자리 가로지름 (반영본 검증, 09-30 리뷰4): 지정 판독이 실패를 등록(가상 1초)하고 같은 회전의 뒤 판독이 (닿으면) 복구 - 판정 자리 끝냄이 없으면
 #      뒤 판독(메뉴·HUD)이 되살려 다음 회전이 동결·표식을 타지 않고 마감 판정이 한 번도 없었습니다 (가로지름 모양)
 #      (a) 필드: 매 회전 선택 화면 판독 실패 (b) 알 수 없는 화면: 같은 주입 - X 후보 0 (c) 첫 판독(패널)도 실패 - 탐침이 복구
@@ -879,12 +942,12 @@ foreach ($rl6 in @('field', 'unknown')) {
   Reset-Case -Screen $rl6
   $script:planActive = $true; $script:plan = @{ 'Test-AbyssSelectionScreen' = 'fail' }; $script:planSlowMs = 1000
   Run-Loop
-  Check-True "RL6($rl6) 가로지름: throw, (가상 − 누적 실패) = 60 ± 1초, ESC·어비스·X 후보·키 0, 안전 확인 1 이상, VTIMEOUT 없음" ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - 60) -le 1.01 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), 안전 확인 $($script:safeStopCalls), X $($script:otherClicksSent), throw '$($script:threw)')"
+  Check-True "RL6($rl6) 가로지름: throw, (가상 − 누적 실패) = B ± 1초, ESC·어비스·X 후보·키 0, 안전 확인 1 이상, VTIMEOUT 없음" ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - $rlxBase) -le 1.01 -and (AllInput) -eq 0 -and $script:safeStopCalls -ge 1) "(adj $(Adj), B $rlxBase, 안전 확인 $($script:safeStopCalls), X $($script:otherClicksSent), throw '$($script:threw)')"
 }
 Reset-Case -Screen 'field'
 $script:planActive = $true; $script:plan = @{ 'Get-AbyssPanelKind' = 'fail'; 'Test-AbyssSelectionScreen' = 'fail' }; $script:planSlowMs = 1000
 Run-Loop
-Check-True 'RL6(c) 첫 판독·선택 화면 판독 실패, 탐침 성공: (a) 와 같은 throw, (가상 − 누적 실패) = 60 ± 1초, 클릭·키 0' ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - 60) -le 1.01 -and (AllInput) -eq 0) "(adj $(Adj), throw '$($script:threw)')"
+Check-True 'RL6(c) 첫 판독·선택 화면 판독 실패, 탐침 성공: (a) 와 같은 throw, (가상 − 누적 실패) = B ± 1초, 클릭·키 0' ((ThrewTimeout) -eq 1 -and [math]::Abs((Adj) - $rlxBase) -le 1.01 -and (AllInput) -eq 0) "(adj $(Adj), B $rlxBase, throw '$($script:threw)')"
 #      (c′) 모든 캡처(탐침 포함) 실패 영구 → 끊김 없는 실패 120초에서 F9 경로(코드 4) 센티널 1, 연속 실패 시간 단조 증가, 동결 회전의 캡처는 탐침 1회뿐, 마감 throw 0
 Reset-Case -Screen 'field'
 $script:capfailFrom = 0; $script:capfailUntil = 100000; $script:f9After = 120
@@ -905,21 +968,24 @@ Check-True 'RL6(d) 동결 회전 모양: 실패 창 안 캡처는 탐침뿐, 탐
 # RL7. 캡처 실패 + 유한 조작 (09-30 리뷰5 P2-1 - continue 형 동결 블록): 옛 대기형은 실패 중 게이트가 조작을 양보로 기다려 캡처 시도가 조작 끝까지 0 이었고
 #      그 양보와 흐르는 실패 누적이 같은 벽시계를 두 번 더했습니다
 #      (a) 재매칭 패널, 캡처 실패 [5, 35)·조작 [10, 45): 동결 회전마다 탐침(= 안전 확인), 실패 창 안 캡처 간격 ≤ 1.5초, 실패 중 양보 0, 복구 뒤 첫 회전의
-#      게이트 양보 1(약 10초), throw 98~102초 (= 60 + 누적 실패 약 29.4 + 복구 뒤 양보 약 9.6 - 겹친 [10, 35) 는 실패로 한 번만)
+#      게이트 양보 1(약 10초), throw B + 40 ± 2초 (= B + 누적 실패 약 29.4 + 복구 뒤 양보 약 9.6 - 겹친 [10, 35) 는 실패로 한 번만. 기본 예산 60 때 98~102초)
 Reset-Case -Screen 'panel'
 $script:capfailFrom = 5; $script:capfailUntil = 35; $script:activeFrom = 10; $script:activeUntil = 45
 Run-Loop
 $rl7aGap = MaxGap $script:captureTimes 5 35
-Check-True 'RL7(a) 재매칭 + 실패·조작 겹침: throw 98~102초, 탐침 = 안전 확인, 실패 창 안 캡처 간격 ≤ 1.5초, 실패 중 양보 0, 양보 1, 클릭·키 0' ((ThrewTimeout) -eq 1 -and $script:endAt -ge 98 -and $script:endAt -le 102 -and $script:probeCalls -eq $script:safeStopCalls -and $rl7aGap -le 1.5 -and $script:yieldsWhileFailing -eq 0 -and $script:yieldWaits -eq 1 -and (AllInput) -eq 0) "(정지 $($script:endAt), 탐침 $($script:probeCalls), 안전 확인 $($script:safeStopCalls), 간격 $rl7aGap, 양보 $($script:yieldWaits))"
-#      (b) 필드, 캡처 실패 [0, 35)·조작 [10, 45) (실패 전에 ESC·어비스가 나가지 않게 0초부터): 복구 ≈35 → 게이트 양보(→45) → 표식 회전 → 필드 확정(W) →
-#      첫 ESC ≥ 45.7 + W → 메뉴 → 어비스(출처 발급) → 확인 루프 → 다음 회전 완료 ≈57 ± 1, 실패 창 안 클릭·키 0 (발급 전에 끝난 캡처 실패 뒤 정상 복귀)
+$rl7aEnd = $rlxBase + (35 - 5) + (45 - 35)   # B + 실패 창 [5, 35) + 복구 뒤 조작 [35, 45) - 실패 창과 겹친 조작 [10, 35) 는 더하지 않음
+Check-True 'RL7(a) 재매칭 + 실패·조작 겹침: throw B + 40 ± 2초, 탐침 = 안전 확인, 실패 창 안 캡처 간격 ≤ 1.5초, 실패 중 양보 0, 양보 1, 클릭·키 0' ((ThrewTimeout) -eq 1 -and [math]::Abs($script:endAt - $rl7aEnd) -le 2 -and $script:probeCalls -eq $script:safeStopCalls -and $rl7aGap -le 1.5 -and $script:yieldsWhileFailing -eq 0 -and $script:yieldWaits -eq 1 -and (AllInput) -eq 0) "(정지 $($script:endAt), 기대 $rl7aEnd, 탐침 $($script:probeCalls), 안전 확인 $($script:safeStopCalls), 간격 $rl7aGap, 양보 $($script:yieldWaits))"
+#      (b) 필드, 캡처 실패 [0, 35)·조작 [10, 45) (실패 전에 ESC·어비스가 나가지 않게 0초부터): 복구 ≈35 → 게이트 양보(→45) → 표식 회전(→45.7) → 필드 확정(W) →
+#      첫 ESC ≥ 45.7 + W → 메뉴 → 어비스(출처 발급) → 확인 루프 → 다음 회전 완료 ≈ 45.7 + W + 5 ± 1 (ESC 뒤 2초 · '어비스' 뒤 2초 · 확인 1초, W 는 0.7초 회전으로 올림 -
+#      W 6 때 57초), 실패 창 안 클릭·키 0 (발급 전에 끝난 캡처 실패 뒤 정상 복귀)
 Reset-Case -Screen 'field'
 $script:capfailFrom = 0; $script:capfailUntil = 35; $script:activeFrom = 10; $script:activeUntil = 45
 Run-Loop
-Check-True 'RL7(b) 필드 + 실패 뒤 조작: 완료 1 (≈57 ± 1초), 실패 창 안 클릭·키 0, 첫 ESC ≥ 45.7 + W, 코드·throw 없음' ((Done) -eq 1 -and (ClicksIn 0 35) -eq 0 -and $script:escTimes.Count -ge 1 -and $script:escTimes[0] -ge (45.6 + $memberFieldSettleSeconds) -and [math]::Abs($script:endAt - 57) -le 1.01 -and $null -eq $script:exitCode -and $script:threw -eq '') "(완료 $($script:endAt), ESC $($script:escTimes -join ','), 어비스 $($script:abyssTimes -join ','))"
+$rl7bDone = 45.7 + $memberFieldSettleSeconds + 5   # 시나리오 흐름으로 W 에서 계산한 완료 시각 (위 주석)
+Check-True "RL7(b) 필드 + 실패 뒤 조작: 완료 1 (≈ 45.7 + W + 5 = $rl7bDone ± 1초), 실패 창 안 클릭·키 0, 첫 ESC ≥ 45.7 + W, 코드·throw 없음" ((Done) -eq 1 -and (ClicksIn 0 35) -eq 0 -and $script:escTimes.Count -ge 1 -and $script:escTimes[0] -ge (45.6 + $memberFieldSettleSeconds) -and [math]::Abs($script:endAt - $rl7bDone) -le 1.01 -and $null -eq $script:exitCode -and $script:threw -eq '') "(완료 $($script:endAt), ESC $($script:escTimes -join ','), 어비스 $($script:abyssTimes -join ','))"
 #      (c) 확인 루프 직후 오클릭 판정 판독에서 실패 시작(30초 - 창 가운데 선택 화면으로) + (c1) 같은 순간부터 조작 20초 / (c2) 조작 없음:
 #      오클릭 로그·진단·ESC 키 0, 실패 중 양보 0, 동결 회전마다 탐침(실패 창 안 캡처 간격 ≤ 1.5초), 복구 뒤 출처 없는 선택 화면(동결 블록이 출처 폐기) →
-#      진단 + 코드 4, 정지 = 60 + 누적 실패 ± 2초 (겹친 조작은 더하지 않음). 가드가 없으면 (c1) 실패 중 양보, (c2) 실패한 음성으로 ESC 키
+#      진단 + 코드 4, 정지 = B + 누적 실패 ± 2초 (겹친 조작은 더하지 않음). 가드가 없으면 (c1) 실패 중 양보, (c2) 실패한 음성으로 ESC 키
 foreach ($rl7c in @('c1', 'c2')) {
   Reset-Case -Screen 'field'
   $script:abyssLeadsTo = 'detail'
@@ -927,10 +993,10 @@ foreach ($rl7c in @('c1', 'c2')) {
   $script:variant = $rl7c
   Run-Loop
   $rl7cGap = $(if ($null -ne $script:capfailFrom) { MaxGap $script:captureTimes $script:capfailFrom $script:capfailUntil } else { 999 })
-  Check-True "RL7($rl7c) 오클릭 판정 판독에서 실패 시작: 오클릭 로그·ESC 키 0, 실패 중 양보 0, 캡처 간격 ≤ 1.5초, 출처 없음 코드 4, 정지 = 60 + 누적 실패 ± 2초" ($script:keyOnce -eq 0 -and (Count-Log '어비스가 아닌 화면') -eq 0 -and $script:yieldsWhileFailing -eq 0 -and $rl7cGap -le 1.5 -and $script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 출처 없는 선택 화면' -and [math]::Abs($script:endAt - (60 + $script:failTotalMs / 1000.0 + $script:userYieldTotalMs / 1000.0)) -le 2) "(ESC 키 $($script:keyOnce), 코드 $($script:exitCode), 진단 '$($script:diagContext)', 양보 $($script:yieldWaits), 간격 $rl7cGap, 정지 $($script:endAt), 누적 실패 $([math]::Round($script:failTotalMs / 1000.0, 1)))"
+  Check-True "RL7($rl7c) 오클릭 판정 판독에서 실패 시작: 오클릭 로그·ESC 키 0, 실패 중 양보 0, 캡처 간격 ≤ 1.5초, 출처 없음 코드 4, 정지 = B + 누적 실패 ± 2초" ($script:keyOnce -eq 0 -and (Count-Log '어비스가 아닌 화면') -eq 0 -and $script:yieldsWhileFailing -eq 0 -and $rl7cGap -le 1.5 -and $script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 출처 없는 선택 화면' -and [math]::Abs($script:endAt - ($rlxBase + $script:failTotalMs / 1000.0 + $script:userYieldTotalMs / 1000.0)) -le 2) "(ESC 키 $($script:keyOnce), 코드 $($script:exitCode), 진단 '$($script:diagContext)', 양보 $($script:yieldWaits), 간격 $rl7cGap, 정지 $($script:endAt), B $rlxBase, 누적 실패 $([math]::Round($script:failTotalMs / 1000.0, 1)))"
 }
 #      (d) 알 수 없음 20초 + 5) 분기 판독에서 실패 시작: 알 수 없음 시계가 20초에 닿는 회전의 이벤트 헬퍼 판독부터 실패 [20, 50) → 실패 창 안 X 후보·양보 0,
-#      첫 X 후보 ≥ 복구(≈50초 - 실패 전에 쌓인 유효 20초로 복구 뒤 순환 재개), 조정 마감(≈90초)에 throw
+#      첫 X 후보 ≥ 복구(≈50초 - 실패 전에 쌓인 유효 20초로 복구 뒤 순환 재개), 조정 마감(≈ B + 30초)에 throw
 Reset-Case -Screen 'unknown'
 $script:eventHook = { if ((Elapsed) -ge 20 -and $null -eq $script:capfailFrom) { $script:capfailFrom = 20; $script:capfailUntil = 50 } }
 Run-Loop
@@ -943,10 +1009,10 @@ Check-True 'RL7(e) 알 수 없음 시계 미룸: 첫 X 후보 ≈ 50초 (± 1.5)
 
 # ── 10. RLP 선택 화면 출처 (⑥e 설계 2.14 - 09-30 리뷰5 P1-1 · 사용자 결정 D7) ───────────────────────────────
 # RLP1. 던전 안 오버레이로 시작(화면 'selection', 워커 클릭 없음): 완료 0, 코드 4(진단 문맥), 출처 없음 안내 1, ESC·어비스·X 후보·메뉴 닫기·오클릭 ESC 0,
-#       throw 없음, 정지 60~62초. 옛 코드: 첫 회전에 '선택 화면 복귀 확인'(거짓 완료 - 09-20 실사고의 모양)
+#       throw 없음, 정지 B ~ B + 2초. 옛 코드: 첫 회전에 '선택 화면 복귀 확인'(거짓 완료 - 09-20 실사고의 모양)
 Reset-Case -Screen 'selection'
 Run-Loop
-Check-True 'RLP1 오버레이로 시작: 완료 0, 코드 4, 진단 문맥, 출처 없음 안내 1, 클릭·키 0, throw 없음, 정지 60~62초' ((Done) -eq 0 -and $script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 출처 없는 선택 화면' -and (Unprov) -eq 1 -and (AllInput) -eq 0 -and $script:threw -eq '' -and $script:endAt -ge 60 -and $script:endAt -le 62) "(정지 $($script:endAt))"
+Check-True 'RLP1 오버레이로 시작: 완료 0, 코드 4, 진단 문맥, 출처 없음 안내 1, 클릭·키 0, throw 없음, 정지 B ~ B + 2초' ((Done) -eq 0 -and $script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 출처 없는 선택 화면' -and (Unprov) -eq 1 -and (AllInput) -eq 0 -and $script:threw -eq '' -and $script:endAt -ge $rlxBase -and $script:endAt -le ($rlxBase + 2)) "(정지 $($script:endAt), B $rlxBase)"
 #   (b) 보상 → 4) 분기 헬퍼 모의가 'selection' 을 돌려주고 화면을 선택 화면으로 → 다음 회전 출처 없음 → 코드 4, 헬퍼 호출 1 (부모 마감 전달)
 Reset-Case -Screen 'reward'
 $script:helperResult = 'selection'; $script:screenAfterHelper = 'selection'
@@ -993,12 +1059,16 @@ Reset-Case -Screen 'field'
 $script:selSameCallFail = $true
 Run-Loop
 Check-True 'RLP4(a) 확인 루프 같은 호출 실패 뒤 참 → 완료 1, 코드 없음' ((Done) -eq 1 -and $null -eq $script:exitCode) "(완료 $($script:endAt))"
-#   (b) 마감 경계: ESC 가 56초 전까지 무시(재시도 간격 ≈8.3초 - 마지막 유효 ESC ≈56초) → 어비스 클릭 ≈58초 → 확인 루프가 60초 뒤 선택 화면(같은 호출 실패
-#       모드 포함) → 완료 1·throw 없음·완료 시각 ≥ 60초 (완료가 만료보다 먼저 - ⑥a 구현 리뷰 2차 P1 를 출처 있는 배치로)
+#   (b) 마감 경계: 게임이 ESC 를 계속 무시하다가 마감 B 의 3초 앞에 메뉴가 늦게 뜸(앞서 보낸 ESC 의 토큰이 살아 있어 곧바로 '어비스') → 어비스 클릭은 마감 전 →
+#       확인 루프가 마감 뒤 선택 화면(같은 호출 실패 모드 포함) → 완료 1·throw 없음·어비스 클릭 < B ≤ 완료 시각 (완료가 만료보다 먼저 - ⑥a 구현 리뷰 2차 P1 를 출처 있는 배치로).
+#       옛 배치('ESC 56초 전까지 무시' - 기본 예산 60 · W 6 의 재시도 간격 8.3초에 맞춘 시각)는 분류기 C ① 고침(W 12 · B 84)에서 완료가 마감 21초 앞이라 경계를 재지 못합니다 -
+#       ESC 재시도 시각(W 의 0.7초 회전 올림 + 2초 주기)에 묶이지 않게 메뉴가 뜨는 시각을 B 에서 정합니다 (클릭은 그 뒤 첫 회전 - 회전은 길어야 2초)
 Reset-Case -Screen 'field'
-$script:escIgnoreUntil = 56; $script:selSameCallFail = $true
+$script:escIgnoreUntil = 20000; $script:selSameCallFail = $true
+$script:schedule = @(, @(($rlxBase - 3), 'menu'))
 Run-Loop
-Check-True 'RLP4(b) 마감 경계: 완료 1, throw 없음, 완료 시각 ≥ 60초' ((Done) -eq 1 -and $script:threw -eq '' -and $script:endAt -ge 60) "(완료 $($script:endAt), 어비스 $($script:abyssTimes -join ','), ESC $($script:escTimes -join ','))"
+$rlp4bAbyss = $(if ($script:abyssTimes.Count -ge 1) { [double]$script:abyssTimes[0] } else { [double]-1 })
+Check-True 'RLP4(b) 마감 경계: 완료 1, throw 없음, 어비스 클릭 1 은 마감 B 전 · 완료 시각 ≥ B, 메뉴 닫기 0, 던전 안 클릭 0' ((Done) -eq 1 -and $script:threw -eq '' -and $script:abyssClicksSent -eq 1 -and $rlp4bAbyss -ge 0 -and $rlp4bAbyss -lt $rlxBase -and $script:endAt -ge $rlxBase -and $script:keyVerified -eq 0 -and $script:abyssClickedFromInside -eq 0) "(B $rlxBase, 완료 $($script:endAt), 어비스 $($script:abyssTimes -join ','), ESC $($script:escTimes -join ','))"
 # RLP5. 발급 뒤 캡처 실패: 어비스 클릭 뒤 [2, 5)초 시간창 캡처 실패(확인 루프 판독 실패 → 다음 회전 동결 → 탐침 복구) → 선택 화면이지만 출처 무효 →
 #       완료 0·코드 4·출처 없음 안내 1 (엄격 규칙의 대가 기록)
 Reset-Case -Screen 'field'
@@ -1056,7 +1126,7 @@ Check-True "4) 헬퍼 'expired' → throw, 헬퍼 호출 1, 부모 마감 전달
 # 글자 탐색이 유효 캡처에서 못 찾은 회전에서만, 그리고 그 회전의 메뉴 판정이 2차 신호('게임 종료')만으로 참일 때만 아이콘을 찾아 같은 클릭 블록으로
 # 누릅니다(사용자 결정 2026-10-02 - 글자 먼저, 못 찾으면 아이콘). 실사고 4건(09-15 타 PC '어H|스' / 10-01·10-02 콘솔 전환 뒤 '어HI스')은 한 메뉴의
 # 글자가 끝까지 안 읽혀 60초 마감 → 코드 1 이었습니다. 모의(Reset-Case 기본값): 글자 결과 textAbyssMode · 아이콘 결과 iconMode · 메뉴 판정 신호
-# menuSignalMode · 추적기 판독문 'FIELDMOCK'. 시각은 하니스 가상 시계(판독 0초 + 대기만 흐름)라 실제보다 짧아 코드·횟수만 단언합니다
+# menuSignalMode · 추적기 판독문(필드 화면 = $RL_TRACKER_FIELD - 2026-11-28 분류기 C 단계 2 에서 고정 글 'FIELDMOCK' 을 실측 판독문으로 바꿈). 시각은 하니스 가상 시계(판독 0초 + 대기만 흐름)라 실제보다 짧아 코드·횟수만 단언합니다
 function MissLogs { return (Count-Log "메뉴에서 '어비스' 글자를 찾지 못했습니다") }
 function IconFoundLogs { return (Count-Log '아이콘으로 찾았습니다') }
 function IconClickLogs { return (Count-Log '어비스 메뉴 클릭 \(아이콘 탐색 화면좌표') }
@@ -1073,7 +1143,8 @@ $script:textAbyssMode = 'miss'
 Run-Loop
 Check-Equal 'RLI1 글자 실패 + 아이콘 found: 아이콘 호출 1, 찾음 로그 1, 아이콘 클릭 로그 1, 글자 클릭 로그 0, 어비스 1, 복귀 확인 1, 미발견 0, 던전 안 클릭 0, 코드·throw 없음' ("$($script:iconCalls)/$(IconFoundLogs)/$(IconClickLogs)/$(TextClickLogs)/$($script:abyssClicksSent)/$(Done)/$(MissLogs)/$($script:abyssClickedFromInside)/$($script:exitCode)/$($script:threw)") '1/1/1/0/1/1/0/0//'
 $rli1Found = [string](@($script:logs | Where-Object { $_ -match '아이콘으로 찾았습니다' }) | Select-Object -First 1)
-Check-True "RLI1 찾음 줄: 본문 바로 뒤 ' (판독: 일치도 …' 꼬리, 필드 확정 때 추적기 'FIELDMOCK', 끝이 '메뉴 판정 신호 exit-label)'" ($rli1Found -match '\[어비스\] 메뉴의 ''어비스'' 글자가 읽히지 않아 아이콘으로 찾았습니다 \(판독: 일치도 0\.913, 2등 0\.500, 크기 30, [^\r\n]*, 필드 확정 때 추적기 ''FIELDMOCK'', 메뉴 판정 신호 exit-label\)$') "($rli1Found)"
+# 필드 확정 때 추적기 = 토큰 발급 줄이 뜬 필드 화면 판독문 그대로(자르지 않음). 그 판독문에 정규식 특수 문자('[' · '|')가 있어 이스케이프해 잇습니다 (2026-11-28 분류기 C 단계 2 - 'FIELDMOCK' 대신 실측 꼴)
+Check-True "RLI1 찾음 줄: 본문 바로 뒤 ' (판독: 일치도 …' 꼬리, 필드 확정 때 추적기 = 필드 화면 판독문(T100) 그대로, 끝이 '메뉴 판정 신호 exit-label)'" ($rli1Found -match ('\[어비스\] 메뉴의 ''어비스'' 글자가 읽히지 않아 아이콘으로 찾았습니다 \(판독: 일치도 0\.913, 2등 0\.500, 크기 30, [^\r\n]*, 필드 확정 때 추적기 ''' + [regex]::Escape($RL_TRACKER_FIELD) + ''', 메뉴 판정 신호 exit-label\)$')) "($rli1Found)"
 $rli1Click = [string](@($script:logs | Where-Object { $_ -match '어비스 메뉴 클릭 \(' }) | Select-Object -First 1)
 Check-True "RLI1 클릭 줄 = '어비스 메뉴 클릭 (아이콘 탐색 화면좌표 971,531)' (아이콘 결과의 라벨 상당점 그대로)" ($rli1Click -match '\[어비스\] 어비스 메뉴 클릭 \(아이콘 탐색 화면좌표 971,531\)$') "($rli1Click)"
 # RLI2 글자 유효 실패 + 아이콘 not-found 지속: 누르지 않음(고정 좌표 폴백 금지 - 08-08 광고 배너 실사고), 미발견 줄은 전부 아이콘 판독 꼬리이고 아이콘을
@@ -1163,8 +1234,8 @@ Check-Equal "RLI10 1차 신호 메뉴 + 글자 실패 지속: 아이콘 호출 0
 # ── 12. RLE 복귀 루프의 ESC 클릭 자리 탐색 (2026-11-04 구현 명세 ESC탐색 1절 · 3.2 - 사용자 결정 U-E-1~U-E-7) ─────────────────────────
 # 10-28 실기 1-D′a: 판독 영역의 다른 플레이어 이름표 하나로 일반 판독이 '' 인데 HUD 판정은 이진화로 통과해, 필드는 확인되고 클릭 자리만 못 찾아 1908 에서 단추 밖 고정점을 눌렀습니다
 # (ESC 다섯 번에 메뉴 0 → 복귀 대기 초과 코드 1). 기대 좌표는 소스 캡처($ptEscButton · $ptEscButtonLarge)와 모의 글자 점이고, 실패 계수는 지역 변수라 다음 E5 줄의 '(N회, …)' 로 봅니다.
-# 모의(Reset-Case 기본값): 일반 found · 이진화 miss · 고정점 클릭은 게임이 무시 · 창 너비 1272 · 커서 게임 위. 시각은 하니스 가상 시계(판독 0초)라 실제보다 짧아 - 60초에 고정점이 네 번 들어갑니다
-# (실제는 두 번 안팎 - 명세 1절) - 코드 · 횟수 · 순서만 단언합니다
+# 모의(Reset-Case 기본값): 일반 found · 이진화 miss · 고정점 클릭은 게임이 무시 · 창 너비 1272 · 커서 게임 위. 시각은 하니스 가상 시계(판독 0초)라 실제보다 짧아 - 기본 예산 B 안에 고정점이
+# 실제보다 많이 들어갑니다 (W 6 · 60초 때 네 번, W 12 · B 84 에서 25.2 · 52.4 · 79.6초 세 번 - 분류기 C ① 고침 설계 v1.3 4절. 실제는 두 번 안팎 - 명세 1절) - 코드 · 횟수 · 순서만 단언합니다
 $escSmallXY = "$($ptEscButton[0]),$($ptEscButton[1])"
 $escLargeXY = "$($ptEscButtonLarge[0]),$($ptEscButtonLarge[1])"
 $escTextXY = "$($escTextPoint.X),$($escTextPoint.Y)"
@@ -1211,7 +1282,7 @@ Check-True 'RLE4 끝까지 대피 · 고정점이 번갈아 나오고 고정점 
 Check-Equal "RLE4 E5 줄 '(1회, 커서 게임 위)' → '(3회, 커서 게임 위)'" (FirstE5Tails 2) '1회, 커서 게임 위 | 3회, 커서 게임 위'
 Check-Equal "RLE4 클릭 줄은 고정점 수만큼 전부 '(글자 탐색 실패 고정점 $escSmallXY)'" ("$(@(EscClickTails | Select-Object -Unique) -join ' | ')/$(@(EscClickTails).Count)") "글자 탐색 실패 고정점 $escSmallXY/$($script:fixedClicks.Count)"
 Check-Equal 'RLE4 진단 1회 = 문맥 어비스 ESC 글자 미발견 · -CaptureOnly' ($script:diagLog -join ' | ') '어비스 ESC 글자 미발견|True'
-Check-True 'RLE4 마감 코드 1 경로: throw, 코드 없음, (가상 − 누적 실패 − 양보) = 60 ± 1초, 복귀 확인 0' ((ThrewTimeout) -eq 1 -and $null -eq $script:exitCode -and [math]::Abs((Adj) - 60) -le 1.01 -and (Done) -eq 0) "(adj $(Adj), throw '$($script:threw)')"
+Check-True 'RLE4 마감 코드 1 경로: throw, 코드 없음, (가상 − 누적 실패 − 양보) = B ± 1초, 복귀 확인 0' ((ThrewTimeout) -eq 1 -and $null -eq $script:exitCode -and [math]::Abs((Adj) - $rlxBase) -le 1.01 -and (Done) -eq 0) "(adj $(Adj), B $rlxBase, throw '$($script:threw)')"
 Check-True 'RLE4 고정점 클릭은 AllInput 합에 듦 (입력 = 고정점뿐), 글자 ESC 0, 어비스 0' ((AllInput) -eq $script:fixedClicks.Count -and $script:escClicksSent -eq 0 -and $script:abyssClicksSent -eq 0) "(AllInput $(AllInput), 고정점 $($script:fixedClicks.Count), ESC $($script:escClicksSent))"
 # RLE4b 같은 조건 · 커서 게임 밖: 줄만 달라지고 대피는 그대로 합니다 (커서 자리는 로그로 가르기 위한 사실 기록 - 대피 여부를 정하지 않음)
 Reset-Case -Screen 'field'
@@ -1322,9 +1393,10 @@ function Check-Throw { param([string]$Name, $ExpectedEnd, [int]$ExtCount)
   Check-True $Name ((ThrewTimeout) -eq 1 -and $null -eq $script:exitCode -and (Near $script:endAt $ExpectedEnd) -and $extOk -and $script:flagRemoved -eq 0 -and (NewDoneLines) -eq 0 -and @($script:diagFull | Where-Object { $_ -eq $rlxDiag }).Count -eq 0) "(end $($script:endAt), 기대 $ExpectedEnd, 연장 줄 $(ExtLines), 코드 '$($script:exitCode)', throw '$($script:threw)')"
 }
 # 마감 뒤 안전 중지(M1) 결말: 코드 · 소비 1 · 진단 1(문맥 · 두 스위치) · 그 갈래 [완료] 줄 1 · 새 줄 합 1 · throw 없음 · 소비 → 줄 → 진단 → 종료 순서 · 열쇠 닫기 0 · 캡처 실패 중이 아님
-function Check-M1 { param([string]$Name, [int]$Code = 0, [string]$Line = $rlxDoneElse)
+# 순서 기본값은 미정 0 인 출구입니다 - 미정이 있었으면 [진단] 미정 줄('진단줄')이 소비 앞에 섭니다 (분류기 C 단계 2 · RLU4a)
+function Check-M1 { param([string]$Name, [int]$Code = 0, [string]$Line = $rlxDoneElse, [string]$Order = '소비 > 완료줄 > 진단 > 종료')
   $orderNow = $script:exitOrder -join ' > '
-  Check-True $Name ($script:exitCode -eq $Code -and $script:threw -eq '' -and $script:flagRemoved -eq 1 -and $script:diagFull.Count -eq 1 -and $script:diagFull[0] -eq $rlxDiag -and (CountLine $Line) -eq 1 -and (NewDoneLines) -eq 1 -and $orderNow -eq '소비 > 완료줄 > 진단 > 종료' -and $script:keyCloseCalls -eq 0 -and (-not $script:screenCaptureFailing)) "(코드 '$($script:exitCode)', 소비 $($script:flagRemoved), 진단 '$($script:diagFull -join ' ; ')', 새 줄 $(NewDoneLines), 순서 '$orderNow', 열쇠 닫기 $($script:keyCloseCalls), throw '$($script:threw)', end $($script:endAt))"
+  Check-True $Name ($script:exitCode -eq $Code -and $script:threw -eq '' -and $script:flagRemoved -eq 1 -and $script:diagFull.Count -eq 1 -and $script:diagFull[0] -eq $rlxDiag -and (CountLine $Line) -eq 1 -and (NewDoneLines) -eq 1 -and $orderNow -eq $Order -and $script:keyCloseCalls -eq 0 -and (-not $script:screenCaptureFailing)) "(코드 '$($script:exitCode)', 소비 $($script:flagRemoved), 진단 '$($script:diagFull -join ' ; ')', 새 줄 $(NewDoneLines), 순서 '$orderNow', 열쇠 닫기 $($script:keyCloseCalls), throw '$($script:threw)', end $($script:endAt))"
 }
 # 운영 헬퍼 본문 추출 (RL3 선례 - 이름을 바꿔 정의하고 위 모의가 사례 값으로 부릅니다). 세 헬퍼가 부르는 순수 · 판독 함수는 운영 함수 그대로입니다
 foreach ($realName in @('Invoke-EventSkipOrConfirm', 'Close-CoopMissionBoardScreen', 'Close-NetworkUnstablePopup', 'Close-WeeklyCoopResetPopup', 'Close-GhostRegisterPrompt')) {
@@ -1738,16 +1810,46 @@ $script:eventEvery = 'click'; $script:capfailFrom = 50; $script:capfailUntil = 1
 Run-Loop
 Check-Throw 'RLX3c 매 회전 click + 캡처 실패 [50,110): throw · end ≈ C + 60' ($rlxLimit + 60) -1
 Check-True 'RLX3c Adj ≈ C, 실패 창 안 클릭 0' ((Near (Adj) $rlxLimit) -and (ClicksIn 50 110) -eq 0) "(Adj $(Adj), 창 안 $(ClicksIn 50 110))"
-# RLX3d 기본 예산 ≥ C: 기본 예산은 줄이지 않고 연장도 없습니다 (타임아웃 값을 바꾼 사용자 - 상한이 조기 종료로 바뀌면 안 됨)
+# RLX3d 설정 합 ≥ C: 기본 예산은 설정 합 그대로(W 재증명 몫 0 - 상한이 자르지 않음)이고 연장도 없습니다 (타임아웃 값을 바꾼 사용자 - 상한이 조기 종료로 바뀌면 안 됨).
+#       기본 예산은 워커와 같은 식(BaseOf)으로 세우고, 설정 합 ≥ C 라 그 값이 설정 합과 같은지(기대가 그대로인지)를 전제 행으로 봅니다 - 본 행의 기대는 설정 합 그대로라 식이 틀려도 헛통과하지 않습니다
 foreach ($rlxTimeouts in @(@(100, 50, 50), @(90, 45, 45))) {
   $timeoutHud = $rlxTimeouts[0]; $timeoutAbyssMenu = $rlxTimeouts[1]; $timeoutAbyssSelect = $rlxTimeouts[2]
-  $rlxBig = $timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect
+  $rlxSum = $timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect
+  $rlxBig = BaseOf $rlxSum
   Reset-Case -Screen 'unknown'
   $script:eventEvery = 'click'
   Run-Loop
-  Check-Throw "RLX3d 기본 예산 $rlxBig (≥ C) + 매 회전 click: throw · 연장 줄 0 · 그 시각에 끝남 (C 에서 조기 종료 없음)" $rlxBig 0
+  Check-True "RLX3d 전제: 설정 합 $rlxSum ≥ C 라 식의 기본 예산 = 설정 합 (몫 0 - 기대 그대로)" ($rlxSum -ge $rlxLimit -and $rlxBig -eq $rlxSum) "(식 값 $rlxBig, C $rlxLimit)"
+  Check-Throw "RLX3d 기본 예산 $rlxBig (설정 합 ≥ C) + 매 회전 click: throw · 연장 줄 0 · 그 시각에 끝남 (C 에서 조기 종료 없음)" $rlxSum 0
 }
-$timeoutHud = 30; $timeoutAbyssMenu = 15; $timeoutAbyssSelect = 15
+$timeoutHud = $RL_HARNESS_TIMEOUTS[0]; $timeoutAbyssMenu = $RL_HARNESS_TIMEOUTS[1]; $timeoutAbyssSelect = $RL_HARNESS_TIMEOUTS[2]
+# RLX3e 설정 합 경계 (분류기 C ① 고침 설계 v1.3 0.0 · E6b - 확인 라운드 1 P2): 기본 예산 = max(설정 합, min(설정 합 + 몫, C)) 이라 설정 합 + 몫 이 C 를 넘는 곳은 C 에서 자르고,
+#       설정 합 자체가 C 이상이면 그 합 그대로입니다(사용자가 늘린 설정을 상한이 자르지 않음). 설정 합은 소스의 C · 몫으로 정합니다 - C − 몫 − 1 · C − 몫 · C − 몫 + 1 · C − 1 · C · C + 1
+#       (지금 소스 값으로 155 · 156 · 157 · 179 · 180 · 181). 기대 기본 예산은 경계의 뜻대로 C − 1 · C · C · C · C · C + 1 (179 · 180 · 180 · 180 · 180 · 181) 이고, 이 기대가 캡처한
+#       몫 · C 로 계산한 식 값과도 같아야 합니다(전제 - 본 행마다 함께 봄). 화면은 HUD 보임 미정(빈 판독)입니다: 누르는 것 · 연장이 없고 회전이 0.7초라 끝 시각이 마감부터 1초 안에 와
+#       1초 차이(179 · 180 · 181)를 가릅니다 - 알 수 없는 화면(RLX2a 꼴)은 20초 뒤 X 후보 회전이 2초라 이웃 경계를 못 가릅니다. 설정 세 시간은 HUD 몫만 바꾸고 끝나면 되돌립니다
+$rlxEdgeAllowance = $abyssReturnReproofAllowanceSeconds
+$rlxEdgeRows = @(
+  @{ Sum = $rlxLimit - $rlxEdgeAllowance - 1; Want = $rlxLimit - 1; Why = '합 + 몫 < C → 합 + 몫' },
+  @{ Sum = $rlxLimit - $rlxEdgeAllowance; Want = $rlxLimit; Why = '합 + 몫 = C → C' },
+  @{ Sum = $rlxLimit - $rlxEdgeAllowance + 1; Want = $rlxLimit; Why = '합 + 몫 > C → C 에서 자름' },
+  @{ Sum = $rlxLimit - 1; Want = $rlxLimit; Why = '합 < C → C 에서 자름' },
+  @{ Sum = $rlxLimit; Want = $rlxLimit; Why = '합 = C → 합 그대로 · 몫 0' },
+  @{ Sum = $rlxLimit + 1; Want = $rlxLimit + 1; Why = '합 > C → 합 그대로 · C 가 자르지 않음' })
+$rlxEdgeSums = @($rlxEdgeRows | ForEach-Object { [int]$_.Sum })
+$rlxEdgeWant = @($rlxEdgeRows | ForEach-Object { [int]$_.Want })
+$rlxEdgeFormula = @($rlxEdgeSums | ForEach-Object { BaseOf $_ })
+# 전제: 몫이 2 이상이라 여섯 합이 서로 다르고 차례대로이며(경계 갈래가 겹치지 않음), 가장 작은 합에서도 HUD 몫이 1초 이상이고, 경계 뜻으로 적은 기대 = 식 값
+$rlxEdgeOrdered = (@(for ($i = 1; $i -lt $rlxEdgeSums.Count; $i++) { if ($rlxEdgeSums[$i] -le $rlxEdgeSums[$i - 1]) { $i } }).Count -eq 0)
+$rlxEdgePremise = ($rlxEdgeAllowance -ge 2) -and $rlxEdgeOrdered -and (($rlxEdgeSums[0] - $RL_HARNESS_TIMEOUTS[1] - $RL_HARNESS_TIMEOUTS[2]) -ge 1) -and (($rlxEdgeFormula -join ',') -ceq ($rlxEdgeWant -join ','))
+Check-True "RLX3e 전제: 몫 ≥ 2 · 설정 합 여섯이 차례대로 · 경계 뜻의 기대 = 캡처한 몫 · C 로 계산한 식 값 (설정 합 $($rlxEdgeSums -join ' · ') → 기본 예산 $($rlxEdgeWant -join ' · '))" $rlxEdgePremise "(몫 $rlxEdgeAllowance, C $rlxLimit, 식 값 $($rlxEdgeFormula -join ' · '))"
+foreach ($rlxEdge in $rlxEdgeRows) {
+  $timeoutHud = $rlxEdge.Sum - $RL_HARNESS_TIMEOUTS[1] - $RL_HARNESS_TIMEOUTS[2]; $timeoutAbyssMenu = $RL_HARNESS_TIMEOUTS[1]; $timeoutAbyssSelect = $RL_HARNESS_TIMEOUTS[2]
+  Reset-Case -Screen 'fieldEmpty'
+  Run-Loop
+  Check-True "RLX3e 설정 합 $($rlxEdge.Sum) ($($rlxEdge.Why)) → 기본 예산 $($rlxEdge.Want): throw · 끝 시각이 그 마감부터 1초 안 · 연장 줄 0 · 입력 0 · 전제 참" ($rlxEdgePremise -and (ThrewTimeout) -eq 1 -and $null -eq $script:exitCode -and $script:endAt -ge $rlxEdge.Want -and $script:endAt -lt ($rlxEdge.Want + 1) -and (ExtLines) -eq 0 -and (AllInput) -eq 0) "(end $($script:endAt), 연장 줄 $(ExtLines), 입력 $(AllInput), throw '$($script:threw)')"
+}
+$timeoutHud = $RL_HARNESS_TIMEOUTS[0]; $timeoutAbyssMenu = $RL_HARNESS_TIMEOUTS[1]; $timeoutAbyssSelect = $RL_HARNESS_TIMEOUTS[2]
 
 # RLX4 전송되지 않은 입력은 연장 사유가 아닙니다 (규칙 4) - 공통 단언: 그 분기 호출 수 · 클릭 시도와 생략 사유 · 메타 · Outcome · 연장 줄 0 (Adj ≈ B 만 보면 분기가 사라져도 통과합니다)
 # RLX4a·b 이벤트 헬퍼 안 클릭 생략 (X3): 참이지만 메타 거짓
@@ -1856,7 +1958,7 @@ Reset-Case -Screen 'unknown'
 $script:capfailFrom = 0; $script:capfailUntil = 100000; $script:f9After = 120; $script:safeStopFlag = $true
 Run-Loop
 Check-Equal 'RLX5c 끊김 없는 실패 + 안전 중지: F9 센티널, 코드 없음, 소비 0, 진단 0, 새 줄 0' "$($script:threw)/$($script:exitCode)/$($script:flagRemoved)/$($script:diagFull.Count)/$(NewDoneLines)" '__F9__//0/0/0'
-# RLX5d 마감을 넘는 실패 창 [50,200) + 안전 중지: 실패 중 exit 0, 복구 뒤 조정 마감(60 + 150)에서만 판정합니다
+# RLX5d 마감을 넘는 실패 창 [50,200) + 안전 중지: 실패 중 exit 0, 복구 뒤 조정 마감(B + 150)에서만 판정합니다
 Reset-Case -Screen 'unknown'
 $script:capfailFrom = 50; $script:capfailUntil = 200; $script:safeStopFlag = $true
 Run-Loop
@@ -1951,13 +2053,16 @@ foreach ($rlxKeep in @(@{ Screen = 'readyPanel'; Context = '어비스 복귀 중
   Run-Loop
   Check-Equal "RLX6h $($rlxKeep.Screen) + 안전 중지: 코드 4, 소비 0, 진단 문맥 · 스위치 그대로, 새 줄 0, throw 없음" "$($script:exitCode)/$($script:flagRemoved)/$($script:diagFull -join ';')/$(NewDoneLines)/$($script:threw)" "4/0/$($rlxKeep.Context)|True|False/0/"
 }
-# RLX6i (Q-R-11 고정) RLP8(d) 배치를 뒤로 민 것: 패널 ~45초 · 로딩 · 오독 49초 · 던전 안 52.5초 + 안전 중지 - 던전 안 표본이 쌓이는 중 마감이 먼저 끝나 M1 입니다 (던전 안 코드 4 는 첫 확인부터 20초).
-#       판독 시각 계산: 패널 2초 주기로 46초 로딩 · 0.7초 주기로 49.5초 오독 · 53.0초 던전 안 첫 표본 뒤 2초 주기 53 · 55 · 57 · 59 = 표본 4, 61초 회전은 일반 만료 판정이 HUD 판독보다 앞이라 판독 없이 끝납니다
+# RLX6i (Q-R-11 고정) RLP8(d) 배치를 뒤로 민 것: 패널 ~B − 15초 · 로딩 · 오독 B − 11초 · 던전 안 B − 7.5초 + 안전 중지 - 던전 안 표본이 쌓이는 중 마감이 먼저 끝나 M1 입니다 (던전 안 코드 4 는 첫 확인부터 20초).
+#       시각은 마감 B 에서 뺀 값입니다 (기본 예산 60 때 45 · 49 · 52.5초 - 고정 시각이면 분류기 C ① 고침으로 B 가 늘 때 던전 안 20초 규칙이 마감보다 먼저 와 코드 4 가 됨).
+#       판독 시각 계산 (B 짝수 - 지금 84): 패널 2초 주기로 B − 14 로딩 · 0.7초 주기로 B − 10.5 오독 · B − 7.0 던전 안 첫 표본 뒤 2초 주기 B − 7 · B − 5 · B − 3 · B − 1 = 표본 4,
+#       B + 1 회전은 일반 만료 판정이 HUD 판독보다 앞이라 판독 없이 끝납니다. 오독은 3초 남짓이라 W 에 닿지 않습니다
 Reset-Case -Screen 'panel'
-$script:schedule = @(@(45, 'loading'), @(49, 'fieldMisread'), @(52.5, 'inside'))
+$rlx6iInsideAt = $rlxBase - 7.5
+$script:schedule = @(@(($rlxBase - 15), 'loading'), @(($rlxBase - 11), 'fieldMisread'), @($rlx6iInsideAt, 'inside'))
 $script:safeStopFlag = $true
 Run-Loop
-$rlxInsideReads = @(for ($i = 0; $i -lt $script:readNames.Count; $i++) { if ($script:readNames[$i] -eq 'Test-InDungeonQuest' -and $script:captureTimes[$i] -ge 52.5) { $script:captureTimes[$i] } })
+$rlxInsideReads = @(for ($i = 0; $i -lt $script:readNames.Count; $i++) { if ($script:readNames[$i] -eq 'Test-InDungeonQuest' -and $script:captureTimes[$i] -ge $rlx6iInsideAt) { $script:captureTimes[$i] } })
 $rlxInsideStop = Count-Log '던전 안 상태\(HUD \+ 던전 목표\)를 확인해'
 Check-M1 'RLX6i 던전 안 표본이 쌓이는 중 만료 + 안전 중지: M1 결말 (호출부 코드 · 진단 문맥 · 두 스위치 · 소비 1 · 새 줄 1)'
 Check-Equal 'RLX6i end ≈ B, 던전 안 판독 표본 4, 던전 안 코드 4 줄 0, ESC · 어비스 0' "$(Near $script:endAt $rlxBase)/$($rlxInsideReads.Count)/$rlxInsideStop/$($script:escClicksSent)/$($script:abyssClicksSent)" 'True/4/0/0/0'
@@ -1980,26 +2085,217 @@ Run-Loop
 Check-M1 'RLX8a 30초에 안전 중지 ON: M1 결말'
 Check-True 'RLX8a end ≈ B' (Near $script:endAt $rlxBase) "(end $($script:endAt))"
 Reset-Case -Screen 'unknown'
-$script:flagSchedule = @(, @(59.5, $true))
+$script:flagSchedule = @(, @(($rlxBase - 0.5), $true))   # 만료 직전 = 마감 B 의 0.5초 앞 (기본 예산 60 때 59.5초 - 고정 시각이면 B 가 늘 때 '직전' 이 아님)
 Run-Loop
-Check-M1 'RLX8b 만료 직전 안전 중지 ON: M1 결말'
+Check-M1 'RLX8b 만료 직전(B − 0.5초) 안전 중지 ON: M1 결말'
 Check-True 'RLX8b end ≈ B' (Near $script:endAt $rlxBase) "(end $($script:endAt))"
 Reset-Case -Screen 'unknown'
 $script:flagSchedule = @(@(10, $true), @(40, $false))
 Run-Loop
 Check-Throw 'RLX8c 10초 ON → 40초 OFF: throw · 소비 0 · 새 줄 0' $rlxBase 0
 Reset-Case -Screen 'unknown'
-$script:eventPlan = @(@{ At = 30; Kind = 'click' }); $script:flagSchedule = @(, @(70, $true))
+$rlx8dOn = $rlxBase + 10   # 연장 중 = 늘리지 않았다면 끝났을 마감 B 뒤 · 늘린 마감 E(T) 앞 (기본 예산 60 때 70초 - 고정 시각이면 B 가 늘 때 B 앞이라 연장 중이 아님)
+$script:eventPlan = @(@{ At = 30; Kind = 'click' }); $script:flagSchedule = @(, @($rlx8dOn, $true))
 Run-Loop
 $rlxT = LastExt
-Check-M1 'RLX8d 연장 뒤 안전 중지 ON: M1 결말'
-Check-True 'RLX8d 만료 시각 E(T), 연장 줄 1' ((Near $script:endAt (EndOf $rlxT)) -and (ExtLines) -eq 1) "(end $($script:endAt), T $rlxT)"
+Check-M1 'RLX8d 연장 뒤(기본 마감 B 를 넘긴 연장 구간) 안전 중지 ON: M1 결말'
+Check-True 'RLX8d 만료 시각 E(T), 연장 줄 1, ON 시각은 B 뒤 · E(T) 앞' ((Near $script:endAt (EndOf $rlxT)) -and (ExtLines) -eq 1 -and $rlx8dOn -gt $rlxBase -and $rlx8dOn -lt (EndOf $rlxT)) "(end $($script:endAt), T $rlxT, ON $rlx8dOn, B $rlxBase)"
 Reset-Case -Screen 'unknown'
 $script:flagSchedule = @(, @(30, $true)); $script:schedule = @(, @(35, 'field'))
 Run-Loop
 $rlxFieldDone = CountLine '[완료] 안전 중지 예약 확인 - 던전 밖(HUD) 확인 시점에서 회차를 마칩니다'
 Check-Equal 'RLX8e 30초 ON 뒤 필드: 기존 W 출구 - 코드 0, 소비 1, 기존 줄 1, 새 줄 0, 진단 0, throw 없음' "$($script:exitCode)/$($script:flagRemoved)/$rlxFieldDone/$(NewDoneLines)/$($script:diagFull.Count)/$($script:threw)" '0/1/1/0/0/'
 Check-True 'RLX8e 소비는 필드 표본부터 W 뒤' ($script:exitAt -ge (35 + $memberFieldSettleSeconds)) "(소비 $($script:exitAt))"
+
+# ── 14. RLU 위치 표본 미정 (필드 표본 분류기 C 호출부 단계 2 - 2026-11-28, 설계 v1.2 2절 '복귀 루프' 행 · 3절 · 4.2 · 9절) ─────────────────────────
+# HUD 분기의 표본이 HUD 보임 미정(빈 판독 · 던전 조각 · 던전 시계)이면 세 대입(던전 안 연속 · 알 수 없음 시계 비움) 뒤 700ms + continue 입니다 - W 표식을 세우지 않아 다음 회전에서
+# W 가 끊기고(미정은 W 표본 수에 들지 않음), 토큰($fieldProven)은 그대로이고, 누르는 것과 마감 연장이 없습니다. 미정 수는 W 확정 줄 바로 뒤 · 복귀 마감 출구(안전 중지 if 앞)의
+# [진단] 한 줄로만 남습니다(판정에 쓰지 않음 · 0 이면 줄 없음 · W 확정마다 다시 셈). 기대 수와 마지막 판독문은 하니스 기록(미정 화면에서 유효하게 읽힌 추적기 판독 - $script:trackerReads)에서
+# 나오고(RLU6 만 시각표에서 정한 수를 그대로 적음), 줄 꼴은 설계 3절 문안입니다. 시각은 하니스 가상 시계(판독 0초 · 미정 · 필드 회전 0.7초 · 던전 안 회전 2초)라 실제보다 짧습니다
+function UndecidedLines { param([string]$Site = '')
+  # [진단] 미정 줄 (자리로 거름 - 빈 값이면 모든 자리), 로그 시각 머리를 뗀 글
+  return @($script:logs | ForEach-Object { $_ -replace '^\S+ ', '' } | Where-Object { $_.StartsWith($RL_UNDECIDED_HEAD + $Site, [StringComparison]::Ordinal) })
+}
+function UndecidedReads { param([double]$From = -1, [double]$Until = 1e9)
+  # 미정 화면에서 유효하게 읽힌 추적기 판독 (From < 시각 < Until) - [진단] 미정 수 · 사유 · 마지막 판독문의 대조 기준
+  return @($script:trackerReads | Where-Object { $_.Valid -and $RL_UNDECIDED_REASONS.ContainsKey($_.Screen) -and $_.At -gt $From -and $_.At -lt $Until })
+}
+function ReadKinds { param($Reads) return (@(@($Reads) | ForEach-Object { $RL_UNDECIDED_REASONS[$_.Screen] }) -join ',') }   # 판독들의 사유 차례
+function Format-RluLine { param([string]$Site, $Reads)
+  # 기대 [진단] 줄 (설계 v1.2 3절 꼴): 수 · 사유별 수 · 마지막 판독문은 하니스 기록에서 (판독문은 자르지 않음)
+  $reasonList = @(@($Reads) | ForEach-Object { $RL_UNDECIDED_REASONS[$_.Screen] })
+  $lastText = $(if ($reasonList.Count -gt 0) { [string]@($Reads)[-1].Text } else { '' })
+  return ("[진단] 위치 표본 미정 - {0}: {1}표본(빈 판독 {2} · 조각 {3} · 시계 {4}) · 마지막 미정 판독 '{5}' (판정에 쓰지 않음)" -f $Site, $reasonList.Count,
+    @($reasonList | Where-Object { $_ -eq 'empty' }).Count, @($reasonList | Where-Object { $_ -eq 'fragment' }).Count, @($reasonList | Where-Object { $_ -eq 'timer' }).Count, $lastText)
+}
+function HudLines { return (Count-Log '던전 밖\(HUD\)') }   # 다른 행이 세는 글 (RLX6a 와 같은 조각 - W 확정 줄 · 확정 뒤 안전 중지 줄)
+$RLU_SITE_CONFIRM = '복귀 루프 필드 확정까지'
+$RLU_SITE_DEADLINE = '복귀 루프 마감까지'
+# 던전 안 2연속 뒤 코드 4 까지의 창 - 함수 안 조건식의 리터럴이라 대입 캡처가 안 되어 조건식에서 읽습니다 (숫자를 테스트에 다시 박지 않음)
+$rluInsideSeconds = $(if ($loopDef -match '\$insideStreak -ge 2 -and \(\(Get-Date\) - \$insideSince\)\.TotalSeconds -ge (\d+)\)') { [int]$Matches[1] } else { 0 })
+Check-True '캡처: 던전 안 확인 창은 소스 값 (RLU2 의 코드 4 시각 기대)' ($rluInsideSeconds -gt 0) "(창 $rluInsideSeconds)"
+
+# RLU0 전제: 모의 판독문의 던전명 유무(소스 키워드 목록 - 운영 Test-InDungeonQuest 의 포함 검사) / 분류(운영 Resolve-AbyssLocationSample - 던전명은 모의처럼 화면 'inside' 만 참).
+#   기대 상태 · 사유는 진리표 자료의 expect_state · expect_reason 그대로입니다 - 모의 화면 이름과 판독문이 어긋나면(던전명이 든 오독 등) 아래 행들이 다른 길을 재게 됩니다
+$rlu0Rows = @(foreach ($rluScreen in @('field', 'inside', 'fieldMisread', 'notice', 'fieldUndecided', 'fieldTimer', 'fieldEmpty')) {
+    $rluText = [string]$RL_TRACKER_TEXTS[$rluScreen]
+    $rluKeyword = [int](@($allDungeonKeywords | Where-Object { $rluText.Contains([string]$_) }).Count -gt 0)
+    $rluState = 'threw'
+    try { $rluSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest ($rluScreen -eq 'inside') -TrackerText $rluText; $rluState = '{0}/{1}' -f $rluSample.State, $rluSample.Reason } catch { $rluState = 'threw' }
+    '{0}={1}/{2}' -f $rluScreen, $rluKeyword, $rluState
+  })
+Check-Equal 'RLU0 전제: 모의 판독문 = 던전명 유무 / 분류 상태 / 사유 (필드 · 공지 · 남은 오독 = 필드 후보, 던전 안 = 던전명, 미정 화면 셋 = 조각 · 시계 · 빈 판독)' ($rlu0Rows -join ' · ') (
+  'field=0/field-candidate/ · inside=1/inside/keyword · fieldMisread=0/field-candidate/ · notice=0/field-candidate/ · fieldUndecided=0/hud-undecided/fragment · fieldTimer=0/hud-undecided/timer · fieldEmpty=0/hud-undecided/empty')
+# RLU0b 판독문 출처: 모의 판독문 여섯이 진리표 자료 strings 와 글자 그대로 같음 (개발 PC 전용 자료 - 던전이미지 폴더가 없으면 SKIP, 폴더는 있는데 자료 · 항목이 없으면 FAIL).
+#   이 파일은 Test-Path 를 모의하므로 .NET 으로 봅니다
+$rluImageRoot = Join-Path $root '던전이미지'
+$rluCorpusPath = [IO.Path]::Combine($rluImageRoot, '어비스', '20261123_필드표본분류기_진리표', 'location_corpus.json')
+if (-not [IO.Directory]::Exists($rluImageRoot)) {
+  "SKIP RLU0b 판독문 출처: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $rluImageRoot"
+} else {
+  $rluCorpusWant = [ordered]@{ 'T100' = $RL_TRACKER_FIELD; 'T004' = $RL_TRACKER_INSIDE; 'T008' = $RL_TRACKER_MISREAD; 'T086' = $RL_TRACKER_NOTICE; 'T003' = $RL_TRACKER_FRAGMENT; 'T045' = $RL_TRACKER_TIMER }
+  $rluCorpusBad = @()
+  if (-not [IO.File]::Exists($rluCorpusPath)) { $rluCorpusBad += "자료 없음 $rluCorpusPath" }
+  else {
+    $rluCorpusStrings = @(([IO.File]::ReadAllText($rluCorpusPath, [Text.Encoding]::UTF8) | ConvertFrom-Json).strings)
+    foreach ($rluId in @($rluCorpusWant.Keys)) {
+      $rluEntry = @($rluCorpusStrings | Where-Object { [string]$_.id -ceq $rluId })
+      if ($rluEntry.Count -ne 1) { $rluCorpusBad += "$rluId 항목 $($rluEntry.Count)개" }
+      elseif (-not ([string]$rluEntry[0].text).Equals([string]$rluCorpusWant[$rluId], [StringComparison]::Ordinal)) { $rluCorpusBad += "$rluId 다름" }
+    }
+  }
+  Check-Equal 'RLU0b 판독문 출처: 모의 판독문 여섯 = 진리표 자료 strings T100 · T004 · T008 · T086 · T003 · T045 글자 그대로' ($rluCorpusBad -join ', ') ''
+}
+
+# RLU1 ESC 전송 뒤 메뉴가 늦게 뜨는 사이 미정 (설계 4.2 ① · 2절 '$fieldProven 유지'): 토큰은 미정 회전을 지나도 그대로라 늦게 뜬 메뉴의 '어비스' 를 곧바로 누릅니다(메뉴 닫기 ESC 0).
+#   (a) 메뉴가 ESC 3.2초 뒤 - 미정 판독 2개 이상 (b) W + 3.35초 뒤(W 6 때 9.35초) - 미정이 W 보다 길게 이어져도 W 를 다시 세지 않아 둘째 ESC 가 없습니다 (미정을 필드로 세면 W 뒤 둘째 ESC).
+#   (b) 의 지연은 W 에서 계산합니다: ESC 뒤 2초부터 0.7초 회전의 미정 판독이 지연 − 2초 남짓 이어져 그 폭이 W 를 넘습니다. 본 행은 전제의 참 · 거짓을 함께 봅니다 (전제가 틀리면 본 행도 FAIL - 헛통과 막기)
+foreach ($rlu1 in @(@{ Id = 'a'; Delay = 3.2 }, @{ Id = 'b'; Delay = ($memberFieldSettleSeconds + 3.35) })) {
+  Reset-Case -Screen 'field'
+  $script:rluMenuDelay = [double]$rlu1.Delay
+  $script:onFirstEsc = { $script:escLeadsTo = 'fieldUndecided'; $script:schedule = @(, @(((Elapsed) + $script:rluMenuDelay), 'menu')); $script:schedIdx = 0 }
+  Run-Loop
+  $rlu1Esc = $(if ($script:escTimes.Count -ge 1) { [double]$script:escTimes[0] } else { [double]-1 })
+  $rlu1Abyss = $(if ($script:abyssTimes.Count -ge 1) { [double]$script:abyssTimes[0] } else { [double]-1 })
+  $rlu1Reads = @(UndecidedReads -From $rlu1Esc -Until $rlu1Abyss)
+  $rlu1Span = $(if ($rlu1Reads.Count -ge 1) { $rlu1Reads[-1].At - $rlu1Reads[0].At } else { [double]-1 })
+  $rlu1Premise = $(if ($rlu1.Id -eq 'a') { $rlu1Reads.Count -ge 2 } else { $rlu1Span -ge $memberFieldSettleSeconds })
+  $rlu1PremiseOk = ($rlu1Esc -ge 0 -and $rlu1Abyss -gt $rlu1Esc -and $rlu1Premise)
+  Check-True "RLU1($($rlu1.Id)) 전제: ESC 와 '어비스' 클릭 사이 미정 판독$(if ($rlu1.Id -eq 'a') { ' 2개 이상' } else { '이 W 이상 이어짐' })" $rlu1PremiseOk "(ESC $rlu1Esc, 어비스 $rlu1Abyss, 미정 판독 $($rlu1Reads.Count) · 폭 $([math]::Round($rlu1Span, 1)), W $memberFieldSettleSeconds)"
+  Check-Equal "RLU1($($rlu1.Id)) ESC 뒤 메뉴가 $($rlu1.Delay)초 늦게 뜨는 사이 미정: 전제 참 / ESC 1 · 어비스 1 · 던전 안 클릭 0 · 메뉴 닫기 0 · 출처 재확인 0 · 완료 1 · 코드 · throw 없음 / 던전 밖(HUD) 1 · [진단] 미정 0 · 출처 없음 0 · 새 줄 0 · 연장 0" `
+    "$([int]$rlu1PremiseOk) / $($script:escClicksSent)/$($script:abyssClicksSent)/$($script:abyssClickedFromInside)/$($script:keyVerified)/$(Count-Log '메뉴 출처를 다시 확인')/$(Done)/$($script:exitCode)/$($script:threw) | $(HudLines)/$(@(UndecidedLines).Count)/$(Unprov)/$(NewDoneLines)/$(ExtLines)" '1 / 1/1/0/0/0/1// | 1/0/0/0/0'
+}
+
+# RLU2 던전 안 → 미정(W 보다 길게) → 던전 안 (설계 4.2 ② · 2절 '던전 안 연속도 끊는다'): 미정 표본이 던전 안 연속을 끊어 코드 4 는 미정 뒤 첫 던전 안 표본부터 확인 창 뒤입니다
+#   (끊지 않으면 앞 연속이 이어져 그 무렵 바로 코드 4). 미정을 필드로 세면 W 뒤 ESC → 던전 안 메뉴의 '어비스'(09-20 원 사고의 모양). 누르는 것 0 · [진단] 미정 줄 0(코드 4 출구는 그 줄의 자리가 아님).
+#   미정 구간 끝(다시 던전 안)은 W 에서 계산합니다: 9.5 + W + 4.05초(W 6 때 19.55초) - 미정 판독이 10초부터 0.7초 회전으로 W + 3초 남짓 이어져 W 를 넘고, 뒤 던전 안 시각과 코드 4 시각 기대도
+#   그만큼 함께 밀립니다(기대는 미정 뒤 첫 던전 안 표본에서 셈). 본 행 둘은 전제의 참 · 거짓을 함께 봅니다 (전제가 틀리면 본 행도 FAIL - 헛통과 막기)
+Reset-Case -Screen 'inside'
+$rlu2InsideAgainAt = 9.5 + $memberFieldSettleSeconds + 4.05
+$script:schedule = @(@(9.5, 'fieldUndecided'), @($rlu2InsideAgainAt, 'inside'))
+Run-Loop
+$rlu2Reads = @(UndecidedReads)
+$rlu2First = $(if ($rlu2Reads.Count -ge 1) { [double]$rlu2Reads[0].At } else { [double]-1 })
+$rlu2Last = $(if ($rlu2Reads.Count -ge 1) { [double]$rlu2Reads[-1].At } else { [double]-1 })
+$rlu2InsideBefore = @($script:trackerReads | Where-Object { $_.Valid -and $_.Screen -eq 'inside' -and $_.At -lt $rlu2First }).Count
+$rlu2After = @($script:trackerReads | Where-Object { $_.Valid -and $_.Screen -eq 'inside' -and $_.At -gt $rlu2Last })
+$rlu2Resume = $(if ($rlu2After.Count -ge 1) { [double]$rlu2After[0].At } else { [double]-1 })
+$rlu2PremiseOk = ($rlu2InsideBefore -ge 2 -and ($rlu2Last - $rlu2First) -ge $memberFieldSettleSeconds -and $rlu2Resume -gt $rlu2Last)
+Check-True 'RLU2 전제: 미정 앞 던전 안 표본 2개 이상 · 미정 판독이 W 이상 이어짐 · 미정 뒤 던전 안 표본 있음' $rlu2PremiseOk "(앞 던전 안 $rlu2InsideBefore, 미정 $rlu2First~$rlu2Last, 다시 던전 안 $rlu2Resume, W $memberFieldSettleSeconds)"
+Check-True "RLU2 코드 4 시각 = 미정 뒤 첫 던전 안 표본 + 확인 창(${rluInsideSeconds}초) - 한 회전(2초) 안 · 전제 참" ($rlu2PremiseOk -and $script:exitCode -eq 4 -and $null -ne $script:exitAt -and $script:exitAt -ge ($rlu2Resume + $rluInsideSeconds) -and $script:exitAt -le ($rlu2Resume + $rluInsideSeconds + 2)) "(코드 '$($script:exitCode)', exit $($script:exitAt), 다시 던전 안 $rlu2Resume)"
+Check-Equal 'RLU2 전제 참 / 진단 문맥 · ESC 0 · 어비스 0 · 던전 안 클릭 0 · X 0 · 입력 0 · 완료 0 · throw 없음 / 던전 밖(HUD) 0 · [진단] 미정 0 · 연장 0' `
+  "$([int]$rlu2PremiseOk) / $($script:diagContext)/$($script:escClicksSent)/$($script:abyssClicksSent)/$($script:abyssClickedFromInside)/$(@(XPoints).Count)/$(AllInput)/$(Done)/$($script:threw) / $(HudLines)/$(@(UndecidedLines).Count)/$(ExtLines)" '1 / 어비스 복귀 중 던전 안 확인/0/0/0/0/0/0/ / 0/0/0'
+
+# RLU3 HUD 없음 ↔ 미정 교대 (설계 4.2 ③ · 2절 '$unknownSince 는 HUD 참 회전마다 비움'): 미정 회전도 세 대입을 지나 '알 수 없는 화면' 시계를 비우므로 마감까지 X 후보 (1229,67)
+#   (던전 퇴장 문 자리)를 누르지 않습니다 - 던전 안 HUD 없음과 번갈아 나는 화면의 지금 동작 그대로. 안전 중지가 없어 마감 throw 이고, 복귀 마감 출구의 [진단] 줄 1 이 미정 수를 냅니다.
+#   회전마다 화면을 바꿉니다(패널 판독 = 회전 첫 판독 - 홀수 회전 알 수 없음 · 짝수 회전 미정)
+Reset-Case -Screen 'unknown'
+$script:panelReadHook = { $script:screen = $(if ($script:panelReads % 2 -eq 1) { 'unknown' } else { 'fieldUndecided' }) }
+Run-Loop
+$rlu3Reads = @(UndecidedReads)
+Check-True 'RLU3 전제: 교대 - 알 수 없는 화면 회전(이벤트 헬퍼 호출) · 미정 판독 각 40 이상, 마감까지가 알 수 없음 문턱의 두 배 이상' ($script:eventCalls -ge 40 -and $rlu3Reads.Count -ge 40 -and $script:endAt -ge (2 * $rlxUnknownSeconds)) "(헬퍼 $($script:eventCalls), 미정 판독 $($rlu3Reads.Count), end $($script:endAt), 문턱 $rlxUnknownSeconds)"
+Check-Throw 'RLU3 교대: throw · end ≈ B · 연장 줄 0 · 소비 0 · 새 줄 0 · 복귀 마감 진단 0' $rlxBase 0
+Check-Equal 'RLU3 X 후보 0 · 입력 0 · 진단 캡처 0 · 완료 0 · 던전 밖(HUD) 0 · 출처 없음 0 / [진단] 미정 줄 = 마감 줄 1 (미정 수 · 사유 · 마지막 판독문)' `
+  "$(@(XPoints).Count)/$(AllInput)/$($script:diagCalls)/$(Done)/$(HudLines)/$(Unprov) / $(@(UndecidedLines) -join ' | ')" "0/0/0/0/0/0 / $(Format-RluLine -Site $RLU_SITE_DEADLINE -Reads $rlu3Reads)"
+
+# RLU4 미정 지속 (설계 4.2 ④ · 9절 '복귀 루프'): W 확정이 없어 복귀 마감 출구로 끝납니다 (지금은 W 확정 → ESC → 던전 안 메뉴 → '어비스'). (a) 안전 중지 + 거점 퇴장 사유(코드 4) - while 뒤
+#   출구(M1): [진단] 미정 줄이 소비보다 앞(진단줄 > 소비 > 완료줄 > 진단 > 종료), 열쇠 항목은 닫지 않음(지금은 W 확정 뒤 곧바로 닫고 소비 - 던전 밖 확정 출구).
+#   (b) 안전 중지 없음 - throw 문구 그대로 · 진단 캡처 0 · [진단] 미정 줄 1
+Reset-Case -Screen 'fieldUndecided'
+$script:safeStopFlag = $true
+Run-Loop -SafeStopExitCode 4 -LeaveEntryReason 'abandoned-death-exit'
+$rlu4Reads = @(UndecidedReads)
+Check-M1 'RLU4a 미정 지속 + 안전 중지(거점 퇴장 사유 · 코드 4): M1 결말 · [진단] 미정 줄이 소비 앞 · 열쇠 닫기 0' 4 $rlxDoneLeft -Order '진단줄 > 소비 > 완료줄 > 진단 > 종료'
+Check-Equal 'RLU4a 미정 판독 40 이상 · end ≈ B · 입력 0 · 완료 0 · 던전 밖(HUD) 0 · 연장 0 / [진단] 미정 줄 = 마감 줄 1 (미정 수 · 사유 · 마지막 판독문)' `
+  "$([int]($rlu4Reads.Count -ge 40))/$(Near $script:endAt $rlxBase)/$(AllInput)/$(Done)/$(HudLines)/$(ExtLines) / $(@(UndecidedLines) -join ' | ')" "1/True/0/0/0/0 / $(Format-RluLine -Site $RLU_SITE_DEADLINE -Reads $rlu4Reads)"
+Reset-Case -Screen 'fieldUndecided'
+Run-Loop
+$rlu4Reads = @(UndecidedReads)
+Check-Throw 'RLU4b 미정 지속 · 안전 중지 없음: throw · end ≈ B · 연장 줄 0 · 소비 0 · 새 줄 0 · 복귀 마감 진단 0' $rlxBase 0
+Check-Equal 'RLU4b throw 문구 그대로 · 진단 캡처 0 · 입력 0 · 완료 0 · 던전 밖(HUD) 0 / [진단] 미정 줄 = 마감 줄 1' `
+  "$($script:threw)/$($script:diagCalls)/$(AllInput)/$(Done)/$(HudLines) / $(@(UndecidedLines) -join ' | ')" "어비스 선택 화면 복귀 대기 시간이 초과됐습니다./0/0/0/0 / $(Format-RluLine -Site $RLU_SITE_DEADLINE -Reads $rlu4Reads)"
+
+# RLU5 필드 사이에 미정 1표본 (설계 9절 '복귀 루프' - W 가 처음부터 다시 섬): 미정은 W 표식을 세우지 않아 다음 필드 후보부터 W 를 다시 셉니다 - 첫 ESC ≥ 마지막 미정 회전 + W.
+#   W 확정 줄 바로 뒤 [진단] 미정 줄 1 (그 미정 표본 하나)
+Reset-Case -Screen 'field'
+$script:schedule = @(@(2.45, 'fieldUndecided'), @(3.15, 'field'))
+Run-Loop
+$rlu5Reads = @(UndecidedReads)
+$rlu5Esc = $(if ($script:escTimes.Count -ge 1) { [double]$script:escTimes[0] } else { [double]-1 })
+$rlu5FieldBefore = @($script:trackerReads | Where-Object { $_.Valid -and $_.Screen -eq 'field' -and $rlu5Reads.Count -ge 1 -and $_.At -lt $rlu5Reads[0].At }).Count
+Check-True 'RLU5 W 다시 셈: 미정 판독 1 · 그 앞 필드 판독 2 이상, 첫 ESC ≥ 마지막 미정 회전 + W' ($rlu5Reads.Count -eq 1 -and $rlu5FieldBefore -ge 2 -and $rlu5Esc -ge ($rlu5Reads[-1].At + $memberFieldSettleSeconds)) "(미정 $(@($rlu5Reads | ForEach-Object { $_.At }) -join ','), 앞 필드 $rlu5FieldBefore, 첫 ESC $rlu5Esc)"
+Check-Equal 'RLU5 ESC 1 · 어비스 1 · 완료 1 · 코드 · throw 없음 / 던전 밖(HUD) 1 / [진단] 미정 줄 = 확정 줄 1 (그 미정 하나)' `
+  "$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$($script:exitCode)/$($script:threw) / $(HudLines) / $(@(UndecidedLines) -join ' | ')" "1/1/1// / 1 / $(Format-RluLine -Site $RLU_SITE_CONFIRM -Reads $rlu5Reads)"
+
+# RLU6 [진단] 미정 줄 내용 (설계 3절 꼴): 빈 판독 2 → 던전 시계 2 → 던전 조각 3 → 필드 - W 확정 줄 바로 다음 줄(같은 시각)이 '7표본(빈 판독 2 · 조각 3 · 시계 2)' 와
+#   마지막 미정 판독문(조각 T003 - 자르지 않음). 수는 하니스 기록이 아니라 시각표로 정한 값을 그대로 적었습니다(기록 쪽은 전제 행이 봄)
+Reset-Case -Screen 'fieldEmpty'
+$script:schedule = @(@(1.05, 'fieldTimer'), @(2.45, 'fieldUndecided'), @(4.55, 'field'))
+Run-Loop
+$rlu6Reads = @(UndecidedReads)
+$rlu6Texts = @($script:logs | ForEach-Object { $_ -replace '^\S+ ', '' })
+$rlu6ConfirmAt = -1
+for ($i = 0; $i -lt $rlu6Texts.Count; $i++) { if ($rlu6ConfirmAt -lt 0 -and $rlu6Texts[$i] -match '던전 밖\(HUD\) 확인 - 필드 모양이') { $rlu6ConfirmAt = $i } }
+$rlu6Next = $(if ($rlu6ConfirmAt -ge 0 -and ($rlu6ConfirmAt + 1) -lt $rlu6Texts.Count) { $rlu6Texts[$rlu6ConfirmAt + 1] } else { '(없음)' })
+$rlu6SameTime = ($rlu6ConfirmAt -ge 0 -and ($rlu6ConfirmAt + 1) -lt $script:logs.Count -and (($script:logs[$rlu6ConfirmAt] -split ' ')[0] -eq ($script:logs[$rlu6ConfirmAt + 1] -split ' ')[0]))
+$rlu6Esc = $(if ($script:escTimes.Count -ge 1) { [double]$script:escTimes[0] } else { [double]-1 })
+Check-Equal 'RLU6 전제: 미정 판독 차례 = 빈 판독 2 → 시계 2 → 조각 3 (그 뒤 필드)' (ReadKinds $rlu6Reads) 'empty,empty,timer,timer,fragment,fragment,fragment'
+Check-Equal "RLU6 W 확정 줄 바로 다음 줄 = [진단] 미정 줄 '7표본(빈 판독 2 · 조각 3 · 시계 2)' · 마지막 미정 판독문 T003 그대로 / 같은 시각 · [진단] 미정 줄 1 · 확정 줄 1 · 첫 ESC ≥ 마지막 미정 회전 + W · 완료 1" `
+  "$rlu6Next / $([int]$rlu6SameTime)/$(@(UndecidedLines).Count)/$(HudLines)/$([int]($rlu6Reads.Count -ge 1 -and $rlu6Esc -ge ($rlu6Reads[-1].At + $memberFieldSettleSeconds)))/$(Done)" `
+  ("[진단] 위치 표본 미정 - 복귀 루프 필드 확정까지: 7표본(빈 판독 2 · 조각 3 · 시계 2) · 마지막 미정 판독 '" + $RL_TRACKER_FRAGMENT + "' (판정에 쓰지 않음) / 1/1/1/1/1")
+
+# RLU7 미정 0 이면 줄 없음 (설계 3절): 필드만(W 확정 · 완료) - 확정 줄 1 · [진단] 미정 줄 0 / 알 수 없는 화면만(복귀 마감 throw) - [진단] 미정 줄 0
+Reset-Case -Screen 'field'
+Run-Loop
+$rlu7Field = "$(HudLines)/$(@(UndecidedLines).Count)/$(Done)/$(@(UndecidedReads).Count)"
+Reset-Case -Screen 'unknown'
+Run-Loop
+$rlu7Unknown = "$(ThrewTimeout)/$(@(UndecidedLines).Count)/$(@(UndecidedReads).Count)"
+Check-Equal 'RLU7 미정 0 이면 줄 0: 필드만(확정 줄 1 · [진단] 0 · 완료 1 · 미정 판독 0) | 알 수 없는 화면만(throw · [진단] 0 · 미정 판독 0)' "$rlu7Field | $rlu7Unknown" '1/0/1/0 | 1/0/0'
+
+# RLU8 W 확정 두 번 (게임이 첫 ESC 를 무시 - 설계 3절 '[진단] 줄은 확정마다'): 확정 줄은 호출당 1회 그대로, [진단] 미정 줄은 확정마다 1줄이고 둘째 줄은 첫 확정 뒤의 미정만 셉니다
+#   (확정 뒤 집계를 새로 하지 않으면 둘째 줄이 앞 미정까지 셈). 미정(조각) → 필드(확정 1 · ESC 무시) → 미정(던전 시계) → 필드(확정 2 · ESC → 메뉴 → 완료) - 두 ESC 모두 그 앞 마지막 미정 회전 + W 뒤.
+#   시각표는 W 에서 계산합니다 - 첫 ESC(1.05초에 뜬 필드의 첫 표본 + W, 0.7초 회전으로 올림) 기준으로 0.3초 뒤 던전 시계 · 3.05초 뒤 필드이고 게임은 첫 ESC 의 4.3초 뒤부터 ESC 를 받습니다
+#   (W 6 때 첫 ESC 7.7초 → 고정 시각 8.0 · 10.75 · 12초와 같음). 'W + 고정 초' 로 적으면 회전 올림 때문에 W 12 에서 던전 시계가 첫 확정 회전과 같은 시각(14.0초)에 떠 첫 확정이 사라집니다.
+#   본 행은 전제의 참 · 거짓을 함께 봅니다 (전제가 틀리면 본 행도 FAIL - 헛통과 막기)
+Reset-Case -Screen 'fieldUndecided'
+$script:schedule = @(, @(1.05, 'field'))
+$script:onFirstEsc = {
+  $rlu8FirstEscAt = Elapsed
+  $script:escIgnoreUntil = $rlu8FirstEscAt + 4.3
+  $script:schedule = @(@(($rlu8FirstEscAt + 0.3), 'fieldTimer'), @(($rlu8FirstEscAt + 3.05), 'field')); $script:schedIdx = 0
+}
+Run-Loop
+$rlu8Esc1 = $(if ($script:escTimes.Count -ge 1) { [double]$script:escTimes[0] } else { [double]-1 })
+$rlu8Esc2 = $(if ($script:escTimes.Count -ge 2) { [double]$script:escTimes[1] } else { [double]-1 })
+$rlu8First = @(UndecidedReads -Until $rlu8Esc1)
+$rlu8Second = @(UndecidedReads -From $rlu8Esc1 -Until $rlu8Esc2)
+$rlu8PremiseOk = ($script:escClicksSent -eq 2 -and $null -ne $script:escIgnoreUntil -and $rlu8Esc1 -lt $script:escIgnoreUntil -and $rlu8Esc2 -ge $script:escIgnoreUntil -and (ReadKinds $rlu8First) -eq 'fragment,fragment' -and (ReadKinds $rlu8Second) -eq 'timer,timer' -and
+  $rlu8Esc1 -ge ($rlu8First[-1].At + $memberFieldSettleSeconds) -and $rlu8Esc2 -ge ($rlu8Second[-1].At + $memberFieldSettleSeconds))
+Check-True 'RLU8 전제: ESC 2 (첫째는 게임이 무시하는 시각 안), 확정마다 앞 미정 판독 = 조각 2 · 시계 2, 각 ESC ≥ 그 앞 마지막 미정 회전 + W' $rlu8PremiseOk "(ESC $($script:escTimes -join ','), 무시 끝 $($script:escIgnoreUntil), 미정 $(ReadKinds $rlu8First) | $(ReadKinds $rlu8Second), W $memberFieldSettleSeconds)"
+Check-Equal 'RLU8 전제 참 / 확정 두 번: 확정 줄 1 / [진단] 미정 확정 줄 2(첫째 = 첫 확정 앞 미정 · 둘째 = 첫 확정 뒤 미정만) / 마감 줄 0 / 어비스 1 · 완료 1 · 메뉴 닫기 0 · 던전 안 클릭 0' `
+  "$([int]$rlu8PremiseOk) / $(HudLines) / $(@(UndecidedLines -Site $RLU_SITE_CONFIRM) -join ' | ') / $(@(UndecidedLines -Site $RLU_SITE_DEADLINE).Count) / $($script:abyssClicksSent)/$(Done)/$($script:keyVerified)/$($script:abyssClickedFromInside)" `
+  "1 / 1 / $(Format-RluLine -Site $RLU_SITE_CONFIRM -Reads $rlu8First) | $(Format-RluLine -Site $RLU_SITE_CONFIRM -Reads $rlu8Second) / 0 / 1/1/0/0"
 
 if ($fails -gt 0) { "FAIL: $fails 건"; exit 1 }
 "OK: 전부 통과"

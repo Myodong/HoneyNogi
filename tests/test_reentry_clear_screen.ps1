@@ -2,8 +2,9 @@
 # 사고: 2026-11-16 14:14 어비스 '다시 하기'(우연한 만남) 뒤 재입장 대기가 300초 동안 던전 안 2연속을 못 봐 코드 4 로 멈췄는데, 정지 캡처는 새 판의
 #   클리어 화면이었다(새 판에 들어가 클리어까지 끝났는데 워커가 입장을 놓침 - 그 뒤 4시간 넘게 정지). 여기서 고정하는 것:
 #   §1 순수 함수 - 클리어 화면 확신 단계(Get-AbyssClearPromptTextLevel) · 점수표 서명(Test-AbyssClearScoreText - Test-DungeonClearPrompt 의 같은 식과 글자 일치)
-#       · 진단 집계 줄(Format-AbyssReentryDiagSummary)
+#       · 진단 집계 줄(Format-AbyssReentryDiagSummary - 분류 키 차례에 2026-11-28 분류기 C 단계 2 의 'hud-undecided' 포함)
 #   §2 실측 재생 - 정지 캡처(새 판 클리어 화면)를 워커 판독 함수로 읽으면 분류 prompt · 확신 단계 strong / 같은 날 던전 안 캡처는 none
+#       · 2026-11-28 분류기 C 단계 2 의 ⑧ 분류 재생(던전 안 캡처의 추적기 깨짐 = 위치 표본 미정 → 'hud-undecided' · 앞 분류는 'field')
 #   §3 추론 재입장 터치 루프(Invoke-AbyssPromptTimeoutClearTouch)의 전이 계약 - 클릭 전 보상 음성 → 엄격 클리어 화면에서 전송 → 전송 뒤 보상 양성만 성공.
 #       실제 파티원 시계로 양보·캡처 실패 마감 연장(규칙 4·15) · 같은 회전 복구 회전 폐기 · 규칙 4 재클릭 · 전송 뒤 커서 미확인 · 스윕 회전 · 비전이 끝 진단 줄
 #       (2026-11-16 다관점 리뷰 반영 - 설계 8.7·8.8)
@@ -59,7 +60,10 @@ foreach ($constantName in @('referenceWidth', 'referenceHeight', 'rgClearExit', 
   if (-not $assign) { "FAIL 준비: 워커에서 `$$constantName 대입을 찾지 못했습니다"; exit 1 }
   Invoke-Expression $assign.Extent.Text
 }
-$allDungeonKeywords = @('정박', '광기', '물길')
+# 던전명 키워드 - 워커 최상위 기본 목록 대입 원문 그대로(2026-11-28 분류기 C 단계 2: §2 의 ⑧ 분류 재생이 던전명 판정에 기대므로 사본 대신 소스 캡처 · config 프로필 키워드는 더하지 않음)
+$allDungeonKeywordsAssign = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq '$allDungeonKeywords') }) | Select-Object -First 1
+if (-not $allDungeonKeywordsAssign) { "FAIL 준비: 워커에서 `$allDungeonKeywords 기본 목록 대입을 찾지 못했습니다"; exit 1 }
+Invoke-Expression ([string]$allDungeonKeywordsAssign.Extent.Text)
 
 # ── §1 순수 함수 ──
 foreach ($name in @('Get-AbyssClearPromptTextLevel', 'Test-AbyssClearScoreText', 'Format-AbyssReentryDiagSummary', 'Format-AbyssTouchDiagSummary')) { Invoke-Expression (Get-WorkerFunctionText $name) }
@@ -102,6 +106,17 @@ $summaryLine = Format-AbyssReentryDiagSummary -Context "'다시 하기' 뒤 입�
 Check-Equal '§1 집계 줄 - 정해진 차례(inside · unknown · prompt) · 판독문 60자 자름 · [진단] 머리' $summaryLine `
   ("[진단] '다시 하기' 뒤 입장 대기 시간 초과 분류 집계 - inside 1 · unknown 5 · prompt 3 (던전 안 최장 1연속 · 끝 분류 'prompt' · 엄격 클리어 화면 3연속) / 판독 없는 회전: 양보 1 · 스윕 2 · 탐침 복구 0 · 판독 실패 4 / 마지막 추적기 '" + ('가' * 60) + "' · 마지막 하단 '화면을터치해주세요'")
 Check-True '§1 집계 줄 - 유효 표본이 없으면 그렇게 적음' ((Format-AbyssReentryDiagSummary -Context 'c' -Stage 's' -KindCounts @{} -InsideMax 0 -LastKind '' -PromptStreak 0 -YieldTurns 0 -SweepTurns 0 -RecoveredTurns 0 -ReadFailTurns 0 -TrackerText '' -BottomText '').Contains(' - 유효 표본 없음 ('))
+# 2026-11-28 필드 표본 분류기 C 호출부 단계 2(설계 v1.2 2절 '재입장 대기' 행 · 구현 메모 결정 14): ⑧ 전체 분류의 새 키 'hud-undecided'(HUD 보임 + 위치 표본 미정)는
+#   집계 줄의 정해진 차례에서 'field' 바로 뒤입니다. 차례 목록에 없는 키는 줄에서 사라지고, 유효 표본이 그 키뿐이면 '유효 표본 없음' 으로 잘못 찍힙니다
+#   (분류 수는 서로 달라야 뒤바뀜이 드러남 - inside 1 · field 2 · hud-undecided 3)
+$undecidedSummary = Format-AbyssReentryDiagSummary -Context "'다시 하기' 뒤 입장 대기" -Stage '중간' -KindCounts @{ 'field' = 2; 'hud-undecided' = 3; 'inside' = 1 } -InsideMax 1 -LastKind 'hud-undecided' `
+  -PromptStreak 0 -YieldTurns 0 -SweepTurns 0 -RecoveredTurns 0 -ReadFailTurns 0 -TrackerText '' -BottomText ''
+Check-True "§1 집계 줄 - 새 키 'hud-undecided' 는 'field' 바로 뒤 차례 (inside 1 · field 2 · hud-undecided 3 - 분류기 C 단계 2)" `
+  ($undecidedSummary.Contains(' 분류 집계 - inside 1 · field 2 · hud-undecided 3 (')) $undecidedSummary
+$undecidedOnlySummary = Format-AbyssReentryDiagSummary -Context 'c' -Stage 's' -KindCounts @{ 'hud-undecided' = 1 } -InsideMax 0 -LastKind 'hud-undecided' -PromptStreak 0 `
+  -YieldTurns 0 -SweepTurns 0 -RecoveredTurns 0 -ReadFailTurns 0 -TrackerText '' -BottomText ''
+Check-True "§1 집계 줄 - 유효 표본이 'hud-undecided' 뿐이면 '유효 표본 없음' 이 아니라 그 키를 적음 (분류기 C 단계 2)" `
+  ((-not $undecidedOnlySummary.Contains('유효 표본 없음')) -and $undecidedOnlySummary.Contains(' 분류 집계 - hud-undecided 1 (')) $undecidedOnlySummary
 # 터치 루프 집계 줄 (설계 8.7) - 다섯 칸을 늘 같은 차례로(0 칸도 적음) · 합계 = 유효 회전 · 판독문 60자
 $touchSummary = Format-AbyssTouchDiagSummary -Result 'timeout' -KindCounts @{ strict = 2; loose = 3; other = 1 } -Sends 1 -ClickYields 3 -CursorMissesBefore 0 -CursorMissesAfter 2 `
   -YieldTurns 1 -SweepTurns 0 -RecoveredTurns 1 -ReadFailTurns 1 -BottomText ('나' * 70)
@@ -173,6 +188,16 @@ public static class HoneyNogiInput {
         'Test-AbyssFewMembersPopupText', 'Test-AbyssEntryWaitingText')) {
       Invoke-Expression (Get-WorkerFunctionText $name)
     }
+    # 2026-11-28 분류기 C 호출부 단계 2(설계 v1.2 2절 '재입장 대기' 행 · 4.2 '분류 재생'): 재입장 대기 ⑧ 전체 분류 꼴로도 읽으려고 위치 표본 분류 함수 넷 · 상수 여섯을
+    #   소스에서 올립니다(상수 대입을 못 찾으면 FAIL 로 시험을 멈춤 - 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음))
+    foreach ($name in @('Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
+      if ($functionAsts.ContainsKey($name)) { Invoke-Expression (Get-WorkerFunctionText $name) }
+    }
+    foreach ($constantName in @('abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
+      $locationAssign = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq ('$' + $constantName)) }) | Select-Object -First 1
+      if (-not $locationAssign) { "FAIL 본체에서 `$$constantName 정의를 찾지 못했습니다"; exit 1 }
+      Invoke-Expression ([string]$locationAssign.Extent.Text)
+    }
     function Read-ReplayFrame {
       param([string]$Path)
       $script:replayWindow = New-Object System.Drawing.Bitmap($Path)
@@ -184,10 +209,17 @@ public static class HoneyNogiInput {
         $panel = Get-AbyssPanelKind -Game $fakeGame
         $hud = Test-HomeEndEscHud -Game $fakeGame
         $quest = $(if ($hud) { Test-InDungeonQuest -Game $fakeGame } else { $false })
+        $trackerText = $(if ($hud) { [string]$script:lastQuestTrackerText } else { '' })   # 분류 입력 - 추적기 판독 바로 뒤 지역값(워커 ⑤ 와 같은 꼴 · HUD 거짓이면 빈 글)
         $exit = Test-ExitButton -Game $fakeGame
+        # ⑧ 전체 분류 꼴(분류기 C 단계 2) - 위치 표본이 HUD 보임 미정이면 -LocationUndecided. 분류 함수가 고급 함수가 아니라 새 인자가 없는 워커에서는 모르는 인자가
+        #   $args 로 들어가 오류 없이 앞 분류와 같은 값이 나옵니다(아래 재생 행이 FAIL - 2026-11-28 단계 1 워커에서 'field' 로 확인). 예외는 'threw'(위 값들은 그대로)
+        $location = $(try { Resolve-AbyssLocationSample -Valid $true -HudVisible $hud -InDungeonQuest $quest -TrackerText $trackerText } catch { [pscustomobject]@{ State = 'threw'; Reason = 'threw' } })
+        $fullKind = $(try { Resolve-AbyssHandoffStartScreen -PromptVisible $prompt -BottomText $bottom -PanelKind $panel -HudVisible $hud -InDungeonQuest $quest `
+              -LocationUndecided ($location.State -eq 'hud-undecided') } catch { 'threw' })
         return [pscustomobject]@{
-          Prompt = $prompt; Bottom = $bottom; Panel = $panel; Exit = $exit; Level = (Get-AbyssClearPromptTextLevel -Text $bottom)
+          Prompt = $prompt; Bottom = $bottom; Panel = $panel; Exit = $exit; Level = (Get-AbyssClearPromptTextLevel -Text $bottom); Hud = $hud; Quest = $quest
           Kind = (Resolve-AbyssHandoffStartScreen -PromptVisible $prompt -BottomText $bottom -PanelKind $panel -HudVisible $hud -InDungeonQuest $quest)
+          Location = ('{0}/{1}' -f $location.State, $location.Reason); FullKind = $fullKind
         }
       } finally { $script:replayWindow.Dispose(); $script:replayWindow = $null }
     }
@@ -199,6 +231,12 @@ public static class HoneyNogiInput {
     $insideFrame = Read-ReplayFrame $replayImages.Inside
     "  (던전 안 캡처 하단 판독: '$($insideFrame.Bottom)')"
     Check-Equal '§2 같은 날 던전 안 캡처(13:57:32) - 클리어 문구 아님 · 확신 단계 none' ('{0}/{1}' -f $insideFrame.Prompt, $insideFrame.Level) 'False/none'
+    # 2026-11-28 분류기 C 호출부 단계 2 - 분류 재생(설계 v1.2 2절 '재입장 대기' 행 · 4.2): 던전 안 캡처(추적기 깨짐)는 HUD 보임 · 던전명 없음이라 앞 분류(새 인자 없음 - 워커의 앞 분류와
+    #   단계 1 까지의 ⑧ 꼴)로는 'field'(필드 모양 오판)이고, 위치 표본이 미정(던전 조각)이라 ⑧ 전체 분류는 'hud-undecided' 로 필드 확정(W)을 끊습니다(실측 재생 - 고치기 전 field ·
+    #   고친 뒤 hud-undecided). 정지 캡처(클리어 화면 · HUD 없음)는 새 인자와 무관하게 'prompt'
+    Check-Equal '§2 ⑧ 분류 재생(분류기 C 단계 2): 정지 캡처 앞 분류 → ⑧ 분류 / 던전 안 캡처 HUD·던전명 · 앞 분류 · 위치 표본 → ⑧ 분류' `
+      ('{0} → {1} / {2}/{3} · {4} · {5} → {6}' -f $clearFrame.Kind, $clearFrame.FullKind, $insideFrame.Hud, $insideFrame.Quest, $insideFrame.Kind, $insideFrame.Location, $insideFrame.FullKind) `
+      'prompt → prompt / True/False · field · hud-undecided/fragment → hud-undecided'
   }
 }
 

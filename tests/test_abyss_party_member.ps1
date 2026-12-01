@@ -524,9 +524,16 @@ function Invoke-TransitionSequence {
     Middle = $middleClean; SendAge = $(if ($null -ne $tr.LastSendAt) { [Math]::Round(($tNow.AddSeconds($t) - [datetime]$tr.LastSendAt).TotalSeconds, 1) } else { -1 }) }
 }
 function Get-SeqSummary { param($R) "$($R.Last)/$($R.Stage)/중간$(if ($R.Middle) { '없음' } else { '있음' })" }
+# i2 · i14 · i16 · i17 의 필드 표본 열은 W(소스 캡처)에서 만듭니다 - '첫 필드 표본 + W 에서 처음 stayed-field' 경계가 W 를 따라 움직이게
+#   (11-29 W 6 → 12: 옛 열은 @0…@6 처럼 W 6 을 박아, W 가 커지자 열 끝이 첫 필드 표본 + W 에 못 미쳐 stayed-field 가 나지 않았음)
+function Get-FieldSampleEvents {
+  # 's:field@<From>' … 's:field@<To>' (1초 간격 · 열거용 - 호출부에서 @())
+  param([int]$From, [int]$To)
+  return @($From..$To | ForEach-Object { "s:field@$_" })
+}
 $seqCases = @(
   @('i1 leave-sent → unknown → field → field → left (DepartSamples 1, 전송 뒤 3초)', @('leave-sent@0', 's:unknown@1', 's:field@2', 's:field@3'), 'left/departed/중간없음', { param($r) "$($r.Depart)/$($r.SendAge)" }, '1/3'),
-  @("i2 전송 없이 시작부터 필드 @0…@5 '' → @6 stayed-field (Stage none)", @('s:field@0', 's:field@1', 's:field@2', 's:field@3', 's:field@4', 's:field@5', 's:field@6'), 'stayed-field/none/중간없음', $null, ''),
+  @("i2 전송 없이 시작부터 필드 @0…@$($W - 1) '' → @${W} stayed-field (Stage none · W ${W}초)", @(Get-FieldSampleEvents 0 $W), 'stayed-field/none/중간없음', $null, ''),
   @("i3 관측 5 재현: 오독 field 2표본(전송 없음) → '' (W 미달 - v2 left, v3 stayed-field)", @('s:field@0', 's:field@1'), '/none/중간없음', $null, ''),
   @("i4 leave-sent → field × 8 (떠남 없음) → '' (Stage sent, FieldCount 0)", @('leave-sent', 's:field', 's:field', 's:field', 's:field', 's:field', 's:field', 's:field', 's:field'), '/sent/중간없음', { param($r) "$($r.Field)" }, '0'),
   @("i5 leave-sent → unknown → interrupt → field → field → '' (양보가 무장을 풂)", @('leave-sent', 's:unknown', 'interrupt', 's:field', 's:field'), '/none/중간없음', $null, ''),
@@ -539,10 +546,10 @@ $seqCases = @(
   @('i11 leave-sent → unknown → field → unknown → field → field → left 는 마지막에서만 (연속이 끊기면 처음부터)', @('leave-sent', 's:unknown', 's:field', 's:unknown', 's:field', 's:field'), 'left/departed/중간없음', $null, ''),
   @("i12 leave-sent → unknown → interrupt(캡처 실패 차분 - 동결) → field → field → '' (v3 left)", @('leave-sent', 's:unknown', 'interrupt', 's:field', 's:field'), '/none/중간없음', $null, ''),
   @("i13 leave-sent → unknown → ready-other → field → field → '' (펼친 패널)", @('leave-sent', 's:unknown', 's:ready-other', 's:field', 's:field'), '/none/중간없음', $null, ''),
-  @('i14 unknown@0 → field@1…@7 (전송 없음) → @7 stayed-field (무장 없는 unknown 은 떠남 아님)', @('s:unknown@0', 's:field@1', 's:field@2', 's:field@3', 's:field@4', 's:field@5', 's:field@6', 's:field@7'), 'stayed-field/none/중간없음', $null, ''),
+  @("i14 unknown@0 → field@1…@$($W + 1) (전송 없음) → @$($W + 1) stayed-field (무장 없는 unknown 은 떠남 아님)", @(@('s:unknown@0') + @(Get-FieldSampleEvents 1 ($W + 1))), 'stayed-field/none/중간없음', $null, ''),
   @("i15 collapse-sent → member-reward → field → field → '' (Stage sent - 무장, 떠남 없음)", @('collapse-sent', 's:member-reward', 's:field', 's:field'), '/sent/중간없음', $null, ''),
-  @("i16 field@0 → field@1 → interrupt → field@2…@7 '' → @8 stayed-field (양보 × none - 연속 수를 비움)", @('s:field@0', 's:field@1', 'interrupt@1.5', 's:field@2', 's:field@3', 's:field@4', 's:field@5', 's:field@6', 's:field@7', 's:field@8'), 'stayed-field/none/중간없음', $null, ''),
-  @('i17 i16 과 같되 sweep (스윕 참 회전도 연속 수를 비움)', @('s:field@0', 's:field@1', 'sweep@1.5', 's:field@2', 's:field@3', 's:field@4', 's:field@5', 's:field@6', 's:field@7', 's:field@8'), 'stayed-field/none/중간없음', $null, ''),
+  @("i16 field@0 → field@1 → interrupt → field@2…@$($W + 1) '' → @$($W + 2) stayed-field (양보 × none - 연속 수를 비움)", @(@('s:field@0', 's:field@1', 'interrupt@1.5') + @(Get-FieldSampleEvents 2 ($W + 2))), 'stayed-field/none/중간없음', $null, ''),
+  @('i17 i16 과 같되 sweep (스윕 참 회전도 연속 수를 비움)', @(@('s:field@0', 's:field@1', 'sweep@1.5') + @(Get-FieldSampleEvents 2 ($W + 2))), 'stayed-field/none/중간없음', $null, ''),
   @("i18 leave-sent → unknown → leave-sent(재전송) → field → field → '' (Stage sent - 재전송은 떠남을 비움)", @('leave-sent', 's:unknown', 'leave-sent', 's:field', 's:field'), '/sent/중간없음', $null, ''),
   @("i19 입장 과도(09-21 관측 4 재생 시각) unknown@37.2 → field@41.4 → @42.4 → @43.5 → '' (연속 3 · 2.1초 < W)", @('s:unknown@37.2', 's:field@41.4', 's:field@42.4', 's:field@43.5'), '/none/중간없음', $null, ''),
   @("i20 입장 과도(09-29 3판) unknown@41.9 → field@43.0 → ''", @('s:unknown@41.9', 's:field@43.0'), '/none/중간없음', $null, ''),
@@ -557,7 +564,8 @@ foreach ($case in $seqCases) {
   Check-Equal "§1(i-2) $($case[0])" (Get-SeqSummary $seqResult) $case[2]
   if ($null -ne $case[3]) { Check-Equal "§1(i-2) $($case[0].Split(' ')[0]) 부가 (DepartSamples·전송 뒤 초·FieldCount)" (& $case[3] $seqResult) $case[4] }
 }
-# i2·i14·i16 의 '@N 까지 판정 없음' 은 위 '중간없음' 이 함께 지킵니다 (마지막 한 표본만 stayed-field)
+# i2·i14·i16·i17 의 '@N 까지 판정 없음'(N = 첫 필드 표본 + W − 1) 은 위 '중간없음' 이 함께 지킵니다 (마지막 한 표본만 stayed-field - 열 끝은 W 에서 만듦.
+#   i16·i17 은 끊기 전 첫 표본(@0)부터 W 인 @W 도 중간에 들어 - 양보·스윕이 연속 수를 비우지 않으면 거기서 판정이 나 '중간있음')
 
 # (j) Resolve-AbyssMemberSweepTurn - Limit 은 소스 캡처값 (기대를 캡처값으로 다시 계산 - 한도 자체는 §0 단언)
 $sweepLimit = [int]$memberSweepStreakLimit

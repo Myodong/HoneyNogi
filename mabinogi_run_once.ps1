@@ -489,8 +489,13 @@ $timeoutHud         = Get-ConfigInteger $config @('timeoutsSeconds', 'homeEndEsc
 $timeoutAbyssMenu   = Get-ConfigInteger $config @('timeoutsSeconds', 'abyssMenu') 15 1 600
 $timeoutAbyssSelect = Get-ConfigInteger $config @('timeoutsSeconds', 'abyssSelectionScreen') 15 1 600
 # 어비스 복귀 루프 전체 상한 (구현 단위 복귀 연장 · 사용자 결정 U-R-3): 아는 창을 눌러 마감을 늘려도 양보 · 캡처 실패를 뺀 시간으로 이 값까지입니다.
-# 스크립트 상수라 configSchemaVersion 은 그대로입니다. 위 세 값의 합이 이 값 이상이면 연장 없이 그 합만 씁니다
+# 스크립트 상수라 configSchemaVersion 은 그대로입니다. 위 세 값의 합이 이 값 이상이면 연장 없이 그 합만 쓰고, 미만이면 아래 W 재증명 몫을 이 값까지만 더합니다
 $abyssReturnTotalLimitSeconds = 180
+# 어비스 복귀 루프 W 재증명 몫 (11-29 분류기 C ① 고침 · W 6 → 12 와 함께): 기본 예산(위 세 값의 합)에 더하는 초입니다. 복귀 루프는 ESC 고정점 · 메뉴 재시도마다
+# 필드를 W 로 다시 증명해, W 12 면 둘째 고정점이 27.2 → 52.4초로 늦어집니다(판독 시간 0 모의 · 시험 RLE4). 1908 늘림 배치에서 ESC 글자를 못 읽으면 둘째 고정점
+# (옛 점)이 정답이라(10-28 실사고 경로) 그 뒤의 여유를 W 6 때와 대략 같게 둡니다(재증명 넷 × (12 − 6) = 24 · 둘째 점 뒤 여유 32.8 → 31.6초 - 1.2초 적음은
+# 실측 'ESC → 선택 화면 확인' 6 ~ 7초보다 넉넉해 받아들임). 몫은 전체 상한까지만 더하고 설정 합이 상한 이상이면 설정 합 그대로입니다(연장 예산이 그만큼 줄어듦)
+$abyssReturnReproofAllowanceSeconds = 24
 $contentCategory = [string](Get-ConfigValue $config @('contentCategory') 'abyss')
 # 심층던전 모드: 던전과 화면 구조·좌표가 동일해 던전 사이클을 공유하고, 차이(재화·라벨·
 # 난이도·제목 조각)만 데이터로 치환합니다 (2026-07-27 설계 합의 - 아래 심층 데이터 구역 참고)
@@ -601,10 +606,10 @@ if ($dungeonProfiles) {
 # 어비스 위치 표본 분류 상수 (필드 표본 분류기 C - Resolve-AbyssLocationSample · 설계 .claude\설계\필드표본분류기\설계_v1.2.md 1.1 · 11-23 실측 그림 265장 ·
 # 판독문 103개). 설정 키가 아니라 코드 상수입니다(좌표 · 설정 스키마 버전 무관). 바꾸면 tests\test_abyss_location_sample.ps1 의 진리표로 다시 잽니다
 $abyssLocationMarkers = @('[주간', '주간목표', '모험가')    # 필드 주간 목표 표지 - 이 앞부분에서만 조각을 봄('[주간' 이 깨져도 '모험가' 가 받음)
-$abyssLocationNameFragments = @('허상')                      # 던전명 조각 - '허상의 정박지' 에서 '정박' 이 깨진 판독
-$abyssLocationClearToken = '클리'                            # 던전 목표 '<던전명> 클리어' · '부활 6회 이내로 클리어' 의 조각
-$abyssLocationClearSkipPrefixes = @('전', '냥터')             # 앞 두 글자가 이것으로 끝나는 '클리' 는 필드 주간 목표('던전 클리어' · '사냥터 클리어') - 조각에서 뺌
-$abyssLocationClearProgressPattern = '^클리어\d/'             # '클리어' 바로 뒤 한 자리 진행 분수('클리어 3/5')도 필드 주간 목표 - 뺌 (관측한 꼴은 '클리어N/' 뿐 - 그 밖의 꼴은 관측되면)
+$abyssLocationNameFragments = @('허상', '이내로')            # 던전 추적기 조각 - '허상'(던전명 '허상의 정박지' 에서 '정박' 이 깨진 판독) · '이내로'(목표 '부활 N회 이내로 클리어' - 11-29 실기 1908 에서 전투 중 깨진 판독에 홀로 남음 · 필드 판독문 150 에 0회 · 관측한 꼴로 좁힘)
+$abyssLocationClearTokens = @('클리', '들리어')              # 던전 목표 '<던전명> 클리어' · '부활 6회 이내로 클리어' 의 조각 '클리' 와 전투 중 깨짐 '들리어'(11-29 실기 1908 · 11-23 기록 T046 - 필드 판독문의 '들리어' 는 표지 뒤 주간 목표 줄에만)
+$abyssLocationClearSkipPrefixes = @('전', '냥터')             # 앞 두 글자가 이것으로 끝나는 '클리' · '들리어' 는 필드 주간 목표('던전 클리어' · '사냥터 클리어') - 조각에서 뺌
+$abyssLocationClearProgressPattern = '^(클리어|들리어)\d/'   # '클리어' 바로 뒤 한 자리 진행 분수('클리어 3/5')도 필드 주간 목표 - 뺌 (관측한 꼴은 '클리어N/' 뿐 · '들리어N/' 는 관측 0 - 공지 게시판이 앞말을 가린 '클리어N/'(1908)와 필드 주간 목표 줄의 '들리어' 깨짐(필드 판독문 88)이 겹칠 때를 '클리' 와 같은 규칙으로 받음)
 $abyssLocationTimerPattern = '\d{2}[:.•]\d{2}'                # 던전 시계 - 미니맵 아래 '06:14' 꼴이 추적기 영역 위에 들어옴(필드에는 없음 - 필드 136장 오검출 0 · 관측한 꼴은 왼쪽 두 자리 이상 + 구분자 : . • 셋)
 $ptEnter       = @(Get-ConfigValue $config @('clickPoints', 'enter') @(981, 654))
 $ptClearCenter = @(Get-ConfigValue $config @('clickPoints', 'clearScreenCenter') @(636, 358))
@@ -669,7 +674,7 @@ $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButt
 
 # 어비스 '파티(파티원)' 관측 루프 D·퇴장 절차 P 의 스크립트 상수 (⑥e 설계 2.1, 2026-10-01). config 가 아닌 스크립트 상수라 coordsVersion·
 # configSchemaVersion 은 그대로입니다. M(파티장 다음 입장 대기 한도)은 클리어 대기 설정($timeoutClear)을 루프 안에서 읽습니다 (사용자 결정 09-29 ⑶).
-# 회귀 tests\test_abyss_party_member.ps1 §0 이 이 대입문을 소스에서 캡처해 범위(W 4.2 < 6 < 30, 스윕 한도 3)를 단언합니다.
+# 회귀 tests\test_abyss_party_member.ps1 §0 이 이 대입문을 소스에서 캡처해 범위(4.2 < W < 30, 스윕 한도 3)를 단언합니다(W 의 정확값은 tests\test_abyss_clear_field_proof.ps1 §0).
 # D·P 만의 상수가 아닙니다 - 어비스 이어받기 시작 선분기(Invoke-AbyssHandoffStart · 구현 명세 ② 2.5)도 W·알 수 없음 30초·스윕 연속 한도를 같은 값으로
 # 씁니다(새 상수 없음). 값을 바꾸면 선분기의 필드 확정·이벤트 정리 1회·굶김 회전도 함께 바뀝니다 (회귀 tests\test_abyss_handoff_start.ps1 도 이 대입문을 캡처).
 # 사망 퇴장 대기(Invoke-AbyssDeathExit)의 '나가기' 뒤 알 수 없음 → 이벤트 정리 1회도 $memberUnknownOverlaySeconds 를 같은 값으로 씁니다(2026-11-22 - 값을 바꾸면 사망 퇴장 정리 시점도 바뀜).
@@ -678,7 +683,7 @@ $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButt
 $memberReadyLimitSeconds     = 300         # 준비 시계 - 준비 패널 첫 관측부터 입장까지 한도 (설계 3.6)
 $memberLeaveLimitSeconds     = 60          # P 필드 확인 한도 (관측: 나가기 → 필드 확인 7초 - 09-29 1·2·6판(로딩 3.1~4.2초 포함), 09-21 4인 로딩 5.2초, 퇴장 로딩 최장 10초 - 09-21 관측 6 21:20:31→41)
 $memberUnknownOverlaySeconds = 30          # 알 수 없는 화면이 이만큼 이어지면 이벤트 화면 정리 1회 (순위 9)
-$memberFieldSettleSeconds    = 6           # 나가기 없는 필드 모양의 'stayed' 확정 폭 W - 입장 과도 오독(09-21 185241~185243 2.1초 이상 4.2초 미만, 09-29 211242 1프레임)·보스 이펙트 오독(inside 와 교대)이 이 안에 끝나 committed 로 이어지게. 잠정 - 실기 7·15 의 입장 과도 계측 s 최대 < 6 이 승인 조건(㉷). 어비스 복귀 루프의 필드 확정(2.14)도 같은 값 - 같은 오독이 근거라 값·승인 조건을 함께 움직임. 이어받기 선분기(next·own·resume)와 2.8 첫 입장 timeout 의 필드 확정도 같은 값 - 승인 조건(㉷)을 함께 받는다(resume 의 필드 확정은 구현 단위 ⑤, 2.8 첫 입장 timeout 은 ⑥d 에서 배선). 우연한 만남 '다시 하기' 재입장 대기(원 워커 호출 B · 재개 호출 C · D)의 필드 취소(재매칭 패널 ESC → 'field-cancelled' → 입력 없이 코드 4 - 구현 단위 5b-8 · ⑤c)도 같은 값 - 승인 조건(㉷)을 함께 받는다
+$memberFieldSettleSeconds    = 12          # 나가기 없는 필드 모양의 'stayed' 확정 폭 W (11-29 6 → 12: 분류기 C 실기 1908 에서 전투 중 깨진 추적기 판독이 inside 없이 필드 후보 4표본 · 안쪽 6.7초 · 바깥 11.5초 이어짐 - 관측 최대 바깥 폭을 넘는 값 · 복귀 루프 기본 예산은 $abyssReturnReproofAllowanceSeconds 로 맞춤) - 입장 과도 오독(09-21 185241~185243 2.1초 이상 4.2초 미만, 09-29 211242 1프레임)·보스 이펙트 오독(inside 와 교대)이 이 안에 끝나 committed 로 이어지게. 잠정 - 실기 7·15 의 입장 과도 계측 s 최대 < W · 분류기 C 실기 ① 의 끊김 없는 연속 바깥 폭 최대 < W 가 승인 조건(㉷). 어비스 복귀 루프의 필드 확정(2.14)도 같은 값 - 같은 오독이 근거라 값·승인 조건을 함께 움직임. 이어받기 선분기(next·own·resume)와 2.8 첫 입장 timeout 의 필드 확정도 같은 값 - 승인 조건(㉷)을 함께 받는다(resume 의 필드 확정은 구현 단위 ⑤, 2.8 첫 입장 timeout 은 ⑥d 에서 배선). 우연한 만남 '다시 하기' 재입장 대기(원 워커 호출 B · 재개 호출 C · D)의 필드 취소(재매칭 패널 ESC → 'field-cancelled' → 입력 없이 코드 4 - 구현 단위 5b-8 · ⑤c)도 같은 값 - 승인 조건(㉷)을 함께 받는다
 $memberSweepStreakLimit      = 3           # 스윕 참 연속 한도 - 유효 표본 없이 전송·커서 미확인 스윕이 3회째면 굶김 회전(판독 없이 마감만, ㉺). 관측된 겹친 팝업 2개(2026-08-01 - 시작부 스윕 2회 예산의 근거)를 넘는 연속만
 $ptMemberPanelCollapse       = @(492, 654) # 보상 위 펼친 준비 패널 밖 '나가기' 자리 = 접기 (09-26 파티장 L4·파티원 23:16:39 관측 - 펼친 패널 아래 '나가기' 판독 4/8 프레임이 정확히 이 자리). 필드 위 펼친 패널에서는 누르지 않음(미관측)
 
@@ -4753,8 +4758,9 @@ function Wait-ForDungeonClearScreen {
   $ambiguousOverlaySeen = $false # 어비스: 완료 증거 없는 선택 화면 오버레이를 본 적 (마감 시 코드 4 사유 - 설계 합의 A2)
   $ambiguousLogged = $false
   $panelLoggedKinds = @{}       # 어비스: 패널 감지 로그를 종류별 1회만 (재매칭 / 준비 / 접힌 준비 - ⑥a)
-  $fieldStreak = 0               # 어비스: 필드(HUD + 추적기 던전명 없음) 연속 확인 수 (2연속 = 필드 증거, 클리어 증거는 아님)
-  $fieldSeen = $false
+  $clearFieldProof = $null       # 어비스: 필드 증명 상태 (Step-AbyssClearFieldProof - 필드 후보 2표본 그리고 W · 던전 안 · 미정 표본이 끊음 · 클리어 증거는 아님) - 쓰는 곳은 이 초기화와 필드 블록 가드 안 걸음 하나
+  $clearFieldProofLogged = $false # 첫 확정 줄 · 진단 그림을 이 호출에서 이미 남겼는지 (호출당 1회)
+  $clearFieldMetrics = New-AbyssClearFieldMetrics -StartAt (Get-Date)   # 위치 표본 계측 (판정에 쓰지 않음 - 설계 v1.2 3절 · 값을 돌려주는 출구 · 마감 출구에서 한 줄)
   $reviveAnchorDiagDone = $false # 개인 사망 거점 부활 앵커 미탐 진단 캡처를 이 회차에 이미 남겼는지 (2026-09-22 진단, 회차당 1회)
   $wipeAnchorDiagDone = $false   # 전멸 화면의 같은 진단 (배치가 달라 개인 사망과 별도 플래그 - 09-25 설계 리뷰)
   $seenCaptureFailMs = Get-CaptureFailTotalMs   # 캡처 실패 누적 시간의 마지막 관측값 - 차분만큼 연장 절대 한도를 미룸 (규칙 15, 구현 리뷰 P1)
@@ -4820,8 +4826,8 @@ function Wait-ForDungeonClearScreen {
         # 바퀴는 throw 하지 않음 - 다음 바퀴의 정상 판정/연장 판정이 실제 화면을 처리
       } elseif ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $deadlineSerial)) {
         # 보상 전체 화면 닫기 판독 도중 캡처 실패가 새로 시작된 경우도 동결 처리에 맡깁니다 (2026-09-21 구현 리뷰 P2)
-      } elseif ($ambiguousOverlaySeen -or $fieldSeen) {
-        # 어비스 전용 (설계 합의 A2): 완료 증거 없는 선택 화면 오버레이 / 필드 상태를 봤지만 마감까지 클리어가 없었음 -
+      } elseif ($ambiguousOverlaySeen -or $clearFieldProof.Confirmed) {
+        # 어비스 전용 (설계 합의 A2): 완료 증거 없는 선택 화면 오버레이 / 필드 증명이 살아 있지만 마감까지 클리어가 없었음 -
         # 사용자가 직접 진행했거나 전투 중 메뉴를 열어 둔 상태. 코드 1 은 커스텀 재시작이 같은 불명 상태를 반복하므로
         # 진단 캡처 + 조건부 정지(코드 4). 커스텀은 유효 마커가 없어 전진 없이 멈춥니다 (이 판은 완료로 계상하지 않음).
         Write-LifeDiagnostics -Game $Game -Context '어비스 클리어 대기 불명 종료' -CaptureOnly
@@ -4830,11 +4836,15 @@ function Wait-ForDungeonClearScreen {
         } else {
           Write-RunLog '[완료] 클리어 대기 한도 안에 클리어를 확인하지 못했습니다 (필드 상태 확인 - 직접 나간 것으로 보이나 클리어 증거가 없어 회차를 완료로 처리하지 않고 정지합니다). 화면을 확인하고 다시 시작해 주세요.'
         }
+        Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
         exit 4
       } else {
+        if (-not $DungeonMode) { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics }
         throw '던전 클리어 화면 감지 대기 시간이 초과됐습니다.'
       }
     }
+    # 회전 시작 알림 (계측 - 판정에 쓰지 않음): 마감 블록 뒤라 마감 출구에서는 직전 회전이 마지막 회전입니다. 던전 · 심층 · 사냥터는 부르지 않음
+    if (-not $DungeonMode) { $clearFieldMetrics = Step-AbyssClearFieldMetrics -Metrics $clearFieldMetrics -TurnStartAt (Get-Date) }
     $pollCounter++
 
     # 클리어 감지가 목적이므로 가장 먼저, 매 바퀴 확인합니다 (지연 최소화)
@@ -4849,6 +4859,7 @@ function Wait-ForDungeonClearScreen {
         (Close-QuestRewardScreen -Game $Game -LogPrefix "$($script:contentTag) " -BottomText $script:lastClearPromptText)) { continue }
     if ($clearPromptDetected) {
       Write-RunLog "$($script:contentTag) 클리어 문구(화면을 터치) 감지"
+      if (-not $DungeonMode) { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics }
       return 'clear'
     }
 
@@ -4900,6 +4911,7 @@ function Wait-ForDungeonClearScreen {
           if ($memberExit) {
             $memberExitLabel = $(if ($memberExit -eq 'ready') { '준비 패널' } elseif ($memberExit -eq 'entry-waiting') { "접힌 준비 패널('입장 대기 중')" } else { '파티원 보상 화면' })
             Write-RunLog "[파티원] 클리어 대기 중 $memberExitLabel 감지 - 클리어 증거로 보고 파티원 흐름으로 넘깁니다"
+            Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
             return $memberExit
           }
         }
@@ -4922,6 +4934,7 @@ function Wait-ForDungeonClearScreen {
         if ((-not $script:screenCaptureFailing) -and $script:captureFailSerial -eq $memberRewardSerial -and
             (Resolve-AbyssMemberClearWaitExit -PanelKind 'none' -BottomText $script:lastClearPromptText -HudVisible $memberRewardHud) -eq 'member-reward') {
           Write-RunLog '[파티원] 클리어 대기 중 파티원 보상 화면 감지 (클리어 화면이 이미 지나감) - 파티원 흐름으로 넘깁니다'
+          Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
           return 'member-reward'
         }
       }
@@ -4931,6 +4944,7 @@ function Wait-ForDungeonClearScreen {
       if (Test-ExitButton -Game $Game) {
         if (-not (Test-HomeEndEscHud -Game $Game)) {
           Write-RunLog '[어비스] 보상 화면 감지 (클리어 화면이 이미 지나감)'
+          Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
           return 'reward'
         }
       }
@@ -4938,7 +4952,7 @@ function Wait-ForDungeonClearScreen {
       # 선택 화면 오버레이 (2026-09-20 23:24 실사고 - 설계 합의 A2): 옛 코드는 여기서 'selection' 을 돌려줘 회차를
       # 끝냈는데, 이 오버레이는 **전투 중에도 ESC 메뉴로 열리고** 추적기·HUD 를 가려 던전 안·밖을 구분할 수 없습니다.
       # 이 대기는 클리어·보상 화면을 본 적이 없는 문맥이라 완료 증거가 없으므로 '불명 오버레이' 로 1회만 기록하고 클릭
-      # 없이 계속 관측합니다 - 오버레이가 닫히면 던전 안(HUD+추적기)이면 평소 대기로, 필드면 아래 필드 증거로 이어지고,
+      # 없이 계속 관측합니다 - 오버레이가 닫히면 던전 안(HUD+추적기)이면 평소 대기로, 필드면 아래 필드 증명으로 이어지고,
       # 마감까지 불명이면 코드 4 로 멈춥니다 (코드 1 재시작은 같은 불명 상태를 반복할 뿐).
       if (Test-AbyssSelectionScreen -Game $Game) {
         if (-not (Test-HomeEndEscHud -Game $Game)) {
@@ -4948,23 +4962,26 @@ function Wait-ForDungeonClearScreen {
           continue
         }
       }
-      # 필드 증거(HUD + 추적기에 던전명 없음) 2연속: 사용자가 직접 나간 경우 - '밖' 의 증거일 뿐 클리어 증거가 아니라
-      # 회차를 마치지 않고(마커·코드 0 금지) 마감까지 기다린 뒤 코드 4 사유로만 씁니다. 캡처 실패 표본은 세지 않습니다.
-      $fieldSerial = $script:captureFailSerial
+      # 필드 증명(설계 .claude\설계\필드표본분류기\설계_v1.2.md 2절 c1): 필드 후보 표본 2개 이상 그리고 첫 필드 후보 표본부터 W($memberFieldSettleSeconds - 벽시계).
+      # 던전 안 · 미정 표본이 끊고, 이 블록에 닿지 않는 회전(보상 닫기 · 네트워크 · 패널 · 선택 화면 오버레이 · HUD 없음 · 캡처 실패)은 중립입니다. '밖' 의 증거일
+      # 뿐 클리어 증거가 아니라 회차를 마치지 않고(마커·코드 0 금지) 마감 사유(코드 4)로만 씁니다. 분류 · 걸음 · 표본 전달은 아래 두 가드 안에서만 부릅니다.
+      # (옛 판정: 'HUD + 던전명 없음' 2개 누적을 래치로 잡음 - 09-21 밤 10회차 중 7회차에서 던전 안에서 섬 · 그 진단 그림은 첫 확정 블록이 이어 받음)
+      $fieldSerial = $script:captureFailSerial; $fieldSampleAt = Get-Date
       if (-not $script:screenCaptureFailing -and (Test-HomeEndEscHud -Game $Game)) {
         $questNow = Test-InDungeonQuest -Game $Game
+        $clearTrackerText = [string]$script:lastQuestTrackerText   # 분류 입력 - 이 판독 바로 뒤의 지역값만 씁니다(설계 1.3 - 다른 추적기 판독이 전역을 덮기 전)
         if (-not $script:screenCaptureFailing -and $script:captureFailSerial -eq $fieldSerial) {
-          if ($questNow) { $fieldStreak = 0 } else { $fieldStreak++ }
-          if ($fieldStreak -ge 2 -and -not $fieldSeen) {
-            $fieldSeen = $true
-            Write-RunLog '[어비스] 클리어 대기 중 필드 상태(HUD, 던전 목표 없음) 2연속 - 클리어 증거가 없어 완료로 보지 않고 관측을 계속합니다'
-            # 진단(2026-09-22, 목록 1절 1번): 09-21 밤 10회차 중 7회차에서 이 줄이 **던전 안**에서 찍혔다(대기 시작 +25~373초, 뒤이어 정상
-            # 클리어). HUD + 추적기 던전명 없음 = 필드 라는 부정 증거가 던전 안에서 2초 간격 2연속 성립하는 순간의 화면과 추적기 판독문을
-            # 회차당 1회 남긴다 - 같은 증거를 복귀 루프·나가기 헬퍼·파티원 복귀가 '필드 확정' 으로 쓰므로 원인 확인이 먼저.
+          $clearFieldSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $questNow -TrackerText $clearTrackerText
+          $clearFieldProof = Step-AbyssClearFieldProof -State $clearFieldProof -SampleState $clearFieldSample.State -SampleAt $fieldSampleAt
+          $clearFieldMetrics = Step-AbyssClearFieldMetrics -Metrics $clearFieldMetrics -Sample $clearFieldSample -SampleAt $fieldSampleAt -Proof $clearFieldProof
+          if ($clearFieldProof.NewlyConfirmed -and -not $clearFieldProofLogged) {
+            $clearFieldProofLogged = $true
+            $proofCount = [int]$clearFieldProof.Count
+            $proofSeconds = [Math]::Round(($fieldSampleAt - [datetime]$clearFieldProof.Since).TotalSeconds, 1)
+            Write-RunLog "[어비스] 클리어 대기 중 필드 상태 확인(필드 후보 ${proofCount}표본 · ${proofSeconds}초) - 클리어 증거가 없어 완료로 보지 않고 관측을 계속합니다"
             Write-LifeDiagnostics -Game $Game -Context '어비스 클리어 대기 필드 판정' -CaptureOnly
-            $fieldDiagText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
-              -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-            Write-RunLog "[진단] 필드 판정 직후 추적기 판독: '$fieldDiagText'"
+            $proofFirstText = [string]$clearFieldMetrics.ProofFirstText
+            Write-RunLog "[진단] 클리어 대기 필드 증명 추적기 판독 - 첫 표본 '$proofFirstText' / 확정 표본 '$clearTrackerText'"
           }
         }
       }
@@ -5135,7 +5152,7 @@ function Wait-ForDungeonClearScreen {
         $deathKindText = $(if ($death.Wiped) { '파티 전멸' } else { '행동불능' })
         $script:abyssLeaveCause = '거점 부활 상한으로'
         Write-RunLog "$($script:contentTag) 거점 부활 ${reviveCheckpointLimit}회를 다 쓴 뒤 다시 ${deathKindText} - 부활하지 않고 던전을 나가 새 파티로 재입장합니다 (이번 회차 가루 $($reviveState.PowderConfirmed)회)"
-        if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { return 'left' }
+        if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return 'left' }
         Write-RunLog "$($script:contentTag) 던전 퇴장 전에 사망 화면이 사라졌습니다 - 상태를 다시 판정합니다"
         continue
       } elseif ($reviveAction -eq 'blocked-timeout') {
@@ -5144,7 +5161,7 @@ function Wait-ForDungeonClearScreen {
         if (-not $DungeonMode) {
           Write-RunLog "$($script:contentTag) 부활 불가 화면이 ${reviveBlockedWaitSeconds}초 이어졌습니다 - 던전을 나가 새 파티로 재입장합니다"
           $script:abyssLeaveCause = '부활 불가 화면 대기 초과로'
-          if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { return 'left' }
+          if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return 'left' }
           Write-RunLog "$($script:contentTag) 던전 퇴장 전에 사망 화면이 사라졌습니다 - 상태를 다시 판정합니다"
           $reviveState.BlockedSince = $null; $reviveState.BlockedLogged = $false
           continue
@@ -6086,7 +6103,7 @@ function Format-AbyssReentryDiagSummary {
 
   # 재입장 대기 분류 집계 1줄 (순수 - 진리표 대상 · 로그 전용, 재입장대기_클리어화면 설계 A1·A2 · 6.5). 머리 '[진단]' 이라 컨트롤 패널 창에는 안 보이고
   # (Convert-WorkerLogLineForGui) 로그 파일에만 남습니다. 분류는 정해진 차례로 0 아닌 것만 적고, 판독문 둘은 60자에서 자릅니다
-  $kindOrder = @('inside', 'field', 'unknown', 'prompt', 'matching', 'ready', 'entry-waiting', 'popup', 'reward3', 'selection', 'menu', 'detail')
+  $kindOrder = @('inside', 'field', 'hud-undecided', 'unknown', 'prompt', 'matching', 'ready', 'entry-waiting', 'popup', 'reward3', 'selection', 'menu', 'detail')
   $kindParts = @(foreach ($kindName in $kindOrder) {
       $kindCount = [int]$KindCounts[$kindName]
       if ($kindCount -gt 0) { "$kindName $kindCount" }
@@ -6590,8 +6607,8 @@ function Invoke-AbyssExitClick {
 
   # 보상 화면 '나가기' 를 글자 위치로 클릭합니다 (2026-09-18 3버튼 개편 대응 - 고정 좌표 $ptExitButton 금지).
   # 반환: @{ Result = 'clicked' | 'gone' | 'selection' | 'skipped' | 'matching' | 'ready-panel' | 'entry-waiting' | 'expired'; FrozenMs = 캡처 실패로 멈춰 있던 ms }
-  #  'clicked' = 전송 확인(화면 전이 확인이 아님 - 완료 판단은 호출부) / 'gone' = 나가기 위치가 없고 **필드(HUD + 추적기에 던전명 없음
-  #  2연속)가 확인됨** (사용자가 이미 눌렀거나 전환) - 호출부의 상태 기반 복귀가 이어받음. ESC 메뉴는 2026-09-21 부터 증거가 아님(상세 헤더
+  #  'clicked' = 전송 확인(화면 전이 확인이 아님 - 완료 판단은 호출부) / 'gone' = 나가기 위치가 없고 **필드 후보(HUD + 추적기 위치 표본 field-candidate - 분류기 C 단계 3)
+  #  2연속이 확인됨** (사용자가 이미 눌렀거나 전환) - 호출부의 상태 기반 복귀가 이어받음. ESC 메뉴는 2026-09-21 부터 증거가 아님(상세 헤더
   #  오탐·던전 안 메뉴 반례 - 설계 합의 A4) / 'selection' = 나가기 위치·패널이 없고 어비스 선택 화면이 보임 - 워커가 연 화면인지 헬퍼는 알 수
   #  없어(메뉴를 열지 않음 - 출처 없음) 누르지 않고 넘김, 판정은 호출부 복귀 루프의 출처 규칙 (⑥e 설계 2.14 - 09-30 리뷰5 P1-1: 옛 'gone' 은 던전
   #  안 오버레이 프레임 2장에서도 나왔고 선택 화면 양성은 던전 밖의 증명이 아님 - 09-20 실사고) / 'expired' = -ParentDeadline 을 준 호출부만 -
@@ -6616,7 +6633,7 @@ function Invoke-AbyssExitClick {
   $frozenAtMissStart = [double]0
   $yieldAtMissStart = [double]0  # 첫 미검출 시점의 누적 양보 ms (20초 창에서 양보 차분 제외)
   $cursorMissCount = 0
-  $fieldStreak = 0               # 필드 증거(HUD + 추적기 던전명 없음) 연속 수 (2연속 = gone)
+  $fieldStreak = 0               # 필드 후보(위치 표본 field-candidate) 연속 수 (2연속 = gone · 미정은 다른 비필드 회전처럼 0 으로)
   $frozenMs = [double]0
   if ($null -ne $ParentDeadline) {
     # 부모 마감의 진입 시점 기준값 (⑥e 설계 2.13): 이후 양보·캡처 실패 누적의 차분만 더합니다 - 부모 루프의 기준값은 건드리지 않아, 헬퍼가 정상으로
@@ -6637,7 +6654,7 @@ function Invoke-AbyssExitClick {
     $probeRecovered = ($null -ne $ParentDeadline) -and $turnStartFailing -and (-not $script:screenCaptureFailing)
     $passed = ''
     $panelNow = ''                 # 이 회전의 패널: 'matching' / 'ready-panel' / 'entry-waiting' / '' (패널 없음 - ⑥a)
-    $fieldSample = ''              # 이 회전의 필드 표본: 'field' (HUD + 추적기 던전명 없음) / 'inside' (HUD + 던전명) / '' (그 외 화면)
+    $fieldSample = ''              # 이 회전의 필드 표본: 'field' (필드 후보) / 'inside' (HUD + 던전명) / 'hud-undecided' (HUD 보임 미정) / '' (그 외 화면)
     if (-not $probeRecovered) {
       if (-not $script:screenCaptureFailing) {
         # 패널 판정이 클릭·후속 화면 판정보다 먼저입니다 - 회전마다 한 번, '나가기' 위치 유무와 무관 (09-18 실측 재매칭 패널 4/4 프레임은 하단
@@ -6654,12 +6671,19 @@ function Invoke-AbyssExitClick {
       }
       if ((-not $read.Point) -and (-not $panelNow) -and (-not $script:screenCaptureFailing)) {
         # 후속 화면이 보이면 이미 지나간 것: 선택 화면(두 패널·접힌 패널은 판정 안에서 배제됨 - 결과는 'selection', 판정은 호출부 출처 규칙) 또는
-        # 필드(HUD + 추적기 던전명 없음, 2연속). ESC 메뉴는 증거에서 뺐습니다 (2026-09-21 설계 합의 A4 - 상세 화면 헤더
+        # 필드(필드 후보 표본 2연속 - 위치 표본 분류, 분류기 C 단계 3). ESC 메뉴는 증거에서 뺐습니다 (2026-09-21 설계 합의 A4 - 상세 화면 헤더
         # 오탐 이력 + 던전 안에서도 열리는 메뉴, 두 반례). HUD 단독도 던전 안에서 참이라 추적기 부정 증거를 함께 요구합니다.
         if (Test-AbyssSelectionScreen -Game $Game) { $passed = '선택 화면' }
         elseif (Test-HomeEndEscHud -Game $Game) {
           $questNow = Test-InDungeonQuest -Game $Game
-          if (-not $script:screenCaptureFailing) { $fieldSample = $(if ($questNow) { 'inside' } else { 'field' }) }
+          $exitTrackerText = [string]$script:lastQuestTrackerText   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (필드 표본 분류기 C 호출부 단계 3 · 설계 v1.2 1.3)
+          if (-not $script:screenCaptureFailing) {
+            # 위치 표본 (설계 v1.2 2절 '나가기 헬퍼' 행): 필드 후보만 필드 표본이고, 미정(빈 판독 · 던전 조각 · 던전 시계)은 던전 안과 같게 연속을 끊습니다.
+            # Valid · HudVisible 은 참 리터럴입니다 - 이 분기 조건이 HUD 참을 세우고, 표본을 쓰는 연속 갱신은 아래 같은 회전 복구 폐기(일련번호) · 동결 검사 뒤라
+            # 소비 시점의 표본은 늘 유효합니다. [진단] 줄은 두지 않습니다(설계 3절 - 미정만 이어지면 지금의 위치 미발견 재판독 · 코드 4 줄이 드러냄, 9절)
+            $exitSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $questNow -TrackerText $exitTrackerText
+            $fieldSample = $(if ($exitSample.State -eq 'field-candidate') { 'field' } elseif ($exitSample.State -eq 'inside') { 'inside' } else { 'hud-undecided' })
+          }
         }
       }
     }
@@ -6691,7 +6715,7 @@ function Invoke-AbyssExitClick {
       $frozenMs += ((Get-Date) - $turnStart).TotalMilliseconds
       continue
     }
-    # 필드 연속 수는 캡처가 유효한 회전에서만 갱신하고, 필드 표본이 아닌 회전(나가기 재출현·선택 화면·던전 안·로딩)은 0 으로
+    # 필드 연속 수는 캡처가 유효한 회전에서만 갱신하고, 필드 표본이 아닌 회전(나가기 재출현·선택 화면·던전 안·미정·로딩)은 0 으로
     # 돌립니다 - 옛 코드는 HUD 판독 직후 올린 뒤 위 일련번호 검사로 회전을 버려 '폐기 회전 1 + 정상 회전 1' 로 gone 이 났고,
     # 비증거 회전에서 0 으로 돌리지 않아 떨어진 두 표본이 '2연속' 으로 합쳐졌습니다 (구현 리뷰 2차 P2).
     if ($fieldSample -eq 'field') { $fieldStreak++ } else { $fieldStreak = 0 }
@@ -6742,7 +6766,7 @@ function Invoke-AbyssExitClick {
       return @{ Result = 'selection'; FrozenMs = $frozenMs }
     }
     if ($passed) {
-      # 여기 오는 $passed 는 '필드 HUD'(HUD + 추적기 던전명 없음 2연속)뿐입니다
+      # 여기 오는 $passed 는 '필드 HUD'(필드 후보 표본 2연속)뿐입니다
       Write-RunLog "[안내] $Context - 보상 화면 '나가기' 가 보이지 않고 $passed 이(가) 확인돼 클릭 없이 진행합니다 (판독: '$($read.Text)')"
       return @{ Result = 'gone'; FrozenMs = $frozenMs }
     }
@@ -7112,7 +7136,7 @@ function Invoke-ClickUntil {
   throw "$Description 대기 시간이 초과됐습니다."
 }
 
-$script:lastQuestTrackerText = ''   # Test-InDungeonQuest 의 마지막 추적기 판독문 - 진단 전용 (아이콘 클릭 로그의 '필드 확정 때 추적기' 꼬리)
+$script:lastQuestTrackerText = ''   # Test-InDungeonQuest 의 마지막 추적기 판독문 - 진단 · 위치 표본 분류 입력 (분류 입력은 호출부가 Test-InDungeonQuest 뒤 다른 추적기 판독 전에 지역값으로 떠서만 - 설계 v1.2 1.3 · 아이콘 클릭 로그의 '필드 확정 때 추적기' 꼬리)
 
 function Test-InDungeonQuest {
   param([System.Diagnostics.Process]$Game)
@@ -7123,14 +7147,14 @@ function Test-InDungeonQuest {
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
     -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine
   $normalized = $ocrText -replace '\s', ''
-  $script:lastQuestTrackerText = $normalized   # 진단 전용 - 복귀 루프가 필드 확정 근거로 아이콘 클릭 로그에 남깁니다 (판정에 쓰지 않음)
+  $script:lastQuestTrackerText = $normalized   # 진단 · 분류 입력 - 키워드 판정에는 쓰지 않음(복귀 루프 아이콘 클릭 로그 꼬리 · 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(Role none 첫 표본 · 미정 재판독)은 이 판독 뒤 지역값으로 떠 Resolve-AbyssLocationSample 에 넘김)
   foreach ($titleKeyword in $allDungeonKeywords) {
     if ($normalized.Contains($titleKeyword)) { return $true }
   }
   return $false
 }
 
-# ── 어비스 위치 표본 분류 (필드 표본 분류기 C - .claude\설계\필드표본분류기\설계_v1.2.md 1.1, 2026-11-23 1단계: 호출부 0곳) ──
+# ── 어비스 위치 표본 분류 (필드 표본 분류기 C - .claude\설계\필드표본분류기\설계_v1.2.md 1.1, 2026-11-23 1단계 · 호출부는 2026-11-28 클리어 감시 필드 블록부터 단계별 - 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(Role none 첫 표본 · 미정 재판독)) ──
 # 'HUD 보임 + 추적기에 던전명 없음' 을 곧바로 필드로 세던 판정(던전 안 오판 - 보스 이펙트 · 입장 과도 · '정박' 이 깨진 판독)을
 # 필드 후보 / 던전 안 / 미정으로 나눕니다. 판독은 하지 않고, 호출부가 같은 회전에 이미 읽은 값만 받습니다(회전마다 판독을 늘리지 않음).
 function Get-AbyssLocationFragmentScope {
@@ -7147,31 +7171,34 @@ function Get-AbyssLocationFragmentScope {
   return $Text.Substring(0, $cutIndex)
 }
 function Test-AbyssLocationClearFragment {
-  # '클리' 조각 - 필드 주간 목표 줄의 '클리어'(앞 두 글자가 '…전' · '냥터' = '던전 클리어' · '사냥터 클리어', 또는 바로 뒤 진행 분수 '클리어 3/5')는
-  # 빼고, 남은 '클리' 가 하나라도 있으면 참입니다. 진행 분수 제외는 공지 게시판이 앞말을 가린 판독(1908 '…클리어3/5' 꼴)까지 받습니다
-  #   (11-23 실측: '클리 + 진행 분수' 꼴은 던전 안 판독문 0회)
+  # '클리' 조각(전투 중 깨짐 '들리어' 포함 - $abyssLocationClearTokens) - 필드 주간 목표 줄의 '클리어'(앞 두 글자가 '…전' · '냥터' = '던전 클리어' ·
+  # '사냥터 클리어', 또는 바로 뒤 진행 분수 '클리어 3/5')는 빼고, 남은 조각이 하나라도 있으면 참입니다. 진행 분수 제외는 공지 게시판이 앞말을 가린 판독
+  # (1908 '…클리어3/5' 꼴)까지 받습니다 (11-23 실측: '클리 + 진행 분수' 꼴은 던전 안 판독문 0회 · 11-29: 깨짐 '들리어' 에도 같은 제외 - 표지가 깨져
+  # 판독문 전체를 본다고 해도 필드 판독문 150 에 0회). 토큰 목록이 비면 고리가 돌지 않아 조각이 조용히 꺼집니다 - 시험 §0 이 목록 원소를 고정합니다
   param([string]$Text)
 
-  $searchFrom = 0
-  while ($searchFrom -lt $Text.Length) {
-    $tokenIndex = $Text.IndexOf($abyssLocationClearToken, $searchFrom, [System.StringComparison]::Ordinal)
-    if ($tokenIndex -lt 0) { return $false }
-    $searchFrom = $tokenIndex + 1
-    $prefixStart = [Math]::Max(0, $tokenIndex - 2)
-    $prefix = $Text.Substring($prefixStart, $tokenIndex - $prefixStart)
-    $skipByPrefix = $false
-    foreach ($skipPrefix in $abyssLocationClearSkipPrefixes) {
-      if ($prefix.EndsWith($skipPrefix, [System.StringComparison]::Ordinal)) { $skipByPrefix = $true }
+  foreach ($clearToken in $abyssLocationClearTokens) {
+    $searchFrom = 0
+    while ($searchFrom -lt $Text.Length) {
+      $tokenIndex = $Text.IndexOf($clearToken, $searchFrom, [System.StringComparison]::Ordinal)
+      if ($tokenIndex -lt 0) { break }   # 이 토큰은 더 없음 - 다음 토큰
+      $searchFrom = $tokenIndex + 1
+      $prefixStart = [Math]::Max(0, $tokenIndex - 2)
+      $prefix = $Text.Substring($prefixStart, $tokenIndex - $prefixStart)
+      $skipByPrefix = $false
+      foreach ($skipPrefix in $abyssLocationClearSkipPrefixes) {
+        if ($prefix.EndsWith($skipPrefix, [System.StringComparison]::Ordinal)) { $skipByPrefix = $true }
+      }
+      if ($skipByPrefix) { continue }
+      if ([regex]::IsMatch($Text.Substring($tokenIndex), $abyssLocationClearProgressPattern)) { continue }
+      return $true
     }
-    if ($skipByPrefix) { continue }
-    if ([regex]::IsMatch($Text.Substring($tokenIndex), $abyssLocationClearProgressPattern)) { continue }
-    return $true
   }
   return $false
 }
 function Test-AbyssLocationFragment {
-  # 던전 조각 - 던전명 조각 · '클리'(필드 주간 목표 줄 제외) (09-25 설계 합의의 보조 조각 + 11-23 실측 제외 규칙 · '부활' + '이내' 짝은 11-27 설계 리뷰로 뺌 -
-  #   범위 안 79회가 모두 던전 안이지만 그 짝이 혼자 가른 관측 표본은 0 이라 관측을 하나도 바꾸지 않는 규칙이었음. 짝만 가르는 표본이 관측되면 다시 검토)
+  # 던전 조각 - 추적기 조각('허상' · '이내로') · '클리' 토큰(깨짐 '들리어' 포함 · 필드 주간 목표 줄 제외) (09-25 설계 합의의 보조 조각 + 11-23 실측 제외 규칙 ·
+  #   '부활' + '이내' 짝은 11-27 설계 리뷰로 뺐고, 11-29 실기에서 짝만 남은 표본이 관측돼 짝 대신 관측한 꼴 '이내로' 하나를 조각으로 - 고침_추적기깨짐 설계)
   #   조각은 던전 안 증거가 아니라 '필드로 세지 않을' 증거입니다 - '클리어' 는 필드 퀘스트에도 있어 던전 안 확정에는 쓰지 않습니다
   param([string]$Text)
 
@@ -7204,6 +7231,51 @@ function Resolve-AbyssLocationSample {
   if (Test-AbyssLocationFragment -Text $scope) { return [pscustomobject]@{ State = 'hud-undecided'; Reason = 'fragment'; Text = $text } }
   if ([regex]::IsMatch($scope, $abyssLocationTimerPattern)) { return [pscustomobject]@{ State = 'hud-undecided'; Reason = 'timer'; Text = $text } }
   return [pscustomobject]@{ State = 'field-candidate'; Reason = ''; Text = $text }
+}
+
+# 위치 표본 미정 집계 (필드 표본 분류기 C 호출부 단계 2 - 설계 v1.2 3절 · [진단] 줄 전용 - 판정에 쓰지 않음)
+# 복귀 루프 · 이어받기 선분기 · 재입장 대기가 HUD 는 보이나 안 · 밖을 가리지 못한 표본(hud-undecided)을 세고, 필드 확정(W) 줄 바로 뒤와 확정 없이 끝나는 마감 출구에서
+# 같은 꼴 한 줄로 남깁니다. 집계는 값을 새로 만들어 돌려주는 순수 함수라(부르는 쪽이 반환을 같은 변수에 다시 대입) 동적 범위로 남의 집계를 고치지 않습니다
+function New-AbyssLocationUndecidedTally {
+  # 빈 집계 - 부르는 루프의 머리(while 앞)와 [진단] 줄을 낸 뒤(복귀 루프 - 확정마다 다시 셈)에서만 만듭니다
+  return [pscustomobject]@{ Count = 0; Empty = 0; Fragment = 0; Timer = 0; LastText = '' }
+}
+function Step-AbyssLocationUndecidedTally {
+  # 미정 표본 하나를 더한 새 집계 (부르는 쪽은 미정 표본에서만 부름 - 사유는 분류기의 셋: empty 빈 판독 · fragment 던전 조각 · timer 던전 시계)
+  param(
+    $Tally,    # 직전 집계 (New-AbyssLocationUndecidedTally)
+    $Sample    # 이 회전의 위치 표본 (Resolve-AbyssLocationSample 반환 - State 'hud-undecided')
+  )
+
+  $reason = [string]$Sample.Reason
+  return [pscustomobject]@{
+    Count    = [int]$Tally.Count + 1
+    Empty    = [int]$Tally.Empty + [int]($reason -eq 'empty')
+    Fragment = [int]$Tally.Fragment + [int]($reason -eq 'fragment')
+    Timer    = [int]$Tally.Timer + [int]($reason -eq 'timer')
+    LastText = [string]$Sample.Text   # 마지막 미정 표본의 판독문 - 부르는 루프가 그 회전 추적기 판독 뒤 떠 둔 지역값 (전역 아님 - 설계 v1.2 1.3)
+  }
+}
+function Format-AbyssLocationUndecidedLine {
+  # [진단] 한 줄 (순수 - 진리표 대상). 미정이 0 이면 '' (줄 없음). 머리 '[진단]' 이라 컨트롤 패널 창에는 숨고 로그 파일에만 남습니다.
+  # 판독문은 자르지 않습니다(표지 자리가 분류를 가름 - 클리어 감시 계측 줄과 같음). 값만 이어 붙여 예외 길이 없습니다(복귀 마감 출구는 안전 중지 소비 앞)
+  param(
+    [string]$Site,   # 집계를 끊은 자리 - '복귀 루프 필드 확정까지' · '복귀 루프 마감까지' · '이어받기 시작 필드 확정까지' · '이어받기 시작 미결 마감까지' · '재입장 대기(문맥) 필드 확정까지'
+    $Tally           # 그 자리까지의 집계
+  )
+
+  if ([int]$Tally.Count -le 0) { return '' }
+  return ('[진단] 위치 표본 미정 - {0}: {1}표본(빈 판독 {2} · 조각 {3} · 시계 {4}) · 마지막 미정 판독 ''{5}'' (판정에 쓰지 않음)' -f $Site, [int]$Tally.Count, [int]$Tally.Empty, [int]$Tally.Fragment, [int]$Tally.Timer, [string]$Tally.LastText)
+}
+function Write-AbyssLocationUndecidedLine {
+  # 위 한 줄을 로그에 남깁니다(미정 0 이면 남기지 않음) - 자리마다 한 문장으로 부르게 묶은 것입니다
+  param(
+    [string]$Site,
+    $Tally
+  )
+
+  $undecidedLine = Format-AbyssLocationUndecidedLine -Site $Site -Tally $Tally
+  if ($undecidedLine) { Write-RunLog $undecidedLine }
 }
 
 function Test-CombatStillRunning {
@@ -13742,7 +13814,8 @@ function Resolve-AbyssHandoffStartScreen {
     [bool]$InDungeonQuest,
     [bool]$SelectionVisible = $false,
     [bool]$MenuVisible = $false,
-    [bool]$DetailVisible = $false
+    [bool]$DetailVisible = $false,
+    [bool]$LocationUndecided = $false   # 같은 판독의 위치 표본이 HUD 보임 미정(Resolve-AbyssLocationSample 'hud-undecided') - 선분기 ⑧ · 재입장 대기 ⑧ 전체 분류만 넘김
   )
 
   # 이어받기 시작 화면 분류 (순수 판정 - 진리표 대상, 구현 명세 ② 2.4 · 설계 v11 R4 3.1 + 사용자 결정 U2). 화면을 읽지 않고 같은 회전의 판독값만 받습니다.
@@ -13754,8 +13827,10 @@ function Resolve-AbyssHandoffStartScreen {
   #  ⑥ 3버튼 보상 서명 + HUD 없음 → 'reward3' - 선택 화면보다 먼저 (3버튼이면 그 기록을 닫는 갈래(own 마무리·next 놓아줌), 선택 화면이면 기록을 보존하는 정지)
   #  ⑦ 선택 화면 → 'selection' / ESC 메뉴 → 'menu' / 등록 던전의 상세 화면(제목) + HUD 없음 → 'detail' - 필드 모양보다 먼저 (1회 즉시 정지).
   #     상세 화면의 'HUD 없음' 은 필드·던전 안 오탐을 막는 조건입니다. 혼자하기 탭의 회색 제목처럼 제목을 못 읽으면 상세 신호가 거짓이라 'unknown' 입니다(사용자 결정 U-2)
-  #  ⑧ HUD(추적기 던전명 없음) → 'field' - **필드 모양일 뿐 필드의 증거가 아닙니다**: 던전 안 추적기 오독(보스 이펙트의 '정박' 누락 · 입장 과도)도 이 키가
-  #     됩니다. 부르는 루프는 끊김 없는 필드 모양이 W 이어질 때만(필드 확정 - Step-AbyssFieldSettle) 던전 밖으로 봅니다
+  #  ⑦′ HUD + 위치 표본 미정(-LocationUndecided - 빈 판독 · 던전 조각 · 던전 시계) → 'hud-undecided' - 필드 모양으로 세지 않습니다(필드 표본 분류기 C 설계 v1.2 2절).
+  #     선택 화면 · 메뉴가 먼저 이기고 상세는 HUD 없음 조건이라 배타입니다. 인자는 선분기 ⑧ · 재입장 대기 ⑧ 전체 분류만 넘깁니다 - 앞 분류 둘 · '다시 하기' 클릭은 넘기지 않아 그 자리는 지금처럼 'field'
+  #  ⑧ HUD(추적기 던전명 없음 · 위치 표본 미정 아님 = 필드 후보) → 'field' - **필드 모양일 뿐 필드의 증거가 아닙니다**: 던전 안 추적기 오독(보스 이펙트의 '정박' 누락 · 입장 과도)도
+  #     남은 몇 표본은 이 키가 됩니다. 부르는 루프는 끊김 없는 필드 모양이 W 이어질 때만(필드 확정 - Step-AbyssFieldSettle) 던전 밖으로 봅니다
   #  ⑨ 그 외 → 'unknown' (로딩·검은 화면·컷신·못 읽은 오버레이)
   # 선택 화면·메뉴·상세 신호(기본값 거짓)는 부르는 루프가 앞 분류가 모두 음성인 회전에만 읽습니다 - 그 판독 여부를 이 분류를 세 신호 없이 먼저 돌려 정합니다
   if (Test-AbyssFewMembersPopupText -Text $BottomText) { return 'popup' }
@@ -13768,6 +13843,7 @@ function Resolve-AbyssHandoffStartScreen {
   if ($SelectionVisible) { return 'selection' }
   if ($MenuVisible) { return 'menu' }
   if ($DetailVisible -and (-not $HudVisible)) { return 'detail' }
+  if ($HudVisible -and $LocationUndecided) { return 'hud-undecided' }
   if ($HudVisible) { return 'field' }
   return 'unknown'
 }
@@ -13784,6 +13860,7 @@ function Step-AbyssFieldSettle {
   # 모양 유효 표본이 2개 이상이고 첫 표본을 읽은 회전의 시작부터 지금 회전의 시작까지 W 이상이면 확정('표본 2 미만 또는 W 미만' 의 부정 - W 정각이면 확정).
   # 확정 전의 필드 모양은 증거가 아닙니다 - 연속 수만 셉니다. 어느 회전이 연속을 끊는지는 부르는 루프가 정합니다: 회전 서두에서 직전 회전의 표식만 이어받고
   # 필드 모양 표본 회전에서만 이 함수를 부릅니다(동결·양보·스윕 회전이 이 함수를 부르지 않고 넘어가도 연속이 이어지지 않게). 반환 @{ Since; Count; Confirmed }
+  # 셋째 호출 자리 Step-AbyssClearFieldProof(클리어 감시)는 회전 서두 표식을 쓰지 않고 표본 회전에서만 불러 중립 회전을 건너뜁니다 - 끊는 것은 던전 안 · 미정 표본뿐 (설계 v1.2 2절)
   if (-not $IsFieldSample) { return @{ Since = $null; Count = 0; Confirmed = $false } }
   $since = $TurnStart
   $count = 0
@@ -13794,6 +13871,168 @@ function Step-AbyssFieldSettle {
   $count++
   $confirmed = -not ($count -lt 2 -or ($TurnStart - $since).TotalSeconds -lt $SettleSeconds)
   return @{ Since = $since; Count = $count; Confirmed = $confirmed }
+}
+
+# 어비스 클리어 감시 필드 증명 한 걸음 (필드 표본 분류기 C 호출부 단계 1 - 설계 .claude\설계\필드표본분류기\설계_v1.2.md 2절 '클리어 감시' 행 · 4.3)
+function Step-AbyssClearFieldProof {
+  param(
+    $State = $null,          # 직전 증명 상태 @{ Since; Count; Confirmed; NewlyConfirmed } - 처음이면 $null (타입 없이 $null 허용)
+    [string]$SampleState,    # 그 회전의 Resolve-AbyssLocationSample .State - 클리어 감시 본문은 inside · hud-undecided · field-candidate 만 넘김
+    [datetime]$SampleAt      # 필드 블록의 일련번호 줄에서 잡은 표본 시각 (하니스는 가상 시계)
+  )
+
+  # 필드 후보 표본 2개 이상 그리고 첫 표본부터 W($memberFieldSettleSeconds)면 확정 (순수 - 진리표 tests\test_abyss_clear_field_proof.ps1 §1).
+  # Step-AbyssFieldSettle 의 셋째 호출 자리입니다 - 다른 두 자리(선분기 · 재입장 대기)와 달리 회전 서두 표식을 쓰지 않고 표본 회전에서만 불려 중립 회전(보상 닫기 ·
+  # 패널 · 선택 화면 오버레이 · HUD 없음 · 캡처 실패)을 건너뜁니다. 끊는 것은 던전 안 · 미정 표본뿐입니다. 확정 뒤에는 다시 세지 않고(Count 고정) 다음 던전 안 ·
+  # 미정 표본까지 유지합니다(4.3 '확정 뒤 다시 세지 않음'). NewlyConfirmed = 이번 걸음에서 새로 확정 - 첫 확정 줄 · 진단 그림 · 계측의 확정 수가 씀
+  if ($SampleState -eq 'field-candidate') {
+    if (($null -ne $State) -and [bool]$State.Confirmed) {
+      return @{ Since = $State.Since; Count = [int]$State.Count; Confirmed = $true; NewlyConfirmed = $false }
+    }
+    $settle = Step-AbyssFieldSettle -State $State -IsFieldSample $true -TurnStart $SampleAt -SettleSeconds $memberFieldSettleSeconds
+    return @{ Since = $settle.Since; Count = [int]$settle.Count; Confirmed = [bool]$settle.Confirmed; NewlyConfirmed = [bool]$settle.Confirmed }
+  }
+  if (($SampleState -eq 'inside') -or ($SampleState -eq 'hud-undecided')) {
+    return @{ Since = $null; Count = 0; Confirmed = $false; NewlyConfirmed = $false }
+  }
+  # 그 밖(invalid · no-hud - 본문이 넘기지 않는 입력): 직전 상태 그대로 · 이번 걸음의 새로 확정은 거짓
+  if ($null -eq $State) { return $null }
+  return @{ Since = $State.Since; Count = [int]$State.Count; Confirmed = [bool]$State.Confirmed; NewlyConfirmed = $false }
+}
+
+# 클리어 감시 위치 표본 계측 (판정에 쓰지 않음 - 설계 v1.2 3절 · 진리표 §2). 순수 넷(처음 · 한 걸음 · 연속 닫기 · 출구 닫기) + 글 만들기 + 출구 쓰기.
+# 회전 k 의 시각 T_k = 회전 시작 알림 시각이고 함수 시작 = 가상 회전 0 입니다. 끊김 없는 연속 = 필드 후보 표본을 낸 회전이 다른 회전(표본 없음 · 던전 안 · 미정)
+# 없이 이어진 것. 안쪽 폭 = 첫 · 마지막 필드 후보 표본 시각 차. 바깥 폭은 실제 오판 구간의 위쪽 한계입니다(구현 리뷰 1/2 P2): 시작 = 직전 다른 회전의 시작(그 회전
+# 안의 관측은 이 뒤 · 직전 회전 없음 → 함수 시작), 끝 = 직후 다른 관측 - 던전 안 · 미정 표본이면 그 표본 시각, 표본 없는 회전이면 그 회전이 끝난 시각(다음 알림),
+# 출구면 줄 시각. 세 최대(표본 수 · 안쪽 · 바깥)는 따로 잽니다. 상태를 바꾸지 않고 새 해시를 돌려줍니다(진리표가 앞 상태를 다시 씀)
+function New-AbyssClearFieldMetrics {
+  param([datetime]$StartAt)   # 클리어 감시 함수 시작 시각 = 가상 회전 0 (직전 회전 없이 연 구간의 바깥 시작)
+
+  # Run = 열린 끊김 없는 연속 @{ Count; FirstAt; LastAt; OuterStart; FirstText; LastText } · Text* = 판독문 줄 대상(2표본 이상 · 바깥 폭 최대 · 같으면 먼저 닫힌 것)
+  return @{
+    StartAt = $StartAt; TurnStart = $null; TurnField = $false; LastOtherAt = $StartAt; Run = $null
+    MaxCount = 0; MaxInner = 0.0; MaxOuter = 0.0; TextCount = 0; TextOuter = -1.0; TextFirst = ''; TextLast = ''
+    ProofMaxCount = 0; ProofMaxSeconds = 0.0; ConfirmCount = 0; ProofFirstText = ''
+    UndecidedEmpty = 0; UndecidedFragment = 0; UndecidedTimer = 0; InsideCount = 0
+  }
+}
+
+function Close-AbyssClearFieldRun {
+  param(
+    $Metrics,                # 계측 상태
+    [datetime]$OuterEnd      # 열린 연속을 닫는 시각 = 직후 다른 관측(미정 · 던전 안 표본 시각 · 표본 없는 회전의 끝 = 다음 알림) 또는 줄을 내는 시각
+  )
+
+  # 열린 연속을 닫아 세 최대와 판독문 줄 대상을 갱신한 새 상태 (순수 - 열린 연속이 없으면 사본 그대로)
+  $next = $Metrics.Clone()
+  $run = $Metrics.Run
+  if ($null -eq $run) { return $next }
+  $inner = ([datetime]$run.LastAt - [datetime]$run.FirstAt).TotalSeconds
+  $outer = ($OuterEnd - [datetime]$run.OuterStart).TotalSeconds
+  if ([int]$run.Count -gt [int]$next.MaxCount) { $next.MaxCount = [int]$run.Count }
+  if ($inner -gt [double]$next.MaxInner) { $next.MaxInner = $inner }
+  if ($outer -gt [double]$next.MaxOuter) { $next.MaxOuter = $outer }
+  if (([int]$run.Count -ge 2) -and ($outer -gt [double]$next.TextOuter)) {
+    $next.TextCount = [int]$run.Count; $next.TextOuter = $outer; $next.TextFirst = [string]$run.FirstText; $next.TextLast = [string]$run.LastText
+  }
+  $next.Run = $null
+  return $next
+}
+
+function Step-AbyssClearFieldMetrics {
+  param(
+    $Metrics,                # 직전 누적 상태 (New-AbyssClearFieldMetrics)
+    $TurnStartAt = $null,    # 회전 시작 알림 시각 - 이것만 주면 알림 (타입 없이 $null 허용 - [datetime] 에 $null 기본값은 변환 오류)
+    $Sample = $null,         # 표본 전달: 그 회전의 Resolve-AbyssLocationSample 결과(State · Reason · Text)
+    $SampleAt = $null,       # 표본 시각 - 걸음 함수에 넘긴 것과 같은 값
+    $Proof = $null           # 그 회전의 걸음 결과 (Step-AbyssClearFieldProof)
+  )
+
+  # 계측 한 걸음 (순수). 알림: 방금 끝난 회전이 필드 후보를 내지 않았으면 그 회전이 '다른 회전' 이라 열린 연속을 그 회전이 끝난 시각(= 이번 알림)에서 닫습니다.
+  # 표본: 필드 후보면 연속을 열거나 잇고, 던전 안 · 미정이면 열린 연속을 그 표본 시각(직후 다른 관측)에서 닫고 사유별로 셉니다
+  if ($null -ne $TurnStartAt) {
+    if (($null -ne $Metrics.TurnStart) -and (-not [bool]$Metrics.TurnField)) {
+      $next = Close-AbyssClearFieldRun -Metrics $Metrics -OuterEnd ([datetime]$TurnStartAt)
+      $next.LastOtherAt = [datetime]$Metrics.TurnStart
+    } else {
+      $next = $Metrics.Clone()
+    }
+    $next.TurnStart = [datetime]$TurnStartAt
+    $next.TurnField = $false
+    return $next
+  }
+  if ($null -eq $Sample) { return $Metrics.Clone() }
+  $sampleTime = [datetime]$SampleAt
+  $sampleText = [string]$Sample.Text
+  $sampleState = [string]$Sample.State
+  if ($sampleState -eq 'field-candidate') {
+    $next = $Metrics.Clone()
+    $run = $Metrics.Run
+    if ($null -eq $run) {
+      $next.Run = @{ Count = 1; FirstAt = $sampleTime; LastAt = $sampleTime; OuterStart = [datetime]$Metrics.LastOtherAt; FirstText = $sampleText; LastText = $sampleText }
+    } else {
+      $next.Run = @{ Count = [int]$run.Count + 1; FirstAt = $run.FirstAt; LastAt = $sampleTime; OuterStart = $run.OuterStart; FirstText = $run.FirstText; LastText = $sampleText }
+    }
+    $next.TurnField = $true
+  } else {
+    $next = Close-AbyssClearFieldRun -Metrics $Metrics -OuterEnd $sampleTime   # 다음 연속의 바깥 시작(이 회전의 시작)은 다음 알림이 남김
+    if ($sampleState -eq 'inside') {
+      $next.InsideCount = [int]$next.InsideCount + 1
+    } elseif ($sampleState -eq 'hud-undecided') {
+      if ($Sample.Reason -eq 'empty') { $next.UndecidedEmpty = [int]$next.UndecidedEmpty + 1 }
+      elseif ($Sample.Reason -eq 'fragment') { $next.UndecidedFragment = [int]$next.UndecidedFragment + 1 }
+      elseif ($Sample.Reason -eq 'timer') { $next.UndecidedTimer = [int]$next.UndecidedTimer + 1 }
+    }
+  }
+  if ($null -ne $Proof) {
+    # 증명 규칙 최대 · 확정 수 · 증명 첫 표본 판독문(첫 확정 [진단] 줄 - Count 1 이면 그 표본 · 0 이면 비움 · 그 밖은 그대로)
+    $proofCount = [int]$Proof.Count
+    if ($proofCount -gt [int]$next.ProofMaxCount) { $next.ProofMaxCount = $proofCount }
+    if (($null -ne $Proof.Since) -and ((-not [bool]$Proof.Confirmed) -or [bool]$Proof.NewlyConfirmed)) {   # 확정 순간까지만 - 확정 유지 중에는 Since 가 남아 초가 계속 늘어남(구현 리뷰 1/2 P2)
+      $proofSeconds = ($sampleTime - [datetime]$Proof.Since).TotalSeconds
+      if ($proofSeconds -gt [double]$next.ProofMaxSeconds) { $next.ProofMaxSeconds = $proofSeconds }
+    }
+    if ([bool]$Proof.NewlyConfirmed) { $next.ConfirmCount = [int]$next.ConfirmCount + 1 }
+    if ($proofCount -eq 0) { $next.ProofFirstText = '' } elseif ($proofCount -eq 1) { $next.ProofFirstText = $sampleText }
+  }
+  return $next
+}
+
+function Complete-AbyssClearFieldMetrics {
+  param(
+    $Metrics,                # 계측 상태
+    [datetime]$Now           # 줄을 내는 시각
+  )
+
+  # 출구에서 열린 연속을 닫은 새 상태 (순수): 끝은 줄 시각 - 마지막 회전이 필드 후보였으면 직후 관측이 없고, 표본 없이 출구로 가는 회전이면 그 출구를 정한 관측이
+  # 줄 시각 앞에 있으므로 어느 쪽이든 줄 시각이 위쪽 한계입니다(구현 리뷰 1/2 P2)
+  if ($null -eq $Metrics.Run) { return $Metrics.Clone() }
+  return (Close-AbyssClearFieldRun -Metrics $Metrics -OuterEnd $Now)
+}
+
+function Format-AbyssClearFieldMetricsLines {
+  param($Metrics)   # 닫은 계측 상태 (Complete-AbyssClearFieldMetrics)
+
+  # 계측 줄 (순수 - 머리 '[진단]' 이라 컨트롤 패널 창에는 안 보이고 로그 파일에만 남음 · 판정에 쓰지 않음). 둘째 줄은 2표본 이상 연속이 있을 때만.
+  # 판독문은 자르지 않습니다 - 표지 자리가 분류를 가르므로 끝까지 남김. 호출부는 @() 로 받음(줄 하나면 풀려 문자열 하나)
+  $undecidedTotal = [int]$Metrics.UndecidedEmpty + [int]$Metrics.UndecidedFragment + [int]$Metrics.UndecidedTimer
+  $lines = New-Object System.Collections.Generic.List[string]
+  $lines.Add(('[진단] 클리어 대기 위치 표본: 필드 후보 끊김 없는 연속 - 표본 수 최대 {0} · 안쪽 폭 최대 {1:0.0}초 · 바깥 폭 최대 {2:0.0}초 / 증명 규칙 최대 {3}표본 · {4:0.0}초 · 확정 {5}회 / 미정 {6}(빈 판독 {7} · 조각 {8} · 시계 {9}) · 던전 안 {10} (판정에 쓰지 않음)' -f `
+      [int]$Metrics.MaxCount, [double]$Metrics.MaxInner, [double]$Metrics.MaxOuter, [int]$Metrics.ProofMaxCount, [double]$Metrics.ProofMaxSeconds, [int]$Metrics.ConfirmCount,
+      $undecidedTotal, [int]$Metrics.UndecidedEmpty, [int]$Metrics.UndecidedFragment, [int]$Metrics.UndecidedTimer, [int]$Metrics.InsideCount))
+  if ([int]$Metrics.TextCount -ge 2) {
+    $lines.Add(("[진단] 클리어 대기 위치 표본: 바깥 폭 최대 연속({0}표본 · {1:0.0}초) 첫 판독 '{2}' / 끝 판독 '{3}'" -f [int]$Metrics.TextCount, [double]$Metrics.TextOuter, [string]$Metrics.TextFirst, [string]$Metrics.TextLast))
+  }
+  return $lines.ToArray()
+}
+
+function Write-AbyssClearFieldMetrics {
+  param($Metrics)   # 클리어 감시 계측 누적 상태 ($clearFieldMetrics)
+
+  # 계측 출구의 얇은 층 (비순수 - 지금 시각 · 기록만): 열린 연속을 지금 시각으로 닫고 계측 줄을 남깁니다. 출구마다 닫기 · 글 만들기를 풀어 쓰면 마감 사슬의
+  # 대입문 · 반복문 고정과 탐침 창에 걸려 한 문장으로 묶었습니다(구현 메모 결정 5). 기록 실패는 다른 로그 줄과 같게 위로 올라갑니다(따로 받지 않음)
+  $closedMetrics = Complete-AbyssClearFieldMetrics -Metrics $Metrics -Now (Get-Date)
+  foreach ($metricLine in @(Format-AbyssClearFieldMetricsLines -Metrics $closedMetrics)) { Write-RunLog $metricLine }
 }
 
 # 어비스 재입장 대기의 결론 순수 판정 - 위 선분기 분류기와 같은 모양(판독값만 받음)이라 이 자리에 둡니다 (구현 명세 ④ 1.6)
@@ -13855,7 +14094,7 @@ function Resolve-AbyssResumeGrace {
   #  'reward'        3버튼 - 무변화 창 안에서만
   #  'unread'        유효 회전이 아직 없음 - 무변화 창 안에서만 (판독 없는 회전이 확정을 앞당기지 않게)
   #  'reverted'      조작 양보가 연속을 끊은 뒤 새 유효 표본 전 - 유예 시계 안에서만
-  #  ''              확정 - 기다리는 상태(패널류 · 팝업 · S · 알 수 없음 · 확정 전 필드 모양)는 어느 창도 아닙니다
+  #  ''              확정 - 기다리는 상태(패널류 · 팝업 · S · 알 수 없음 · 확정 전 필드 모양 · 위치 표본 미정 'hud-undecided')는 어느 창도 아닙니다
   if (($InsideStreak -eq 1) -and ($InsideGraceRun -eq 0)) { return 'inside-first' }
   if (($InsideStreak -eq 1) -and ($InsideGraceRun -eq $InsideRun) -and $InsideGraceOpen) { return 'inside-extend' }
   if ($QuietOpen -and $ReportRewardReturn -and ($LastKind -eq 'reward3')) { return 'reward' }
@@ -15465,7 +15704,9 @@ function Return-ToAbyssSelection {
   # 던전 밖에서 어비스 선택 화면으로 돌아가는 과정을 '상태 기반'으로 반복합니다.
   # 매 반복마다 현재 화면을 다시 판단해 필요한 조작만 하므로, ESC 클릭이 빗나가거나
   # 사용자가 화면을 조작해 뒤로 가더라도 스스로 다시 시도해 복구합니다.
-  $returnBaseSeconds = $timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect   # 기본 예산 - 정상 전이 몫
+  $returnConfiguredSeconds = $timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect   # 설정 세 시간의 합 - 정상 전이 몫
+  # 기본 예산 = 설정 합 + W 재증명 몫(전체 상한까지만 - 설정 합이 상한 이상이면 설정 합 그대로 · 사용자가 늘린 설정을 상한이 자르지 않음, 확인 라운드 1)
+  $returnBaseSeconds = [Math]::Max($returnConfiguredSeconds, [Math]::Min($returnConfiguredSeconds + $abyssReturnReproofAllowanceSeconds, $abyssReturnTotalLimitSeconds))
   $deadline = (Get-Date).AddSeconds($returnBaseSeconds)
   $returnKeepMs = [double]$returnBaseSeconds * 1000                            # 아는 창을 누른 뒤 남길 시간 = 기본 예산 (구현 단위 복귀 연장 0.3)
   $returnExtendLeftMs = [double]($abyssReturnTotalLimitSeconds - $returnBaseSeconds) * 1000   # 0 이하면 Get-AbyssReturnGrantMs 가 연장 0 을 돌려줍니다
@@ -15485,7 +15726,7 @@ function Return-ToAbyssSelection {
   # 실패 → 뒤 판독 복구의 실패 시간도 마감에서 빼고(규칙 15), 동결 블록은 마감을 되돌리지 않습니다 (되돌리면 실패 회전이 사이에 한 번씩 낄 때 영영 만료 안 됨)
   $seenFailMs = Get-CaptureFailTotalMs
   $unknownSeenYieldMs = [double]$script:userYieldTotalMs   # '알 수 없는 화면 지속' 판정의 양보 제외 기준값
-  $fieldProven = $false        # 이 루프가 필드(HUD + 추적기 던전명 없음)를 직접 확인한 뒤에만 메뉴의 '어비스' 를 누름 (설계 합의 A1)
+  $fieldProven = $false        # 이 루프가 필드(필드 후보 표본의 W 확정 - HUD + 추적기 위치 표본 분류)를 직접 확인한 뒤에만 메뉴의 '어비스' 를 누름 (설계 합의 A1)
   $insideStreak = 0            # 던전 안(HUD + 추적기 던전명) 연속 확인 수
   $insideSince = $null         # 던전 안 첫 확인 시각 - 나가기 클릭 직후 6~7초 전환 잔상을 20초 창 안에서 재관측
   $menuCloseTries = 0          # 필드 미확인 상태로 열린 메뉴를 ESC 로 닫은 횟수 (상한 3 → 코드 4)
@@ -15507,13 +15748,16 @@ function Return-ToAbyssSelection {
   $selectionExpectedYieldMs = [double]0
   $selectionConfirmed = $false
   $unprovenancedLogged = $false   # '출처 없는 선택 화면' 안내는 루프당 1회
-  # 필드 확정(W) 상태 (⑥e 설계 2.14 - 반영본 검증, 09-30 리뷰5): HUD + 추적기 던전명 없음 유효 표본이 끊김 없이 2개 이상이고 첫 표본부터
-  # $memberFieldSettleSeconds 이상일 때만 필드로 확정해 안전 중지 소비·HUD 분기의 공지 X·ESC 를 합니다. '끊김 없이' = 확정 대기 회전이 곧바로 이어짐 - 회전 서두에서
-  # 직전 회전이 남긴 표식만 이어받고($fieldSettleAlive), 그 밖의 모든 회전(동결·양보·표식·완료·패널·선택 화면·메뉴·보상·알 수 없음·던전 안·캡처 실패)은
+  # 필드 확정(W) 상태 (⑥e 설계 2.14 - 반영본 검증, 09-30 리뷰5 · 표본 정의는 필드 표본 분류기 C 설계 v1.2): 필드 후보(HUD 보임 + 추적기 위치 표본 field-candidate) 유효 표본이
+  # 끊김 없이 2개 이상이고 첫 표본부터 $memberFieldSettleSeconds 이상일 때만 필드로 확정해 안전 중지 소비·HUD 분기의 공지 X·ESC 를 합니다. '끊김 없이' = 확정 대기 회전이 곧바로 이어짐 - 회전 서두에서
+  # 직전 회전이 남긴 표식만 이어받고($fieldSettleAlive), 그 밖의 모든 회전(동결·양보·표식·완료·패널·선택 화면·메뉴·보상·알 수 없음·던전 안·미정·캡처 실패)은
   # 연속을 끊습니다 - 끊는 자리를 폐기 줄마다 열거하지 않으므로 빠뜨릴 자리가 없습니다
   $fieldSettleNext = $false
   $fieldSettleSince = $null
   $fieldSettleCount = 0
+  # 위치 표본 미정 집계 ([진단] 줄 전용 - 판정에 쓰지 않음, 분류기 C 설계 v1.2 3절): 루프 시작 또는 직전 W 확정부터 센 HUD 보임 미정 표본.
+  # W 확정마다 [진단] 한 줄로 내고 다시 세며, 확정 없이 복귀 마감으로 끝나면 while 뒤 한 줄이 남은 집계를 냅니다
+  $returnUndecided = New-AbyssLocationUndecidedTally
 
   # 만료 판정 직전에 누적 양보를 반영 (2026-09-08: 조작 중 클릭이 버려지는 동안 60초가 그대로 소모)
   while ($true) {
@@ -15798,11 +16042,16 @@ function Return-ToAbyssSelection {
       continue
     }
 
-    # 3) Home/End/ESC HUD 가 보이면 - 던전 안에서도 보이는 HUD 라(2026-09-20 23:25 실사고) 추적기의 던전명으로 안·밖을 가릅니다
+    # 3) Home/End/ESC HUD 가 보이면 - 던전 안에서도 보이는 HUD 라(2026-09-20 23:25 실사고) 추적기로 안·밖을 가릅니다(던전명 = 던전 안 · 위치 표본 미정 = 대기 · 필드 후보 = W)
     if (Test-HomeEndEscHud -Game $Game) {
       $selectionExpected = $false   # 단계 전환(필드 확정 대기·안전 중지 소비·공지 X·필드 ESC 모두 이 뒤) = 옛 선택 화면 출처 폐기 (2.14)
       $questNow = Test-InDungeonQuest -Game $Game
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }   # HUD·추적기 두 판독 사이 캡처 실패 - 이 표본으로 안·밖을 정하지 않음 (규칙 15, 구현 리뷰 P2)
+      # 위치 표본 (필드 표본 분류기 C 호출부 단계 2 - 설계 v1.2 2절 '복귀 루프' 행 · 1.3): 분류 입력은 위 추적기 판독을 떠 둔 지역값만 씁니다 - 가드 뒤 · 다른 추적기 판독 전.
+      # 위 가드가 이 회전 판독의 유효를, 이 분기 조건이 HUD 참을 이미 세워 Valid · HudVisible 은 참 리터럴입니다. 던전 안은 지금처럼 $questNow 로 가릅니다
+      # (이 입력에서 분류 'inside' 는 $questNow 와 같음). 표식 발급 줄의 진단 스냅숏($fieldProvenTrackerText)은 그대로 둡니다
+      $returnTrackerText = [string]$script:lastQuestTrackerText
+      $returnSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $questNow -TrackerText $returnTrackerText
       if ($questNow) {
         # 던전 안 (HUD + '<던전명> 클리어' 목표): ESC 를 누르면 메뉴 → '어비스' 오버레이가 던전 안에서 열려 회차가 오종료됩니다.
         # 캡처 유효 표본 2연속 + 첫 확인부터 20초(나가기 클릭 직후 6~7초 전환 잔상 - 리뷰 실측 - 를 재관측하는 창)가 지나면
@@ -15822,7 +16071,16 @@ function Return-ToAbyssSelection {
       }
       $insideStreak = 0; $insideSince = $null
       $unknownSince = $null
-      # 필드 확정 (⑥e 설계 2.14 - 반영본 검증, 09-30 리뷰5): HUD + 추적기 던전명 없음 유효 표본이 끊김 없이 2개 이상이고 첫 표본부터
+      if ($returnSample.State -eq 'hud-undecided') {
+        # 미정 표본 (분류기 C 설계 v1.2 2절 '복귀 루프' 행 · 9절): HUD 는 보이나 추적기가 빈 판독 · 던전 조각 · 던전 시계라 안 · 밖을 가리지 못합니다. 위 두 줄(던전 안 연속 ·
+        # 알 수 없음 시계 비움)은 필드 모양 표본과 같게 지나고 W 는 이어 주지 않습니다 - 표식($fieldSettleNext)을 세우지 않아 다음 회전 서두에서 끊기고 W 표본 수에도 들지 않습니다.
+        # 토큰($fieldProven)은 W 확정 대기처럼 그대로 둡니다. 누르는 것 없음 - 양보는 다음 회전 서두 게이트 · 캡처 실패는 서두 동결 · 만료는 다음 회전의 마감 검사가 받고,
+        # 마감 연장 사유가 아닙니다(규칙 4 · 15). 미정이 이어지면 W 확정이 없어 복귀 마감 출구로 끝납니다(9절 - 그 출구의 [진단] 줄이 이 집계를 냄)
+        $returnUndecided = Step-AbyssLocationUndecidedTally -Tally $returnUndecided -Sample $returnSample
+        Start-Sleep -Milliseconds 700
+        continue
+      }
+      # 필드 확정 (⑥e 설계 2.14 - 반영본 검증, 09-30 리뷰5 · 표본 정의는 분류기 C 설계 v1.2): 필드 후보(위치 표본 field-candidate) 유효 표본이 끊김 없이 2개 이상이고 첫 표본부터
       # $memberFieldSettleSeconds(W) 이상일 때만 필드로 봅니다. 같은 두 판독이 던전 안에서 필드 모양을 내는 일이 관측이라(입장 직후 추적기 제목 반짝임 -
       # 09-21 185241~185243 2.1초 이상 4.2초 미만·09-29 211242, 보스 이펙트의 '정박' 누락 - 09-22 01:31:36 2연속) 1표본으로 ESC 를 보내면
       # 던전 안 메뉴 → 워커 '어비스' → 오버레이 → 출처 있는 완료(09-20 기전)가 됩니다. 확정 전에는 누르지 않고 700ms 뒤 다음 회전입니다 (새 클릭 없음 -
@@ -15835,6 +16093,9 @@ function Return-ToAbyssSelection {
         continue
       }
       if (-not $loggedHud) { Write-RunLog "[어비스] 던전 밖(HUD) 확인 - 필드 모양이 ${memberFieldSettleSeconds}초 이어져 ESC 로 메뉴를 엽니다"; $loggedHud = $true }
+      # 미정 집계 [진단] (분류기 C 설계 v1.2 3절 · 판정에 쓰지 않음): W 확정마다(위 줄은 호출당 1회) 루프 시작 또는 직전 확정부터 이번 확정까지 - 미정 0 이면 줄 없음, 낸 뒤 다시 셉니다
+      Write-AbyssLocationUndecidedLine -Site '복귀 루프 필드 확정까지' -Tally $returnUndecided
+      $returnUndecided = New-AbyssLocationUndecidedTally
       # 안전 중지가 예약된 경우: 어차피 멈출 것이므로 어비스 선택 화면까지 복귀하지 않고
       # 던전 밖이 확인된 이 시점에서 회차를 마칩니다. 마감 전에는 필드 확정 뒤에만 소비합니다 - 1표본 오독이면 던전 안에서 호출부 코드(본류 0 → 계상)로 끝났음 (2.14).
       # 마감이 끝나면 안전 중지가 없으면 throw, 있으면 while 뒤 M1 이 필드 확정 없이 소비합니다 (구현 단위 복귀 연장 · 사용자 결정 U-R-4 에 따른 의도적 예외)
@@ -15911,7 +16172,7 @@ function Return-ToAbyssSelection {
       }
       if ($script:lastClickPerformed) {
         Write-RunLog "[어비스] ESC 클릭 ($escClickTail)"
-        $fieldProven = $true   # 필드(HUD + 추적기 던전명 없음)를 확인하고 워커가 직접 연 메뉴에만 유효한 일회성 토큰 (구현 리뷰 P1)
+        $fieldProven = $true   # 필드(필드 후보 표본의 W 확정)를 확인하고 워커가 직접 연 메뉴에만 유효한 일회성 토큰 (구현 리뷰 P1)
         $fieldProvenYieldMs = [double]$script:userYieldTotalMs; $fieldProvenSerial = $script:captureFailSerial; $fieldProvenTrackerText = [string]$script:lastQuestTrackerText   # 발급 시점 기준값 - 메뉴 분기에서 대조 (구현 리뷰 2차 P1)
       } else {
         Write-RunLog "[어비스] ESC 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
@@ -16097,6 +16358,9 @@ function Return-ToAbyssSelection {
   # 클리어한 판이 오류 정지 · 미계상이고(11-03 08:45), 코드 4 로 고정하면 보상 · S 시작 판이 미계상입니다. W · 출처를 거치지 않는 셋째 소비 · 종료 자리로 U-R-4 에 따른 의도적 예외입니다.
   # 소비는 확인 직후입니다 - 진단 뒤로 밀면 캡처 · 복사 동안 취소하고 다시 건 신호까지 지울 수 있습니다. 화면을 모르므로 열쇠 항목은 닫지 않습니다(던전 밖 확정 출구 전용).
   # 안전 중지가 없으면 지금처럼 오류입니다 (U-R-5)
+  # 미정 집계 [진단] (분류기 C 설계 v1.2 3절 · 판정에 쓰지 않음): 직전 W 확정 또는 루프 시작부터 마감까지 - 미정 0 이면 줄 없음, 아래 두 출구(안전 중지 · throw)가 함께 갖습니다.
+  # 안전 중지 소비 앞이라 본문에서 쌓아 둔 값만 이어 붙입니다(판독 · 분류 없이 기록 한 번 - 여기서 예외가 나면 예약이 남은 채 코드 1). throw 문구 · 진단 캡처 · [완료] 줄은 그대로
+  Write-AbyssLocationUndecidedLine -Site '복귀 루프 마감까지' -Tally $returnUndecided
   if (Test-Path -LiteralPath $safeStopFlagPath) {
     Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue
     if ($SafeStopExitCode -eq 10) {
@@ -16123,17 +16387,17 @@ function Invoke-AbyssHandoffStart {
   # 넓힘). 그 밖의 출구는 전부 이 함수 안 exit 4 입니다(누르지 않은 정지 - 문구·사유 끝 표지는 구현 명세 ② 2.5 선분기 로그 줄 표). Role resume 은 돌아오지 않습니다 - 모든 갈래가 이 함수나 끝 함수 안 exit 입니다(코드 0 · 11 · 4)
   #  - Role resume(구현 명세 ⑤c · 설계 v11 R5 4.3 · R4 3.2 resume 열): 넘긴 항목의 판이 지금 어디 있는지 같은 회전 골격으로 다시 정합니다. 결론은 전부 exit 이고 본류로 돌아가지 않습니다 - 던전 안 2연속 →
   #    승계 → 재입장 완료 끝 / 패널류·권장 인원 팝업·3버튼 첫 표본 → 재입장 대기 → Complete-AbyssResumeWait / 선택 화면·ESC 메뉴·상세 화면 1회 → 오버레이 정지 / 필드 확정(W) → 클릭 0 · 진단 · 코드 4 /
-  #    클리어 S·로딩·알 수 없음·확정 전 필드 모양 → 관측 지속. 시계는 재개 시계 하나(New-AbyssResumeClock - 원 워커가 쓴 시간이 예산에서 빠짐)이고 미결 마감 · ' (start-unknown)' · 이벤트 화면 정리를 쓰지 않습니다
-  #  - Role resume 유예: 시계가 지났어도 곧바로 'timeout' 이 되는 것은 기다리는 상태(패널류 · 팝업 · S · 알 수 없음 · 확정 전 필드 모양)뿐입니다 - 던전 안 첫 유예 · 던전 안 연장 · 첫 유효 회전 전 · 되돌림 뒤 창
+  #    클리어 S·로딩·알 수 없음·확정 전 필드 모양·위치 표본 미정 → 관측 지속. 시계는 재개 시계 하나(New-AbyssResumeClock - 원 워커가 쓴 시간이 예산에서 빠짐)이고 미결 마감 · ' (start-unknown)' · 이벤트 화면 정리를 쓰지 않습니다
+  #  - Role resume 유예: 시계가 지났어도 곧바로 'timeout' 이 되는 것은 기다리는 상태(패널류 · 팝업 · S · 알 수 없음 · 확정 전 필드 모양 · 위치 표본 미정)뿐입니다 - 던전 안 첫 유예 · 던전 안 연장 · 첫 유효 회전 전 · 되돌림 뒤 창
   #    넷은 이 루프가, 3버튼 창은 재입장 대기가 봅니다(Resolve-AbyssResumeGrace - 수동 시작은 시계가 늘 지나 있어 유예가 없으면 정상 판이 정지로 끝남, 설계 v11 R5 4.3 ④)
   #  - Role resume 의 ⑥ 간접 양보: 이 열만 필드 모양 연속을 끊고 표본 시각을 양보 뒤로 둡니다(양보 시간이 W 에 들지 않게 - 처음 쓰는 열이라 기존 동작이 바뀌지 않음). own·next 는 관측이 없어 그대로입니다(규칙 8 · 설계 v11 R5 2.2 · 이슈 목록 카드)
-  #  - 필드 확정(W): 필드 모양(HUD + 추적기 던전명 없음) 유효 표본이 끊김 없이 2개 이상이고 첫 표본 회전의 시작부터 $memberFieldSettleSeconds 이상일 때만
+  #  - 필드 확정(W): 필드 모양(분류 'field' = HUD + 추적기 던전명 없음 + 위치 표본 미정 아님 - 필드 후보, 분류기 C 설계 v1.2 2절) 유효 표본이 끊김 없이 2개 이상이고 첫 표본 회전의 시작부터 $memberFieldSettleSeconds 이상일 때만
   #    던전 밖으로 봅니다(어비스 복귀 루프와 같은 정의 - Step-AbyssFieldSettle). 필드 모양일 뿐 필드의 증거가 아닙니다 - 던전 안 추적기 오독(입장 과도·보스
   #    이펙트)이 2표본 넘게 이어지는 일이 관측이라, 확정 전에는 기록·닫기·통과·정지를 하지 않고 연속 수만 셉니다. 필드 모양이 아닌 회전(동결·양보·스윕 참·
-  #    탐침 복구 뒤·판독 도중 실패·다른 분류)은 전부 연속을 끊습니다 - 회전 서두 한 줄이 직전 회전의 표식만 이어받으므로 끊는 자리를 열거하지 않습니다
+  #    탐침 복구 뒤·판독 도중 실패·다른 분류 - 위치 표본 미정 'hud-undecided' 포함)은 전부 연속을 끊습니다 - 회전 서두 한 줄이 직전 회전의 표식만 이어받으므로 끊는 자리를 열거하지 않습니다
   #  - 던전 안 2연속: 동결·판독 도중 실패 회전은 판정 없이 연속 유지, 양보·스윕 참 회전은 0 (있다는 증거는 동결을 넘어 잇고, '없다' + 시간인 필드 확정은
   #    끊김 - 시작 패널 입장 대기·파티원 관측 루프·복귀 루프와 같은 규칙)
-  #  - '그 외'(확정 전 필드 모양·알 수 없음)는 통과가 아니라 관측 지속입니다 - 통과하면 본류의 1회 판독이 필드 모양 1표본으로 복귀 루프에 들어가거나, 늦게
+  #  - '그 외'(확정 전 필드 모양·위치 표본 미정·알 수 없음)는 통과가 아니라 관측 지속입니다 - 통과하면 본류의 1회 판독이 필드 모양 1표본으로 복귀 루프에 들어가거나, 늦게
   #    뜬 패널을 본류 입장 대기가 받아 옛 키 인덱스로 새 판의 입장 직후 키를 건너뜁니다. 알 수 없는 화면이 끊김 없이 $memberUnknownOverlaySeconds 이어지면
   #    이벤트 화면 정리를 한 번 하고(굶김·복구 회전 제외 - 파티원 관측 루프와 같은 규칙), 결론 없이 조정 $timeoutPartyMatch 가 지나면 미결 마감 코드 4
   #    입니다(사유 끝 ' (start-unknown)' - 안·밖 불명이라 넘긴 기록을 보존하는 재전달 표지)
@@ -16178,9 +16442,11 @@ function Invoke-AbyssHandoffStart {
     $resumeStage = [string]$script:handoff.Stage
     Write-RunLog "[어비스] 재입장 재개 시작 - 입장 대기 ${resumeBudget}초 중 ${resumeLeft}초 남음 (기록 단계 ${resumeStage})"
   }
-  # 계측 (로그 전용 - 판정·조건문에 쓰지 않습니다. 파티원 입장 계측과 같은 규칙): 구간 = 알 수 없음·필드 모양·던전 안 표본은 이어 가고 그 밖의 유효 표본이면
-  # 비움. 관측 끊김 = 양보·스윕 참 회전 + 직전 유효 표본 이후 캡처 실패 일련번호 변화
-  $runUnknown = 0; $runField = 0; $runFieldSince = $null; $runBreaks = 0; $runSerial = $script:captureFailSerial
+  # 계측 (로그 전용 - 판정·조건문에 쓰지 않습니다. 파티원 입장 계측과 같은 규칙): 구간 = 알 수 없음·필드 모양·미정(hud-undecided - 수는 따로)·던전 안 표본은 이어 가고
+  # 그 밖의 유효 표본이면 비움. 관측 끊김 = 양보·스윕 참 회전 + 직전 유효 표본 이후 캡처 실패 일련번호 변화
+  $runUnknown = 0; $runField = 0; $runUndecided = 0; $runFieldSince = $null; $runBreaks = 0; $runSerial = $script:captureFailSerial
+  # 위치 표본 미정 집계 ([진단] 줄 전용 - 판정에 쓰지 않음, 분류기 C 설계 v1.2 3절): 선분기 시작부터. 머리 초기화 - 이 함수가 부르는 재입장 대기는 자기 이름으로 따로 셉니다
+  $handoffUndecided = New-AbyssLocationUndecidedTally
   while ($true) {
     # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타가 남아 아래 스윕 분류가 오발동하지 않게 비웁니다
     $turnSerial = $script:captureFailSerial
@@ -16240,6 +16506,7 @@ function Invoke-AbyssHandoffStart {
       $panelKind = Get-AbyssPanelKind -Game $Game
       $hudNow = Test-HomeEndEscHud -Game $Game
       $questNow = $(if ($hudNow) { Test-InDungeonQuest -Game $Game } else { $false })
+      $trackerTextNow = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (분류기 C 설계 v1.2 1.3 · HUD 거짓 회전은 빈 글)
       $selectionNow = $false; $menuNow = $false; $detailNow = $false
       $earlyScreen = Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow
       if ($earlyScreen -eq 'field' -or $earlyScreen -eq 'unknown') {
@@ -16263,8 +16530,10 @@ function Invoke-AbyssHandoffStart {
       } else {
         $sweepStreak = 0   # 유효 표본 - 스윕 연속 수는 여기서만 비웁니다
         # ⑧ 분류 · 던전 안 연속 · 필드 확정 · 계측 · 알 수 없음 시계
+        # 위치 표본 (분류기 C 설계 v1.2 2절 '이어받기 선분기' 행): ⑤ 의 지역 판독문으로 분류 · 회전 가드 뒤라 Valid 참. HUD 가 보이는 미정만 'hud-undecided'(선택 · 메뉴가 먼저 이김)
+        $locationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $trackerTextNow
         $screen = Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow `
-          -InDungeonQuest $questNow -SelectionVisible $selectionNow -MenuVisible $menuNow -DetailVisible $detailNow
+          -InDungeonQuest $questNow -SelectionVisible $selectionNow -MenuVisible $menuNow -DetailVisible $detailNow -LocationUndecided ($locationSample.State -eq 'hud-undecided')
         if ($resumeRole) {
           $lastKind = $screen
           $insideGraceReverted = $false   # 새 유효 표본 - 되돌림 뒤 창을 닫음 (이 회전부터는 그 분류로 ⑩ 의 창을 고름)
@@ -16285,15 +16554,20 @@ function Invoke-AbyssHandoffStart {
         }
         $runBreaks += [int]($script:captureFailSerial -ne $runSerial)
         $runSerial = $script:captureFailSerial
-        if ($screen -eq 'unknown' -or $screen -eq 'field' -or $screen -eq 'inside') {
+        if ($screen -eq 'unknown' -or $screen -eq 'field' -or $screen -eq 'hud-undecided' -or $screen -eq 'inside') {
           $runUnknown += [int]($screen -eq 'unknown')
           $runField += [int]($screen -eq 'field')
+          $runUndecided += [int]($screen -eq 'hud-undecided')
           if ($screen -eq 'field') {
             # 구간 첫 필드 모양 표본의 회전 시작 시각 (이미 있으면 그대로 - 조건문 없이 첫 값을 고름)
             $runFieldSince = @($runFieldSince, $turnStart) | Where-Object { $null -ne $_ } | Select-Object -First 1
           }
         } else {
-          $runUnknown = 0; $runField = 0; $runFieldSince = $null; $runBreaks = 0
+          $runUnknown = 0; $runField = 0; $runUndecided = 0; $runFieldSince = $null; $runBreaks = 0
+        }
+        if ($screen -eq 'hud-undecided') {
+          # 위치 표본 미정 집계 ([진단] 줄 전용 - 분류 결과 기준: 선택 · 메뉴 · 패널 · S 가 이긴 회전은 세지 않음)
+          $handoffUndecided = Step-AbyssLocationUndecidedTally -Tally $handoffUndecided -Sample $locationSample
         }
         if ($screen -eq 'unknown') {
           if ($null -eq $unknownClock) { $unknownClock = New-AbyssMemberClock -LimitSeconds $memberUnknownOverlaySeconds }
@@ -16344,9 +16618,9 @@ function Invoke-AbyssHandoffStart {
           return
         } elseif (($screen -eq 'inside') -and ($insideStreak -ge 2)) {
           # 던전 안 2연속 → 이어받기 (own = 받은 항목의 판 · next = 재입장한 판). 입장 직후 키는 본류 키 지점이 받은 항목의 인덱스부터 보냅니다
-          $startUnknown = $runUnknown; $startField = $runField; $startBreaks = $runBreaks
+          $startUnknown = $runUnknown; $startField = $runField; $startUndecided = $runUndecided; $startBreaks = $runBreaks
           $startFieldPart = (@($runFieldSince) | Where-Object { $null -ne $_ } | ForEach-Object { ", 첫 필드 모양 표본부터 던전 안 $([Math]::Round(($insideSince - $_).TotalSeconds, 1))초" }) -join ''
-          Write-RunLog "[어비스] 이어받기 시작 계측 - 던전 안 2연속 앞 알 수 없음 ${startUnknown}표본, 필드 모양 ${startField}표본${startFieldPart}, 관측 끊김 ${startBreaks}회 (판정에 쓰지 않음)"
+          Write-RunLog "[어비스] 이어받기 시작 계측 - 던전 안 2연속 앞 알 수 없음 ${startUnknown}표본, 필드 모양 ${startField}표본${startFieldPart}, 미정 ${startUndecided}표본, 관측 끊김 ${startBreaks}회 (판정에 쓰지 않음)"
           if ($resumeRole) {
             # Role resume - 던전 안 2연속은 commit 증거입니다. 승계 → 재입장 완료 끝. 돌아오지 않고 키도 보내지 않습니다 - 다음 워커가 인덱스 계약으로 보냅니다
             Set-AbyssResumeCommit
@@ -16387,6 +16661,7 @@ function Invoke-AbyssHandoffStart {
           $settleSpan = [Math]::Round(($fieldAt - [datetime]$settleState.Since).TotalSeconds, 1)
           $settleCount = [int]$settleState.Count
           Write-RunLog "[어비스] 이어받기 시작: 던전 밖(HUD) 확인 - 필드 모양이 ${memberFieldSettleSeconds}초 이어졌습니다 (첫 표본부터 ${settleSpan}초, ${settleCount}표본)"
+          Write-AbyssLocationUndecidedLine -Site '이어받기 시작 필드 확정까지' -Tally $handoffUndecided   # 미정 집계 [진단] (분류기 C 설계 v1.2 3절 · 미정 0 이면 줄 없음)
           if ($resumeRole) {
             # Role resume - 재입장 없이 던전 밖입니다. 클릭 0 · 기록 무변경 - 직전 판은 컨트롤 패널이 그 판의 재입장 요청 기록으로 1회 셉니다(설계 v11 R6 4절 - 표지 없음)
             Write-LifeDiagnostics -Game $Game -Context '재입장 재개 시작 화면 필드' -CaptureOnly
@@ -16396,7 +16671,7 @@ function Invoke-AbyssHandoffStart {
           $script:handoff.StartScreen = 'field'
           return
         }
-        # 확정 전 필드 모양 · 알 수 없음 · 던전 안 1표본 → 관측 지속 (기록·클릭·통과 0)
+        # 확정 전 필드 모양 · 위치 표본 미정('hud-undecided') · 알 수 없음 · 던전 안 1표본 → 관측 지속 (기록·클릭·통과 0)
       }
     }
     # ⑩ 마감·이벤트 정리 - 유효 표본 회전과 굶김·복구 회전이 봅니다(조작 생략·아직 캡처 실패 중인 회전은 위에서 넘어가 확정하지 않음 - 규칙 4·15). 마감은
@@ -16413,6 +16688,7 @@ function Invoke-AbyssHandoffStart {
       }
     } elseif (Test-AbyssMemberClockExpired -Clock $pendingClock) {
       Write-LifeDiagnostics -Game $Game -Context '이어받기 시작 화면 미확인' -CaptureOnly
+      Write-AbyssLocationUndecidedLine -Site '이어받기 시작 미결 마감까지' -Tally $handoffUndecided   # 미정 집계 [진단] ([완료] 줄 앞 · 미정 0 이면 줄 없음)
       if ($ownRole) {
         Write-RunLog "[완료] 이어받은 판의 시작 화면을 ${timeoutPartyMatch}초 안에 확인하지 못해 조작 없이 정지합니다 - 던전 안이면 그 판을 마친 뒤, 던전 밖이면 필드(HUD 가 보이는 곳)에서 다시 시작해 주세요 (start-unknown)"
       } else {
@@ -16508,7 +16784,7 @@ function Wait-AbyssReentry {
   #  ③ 패널 관측 창: 이 호출 1회 + -PanelSeen(호출부가 그 판에서 이미 본 자기 표본). 동결·양보·스윕을 넘어 유지합니다 - 양보 중 사용자가 매칭을
   #     취소해도 그 전에 본 패널이 증거입니다. journal 에 쓰지 않습니다
   #  ④ resume 유예의 근거: 재개 시계가 이미 지났어도 설계 v10 재개 표의 던전 안(다음 유효 표본 하나 더)·3버튼(무변화 창) 행이 서야 수동 재개가
-  #     'none' 정지로 끝나지 않습니다. 기다리는 화면(패널류·팝업·S·알 수 없음·확정 전 필드 모양)은 미루지 않습니다. 던전 안은 그 호출의 한 연속에만
+  #     'none' 정지로 끝나지 않습니다. 기다리는 화면(패널류·팝업·S·알 수 없음·확정 전 필드 모양·위치 표본 미정)은 미루지 않습니다. 던전 안은 그 호출의 한 연속에만
   #     (스윕 전송·커서 미확인·캡처 실패·다른 화면으로 끊긴 뒤 새 연속은 미루지 않음. 사용자 조작 양보 - ② 게이트 · ④ 스윕 'yield' · ⑥ 간접 양보 - 가
   #     끊은 연속은 그 연속에 쓴 유예를 되돌려(아직 안 썼으면 그대로) 조작 뒤 표본이 다시 받음 - 양보는 판정을 늦출 뿐, 규칙 4. 끊은 뒤 새 유효 표본이
   #     오기 전의 동결·복구 회전도 미룸) - 첫 표본의 한 번은 상한 없이, 그 연속을 잇는 동결·복구 회전과 끊은 뒤 새 표본 전 회전은 던전 안 유예가 처음
@@ -16537,8 +16813,10 @@ function Wait-AbyssReentry {
   $settleNext = $false               # 이 회전이 필드 확정 대기로 끝나면 참 - 다음 회전 서두만 이어받음
   $sweepStreak = 0
   $probeRecovered = $false
-  # 계측 (로그 전용 - 판정·조건문에 쓰지 않습니다. 이어받기 선분기와 같은 규칙)
-  $runUnknown = 0; $runField = 0; $runFieldSince = $null; $runBreaks = 0; $runSerial = $script:captureFailSerial
+  # 계측 (로그 전용 - 판정·조건문에 쓰지 않습니다. 이어받기 선분기와 같은 규칙 - 미정(hud-undecided)은 구간을 이어 가고 수는 따로)
+  $runUnknown = 0; $runField = 0; $runUndecided = 0; $runFieldSince = $null; $runBreaks = 0; $runSerial = $script:captureFailSerial
+  # 위치 표본 미정 집계 ([진단] 줄 전용 - 판정에 쓰지 않음, 분류기 C 설계 v1.2 3절): 이 대기 시작부터. 머리 초기화 - 선분기(B2 · 재개 C)도 이 함수를 부르므로 이름을 따로 둡니다
+  $reentryUndecided = New-AbyssLocationUndecidedTally
   # 진단 계측 (재입장대기_클리어화면 A1 - 로그 전용 · 판정 무관. 2026-11-16 14:19 정지는 이 기록이 없어 300초 동안 무엇을 봤는지 확정하지 못했음)
   $diagKindCounts = @{}
   $diagYieldTurns = 0; $diagSweepTurns = 0; $diagRecoveredTurns = 0; $diagReadFailTurns = 0; $diagInsideMax = 0
@@ -16616,6 +16894,7 @@ function Wait-AbyssReentry {
         $panelKind = Get-AbyssPanelKind -Game $Game
         $hudNow = Test-HomeEndEscHud -Game $Game
         $questNow = $(if ($hudNow) { Test-InDungeonQuest -Game $Game } else { $false })
+        $trackerTextNow = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (분류기 C 설계 v1.2 1.3 · 진단용 $lastTrackerText(⑧)와 따로)
         $selectionNow = $false; $menuNow = $false
         if ($ReportFieldReturn) {
           # 메뉴가 열린 채 공지사항 'Home' 배지가 HUD 로 읽힌 관측(Test-AbyssMenu 의 2차 신호 주석 - 2026-07-17) - 그 화면을 필드 모양으로 세지 않게
@@ -16651,8 +16930,10 @@ function Wait-AbyssReentry {
       } else {
         $sweepStreak = 0
         # ⑧ 분류 · 던전 안 연속 · 패널 관측 · 필드 확정 · 계측
+        # 위치 표본 (분류기 C 설계 v1.2 2절 '재입장 대기' 행): ⑤ 의 지역 판독문으로 분류 · 회전 가드 뒤라 Valid 참. 'field-cancelled' 는 필드 후보 W 에서만(미정은 필드 확정을 끊음)
+        $locationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $trackerTextNow
         $screen = Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow `
-          -SelectionVisible $selectionNow -MenuVisible $menuNow
+          -SelectionVisible $selectionNow -MenuVisible $menuNow -LocationUndecided ($locationSample.State -eq 'hud-undecided')
         $lastKind = $screen
         $insideGraceReverted = $false   # 새 유효 표본 - 되돌림 뒤 창을 닫음(이 회전부터는 그 분류로 ⑩ 의 창을 고름)
         if ($screen -eq 'inside') {
@@ -16691,29 +16972,35 @@ function Wait-AbyssReentry {
         }
         $runBreaks += [int]($script:captureFailSerial -ne $runSerial)
         $runSerial = $script:captureFailSerial
-        if ($screen -eq 'unknown' -or $screen -eq 'field' -or $screen -eq 'inside') {
+        if ($screen -eq 'unknown' -or $screen -eq 'field' -or $screen -eq 'hud-undecided' -or $screen -eq 'inside') {
           $runUnknown += [int]($screen -eq 'unknown')
           $runField += [int]($screen -eq 'field')
+          $runUndecided += [int]($screen -eq 'hud-undecided')
           if ($screen -eq 'field') {
             $runFieldSince = @($runFieldSince, $turnStart) | Where-Object { $null -ne $_ } | Select-Object -First 1
           }
         } else {
-          $runUnknown = 0; $runField = 0; $runFieldSince = $null; $runBreaks = 0
+          $runUnknown = 0; $runField = 0; $runUndecided = 0; $runFieldSince = $null; $runBreaks = 0
+        }
+        if ($screen -eq 'hud-undecided') {
+          # 위치 표본 미정 집계 ([진단] 줄 전용 - 분류 결과 기준)
+          $reentryUndecided = Step-AbyssLocationUndecidedTally -Tally $reentryUndecided -Sample $locationSample
         }
         # 무변화 판정 → ⑨ 결론 (같은 회전의 마감보다 먼저 - 마감 경계의 성공이 이김)
         $quietExpired = Test-AbyssMemberClockExpired -Clock $quietClock
         $result = Resolve-AbyssReentryVerdict -Kind $screen -InsideStreak $insideStreak -PanelSeen $panelObserved -Target 'entry' `
           -ReportRewardReturn ([bool]$ReportRewardReturn) -ReportFieldReturn ([bool]$ReportFieldReturn) -QuietExpired $quietExpired -FieldSettled $fieldSettled
         if ($result -eq 'entered') {
-          $entryUnknown = $runUnknown; $entryField = $runField; $entryBreaks = $runBreaks
+          $entryUnknown = $runUnknown; $entryField = $runField; $entryUndecided = $runUndecided; $entryBreaks = $runBreaks
           $entryFieldPart = (@($runFieldSince) | Where-Object { $null -ne $_ } | ForEach-Object { ", 첫 필드 모양 표본부터 던전 안 $([Math]::Round(($insideSince - $_).TotalSeconds, 1))초" }) -join ''
-          Write-RunLog "[어비스] 입장 계측 - 던전 안 2연속 앞 로딩(알 수 없음) ${entryUnknown}표본, 필드 모양 ${entryField}표본${entryFieldPart}, 관측 끊김 ${entryBreaks}회 (필드 확정 폭 ${memberFieldSettleSeconds}초 계측 - 판정에 쓰지 않음)"
+          Write-RunLog "[어비스] 입장 계측 - 던전 안 2연속 앞 로딩(알 수 없음) ${entryUnknown}표본, 필드 모양 ${entryField}표본${entryFieldPart}, 미정 ${entryUndecided}표본, 관측 끊김 ${entryBreaks}회 (필드 확정 폭 ${memberFieldSettleSeconds}초 계측 - 판정에 쓰지 않음)"
         }
         if ($result -eq 'field-cancelled') {
           # 필드 확정 실측 (W 자료 - 이어받기 선분기의 확정 줄과 같은 꼴)
           $settleSpan = [Math]::Round(($fieldAt - [datetime]$settleState.Since).TotalSeconds, 1)
           $settleCount = [int]$settleState.Count
           Write-RunLog "[어비스] 던전 밖(HUD) 확인 - 필드 모양이 ${memberFieldSettleSeconds}초 이어졌습니다 (첫 표본부터 ${settleSpan}초, ${settleCount}표본)"
+          Write-AbyssLocationUndecidedLine -Site "재입장 대기(${Context}) 필드 확정까지" -Tally $reentryUndecided   # 미정 집계 [진단] (분류기 C 설계 v1.2 3절 · 미정 0 이면 줄 없음)
         }
         if ($result) { break }
       }
@@ -22006,9 +22293,52 @@ try {
   #   → 값이 바뀌면 그 값에 매달린 판단을 **함께 다시 내립니다.**
   # 이어받기 역할이 있으면 다시 읽지 않고 선분기 결론을 대입합니다 (구현 명세 ② 2.6 · 설계 v11 R4 4.3): 결론 'inside' = HUD·추적기 둘 다 참(이미 던전 안이라
   # 아래 재판독 정정은 타지 않음) · 'field' = HUD 만 참(아래 필드 분기 → 선택 화면 복귀 → 준비 실행 코드 10). 보상·S 결론은 위 두 분기에서 이미 끝났습니다
+  # 위치 표본 (필드 표본 분류기 C 호출부 단계 4 - 설계 v1.2 2절 '본류 시작' 행 · 1.2 · 1.3 · 9절): Role none 의 이 판독(첫 표본)을 Resolve-AbyssLocationSample 로 나눕니다.
+  #   이 자리에는 회전 가드가 없어 Valid 를 두 판독(HUD · 추적기) 앞뒤 캡처 실패 일련번호로 만들고, 분류 입력은 추적기 판독 바로 뒤 지역값입니다(HUD 거짓이면 빈 글).
+  #   첫 표본이 무효(판독 도중 캡처 실패) · HUD 없음 · 던전 안 · 필드 후보면 지금 그대로 원시 값으로 아래 갈래를 탑니다(무효도 바꾸지 않음 - 지금도 가드가 없던 자리).
+  #   HUD 는 보이나 추적기가 빈 판독 · 던전 조각 · 던전 시계라 안 · 밖을 가리지 못한 첫 표본(hud-undecided)만 0.7초 간격으로 최대 2번 다시 읽습니다 - 던전 안 ·
+  #   필드 후보 표본이면 그 갈래로 끝, HUD 없음 · 미정 · 무효 표본은 비결정입니다(첫 표본에 HUD 가 보였으므로 그 뒤 HUD 없음은 과도로 보고 카드 클릭 갈래로 보내지 않음).
+  #   끝까지 결정 표본이 없으면 지금 결론(필드 갈래)을 두 변수에 명시 대입합니다 - 비결정 표본의 원시 값은 쓰지 않고, 첫 판독($startInsideDetected)과 무관하게 필드 갈래인
+  #   것도 지금과 같습니다. 첫 표본과 재판독은 한 고리에서 같은 판독 · 복사 · 분류 문장을 씁니다(판독 대입 · 분류 호출 자리 하나). 동결 블록은 두지 않습니다: 무효 표본도
+  #   횟수에 세어 유효 여부와 무관하게 2번에서 끝나고(foreach - 횟수를 되돌리는 길 없음), 끝이 지금 결론이라 캡처 실패가 부정 판정 · 종료를 확정하지 않으며 뒤의 복귀
+  #   루프가 동결 · 마감 · 필드 확정(W)을 맡습니다(규칙 15 의 미반영 구간). 조작 중이면 양보 뒤 이어 읽고 양보는 횟수를 쓰지 않습니다(규칙 4 - 누르는 것 없음).
+  #   창 좌표 throw 는 첫 판독처럼 받지 않습니다(설계 8절 - 창 좌표 catch 범위 그대로)
   if ($roleNone) {
-    $fieldHudNow = Test-HomeEndEscHud -Game $game
-    $fieldQuestNow = $(if ($fieldHudNow) { Test-InDungeonQuest -Game $game } else { $false })
+    $startRereadRan = $false     # 첫 표본이 미정이라 재판독을 했는지 ([진단] 줄 · 명시 대입)
+    $startFirstReason = ''       # 첫 표본의 미정 사유 (empty · fragment · timer)
+    $startRereadStates = @()     # 재판독 표본들의 State ([진단] 줄 전용)
+    $startRereadChoice = ''      # 고른 갈래: 'inside' · 'field' · '' (결정 표본 없음 = 지금 결론)
+    foreach ($startLocationTry in 0..2) {
+      if ($startLocationTry -gt 0) {
+        Start-Sleep -Milliseconds 700
+        if (Test-UserRecentlyActive) { Wait-UserYieldEnd -Game $game -Context '시작 위치 재판독' }   # 양보 뒤 이어 읽음 - 횟수를 쓰지 않음(규칙 4)
+      }
+      $startLocationSerial = $script:captureFailSerial   # 두 판독 앞 캡처 실패 일련번호 (Valid - 설계 v1.2 1.3)
+      $fieldHudNow = Test-HomeEndEscHud -Game $game
+      $fieldQuestNow = $(if ($fieldHudNow) { Test-InDungeonQuest -Game $game } else { $false })
+      $startLocationText = $(if ($fieldHudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (HUD 거짓이면 빈 글)
+      $startLocationValid = (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $startLocationSerial)
+      $startLocationSample = Resolve-AbyssLocationSample -Valid $startLocationValid -HudVisible $fieldHudNow -InDungeonQuest $fieldQuestNow -TrackerText $startLocationText
+      if ($startLocationTry -eq 0) {
+        if ($startLocationSample.State -ne 'hud-undecided') { break }   # 첫 표본이 미정이 아니면 원시 값 그대로 (무효 포함)
+        $startRereadRan = $true
+        $startFirstReason = [string]$startLocationSample.Reason
+        continue
+      }
+      $startRereadStates += [string]$startLocationSample.State
+      if ($startLocationSample.State -eq 'inside') { $startRereadChoice = 'inside'; break }
+      if ($startLocationSample.State -eq 'field-candidate') { $startRereadChoice = 'field'; break }
+    }
+    if ($startRereadRan) {
+      if ($startRereadChoice -eq 'inside') {
+        $fieldHudNow = $true; $fieldQuestNow = $true    # 던전 안 → 아래 '재판독에서 던전 안'(첫 판독이 이미 던전 안이면 두 if 를 건너뛰어 클리어 대기 재개)
+      } else {
+        $fieldHudNow = $true; $fieldQuestNow = $false   # 필드 후보 · 결정 표본 없음(지금 결론) → 아래 필드 갈래
+      }
+      $startRereadStatesText = ($startRereadStates -join ' · ')
+      $startRereadChoiceLabel = $(if ($startRereadChoice -eq 'inside') { '던전 안 갈래' } elseif ($startRereadChoice -eq 'field') { '필드 갈래' } else { '필드 갈래(결정 표본 없음 - 지금 결론)' })
+      Write-RunLog "[진단] 위치 표본 재판독(본류 시작) - 첫 표본 미정(${startFirstReason}) · 재판독 ${startRereadStatesText} → ${startRereadChoiceLabel}"
+    }
   } else {
     $fieldHudNow = (@('inside', 'field') -contains [string]$script:handoff.StartScreen)
     $fieldQuestNow = ($script:handoff.StartScreen -eq 'inside')

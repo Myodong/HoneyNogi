@@ -10,8 +10,9 @@
 #   ① 순수 판정 Select-AbyssExitWord: 정확 일치 '나가기' 우선 → '나가' 포함 → $null ('가기' 기준 금지: '다른 던전 가기')
 #   ② Invoke-AbyssExitClick: 규칙 4(조작 중 미소모·양보 뒤 재판독·전송 확인) / 규칙 15(캡처 실패 동결·안전 확인·시도 미소모,
 #      동결 시간을 FrozenMs 로 반환 - 가상 시계로 생산까지 단언) / 위치·후속 화면 모두 없음이 3회 이상 + 첫
-#      미검출부터 20초(동결·양보 제외 - 양보 제외는 2026-09-20 사후 구현 리뷰 P2) → 진단 캡처 + [완료] + exit 4 / 후속 화면: 필드(HUD + 추적기
-#      던전명 없음 2연속) → 'gone' / 선택 화면 → 'selection'(워커가 연 화면인지 헬퍼는 모름 - 복귀 루프의 출처가 판정, ⑥e 설계 2.14·09-30 리뷰5) /
+#      미검출부터 20초(동결·양보 제외 - 양보 제외는 2026-09-20 사후 구현 리뷰 P2) → 진단 캡처 + [완료] + exit 4 / 후속 화면: 필드 후보(HUD + 추적기
+#      위치 표본 field-candidate - 분류기 C 단계 3) 2연속 → 'gone' · 미정(hud-undecided)은 다른 비필드 회전과 같게 연속 0 /
+#      선택 화면 → 'selection'(워커가 연 화면인지 헬퍼는 모름 - 복귀 루프의 출처가 판정, ⑥e 설계 2.14·09-30 리뷰5) /
 #      ESC 메뉴는 증거 아님(2026-09-21 설계 합의 A4) / 재매칭 패널 → 'matching'(설계 합의 A3) / 커서 미확인 3회 → 'skipped' / 후속 판정 도중 캡처 실패는 동결(미소모)
 #      부모 마감(-ParentDeadline - ⑥e 설계 2.13, 09-30 리뷰4 P1-2): 판독 도중 캡처가 끊겼다 돌아오는 회전(같은 회전 복구·탐침 복구 뒤)만 이어지면
 #      미검출 예산·20초 창에 닿지 않으므로 그 회전에서 부모의 조정 마감(양보·캡처 실패 차분)만 보고 넘으면 'expired' (2-11~2-15)
@@ -24,6 +25,7 @@
 #   ⑤ 2026-11-25 (09-20 사후 리뷰의 테스트 지적 가운데 이 파일 몫 셋): 원본 헬퍼의 exit 4 를 자식 powershell.exe 에서 실제로 실행(4절 - 코드 4 ·
 #      호출 뒤 문장 없음 · 최상위 catch 를 거치지 않음, 대조 실행 둘, 뼈대 모양을 워커와 대조) / 호출부별 (든 함수 → 결과 사용 → 다음 문장 · 감싼 try)
 #      AST 표(3절) / 앞 단언에 딸린 중복 행 정리(1절)
+#   ⑥ 2026-11-28 필드 표본 분류기 C 호출부 단계 3 (설계_v1.2 2절 '나가기 헬퍼' 행 · 1.3 · 4.2 · 9절): 추출에 분류 함수 넷 · 상수 여섯, 모의 추적기 판독문 = 진리표 자료 실측 글, 새 행 2-0 · 2-16~2-18 · 3절 끝 S1~S4 · 자식 실행 4-4 · 4-5
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -34,6 +36,11 @@ function Check-Equal {
   param([string]$Name, $Actual, $Expected)
   if ("$Actual" -eq "$Expected") { "OK   $Name" }
   else { "FAIL $Name (actual=$Actual expected=$Expected)"; $script:fails++ }
+}
+function Check-ExactText {
+  # 글자 그대로 비교 (분류기 C 단계 3 행 - Check-Equal 은 -eq 라 대소문자를 가리지 않음): 같으면(-ceq) 'True' 를 넘기고, 다르면 실제 글을 그대로 넘겨 FAIL 줄에 남깁니다
+  param([string]$Name, [string]$Actual, [string]$Expected)
+  Check-Equal $Name $(if ($Actual -ceq $Expected) { 'True' } else { $Actual }) 'True'
 }
 
 # ── 운영 코드 추출 (사본 재구현 금지) ─────────────────────────────────────────
@@ -54,6 +61,35 @@ $clickDef = $defs['Invoke-AbyssExitClick']
 Check-Equal '추출: 헬퍼 안 exit 4 는 정확히 1곳 (위치·후속 화면 미확인)' ([regex]::Matches($clickDef, '(?m)^\s*exit 4\s*$').Count) 1
 $clickDef = $clickDef -replace '(?m)^(\s*)exit (\d+)\s*$', '$1$script:exitCode = $2; return @{ Result = ''stopped''; FrozenMs = $frozenMs }'
 Invoke-Expression $clickDef
+# 위치 표본 분류 함수 넷 (필드 표본 분류기 C 호출부 단계 3 - 설계 v1.2 4.2 '하니스'): 헬퍼 HUD 갈래가 부르는 운영 함수 그대로입니다 (사본 재구현 금지 - test_abyss_return_loop 와 같은 꼴).
+#   없는 이름은 아래 행이 FAIL 로 알리고(그 함수를 부르는 HUD 회전은 모르는 명령으로 throw → Run-Click 의 'THREW') 나머지 행은 그대로 돕니다. 글은 $defs 에 두어 4절 자식 실행 묶음이 다시 씁니다
+$EXIT_LOCATION_FUNCTIONS = @('Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')
+$exitLocationMissing = @()
+foreach ($name in $EXIT_LOCATION_FUNCTIONS) {
+  try { $defs[$name] = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)) } catch { $exitLocationMissing += $name }
+}
+Check-Equal '추출: 위치 표본 분류 함수 넷이 워커에 있음 (분류기 C 단계 3 - 헬퍼 HUD 갈래가 부름)' ($exitLocationMissing -join ', ') ''
+# 같은 프로세스 실행이라 이 함수들 안의 exit 는 FAIL 줄 없이 시험을 끝냅니다 (러너는 종료 코드 0 이면 통과로 침) - 정의하기 전에 세고, 있으면 여기서 멈춥니다
+function Get-ExitStatementCount { param([string]$Text)
+  return @([System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null).FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count
+}
+$exitLocationExits = 0
+foreach ($name in $EXIT_LOCATION_FUNCTIONS) { if ($defs.ContainsKey($name)) { $exitLocationExits += Get-ExitStatementCount -Text $defs[$name] } }
+Check-Equal '추출: 올린 위치 표본 분류 함수 안 exit 0건 (같은 프로세스 실행)' $exitLocationExits 0
+if ($exitLocationExits -gt 0) { exit 1 }
+foreach ($name in $EXIT_LOCATION_FUNCTIONS) { if ($defs.ContainsKey($name)) { Invoke-Expression $defs[$name] } }
+# 위치 표본 분류 상수 여섯(표지 · 조각 · 시계 꼴 - 설계 v1.2 1.1)과 던전명 키워드 목록은 소스 대입문에서 캡처합니다 (글 · 숫자를 시험에 다시 박지 않음 - return_loop 와 같은 꼴).
+#   상수가 없으면 분류 함수가 빈 목록 · null 로 돌아 판독문이 있는 회전마다 조용히 갈래가 바뀌거나 throw 합니다. 여섯 대입문 글은 4절 자식 실행 묶음이 다시 씁니다.
+#   키워드 목록은 2-0a 전제 행(모의 판독문의 던전명 유무 - 운영 Test-InDungeonQuest 의 포함 검사)만 씁니다
+$EXIT_LOCATION_CONSTANTS = @('abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')
+$workerSourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
+$exitLocationConstantTexts = @()
+foreach ($sourceVar in ($EXIT_LOCATION_CONSTANTS + @('allDungeonKeywords'))) {
+  $assign = $workerSourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
+  if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
+  Invoke-Expression $assign.Extent.Text
+  if ($EXIT_LOCATION_CONSTANTS -contains $sourceVar) { $exitLocationConstantTexts += [string]$assign.Extent.Text }
+}
 
 # ── 1. 순수 판정 진리표 ─────────────────────────────────────────────────────────
 function W { param([string]$Text, [int]$X, [int]$Y = 654) @{ Text = $Text; X = $X; Y = $Y } }
@@ -155,13 +191,39 @@ function Get-AbyssPanelKind { param($Game) $script:successorChecks++   # 패널 
   if ($script:readyVisible) { return 'ready' }
   if ($script:matchingVisible) { return 'matching' }
   return 'none' }
-function Test-InDungeonQuest { param($Game) $script:successorChecks++; Register-Success; return $script:questVisible }         # 추적기 던전명 (필드 부정 증거)
+# 모의 추적기 판독문 (분류기 C 호출부 단계 3 - 설계 v1.2 4.2): 진리표 자료 던전이미지\어비스\20261123_필드표본분류기_진리표\location_corpus.json 의 strings 에서
+#   글자 그대로 옮겼습니다(test_abyss_return_loop 의 모의 판독문과 같은 글 - 2-0b 가 그 파일과 대조, 개발 PC 전용 자료라 없으면 SKIP). 분류(운영 Resolve-AbyssLocationSample)와
+#   던전명 유무(소스 키워드 목록)는 2-0a 가 고정합니다 - 던전명 판정(아래 모의의 반환)은 $script:questVisible 이 정하므로 판독문과 어긋나면 그 행이 알립니다
+$EXIT_TRACKER_FIELD = '[주간목표]모험가길드의정기의뢰|口회길=이고난도심査곹럌'     # T100 필드 - 표지 '[주간' 이 맨 앞이라 조각을 볼 범위가 비어 필드 후보
+$EXIT_TRACKER_INSIDE = 'C1031뮈스트十수허상의정박灾r클리어부활6회이내로글리어'       # T004 던전 안 - 던전명('정박')이 읽혀 던전 안 (조각 '허상' · '클리' 도 함께)
+$EXIT_TRACKER_MISREAD = '꾸`따표0\l-\\로글己\'                                    # T008 던전 안인데 필드 후보로 남는 오독(남은 6/104 꼴 - 설계 9절 끝의 알려진 한계)
+$EXIT_TRACKER_NOTICE = '추전十퀘스트수요일던전소탕던전으로'                         # T086 필드 - 표지가 읽히지 않은 판독(공지가 가린 꼴)이지만 조각 · 시계가 없어 필드 후보
+$EXIT_TRACKER_FRAGMENT = '01029뮈스트十수허상의경박자클리어부활6회이내로클i'        # T003 던전 안 - '정박' 이 깨져 던전명 없음 · 조각 '허상' 으로 미정(fragment)
+$EXIT_TRACKER_TIMER = ',兮10:33뮈스트十'                                           # T045 던전 안 - 던전 시계 '10:33' 으로 미정(timer)
+# 미정 사유 셋 → 판독문 (2-17 · 2-18 이 사유마다 한 행씩) - 빈 판독은 이 명시 행에서만 넣습니다(캡처 실패의 '' 와 따로 - 실패 회전은 헬퍼 가드가 분류 전에 끝냄)
+$EXIT_UNDECIDED_CASES = @(
+  @{ Id = 'a'; Reason = 'fragment'; Label = '조각 T003'; Text = $EXIT_TRACKER_FRAGMENT },
+  @{ Id = 'b'; Reason = 'timer'; Label = '시계 T045'; Text = $EXIT_TRACKER_TIMER },
+  @{ Id = 'c'; Reason = 'empty'; Label = "빈 판독 ''"; Text = '' })
+# 추적기 판독 모의 (분류기 C 단계 3 - 설계 v1.2 4.2 하니스): 운영 Test-InDungeonQuest 처럼 판독마다 정규화 판독문을 $script:lastQuestTrackerText 에 남깁니다
+#   (헬퍼가 이 판독 바로 뒤 지역값으로 떠 분류기에 넘김 - 1.3). 판독문 차례 = 회전별 수열(TrackerSeq) → 케이스 기본값(DefaultTracker) → 던전명이 보이면 T004 · 아니면 T100.
+#   던전명 판정(반환)은 지금처럼 $script:questVisible 이고, 읽은 판독문은 차례대로 $script:trackerReads 에 쌓입니다(HUD 회전마다 추적기 판독 1회 - 설계 1.2 추가 판독 없음)
+function Test-InDungeonQuest { param($Game) $script:successorChecks++; Register-Success
+  $trackerNow = Next-Seq 'tracker' $null
+  if ($null -eq $trackerNow) { $trackerNow = $(if ($null -ne $script:defaultTracker) { $script:defaultTracker } elseif ($script:questVisible) { $EXIT_TRACKER_INSIDE } else { $EXIT_TRACKER_FIELD }) }
+  $script:lastQuestTrackerText = [string]$trackerNow
+  [void]$script:trackerReads.Add([string]$trackerNow)
+  return $script:questVisible }         # 추적기 던전명 (반환) + 판독문 (분류 입력)
 function Reset-Case {
-  param($WordsSeq = @(), $ActiveSeq = @(), $SendSeq = @(), $DefaultWords = $null, $HudSeq = @())
+  param($WordsSeq = @(), $ActiveSeq = @(), $SendSeq = @(), $DefaultWords = $null, $HudSeq = @(), $TrackerSeq = @(), $DefaultTracker = $null)
   $script:wordsSeq = @($WordsSeq); $script:wordsIdx = 0
   $script:activeSeq = @($ActiveSeq); $script:activeIdx = 0
   $script:sendSeq = @($SendSeq); $script:sendIdx = 0
   $script:hudSeq = @($HudSeq); $script:hudIdx = 0
+  # 추적기 판독문 (분류기 C 단계 3): 전역 판독문은 케이스마다 '' 로 비웁니다 - 앞 케이스의 글이 남으면 '복사를 추적기 판독 앞으로' 옮긴 변이가 첫 HUD 회전에
+  #   남은 필드 글을 분류해 가려집니다(비우면 그 변이의 첫 회전이 빈 판독 미정이라 판독 수 +1 로 드러남)
+  $script:trackerSeq = @($TrackerSeq); $script:trackerIdx = 0; $script:defaultTracker = $DefaultTracker
+  $script:lastQuestTrackerText = ''; $script:trackerReads = New-Object System.Collections.Generic.List[string]
   $script:defaultWords = $(if ($null -ne $DefaultWords) { $DefaultWords } else { $captureS3 })
   $script:vclock = [datetime]'2026-09-18 21:00:00'
   $script:logs = @(); $script:yieldWaits = 0; $script:yieldContexts = @(); $script:clicksSent = 0; $script:clickPoints = @()
@@ -187,6 +249,40 @@ function Run-Click { param([string]$Context = '나가기 클릭', $Parent = $nul
 # (가상 경과 − 누적 캡처 실패 − 누적 양보) 초 - 부모 마감 60초가 실패·양보를 뺀 시간으로 흐르는지 봅니다
 function Adj { [math]::Round(((($script:vclock - $script:startClock).TotalMilliseconds - $script:failTotalMs - $script:userYieldTotalMs) / 1000.0), 2) }
 # (주의) 큰따옴표 문자열 안의 $( ) 에 괄호가 든 따옴표 문자열을 넣으면 PS 5.1 파서가 하위식 끝을 못 찾습니다 - 패턴 개수는 변수로 미리 셉니다
+
+# 2-0a. 전제 (분류기 C 단계 3 - 설계 v1.2 4.2): 모의 판독문의 던전명 유무(소스 키워드 목록 - 운영 Test-InDungeonQuest 의 포함 검사) / 분류(운영 Resolve-AbyssLocationSample -
+#       던전명은 모의처럼 던전 안 판독문만 참). 기대 상태 · 사유는 진리표 자료의 expect_state · expect_reason 그대로입니다 - 판독문과 던전명 판정이 어긋나면(던전명이 든 오독을
+#       필드로 넣는 등) 아래 행들이 다른 길을 잽니다. 시험 입력의 전제라 바꾸기 전 워커에서도 통과합니다(분류기는 1단계부터 있음)
+$exitPremiseTexts = [ordered]@{ 'field' = $EXIT_TRACKER_FIELD; 'inside' = $EXIT_TRACKER_INSIDE; 'misread' = $EXIT_TRACKER_MISREAD; 'notice' = $EXIT_TRACKER_NOTICE }
+foreach ($undecided in $EXIT_UNDECIDED_CASES) { $exitPremiseTexts[$undecided.Reason] = $undecided.Text }
+$exitPremiseRows = @(foreach ($premiseKey in @($exitPremiseTexts.Keys)) {
+    $premiseText = [string]$exitPremiseTexts[$premiseKey]
+    $premiseKeyword = [int](@($allDungeonKeywords | Where-Object { $premiseText.Contains([string]$_) }).Count -gt 0)
+    $premiseState = 'threw'
+    try { $premiseSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest ($premiseKey -eq 'inside') -TrackerText $premiseText; $premiseState = '{0}/{1}' -f $premiseSample.State, $premiseSample.Reason } catch { $premiseState = 'threw' }
+    '{0}={1}/{2}' -f $premiseKey, $premiseKeyword, $premiseState
+  })
+Check-ExactText '2-0a 전제: 모의 판독문 = 던전명 유무 / 분류 상태 / 사유 (필드 · 공지 · 남은 오독 = 필드 후보, 던전 안 = 던전명, 미정 셋 = 조각 · 시계 · 빈 판독)' ($exitPremiseRows -join ' · ') (
+  'field=0/field-candidate/ · inside=1/inside/keyword · misread=0/field-candidate/ · notice=0/field-candidate/ · fragment=0/hud-undecided/fragment · timer=0/hud-undecided/timer · empty=0/hud-undecided/empty')
+# 2-0b. 판독문 출처: 모의 판독문 여섯이 진리표 자료 strings 와 글자 그대로 같음 (개발 PC 전용 자료 - 던전이미지 폴더가 없으면 SKIP, 폴더는 있는데 자료 · 항목이 없으면 FAIL)
+$exitImageRoot = Join-Path $root '던전이미지'
+$exitCorpusPath = [IO.Path]::Combine($exitImageRoot, '어비스', '20261123_필드표본분류기_진리표', 'location_corpus.json')
+if (-not [IO.Directory]::Exists($exitImageRoot)) {
+  "SKIP 2-0b 판독문 출처: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $exitImageRoot"
+} else {
+  $exitCorpusWant = [ordered]@{ 'T100' = $EXIT_TRACKER_FIELD; 'T004' = $EXIT_TRACKER_INSIDE; 'T008' = $EXIT_TRACKER_MISREAD; 'T086' = $EXIT_TRACKER_NOTICE; 'T003' = $EXIT_TRACKER_FRAGMENT; 'T045' = $EXIT_TRACKER_TIMER }
+  $exitCorpusBad = @()
+  if (-not [IO.File]::Exists($exitCorpusPath)) { $exitCorpusBad += "자료 없음 $exitCorpusPath" }
+  else {
+    $exitCorpusStrings = @(([IO.File]::ReadAllText($exitCorpusPath, [Text.Encoding]::UTF8) | ConvertFrom-Json).strings)
+    foreach ($corpusId in @($exitCorpusWant.Keys)) {
+      $corpusEntry = @($exitCorpusStrings | Where-Object { [string]$_.id -ceq $corpusId })
+      if ($corpusEntry.Count -ne 1) { $exitCorpusBad += "$corpusId 항목 $($corpusEntry.Count)개" }
+      elseif (-not ([string]$corpusEntry[0].text).Equals([string]$exitCorpusWant[$corpusId], [StringComparison]::Ordinal)) { $exitCorpusBad += "$corpusId 다름" }
+    }
+  }
+  Check-Equal '2-0b 판독문 출처: 모의 판독문 여섯 = 진리표 자료 strings T100 · T004 · T008 · T086 · T003 · T045 글자 그대로' ($exitCorpusBad -join ', ') ''
+}
 
 # 2-1. 기준: 3버튼 화면 → 나가기 글자 위치 클릭 1회 전송
 Reset-Case
@@ -260,26 +356,27 @@ Reset-Case -WordsSeq @($noExit, $captureS3)
 $script:selectionFailOnce = $true
 $r = Run-Click
 Check-Equal '후속 판정 중 캡처 실패(뒤 판독 성공): 회전 폐기 - 재판독 소모 0, 안전 확인 0, 다음 회전 clicked, FrozenMs 0' ("$((Count-Log '재판독'))/$($script:safeStopCalls)/$($r.Result)/$([int]$r.FrozenMs)") '0/0/clicked/0'
-#    2-7c. 양보 뒤에는 필드 증거 연속도 새로 셉니다 (구현 리뷰 P1: 양보 중 재입장하면 옛 필드 1회 + 새 판독 1회로 gone 이 나옴)
-#    필드(0s, 연속 1) → 조작 감지 → 양보 → 필드(연속 1 - 리셋) → 필드(연속 2) → gone = 판독 4회 (리셋 없으면 3회)
+#    2-7c. 양보 뒤에는 필드 후보 표본 연속도 새로 셉니다 (구현 리뷰 P1: 양보 중 재입장하면 옛 필드 1회 + 새 판독 1회로 gone 이 나옴)
+#    필드 후보(0s, 연속 1) → 조작 감지 → 양보 → 필드 후보(연속 1 - 리셋) → 필드 후보(연속 2) → gone = 판독 4회 (리셋 없으면 3회). 판독문은 모의 기본값 T100(필드 후보)
 Reset-Case -DefaultWords $noExit -ActiveSeq @($false, $true)
 $script:hudVisible = $true
 $r = Run-Click
 Check-Equal '양보 뒤 필드 연속 리셋: 판독 4회 뒤 gone (양보 1)' ("$($r.Result)/$($script:readCalls)/$($script:yieldWaits)") 'gone/4/1'
 #    2-7d. ★ 구현 리뷰 2차 P2(2026-09-21): 실패가 있던 회전의 필드 표본은 연속 수에 들어가지 않음 - 옛 코드는 HUD 판독 직후 올린 뒤
 #    일련번호 검사로 회전을 버려 '폐기 회전 1 + 정상 회전 1' 로 gone 이 났음. 선택 화면 판독 실패(→ 뒤 HUD 성공이 플래그 해제) →
-#    회전 폐기(연속 0 유지) → 필드(1) → 필드(2) → gone = 판독 3회 (옛 코드 2회 - 변이 검증 대상)
+#    회전 폐기(연속 0 유지) → 필드 후보(1) → 필드 후보(2) → gone = 판독 3회 (옛 코드 2회 - 변이 검증 대상)
+#    분류기 C 단계 3: 폐기 회전에서도 HUD 갈래가 분류(-Valid 참 리터럴)까지 하지만, 그 표본은 일련번호 폐기 · 동결 검사 뒤의 연속 갱신에 닿지 않아 소비되지 않습니다
 Reset-Case -DefaultWords $noExit
 $script:hudVisible = $true; $script:selectionFailOnce = $true
 $r = Run-Click
 Check-Equal '실패 회전의 필드 표본 미계수: gone 은 판독 3회째, 재판독 로그 1' ("$($r.Result)/$($script:readCalls)/$((Count-Log '재판독'))") 'gone/3/1'
 #    2-7e. 같은 P2: 필드 표본이 아닌 유효 회전(HUD 없음 - 로딩·선택 화면·나가기 재출현)은 연속 수를 0 으로 - 떨어진 두 표본은 '2연속' 이 아님
-#    필드(1) → HUD 없음(0) → 필드(1) → 필드(2) → gone = 판독 4회 (옛 코드는 3회째 gone)
+#    필드 후보(1) → HUD 없음(0) → 필드 후보(1) → 필드 후보(2) → gone = 판독 4회 (옛 코드는 3회째 gone). 미정이 끊는 것은 2-17 이 봅니다
 Reset-Case -DefaultWords $noExit -HudSeq @($true, $false, $true, $true)
 $r = Run-Click
 Check-Equal '비증거 회전의 연속 리셋: gone 은 판독 4회째, 재판독 로그 3' ("$($r.Result)/$($script:readCalls)/$((Count-Log '재판독'))") 'gone/4/3'
 
-# 2-8. 후속 화면 확인 (사용자가 이미 눌렀거나 전환), 클릭 0, 정지 없음. 필드(HUD + 추적기 던전명 없음 2연속) → gone.
+# 2-8. 후속 화면 확인 (사용자가 이미 눌렀거나 전환), 클릭 0, 정지 없음. 필드(HUD + 추적기 위치 표본 field-candidate 2연속 - 분류기 C 단계 3) → gone.
 #      ESC 메뉴는 2026-09-21 부터 증거가 아님 (상세 헤더 오탐 + 던전 안에서도 열리는 메뉴 - 09-20 실사고, 설계 합의 A4)
 #      ★ 뒤집음(⑥e 설계 2.14 - 09-30 리뷰5 P1-1): 선택 화면은 'gone' 이 아니라 'selection' - 헬퍼는 메뉴를 열지 않아 출처를 가질 수 없고
 #      선택 화면 양성은 던전 밖의 증명이 아닙니다(던전 안 오버레이 프레임 S1·O3 재생에서 옛 헬퍼는 'gone'). 판정은 복귀 루프의 출처 규칙이 합니다
@@ -292,7 +389,8 @@ Check-Equal '후속 화면(선택 화면): selection, 클릭 0, exit 없음, 안
 Reset-Case -DefaultWords $noExit
 $script:hudVisible = $true
 $r = Run-Click
-Check-Equal '후속 화면(필드 HUD, 추적기 없음): 2연속 뒤 gone - 판독 2회, 첫 회전은 미검출로 셈' ("$($r.Result)/$($script:readCalls)/$((Count-Log '필드 HUD'))") 'gone/2/1'
+Check-Equal '후속 화면(필드 후보 - HUD + 추적기 표지 T100): 2연속 뒤 gone - 판독 2회, 첫 회전은 미검출로 셈' ("$($r.Result)/$($script:readCalls)/$((Count-Log '필드 HUD'))") 'gone/2/1'
+#      던전 안 행의 추적기 판독문은 모의 기본값 T004(던전명) - 분류는 던전명이 판독문보다 먼저라 'inside' (분류기 C 단계 3 · 기대값 그대로)
 Reset-Case -DefaultWords $noExit
 $script:hudVisible = $true; $script:questVisible = $true
 $r = Run-Click
@@ -415,6 +513,56 @@ Reset-Case -DefaultWords $noExit
 $script:mode = 'selSameCallOnce'
 $r = Run-Click
 Check-Equal '2-15 대조(부모 마감 없음): 복구 회전은 폐기 → 다음 회전 selection (판독 2회)' ("$($r.Result)/$($script:readCalls)") 'selection/2'
+
+# ── 2-16~2-18. 위치 표본 분류 (필드 표본 분류기 C 호출부 단계 3 - 설계 v1.2 2절 '나가기 헬퍼' 행 · 9절) ─────────────────────────────
+# HUD 갈래의 표본은 분류 결과입니다: 필드 후보(field-candidate)만 'field', 던전명은 'inside', HUD 보임 미정(빈 판독 · 던전 조각 · 던전 시계)은 'hud-undecided'.
+# 연속 규칙은 그대로라(결정 3) 'field' 2연속이 'gone' 이고, 미정은 다른 유효 비필드 회전(던전 안 · HUD 없음 · 나가기 재출현 …)처럼 연속을 0 으로 돌립니다.
+# 재판독 로그는 재판독 줄 머리('재판독 (')로 셉니다 - 2-6 과 같은 꼴 ([완료] 줄의 '(재판독 21회·…' 는 세지 않음). 괄호가 든 패턴이라 변수로 미리 셉니다
+# 2-16. 필드 후보 2연속 → gone: 표지가 읽힌 필드(T100) · 표지가 가려진 필드(T086) · 던전 안인데 필드 후보로 남는 오독(T008 - 설계 9절 끝의 알려진 한계를 그대로 고정:
+#       분류 규칙이 바뀌어 이 오독이 미정이 되면 이 행이 드러냄). 셋 다 바꾸기 전 워커(던전명 없음 = 필드)와 같은 결과 - 필드 후보가 계속 필드 표본인지 지키는 행
+foreach ($fieldCase in @(@{ Id = 'a'; Label = '표지 T100'; Text = $EXIT_TRACKER_FIELD }, @{ Id = 'b'; Label = '표지 없는 필드 T086'; Text = $EXIT_TRACKER_NOTICE }, @{ Id = 'c'; Label = '남은 오판 T008'; Text = $EXIT_TRACKER_MISREAD })) {
+  Reset-Case -DefaultWords $noExit -TrackerSeq @($fieldCase.Text, $fieldCase.Text)
+  $script:hudVisible = $true
+  $r = Run-Click
+  $caseRereads = Count-Log '재판독 \('
+  Check-Equal ("2-16{0} 필드 후보 2연속({1}) → gone: 판독 2회 · 재판독 로그 1 · '필드 HUD' 안내 1 · 추적기 판독 2 · 클릭 0 · exit 없음" -f $fieldCase.Id, $fieldCase.Label) `
+    ("$($r.Result)/$($script:readCalls)/$caseRereads/$((Count-Log '필드 HUD'))/$($script:trackerReads.Count)/$($script:clicksSent)/$($script:exitCode)") 'gone/2/1/1/2/0/'
+}
+# 2-17. 미정이 연속을 끊음 (설계 2절 '나가기 헬퍼' 행): 필드 후보 · 미정 · 필드 후보 · 필드 후보 → 연속 1 · 0 · 1 · 2 = 판독 4회째 gone, 재판독 로그 3.
+#       미정을 필드로 세면(바꾸기 전 워커) 'gone/2/1/…' · 미정을 중립(연속 유지)으로 두면 'gone/3/…' 이라 이 행이 둘 다 잡습니다. 미정 사유 셋(조각 · 시계 · 빈 판독) 각각
+foreach ($undecided in $EXIT_UNDECIDED_CASES) {
+  Reset-Case -DefaultWords $noExit -TrackerSeq @($EXIT_TRACKER_FIELD, $undecided.Text, $EXIT_TRACKER_FIELD, $EXIT_TRACKER_FIELD)
+  $script:hudVisible = $true
+  $r = Run-Click
+  $caseRereads = Count-Log '재판독 \('
+  Check-Equal ("2-17{0} 미정({1})이 필드 후보 연속을 끊음: 필드 후보 · 미정 · 필드 후보 · 필드 후보 → 판독 4회째 gone · 재판독 로그 3 · '필드 HUD' 안내 1 · 추적기 판독 4" -f $undecided.Id, $undecided.Label) `
+    ("$($r.Result)/$($script:readCalls)/$caseRereads/$((Count-Log '필드 HUD'))/$($script:trackerReads.Count)") 'gone/4/3/1/4'
+}
+# 2-18. 필드에서 미정만 이어지면 'gone' 대신 지금의 '나가기 위치 미발견' 정지 (설계 9절 '나가기 헬퍼' 한계): 미검출 1초 간격 → 첫 미검출부터 20초 = 판독 21회째에
+#       진단 캡처(CaptureOnly) + [완료] + exit 4, 클릭 0, 'gone' 0 - 2-6(HUD 없는 미검출)과 같은 끝. 미정 사유 셋 각각(2-18a~c) + 필드 후보 ↔ 미정 교대(2-18d)
+foreach ($undecided in $EXIT_UNDECIDED_CASES) {
+  Reset-Case -DefaultWords $noExit -DefaultTracker $undecided.Text
+  $script:hudVisible = $true
+  $r = Run-Click
+  $undecidedStopReason = Count-Log "재입장 오클릭\('다시 하기' 자리\)"
+  $caseRereads = Count-Log '재판독 \('
+  Check-Equal ("2-18{0} 미정({1})만 이어짐: exit 4 · 클릭 0 · 판독 21 · 재판독 로그 21 · '필드 HUD' 0 · 진단 캡처 1(위치 미발견 · CaptureOnly) · 정지 사유 1 · 추적기 판독 21" -f $undecided.Id, $undecided.Label) `
+    ("$($script:exitCode)/$($script:clicksSent)/$($script:readCalls)/$caseRereads/$((Count-Log '필드 HUD'))/$($script:diagCalls)/$($script:diagContext)/$($script:diagCaptureOnly)/$undecidedStopReason/$($script:trackerReads.Count)") `
+    '4/0/21/21/0/1/어비스 나가기 위치 미발견/True/1/21'
+}
+#    2-18d. 필드 후보 ↔ 미정 교대 (설계 9절 '미정이 낄 때마다' 꼴 - 관측 0): 판독 21회 내내 필드 후보와 미정(조각 → 시계 → 빈 판독 차례)이 번갈아 2연속이 서지 않아 같은 정지.
+#           미정을 중립(연속 유지)으로 두는 변이는 셋째 판독에 gone 이라 이 행도 잡습니다(2-18a~c 는 미정만이라 그 변이에서도 정지 - 그 변이는 2-17 · 2-18d 가 잡음).
+#           추적기 판독이 넣은 21개와 차례까지 같아야 합니다 - 회전마다 한 번 읽어 그 회전의 글을 분류했다는 전제(판독이 늘거나 줄면 교대가 어긋남)
+$alternateSeq = @(for ($i = 0; $i -lt 21; $i++) { if ($i % 2 -eq 0) { $EXIT_TRACKER_FIELD } else { $EXIT_UNDECIDED_CASES[([int][math]::Floor(($i - 1) / 2)) % 3].Text } })
+Reset-Case -DefaultWords $noExit -TrackerSeq $alternateSeq
+$script:hudVisible = $true
+$r = Run-Click
+$alternateStopReason = Count-Log "재입장 오클릭\('다시 하기' 자리\)"
+$caseRereads = Count-Log '재판독 \('
+$alternateReadsSame = ($script:trackerReads.Count -eq $alternateSeq.Count)
+for ($i = 0; $alternateReadsSame -and ($i -lt $alternateSeq.Count); $i++) { if (-not ($script:trackerReads[$i] -ceq [string]$alternateSeq[$i])) { $alternateReadsSame = $false } }
+Check-Equal "2-18d 필드 후보 ↔ 미정 교대(21회): exit 4 · 클릭 0 · 판독 21 · 재판독 로그 21 · '필드 HUD' 0 · 진단 캡처 1 · 정지 사유 1 · 추적기 판독 = 넣은 21개 차례 그대로" `
+  ("$($script:exitCode)/$($script:clicksSent)/$($script:readCalls)/$caseRereads/$((Count-Log '필드 HUD'))/$($script:diagCalls)/$alternateStopReason/$alternateReadsSame") '4/0/21/21/0/1/1/True'
 
 # ── 3. 배선 (주석 뺀 사본) ─────────────────────────────────────────────────────
 $workerSource = Remove-SourceComments -Text ([IO.File]::ReadAllText($workerPath))
@@ -619,6 +767,78 @@ Check-Equal '헬퍼(⑥e): $probeRecovered 대입 1곳 = 하단 판독 바로 �
 $findCode = Remove-SourceComments -Text $defs['Find-AbyssExitButtonPoint']
 Check-Equal '탐색: Test-ExitButton 과 같은 영역(clearAndExitText)·배율 3' ([bool]($findCode -match 'rgClearExit\[0\][\s\S]{0,200}-Scale 3')) 'True'
 
+# ── 3절 끝. 위치 표본 분류 배선 (필드 표본 분류기 C 호출부 단계 3 - 설계 v1.2 1.3 · 2절 '나가기 헬퍼' 행 · 4.2) ──
+# 2-16~2-18 행동 행이 가르지 못하는 배선을 주석 뺀 헬퍼 사본의 AST 로 고정합니다: 판독문 복사를 추적기 판독 앞에 두면 직전 회전의 글을 분류하고(전역을 비운 Reset-Case 에서
+# 판독 수 +1 로만 드러남), -InDungeonQuest 를 빠뜨려도 관측 판독문으로는 행동이 같으며(진리표 자료의 키워드 판독문은 모두 조각 · 시계도 가져 미정 = 던전 안과 같은 연속 0),
+# 분류를 동결 아님 가드 밖에 두거나 분류 호출이 둘이어도 소비(연속 갱신)가 일련번호 · 동결 검사 뒤라 행동이 같습니다. 글자 비교는 -ceq 입니다(Check-ExactText - 파일 머리)
+function Get-IfConditionChain {
+  # 노드를 품은 if 절의 조건 글을 안쪽부터 바깥쪽으로 돌려줍니다 (else 절은 'else') - 함수 정의에서 멈춥니다
+  param($Node)
+  $chain = @()
+  $child = $Node; $parent = $Node.Parent
+  while (($null -ne $parent) -and -not ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst])) {
+    if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+      foreach ($clause in $parent.Clauses) { if ([object]::ReferenceEquals($clause.Item2, $child)) { $chain += [string]$clause.Item1.Extent.Text } }
+      if ([object]::ReferenceEquals($parent.ElseClause, $child)) { $chain += 'else' }
+    }
+    $child = $parent; $parent = $parent.Parent
+  }
+  return $chain
+}
+# 분류 호출 · 표본 대입의 계약 글 (구현 메모 결정 1 · 5 - 꼴 A: 연속 갱신 줄 · 'gone' 라벨은 그대로 두고 표본만 분류 결과로)
+$EXIT_SAMPLE_CALL = 'Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $questNow -TrackerText $exitTrackerText'
+$EXIT_SAMPLE_MAP = '$fieldSample = $(if ($exitSample.State -eq ''field-candidate'') { ''field'' } elseif ($exitSample.State -eq ''inside'') { ''inside'' } else { ''hud-undecided'' })'
+$clickParseTokens = $null; $clickParseErrors = $null
+$clickAst = [System.Management.Automation.Language.Parser]::ParseInput($clickCode, [ref]$clickParseTokens, [ref]$clickParseErrors)
+$hudBodies = @(foreach ($ifNode in $clickAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true)) {
+    foreach ($clause in $ifNode.Clauses) { if ([string]$clause.Item1.Extent.Text -ceq 'Test-HomeEndEscHud -Game $Game') { $clause.Item2 } }
+  })
+$hudBody = $(if ($hudBodies.Count -eq 1) { $hudBodies[0] } else { $null })
+$hudStatements = @(if ($null -ne $hudBody) { $hudBody.Statements })
+$hudGuard = $(if (($hudStatements.Count -ge 3) -and ($hudStatements[2] -is [System.Management.Automation.Language.IfStatementAst])) { $hudStatements[2] } else { $null })
+# S1 판독문 복사 자리 (설계 1.3 - 같은 회전 · 같은 호출부에서 Test-InDungeonQuest 뒤 다른 추적기 판독이 끼기 전에 지역값으로): HUD 절은 1곳이고 본문은 세 문장 =
+#    추적기 판독 → 바로 다음 문장에서 판독문 지역값 복사 → 동결 아님 가드 if (분류는 그 안 - S2). 파서 오류 0 은 아래 AST 행들의 전제
+$s1Actual = '{0}|{1}|{2}|{3}|{4}|{5}' -f $clickParseErrors.Count, $hudBodies.Count, $hudStatements.Count,
+  $(if ($hudStatements.Count -ge 1) { [string]$hudStatements[0].Extent.Text } else { '' }),
+  $(if ($hudStatements.Count -ge 2) { [string]$hudStatements[1].Extent.Text } else { '' }),
+  $(if ($null -ne $hudGuard) { 'if ' + [string]$hudGuard.Clauses[0].Item1.Extent.Text } elseif ($hudStatements.Count -ge 3) { $hudStatements[2].GetType().Name } else { '' })
+Check-ExactText '헬퍼 S1(분류기 C 단계 3): HUD 절 1곳 · 본문 세 문장 = 추적기 판독 → 판독문 지역값 복사(바로 다음 문장) → 동결 아님 가드 if (파서 오류 0)' $s1Actual (
+  '0|1|3|$questNow = Test-InDungeonQuest -Game $Game|$exitTrackerText = [string]$script:lastQuestTrackerText|if -not $script:screenCaptureFailing')
+# S2 분류 호출 (설계 2절 '나가기 헬퍼' 행 · 1.3): 헬퍼 안 1곳 · 인자 글자(Valid · HudVisible 은 참 리터럴 - 분기 조건이 HUD 참을 세우고 소비는 일련번호 폐기 · 동결 검사 뒤,
+#    -InDungeonQuest = 같은 절 추적기 판독의 반환, -TrackerText = 그 바로 뒤 지역값) · 조건 조상(안 → 밖) = 동결 아님 가드 / HUD 갈래 / 후속 화면 조건 / 탐침 복구 아님 ·
+#    위치가 동결 검사(첫 'if ($script:screenCaptureFailing) {')와 연속 갱신보다 앞
+$resolveCalls = @($clickAst.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst]) -and ($n.GetCommandName() -eq 'Resolve-AbyssLocationSample') }, $true))
+$s2Call = $(if ($resolveCalls.Count -ge 1) { $resolveCalls[0] } else { $null })
+$s2Offset = $(if ($null -ne $s2Call) { $s2Call.Extent.StartOffset } else { -1 })
+$s2BeforeFreeze = ($s2Offset -ge 0) -and ($s2Offset -lt $clickCode.IndexOf('if ($script:screenCaptureFailing) {'))
+$s2BeforeStreak = ($s2Offset -ge 0) -and ($s2Offset -lt $clickCode.IndexOf('if ($fieldSample -eq ''field'') { $fieldStreak++ }'))
+$s2Actual = '{0}|{1}|{2}|{3}|{4}' -f $resolveCalls.Count, $(if ($null -ne $s2Call) { [string]$s2Call.Extent.Text } else { '' }),
+  $(if ($null -ne $s2Call) { @(Get-IfConditionChain -Node $s2Call) -join ' / ' } else { '' }), $s2BeforeFreeze, $s2BeforeStreak
+Check-ExactText '헬퍼 S2(분류기 C 단계 3): 분류 호출 1곳 · 인자 글자 · 조건 조상(동결 아님 가드 / HUD 갈래 / 후속 화면 조건 / 탐침 복구 아님) · 동결 검사 · 연속 갱신보다 앞' $s2Actual (
+  '1|' + $EXIT_SAMPLE_CALL + '|-not $script:screenCaptureFailing / Test-HomeEndEscHud -Game $Game / (-not $read.Point) -and (-not $panelNow) -and (-not $script:screenCaptureFailing) / -not $probeRecovered|True|True')
+# S3 표본 대입 (설계 2절 · 구현 메모 결정 1): $fieldSample 대입은 2곳 = 회전 머리 '' · 가드 안 분류 결과('field' 는 State 'field-candidate' 일 때만 · 'inside' 는 'inside' ·
+#    그 밖 = 미정은 'hud-undecided' - 연속 갱신의 else 가 0 으로). 가드 본문 = 분류 대입 → 표본 대입 두 문장 (분류 결과를 다른 갈래 · 다른 변수로 돌리지 않음)
+$fieldSampleAssigns = @($clickAst.FindAll({ param($n) ($n -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ([string]$n.Left.Extent.Text -ceq '$fieldSample') }, $true))
+$hudGuardStatements = @(if ($null -ne $hudGuard) { $hudGuard.Clauses[0].Item2.Statements })
+$s3Actual = '{0}|{1}|{2}|{3}' -f $fieldSampleAssigns.Count, (@($fieldSampleAssigns | ForEach-Object { [string]$_.Extent.Text }) -join ' ; '),
+  $hudGuardStatements.Count, (@($hudGuardStatements | ForEach-Object { [string]$_.Extent.Text }) -join ' ; ')
+Check-ExactText '헬퍼 S3(분류기 C 단계 3): $fieldSample 대입 2곳(회전 머리 · 가드 안 분류 결과 - field 는 field-candidate 일 때만) · 가드 본문 = 분류 대입 → 표본 대입' $s3Actual (
+  '2|$fieldSample = '''' ; ' + $EXIT_SAMPLE_MAP + '|2|$exitSample = ' + $EXIT_SAMPLE_CALL + ' ; ' + $EXIT_SAMPLE_MAP)
+# S4a [진단] · 미정 집계 없음 (설계 3절 · 9절 끝 목록에 이 헬퍼가 없음 - 미정만 이어지는 끝은 지금의 재판독 줄 · [완료] 줄이 드러냄): 미정 집계 함수 넷 호출 0 · 코드 글 '[진단]' 0.
+#     바꾸기 전 워커에서도 통과합니다(지금도 둘 다 없음) - [진단] 줄을 직접 쓴 Write-RunLog 는 test_log_tail_offset 의 집계 함수 자리 행이 못 잡아 여기서 고정
+$s4TallyCalls = @($clickAst.FindAll({ param($n) ($n -is [System.Management.Automation.Language.CommandAst]) -and ([string]$n.GetCommandName() -match '^(New|Step|Format|Write)-AbyssLocationUndecided') }, $true)).Count
+$s4DiagTexts = [regex]::Matches($clickCode, [regex]::Escape('[진단]')).Count
+Check-Equal '헬퍼 S4a(분류기 C 단계 3): 미정 집계 함수(New · Step · Format · Write-AbyssLocationUndecided*) 호출 0 · 코드 글 [진단] 0 (주석 뺀 사본)' "$s4TallyCalls/$s4DiagTexts" '0/0'
+# S4b 새 지역 변수(판독문 지역값 · 분류 결과)는 대입 1곳씩이고 참조는 모두 HUD 절 안 (구현 메모 결정 5 - 회전 머리 초기화가 없으므로 HUD 절 밖에서 읽으면 HUD 가 거짓인 회전에
+#     직전 회전의 값이나 동적 범위로 부르는 쪽의 같은 이름 값을 읽게 됨)
+$s4Parts = @(foreach ($localName in @('exitTrackerText', 'exitSample')) {
+    $localRefs = @($clickAst.FindAll({ param($n) ($n -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($n.VariablePath.UserPath -eq $localName) }, $true))
+    $localAssigns = @($clickAst.FindAll({ param($n) ($n -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ([string]$n.Left.Extent.Text -eq ('$' + $localName)) }, $true)).Count
+    $localOutside = @($localRefs | Where-Object { ($null -eq $hudBody) -or ($_.Extent.StartOffset -lt $hudBody.Extent.StartOffset) -or ($_.Extent.EndOffset -gt $hudBody.Extent.EndOffset) }).Count
+    '{0}:대입{1}·참조{2}·밖{3}' -f $localName, $localAssigns, $(if ($localRefs.Count -gt 0) { '있음' } else { '없음' }), $localOutside
+  })
+Check-Equal '헬퍼 S4b(분류기 C 단계 3): 새 지역 변수 $exitTrackerText · $exitSample 은 대입 1곳씩 · 참조는 HUD 절 안에만 (밖 0)' ($s4Parts -join ' / ') 'exitTrackerText:대입1·참조있음·밖0 / exitSample:대입1·참조있음·밖0'
+
 # ── 4. 원본 헬퍼의 exit 4 - 자식 powershell.exe 실행 (2026-11-25 - 09-20 사후 리뷰의 테스트 지적) ─────────────────────────
 # 2절은 헬퍼 안 exit 를 '기록 뒤 반환' 으로 바꾼 사본을 돌립니다(exit 는 이 테스트 프로세스를 끝내므로). 그래서 2절만으로는 원본의 exit 가 프로세스를
 # 실제로 코드 4 로 끝내는지, 호출 뒤 문장이 돌지 않는지, 최상위 catch(→ [오류] + 코드 1 + 오류 세트)를 거치지 않는지 알 수 없습니다.
@@ -630,6 +850,8 @@ Check-Equal '탐색: Test-ExitButton 과 같은 영역(clearAndExitText)·배율
 # 워커 최상위에 finally 가 생기면(그 안의 exit 가 헬퍼의 exit 4 를 덮음) 이 절의 결론이 워커와 달라지기 때문입니다.
 # 보는 것은 powershell.exe -File 로 띄운 워커입니다(컨트롤 패널이 powershell 로 떴을 때와 같은 인자). 기본 운용인 exe 내장 호스트(--run)는 exit 를
 # 받아 종료 코드로 돌려주는 길이 따로이고(런처 쪽 계약), 이 절은 그 길을 보지 않습니다. 코드 4 를 받은 GUI 가 하는 일(계상 · 정지)도 이 헬퍼 밖입니다.
+# 분류기 C 단계 3(2026-11-28): 묶음에 위치 표본 분류 함수 넷 · 상수 여섯 대입문을 싣고, HUD 가 보이는 시나리오 둘(4-4 필드 후보 → 'gone' · 4-5 미정 → 원본 exit 4)로
+# 그 추가분이 원본 헬퍼와 함께 실제로 도는지 봅니다 - 시나리오 없이 싣기만 하면 묶음에서 빼는 변이가 살아남습니다(세 옛 실행은 HUD 거짓이라 분류에 닿지 않음)
 $exitChildHead = @'
 param([string]$Scenario)
 $ErrorActionPreference = 'Stop'
@@ -640,6 +862,7 @@ function Get-Date { return $script:vclock }
 function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) $script:vclock = $script:vclock.AddMilliseconds($Milliseconds + $Seconds * 1000) }
 $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0
 $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:readCalls = 0
+$script:lastQuestTrackerText = ''
 $rgClearExit = @(430, 570, 420, 125); $ocrKoreanEngine = 'ko'
 function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
   $script:readCalls++
@@ -652,8 +875,12 @@ function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $Region
 }
 function Get-AbyssPanelKind { param($Game) return 'none' }
 function Test-AbyssSelectionScreen { param($Game) return $false }
-function Test-HomeEndEscHud { param($Game) return $false }
-function Test-InDungeonQuest { param($Game) return $false }
+# 분류에 닿는 두 시나리오(분류기 C 단계 3)만 HUD 가 보이고, 추적기 판독은 운영 Test-InDungeonQuest 처럼 판독문을 $script:lastQuestTrackerText 에 남깁니다(던전명은 늘 거짓)
+function Test-HomeEndEscHud { param($Game) return (($Scenario -eq 'field') -or ($Scenario -eq 'undecided')) }
+function Test-InDungeonQuest { param($Game)
+  $script:lastQuestTrackerText = $(if ($Scenario -eq 'field') { $script:childFieldTracker } elseif ($Scenario -eq 'undecided') { $script:childUndecidedTracker } else { '' })
+  return $false
+}
 function Test-UserRecentlyActive { return $false }
 function Wait-UserYieldEnd { param($Game, $Context) }
 function Focus-Game { param($Game) }
@@ -742,9 +969,14 @@ function Get-ExitSkeletonShape {
   }
   return ('trap {0} · {1}' -f $trapCount, ($tryShapes -join ' / '))
 }
+# 분류에 닿는 두 시나리오의 판독문 (2절과 같은 실측 글 - 작은따옴표 글로 싣고 작은따옴표류는 PS 규칙대로 이스케이프): 'field' = T100(필드 후보) · 'undecided' = T003(조각 미정)
+$exitChildTrackers = ('$script:childFieldTracker = ''{0}''' -f [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($EXIT_TRACKER_FIELD)) + "`r`n" +
+  ('$script:childUndecidedTracker = ''{0}''' -f [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($EXIT_TRACKER_FRAGMENT))
+# 묶음 = 운영 함수 원문(마감 산술 둘 · 판정 셋 · 헬퍼) + 위치 표본 분류 상수 여섯 대입문 · 분류 함수 넷 (분류기 C 단계 3 - 1절 추출에서 뜬 글 그대로)
 $exitChildDefs = @(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-YieldAdjustedDeadline', 'Get-FreezeAdjustedDeadline')) +
-  @($defs['Select-AbyssExitWord'], $defs['Find-AbyssExitButtonPoint'], $defs['Test-AbyssEntryWaitingText'], $defs['Invoke-AbyssExitClick'])
-$exitChildBody = $exitChildHead + "`r`n" + ($exitChildDefs -join "`r`n") + "`r`n" + $exitChildTail + "`r`n"
+  @($defs['Select-AbyssExitWord'], $defs['Find-AbyssExitButtonPoint'], $defs['Test-AbyssEntryWaitingText'], $defs['Invoke-AbyssExitClick']) +
+  @($exitLocationConstantTexts) + @(foreach ($name in $EXIT_LOCATION_FUNCTIONS) { $defs[$name] })
+$exitChildBody = $exitChildHead + "`r`n" + $exitChildTrackers + "`r`n" + ($exitChildDefs -join "`r`n") + "`r`n" + $exitChildTail + "`r`n"
 # 자식 본문을 다시 파싱해 봅니다 - 헬퍼 정의가 하나이고 그 글이 원본 그대로이며, 값이 4 인 exit 는 그 정의 안 한 곳뿐(머리 · 꼬리 · 다른 함수 0).
 # PS 는 같은 이름 함수가 두 번 정의되면 나중 정의를 쓰므로, 정의 수까지 봐야 '자식이 돌린 헬퍼가 원본' 이 됩니다
 $childParseTokens = $null; $childParseErrors = $null
@@ -770,6 +1002,8 @@ try {
   $runMissing = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'missing'
   $runClicked = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'clicked'
   $runThrow = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'throw'
+  $runField = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'field'
+  $runUndecided = Invoke-ExitClickChild -ScriptPath $exitChildPath -Scenario 'undecided'
 } finally {
   Remove-Item -LiteralPath $exitChildPath -Force -ErrorAction SilentlyContinue
 }
@@ -794,10 +1028,25 @@ Check-Equal '자식(대조 - 나가기 보임): 코드 0, 클릭 (478,654) 1, �
 $throwAfter = Count-ChildLine $runThrow '^AFTER-CALL$'; $throwCatch = Count-ChildLine $runThrow '^CATCH 모의 판독 예외$'
 $throwAfterTry = Count-ChildLine $runThrow '^AFTER-TRY$'
 Check-Equal '자식(대조 - 판독 예외): 코드 1, 최상위 catch 1 · 호출 뒤 문장 0 · try 뒤 0' ("$($runThrow.ExitCode)/$throwCatch/$throwAfter/$throwAfterTry") '1/1/0/0'
-# 자식 행이 하나라도 틀리면 세 실행의 종료 코드 · 출력 앞부분 · 표준 오류를 남깁니다 - 숫자 조합만으로는 원인(모의에 없는 함수를 헬퍼가 부르게 돼
+# 4-4. 분류에 닿는 시나리오 - 필드 후보 (분류기 C 단계 3): HUD 참 · 추적기 T100 → 2연속 뒤 'gone' 안내 1 · 클릭 0, 호출 뒤 문장과 try 뒤가 돌아 코드 0.
+#      묶음에서 분류 함수를 빼면 모르는 명령 → 최상위 catch → 코드 1, 상수를 빼면 분류가 throw 하거나 갈래가 바뀌어 이 행이 FAIL 합니다(묶음 추가분의 하중).
+#      바꾸기 전 워커(분류를 부르지 않음)에서도 통과합니다 - 바뀌지 않는 결과(필드 후보 2연속 = gone)를 원본 헬퍼로 지키는 행입니다
+$fieldGone = Count-ChildLine $runField "^LOG \[안내\] 나가기 클릭 - 보상 화면 '나가기' 가 보이지 않고 필드 HUD 이\(가\) 확인돼 클릭 없이 진행합니다"
+$fieldReread = Count-ChildLine $runField "^LOG \[어비스\] 보상 화면 '나가기' 위치를 찾지 못했습니다 - 재판독 "
+$fieldAfter = Count-ChildLine $runField '^AFTER-CALL$'; $fieldAfterTry = Count-ChildLine $runField '^AFTER-TRY$'
+$fieldCatch = Count-ChildLine $runField '^CATCH '; $fieldClick = Count-ChildLine $runField '^CLICK '
+Check-Equal '자식(필드 후보 - 분류기 C 단계 3): 코드 0, gone 안내 1, 재판독 1, 클릭 0, 호출 뒤 문장 1 · try 뒤 1 · catch 0' ("$($runField.ExitCode)/$fieldGone/$fieldReread/$fieldClick/$fieldAfter/$fieldAfterTry/$fieldCatch") '0/1/1/0/1/1/0'
+# 4-5. 분류에 닿는 시나리오 - 미정 (T003 조각): 'gone' 대신 원본 exit 4 (설계 9절 '나가기 헬퍼' 한계) - 재판독 21 · 진단 캡처 1 · [완료] 1 · gone 안내 0 · 호출 뒤 0 · catch 0
+$undecidedGone = Count-ChildLine $runUndecided "^LOG \[안내\] 나가기 클릭 - 보상 화면 '나가기' 가 보이지 않고 필드 HUD 이\(가\) 확인돼"
+$undecidedReread = Count-ChildLine $runUndecided "^LOG \[어비스\] 보상 화면 '나가기' 위치를 찾지 못했습니다 - 재판독 "
+$undecidedDone = Count-ChildLine $runUndecided "^LOG \[완료\] 보상 화면에서 '나가기' 버튼 위치를 찾지 못했습니다 \(재판독 21회·20초, .*정지합니다$"
+$undecidedDiag = Count-ChildLine $runUndecided '^DIAG 어비스 나가기 위치 미발견 CaptureOnly=True$'
+$undecidedAfter = Count-ChildLine $runUndecided '^AFTER-CALL$'; $undecidedCatch = Count-ChildLine $runUndecided '^CATCH '
+Check-Equal '자식(미정 - 조각 T003, 분류기 C 단계 3): 코드 4, 재판독 21, 진단 캡처 1, [완료] 1, gone 안내 0, 호출 뒤 문장 0 · catch 0' ("$($runUndecided.ExitCode)/$undecidedReread/$undecidedDiag/$undecidedDone/$undecidedGone/$undecidedAfter/$undecidedCatch") '4/21/1/1/0/0/0'
+# 자식 행이 하나라도 틀리면 다섯 실행의 종료 코드 · 출력 앞부분 · 표준 오류를 남깁니다 - 숫자 조합만으로는 원인(모의에 없는 함수를 헬퍼가 부르게 돼
 # CommandNotFound → catch · 자식의 비정상 종료 · 시간 초과)을 볼 수 없고 임시 스크립트도 지워졌기 때문입니다. 줄 머리는 OK · FAIL · SKIP 이 아니게 둡니다
 if ($fails -gt $failsBeforeChildRows) {
-  foreach ($childRun in @(@('미검출', $runMissing), @('대조 - 나가기 보임', $runClicked), @('대조 - 판독 예외', $runThrow))) {
+  foreach ($childRun in @(@('미검출', $runMissing), @('대조 - 나가기 보임', $runClicked), @('대조 - 판독 예외', $runThrow), @('필드 후보 - 분류', $runField), @('미정 - 분류', $runUndecided))) {
     $runResult = $childRun[1]
     '     └ 자식({0}): 종료 코드 {1} · 출력 {2}줄 · 표준 오류 {3}자' -f $childRun[0], $runResult.ExitCode, @($runResult.Lines).Count, ([string]$runResult.Err).Length
     foreach ($childLine in @(@($runResult.Lines) | Select-Object -First 20)) { '     └   ' + $childLine }

@@ -76,6 +76,29 @@
 #        1) · 분류 R5d-K1(S + 3버튼 하단문 → prompt - 지금 순서 기록, 관측 0). 선분기 안내 줄(명세 ⑤d 2.3 - 설계 리뷰 1 확정: next × S 에서만)은 행동 행의 '안내 줄'
 #        칸(R4-N9s · R4-N9s′ · V18 next × S = 1 / R4-O9 own = 0 - 글자는 선분기 원문에서 캡처)과 정적 R5d-P2(자리 = 안쪽 if 몸통의 '-not $ownRole' if · StartScreen
 #        대입 앞)가 봅니다. V18 next × S 의 저장 태그 칸(main#1:changed)은 N 전 쓰기 0 을, owner 실행 id 칸은 비커스텀 N 의 owner 를 고정합니다(테스트 감사 반영)
+#   [C2] 필드 표본 분류기 C 호출부 단계 2(설계 .claude\설계\필드표본분류기\설계_v1.2.md 2절 '이어받기 선분기' 행 · 3절 · 4.2 · 구현 메모 구현_호출부2_복귀선분기재입장.md
+#        - 2026-11-28): 선분기 ⑧ 은 같은 회전 ⑤ 의 추적기 판독문(지역값)을 Resolve-AbyssLocationSample 로 나눠, HUD 는 보이나 안 · 밖을 가리지 못한 표본(빈 판독 ·
+#        던전 조각 · 던전 시계)을 'hud-undecided' 로 받습니다 - 필드 모양으로 세지 않아 필드 확정(W)을 끊고, 미정 집계는 [진단] 한 줄(필드 확정 줄 바로 뒤 · 미결 마감의
+#        [완료] 줄 앞)로 남습니다. 화면 모형의 추적기 판독문($TRACKER_TEXTS)은 실측 진리표 자료(던전이미지\어비스\20261123_필드표본분류기_진리표\location_corpus.json 의
+#        strings - 필드 T100 · 던전 안 T004 · 조각 T003 · 시계 T045)에서 글자 그대로 옮겼고, 빈 판독은 명시 화면 FE 만 씁니다(설계 4.2). 행: 분류 진리표 C2-K1~K12(새 인자
+#        - 앞 순위가 이김 · HUD 일 때만) · 흐름 C2-U1~U6(미정 지속 → 확정 0 · 미결 마감 + [진단] 줄 / 미정 1표본이 W 를 끊음 + 확정 줄 바로 뒤 [진단] 줄 / 미정 0 이면
+#        줄 없음 / 시작 계측 줄의 미정 수 · 구간을 끊지 않음 / 빈 판독 · 시계 사유 / 알 수 없음 30초 시계를 비움) · 정적 C2-P1 · C2-P2(⑧ 의 새 인자와 그 값의 출처 · 앞
+#        분류는 새 인자 없음 · [진단] 줄 자리 둘 · 집계 변수). 계측 줄 S1 · S2 틀에 ', 미정 N표본' 묶음을 더했고('줄 0' 은 머리 접두로 셈), 'Test-InDungeonQuest' 스텁은
+#        그 화면의 판독문을 $script:lastQuestTrackerText 에 둡니다(바꾸기 전 워커는 그 값을 진단에만 씀)
+#   [C4] 필드 표본 분류기 C 호출부 단계 4(설계 v1.2 2절 '본류 시작' 행 · 1.2 · 1.3 · 3절 · 9절 '본류 시작' - 2026-11-28): 본류 시작 ② 의 Role none 판독(첫 표본)을
+#        Resolve-AbyssLocationSample 로 나눠, HUD 는 보이나 안 · 밖을 가리지 못한 첫 표본(빈 판독 · 던전 조각 · 던전 시계)만 0.7초 간격으로 최대 2번 다시 읽습니다 - 던전 안 ·
+#        필드 후보 표본이면 그 갈래, 끝까지 결정 표본이 없으면 지금 결론(필드 갈래)을 두 변수에 명시 대입하고, 재판독이 돌면 [진단] 한 줄(첫 표본 사유 · 재판독 State · 고른
+#        갈래)을 남깁니다. 첫 표본이 무효 · HUD 없음 · 던전 안 · 필드 후보면 원시 값 그대로(재판독 0 - 지금 갈래). 행(층 ② · Role none 이 기본): 첫 표본 결정 C4-M1(F · I · U ·
+#        무효 여덟 - 지금 워커와 같은 대조) · 첫 미정 → 재판독 던전 안 C4-M2(사유 셋) · M2c(커스텀 정리 전용 재판단) · 미정 → 필드 후보 C4-M3 · 결정 표본 없음 C4-M4(미정 · HUD 없음 ·
+#        무효를 낀 셋 - 본류 HUD 판독 3 · 0.7초 간격) · ① 참 + 미정 지속 C4-M4d · 마지막 표본이 HUD 없음 · 무효여도 필드 갈래 C4-M5 · HUD 없음 뒤 던전 안 C4-M6 · 둘째 재판독 필드
+#        후보 C4-M6b · 재판독 표본 무효(HUD 참)도 비결정 C4-M6c · M6d · 양보 C4-M7 · 양보 뒤 던전 안 C4-M7b · 마무리 복구 워커 throw C4-M8 · Role own · next 재판독 0 C4-M9(지금 워커와
+#        같은 대조). 정적 C4-P1~P9(고리 모양 · 판독 · 복사 · 분류 자리 · Valid 식 · 대기 · 양보 · 명시 대입 · [진단] 줄 · 명령 허용 목록 · [진단] 줄 짜임 · 뜻 · 쓰기 자리 · 결정은 State
+#        로만) · R4-P4b(Test-StaticFlow - 층 ② 의 함수 밖 HUD · 추적기 판독 · 분류 갈래). 행동 행의 표준 칸 끝은 누른 입력 목록(재판독이 누르는 것 없음 - 규칙 4).
+#        ① 과 ② 첫 표본 · 한 표본의 HUD · 추적기 판독은 같은 가상 시각이라 시각 창으로 만들 수 없는 판독 모양(무효 표본 · ① 만 다른 값)은 행 도움 함수
+#        Invoke-MainRereadOverrideRow 안의 지역 덮어쓰기로 만듭니다(추적기 판독 실패 = 원시 값 HUD 참 · 추적기 거짓 / HUD 판독 실패 flag · serial · double = 원시 값 둘 다 거짓 ·
+#        partial(일반 캡처만 실패) = 화면 값 / -FirstQuest = ① 의 추적기 반환) - 스텁 엔진(⑲ HS0 가 글자째 대조)은 그대로 둡니다.
+#        2026-11-29 보강: 구현 리뷰 2/2 의 P2 셋(입력 0 단언 · HUD 판독 실패 무효 첫 표본 · [진단] 갈래 글 뜻을 워커와 독립으로) → 읽기 전용 빈틈 찾기(변이 제안 14 → 실행 12 생존 →
+#        행 · 정적 보강) → 독립 검토(재판독 무효 표본 · 실패 원인 칸 · 덮은 판독 모양 자기 검사 · 뜻 표 구 단위 · 사유 위치 · 쓰기 자리 · 양보 문맥 상수)
 # 방법:
 #   - 하니스 세 층(명세 ② 3.2): ① 함수 층 - Consume-Handoff 와 그 의존(저장소 워커 사본 묶음 · 소유자 해석 · 그 밖에 부르는 워커 최상위 함수)을 이 파일
 #     최상위에서 정의(체크리스트 6 - 클로저 mutator 가 부르는 함수는 최상위 정의만 보임) ② 본류 시작 구간 - 워커 최상위 try 의 형제 문장(이 단계 = 2.1 블록 ~
@@ -218,10 +241,19 @@ $S7_B2_START_FORMAT = '[어비스] 이어받기 시작: {0} 감지 - 입장을 �
 $S8_OVERLAY_FORMAT = '[안내] 이어받기 시작: 알 수 없는 화면이 {0}초 이어져 이벤트 화면 정리를 한 번 시도합니다'
 $POPUP_NOTICE_LINE = '[안내] 권장 인원 팝업 관측(클릭 없음)'   # 재입장 대기의 보고 켬 호출만 쓰는 안내(구현 명세 ④ 1.10) - 선분기 B2 는 보고 끔이라 0(⑤a · V18)
 $ENTRY_SAVED_LINE = '[어비스] 입장 기록 저장 (입장 직후 키 전)'               # 자기 항목 생성 성공 줄(단계 2.2 · H11)
-# 계측·결과 줄은 숫자 자리가 있어 정규식으로 읽고 숫자를 하니스 기록과 견줍니다 (S1 · S2 · S3 - 명세 2.5 표의 틀 그대로)
-$S1_PATTERN = '^\[어비스\] 이어받기 시작 계측 - 던전 안 2연속 앞 알 수 없음 (?<u>\d+)표본, 필드 모양 (?<f>\d+)표본(?<part>, 첫 필드 모양 표본부터 던전 안 (?<s>-?[0-9.]+)초)?, 관측 끊김 (?<b>\d+)회 \(판정에 쓰지 않음\)$'
-$S2_PATTERN = '^\[어비스\] 입장 계측 - 던전 안 2연속 앞 로딩\(알 수 없음\) (?<u>\d+)표본, 필드 모양 (?<f>\d+)표본(?<part>, 첫 필드 모양 표본부터 던전 안 (?<s>-?[0-9.]+)초)?, 관측 끊김 (?<b>\d+)회 \(필드 확정 폭 (?<w>[0-9.]+)초 계측 - 판정에 쓰지 않음\)$'
+# 계측·결과 줄은 숫자 자리가 있어 정규식으로 읽고 숫자를 하니스 기록과 견줍니다 (S1 · S2 · S3 - 명세 2.5 표의 틀 그대로). S1 · S2 의 ', 미정 N표본'(x) 묶음은 필드 표본
+#   분류기 C 호출부 단계 2(설계 v1.2 3절 · 구현 메모 결정 9 - '필드 모양 …' 부분 뒤 · ', 관측 끊김' 앞, 머리 · 끝 글자는 그대로)
+$S1_PATTERN = '^\[어비스\] 이어받기 시작 계측 - 던전 안 2연속 앞 알 수 없음 (?<u>\d+)표본, 필드 모양 (?<f>\d+)표본(?<part>, 첫 필드 모양 표본부터 던전 안 (?<s>-?[0-9.]+)초)?, 미정 (?<x>\d+)표본, 관측 끊김 (?<b>\d+)회 \(판정에 쓰지 않음\)$'
+$S2_PATTERN = '^\[어비스\] 입장 계측 - 던전 안 2연속 앞 로딩\(알 수 없음\) (?<u>\d+)표본, 필드 모양 (?<f>\d+)표본(?<part>, 첫 필드 모양 표본부터 던전 안 (?<s>-?[0-9.]+)초)?, 미정 (?<x>\d+)표본, 관측 끊김 (?<b>\d+)회 \(필드 확정 폭 (?<w>[0-9.]+)초 계측 - 판정에 쓰지 않음\)$'
 $S3_PATTERN = '^\[어비스\] 이어받기 시작: 던전 밖\(HUD\) 확인 - 필드 모양이 (?<w>[0-9.]+)초 이어졌습니다 \(첫 표본부터 (?<span>[0-9.]+)초, (?<count>\d+)표본\)$'
+# 계측 줄 머리 - '줄 0' 단언은 틀(정규식) 대신 머리 접두로 셉니다(가운데 틀이 바뀌면 정규식 '줄 0' 은 줄이 있어도 공허하게 통과 - 설계 4.2)
+$S1_HEAD = '[어비스] 이어받기 시작 계측 - '
+$S2_HEAD = '[어비스] 입장 계측 - '
+# [진단] 위치 표본 미정 줄(필드 표본 분류기 C 호출부 단계 2 - 구현 메모 결정 2 · 10 · 12 · 설계 v1.2 3절): 머리와 자리 글자는 결정 2 의 글자 그대로이고, 줄 꼴은 워커
+#   Format-AbyssLocationUndecidedLine(실물)이 만듭니다 - 그 꼴의 진리표는 test_abyss_location_sample 몫이고 여기서는 자리 · 집계 값 배선을 봅니다
+$UNDECIDED_HEAD = '[진단] 위치 표본 미정 - '
+$UNDECIDED_SITE_SETTLE = '이어받기 시작 필드 확정까지'           # 선분기 필드 확정 줄(S3) 바로 뒤
+$UNDECIDED_SITE_PENDING = '이어받기 시작 미결 마감까지'          # 선분기 미결 마감 - 진단 캡처 뒤 · [완료] 줄 앞 (재입장 대기의 자리는 ⑲ 몫 - B2 단계는 필드 결과 끔이라 그 줄이 없음)
 # 정지 진단 이름 (명세 2.5 Stop-AbyssHandoffOverlay · 결론 표 - 상세는 P20 의 '이어받기 시작 상세 화면') · 양보 문맥 (회전 골격 ②)
 $DIAG_SELECTION = '이어받기 시작 선택 화면'
 $DIAG_MENU = '이어받기 시작 ESC 메뉴'
@@ -239,6 +271,11 @@ $MAIN_FIELD_FRAGMENT = '필드 상태 감지 - ESC → 어비스로 선택 화�
 $MAIN_PANEL_WAIT_FRAGMENT = '감지 - 취소·나가기 없이 입장을 기다립니다'
 $MAIN_REWARD_FRAGMENT = '보상 화면(나가기) 감지 - 마무리부터 진행'               # 본류 보상 분기 시작 줄(run:18421 원문 그대로)
 $MAIN_MENU_DONE_LINE = '[완료] 어비스 선택 화면 복귀 완료 (준비 실행 - 회차로 세지 않음)'   # 본류 메뉴 복귀 완료 줄(run:18412 원문 그대로)
+# 본류 정정 if('$fieldHudNow -and $fieldQuestNow -and -not $startInsideDetected')의 시작 줄 조각(원문 그대로) - [C4] 본류 시작 ② 재판독이 던전 안을 고르면 이 갈래로 갑니다
+$MAIN_REREAD_INSIDE_FRAGMENT = '재판독에서 던전 안으로 확인 - 시작 상태 판단을 다시 내립니다'
+# [C4] 본류 시작 재판독의 양보 문맥(구현 메모 결정 5 '시작 위치 재판독' - 사용자에게 보이는 양보 줄의 글). 워커 원문과 독립으로 적어 C4-P3 · C4-M7 · M7b 가 원문 캡처값과 견줍니다
+#   (원문에서 가져온 기대값은 문맥 글이 바뀌어도 함께 바뀌어 통과했음 - 독립 검토 2026-11-29)
+$MAIN_REREAD_YIELD_CONTEXT = '시작 위치 재판독'
 $V18_FORBIDDEN_FRAGMENT = '이전 보상 화면을 새 항목 완료로 기록'                 # V18 next × 3버튼 - 이 기록 문장 0 (next × S 는 ⑤d 부터 그 판의 클리어 기록 - V18 next × S)
 # run:18409 메뉴 분기의 Role none·결론 필드 갈래 = HEAD 원문 run:18410~18417 의 문장 다섯 (주석 뺀 사본 · 공백 정규화 한 줄씩 - R4-P14 가 문장 목록 전체를 견줌)
 $MENU_HEAD_STATEMENTS = @(
@@ -255,11 +292,26 @@ $BOTTOM_TEXTS = @{
     prompt   = '화면을터치해주세요'                                                    # 09-21 S4
     matching = '사제아이템을누르면상세정보를7나가기'                                  # 09-18 재매칭 패널
 }
-# 화면 모형 - 판독 스텁이 돌려줄 신호 묶음. 키 = 시각표에 쓰는 이름 (분류 키와 다름 - 'F' 는 필드 모양 표본, 'I' 는 던전 안 표본)
+# 추적기(퀘스트 트래커 - 배율 3 · 한국어 엔진 · 공백 뺀 정규화) 판독문 - 실측 진리표 자료 던전이미지\어비스\20261123_필드표본분류기_진리표\location_corpus.json 의 strings 에서
+#   글자 그대로(필드 표본 분류기 C 호출부 단계 2). 'Test-InDungeonQuest' 스텁이 그 화면의 이 글을 $script:lastQuestTrackerText 에 둡니다 - 선분기 · 재입장 대기 ⑧ 의
+#   위치 표본 분류 입력(설계 v1.2 1.3). 빈 판독은 표에 두지 않고 명시 화면 FE 만 씁니다(설계 4.2)
+$TRACKER_TEXTS = @{
+    field    = '[주간목표]모험가길드의정기의뢰|口회길=이고난도심査곹럌'   # T100 필드 - 표지 '[주간' 앞이 빈 글이라 필드 후보
+    inside   = 'C1031뮈스트十수허상의정박灾r클리어부활6회이내로글리어'    # T004 던전 안 - 던전명(추적기 판정 참이라 분류 inside)
+    fragment = '01029뮈스트十수허상의경박자클리어부활6회이내로클i'        # T003 던전 안 - '정박' 이 깨져 던전명 없음 · 조각 '허상' → 위치 표본 미정(fragment)
+    timer    = ',兮10:33뮈스트十'                                         # T045 던전 안 - 던전명 · 조각 없음 · 던전 시계 '10:33' → 위치 표본 미정(timer)
+}
+# 위치 표본 미정 화면 키 → 분류기 사유(진리표 자료의 expect_reason) - 계측 줄의 미정 수 · [진단] 줄의 사유별 수 기대를 하니스 기록에서 셀 때 씁니다
+$UNDECIDED_SCREEN_REASONS = @{ 'FU' = 'fragment'; 'FT' = 'timer'; 'FE' = 'empty' }
+# 화면 모형 - 판독 스텁이 돌려줄 신호 묶음. 키 = 시각표에 쓰는 이름 (분류 키와 다름 - 'F' 는 필드 모양 표본, 'I' 는 던전 안 표본, 'FU' · 'FT' · 'FE' 는 HUD 가 보이는
+#   위치 표본 미정 - 바꾸기 전 워커에서는 필드 모양 · 바꾼 워커에서는 'hud-undecided')
 $SCREEN_CATALOG = @{
     'U'        = @{}                                                        # 로딩·검은 화면·알 수 없는 오버레이 (모든 판독 음성)
-    'F'        = @{ Hud = $true }                                           # 필드 모양 - HUD · 추적기 던전명 없음
-    'I'        = @{ Hud = $true; Quest = $true }                            # 던전 안 표본 - HUD · 추적기 던전명
+    'F'        = @{ Hud = $true; Tracker = $TRACKER_TEXTS.field }           # 필드 모양 - HUD · 추적기 던전명 없음(필드 후보 판독문)
+    'I'        = @{ Hud = $true; Quest = $true; Tracker = $TRACKER_TEXTS.inside }   # 던전 안 표본 - HUD · 추적기 던전명
+    'FU'       = @{ Hud = $true; Tracker = $TRACKER_TEXTS.fragment }        # HUD · 추적기 던전명 없음 · 던전 조각 → 위치 표본 미정(조각)
+    'FT'       = @{ Hud = $true; Tracker = $TRACKER_TEXTS.timer }           # HUD · 추적기 던전명 없음 · 던전 시계 → 위치 표본 미정(시계)
+    'FE'       = @{ Hud = $true; Tracker = '' }                             # HUD · 추적기 빈 판독 → 위치 표본 미정(빈 판독 - 명시 행 전용)
     'ready'    = @{ Panel = 'ready' }                                       # 파티 준비 패널(HUD 가림)
     'matching' = @{ Panel = 'matching'; Bottom = $BOTTOM_TEXTS.matching }   # 재매칭 패널
     'entry'    = @{ Bottom = $BOTTOM_TEXTS.entry }                          # 접힌 준비 패널(패널 판독 none · HUD 없음)
@@ -267,13 +319,16 @@ $SCREEN_CATALOG = @{
     'S'        = @{ Prompt = $true; Bottom = $BOTTOM_TEXTS.prompt }         # 클리어 '화면을 터치'
     'R3'       = @{ Bottom = $BOTTOM_TEXTS.reward3 }                        # 3버튼 보상(HUD 없음)
     'SEL'      = @{ Selection = $true }                                     # 어비스 선택 화면(오버레이일 수 있음)
-    'SELF'     = @{ Selection = $true; Hud = $true }                        # 같은 회전에 선택 화면 + 필드 모양(R4-F7)
-    'MENU'     = @{ Menu = $true; Hud = $true }                             # ESC 메뉴(필드 모양 위 - R4-N8 · K11)
+    'SELF'     = @{ Selection = $true; Hud = $true; Tracker = $TRACKER_TEXTS.field }   # 같은 회전에 선택 화면 + 필드 모양(R4-F7)
+    'MENU'     = @{ Menu = $true; Hud = $true; Tracker = $TRACKER_TEXTS.field }        # ESC 메뉴(필드 모양 위 - R4-N8 · K11)
     'DET'      = @{ Detail = $true }                                        # 어비스 던전 상세 화면(등록 던전 제목 · HUD 없음)
 }
 # 분류 함수 매개변수의 뜻 대응 규칙 (위가 먼저 - 이름에 이 낱말이 들면 그 뜻). 명세 2.4 의 입력 = 하단 판독문 · 패널 종류 · HUD · 추적기 · 3버튼 서명 ·
-#   선택 화면 · 메뉴 · 상세 (+ S). 3버튼·팝업·접힌 패널은 하단 판독문에서 계산하거나 서명(참/거짓)으로 받을 수 있어 둘 다 받습니다
+#   선택 화면 · 메뉴 · 상세 (+ S) + 위치 표본 미정(필드 표본 분류기 C 호출부 단계 2 - LocationUndecided. 이름에 'hud' · 'tracker' 같은 다른 규칙 낱말이 함께
+#   들어도(예: HudUndecided) 미정으로 받게 맨 앞 - 그렇지 않으면 HUD 와 '같은 뜻 매개변수 둘' 로 FAIL).
+#   3버튼·팝업·접힌 패널은 하단 판독문에서 계산하거나 서명(참/거짓)으로 받을 수 있어 둘 다 받습니다
 $CLASSIFIER_RULES = @(
+    @{ Semantic = 'Undecided'; Pattern = 'undecided' },
     @{ Semantic = 'Reward3'; Pattern = 'reward|three|exit' },
     @{ Semantic = 'Popup'; Pattern = 'popup|fewmember' },
     @{ Semantic = 'EntryWaiting'; Pattern = 'entry|waiting|folded|collapse' },
@@ -285,7 +340,7 @@ $CLASSIFIER_RULES = @(
     @{ Semantic = 'Selection'; Pattern = 'selection|select' },
     @{ Semantic = 'Menu'; Pattern = 'menu' },
     @{ Semantic = 'Detail'; Pattern = 'detail' })
-$CLASSIFIER_REQUIRED = @('Prompt', 'Panel', 'Hud', 'Quest', 'Selection', 'Menu', 'Detail')
+$CLASSIFIER_REQUIRED = @('Prompt', 'Panel', 'Hud', 'Quest', 'Selection', 'Menu', 'Detail', 'Undecided')   # Undecided - 새 [bool] 인자가 실제로 있는지 고정(빠뜨리면 K 묶음 건너뜀 FAIL)
 # 가상 시계 (test_abyss_return_loop 방식 - 판독은 시간을 쓰지 않고 Start-Sleep·양보 대기·스윕이 시계를 전진)
 $VIRTUAL_BASE = [datetime]'2026-10-13T09:00:00'
 $VIRTUAL_TIME_LIMIT = 3000      # 가상 초 상한 - 마감을 못 보는 변이가 행을 끝없이 돌리지 않게 (가장 긴 행 = 조정 Tpm + 양보 + 캡처 실패 약 335초)
@@ -587,7 +642,9 @@ $FLOW_MOCK_BODIES = @{
     'Get-AbyssPanelKind'             = '$stubScreen = Invoke-StubRead -Name "Get-AbyssPanelKind"; if ($null -eq $stubScreen) { return "none" }; return [string]$stubScreen.Panel'
     'Test-HomeEndEscHud'             = 'return (Invoke-StubFlagRead -Name "Test-HomeEndEscHud" -Field "Hud")'
     'Test-DungeonEntered'            = 'return (Invoke-StubFlagRead -Name "Test-DungeonEntered" -Field "Hud")'
-    'Test-InDungeonQuest'            = 'return (Invoke-StubFlagRead -Name "Test-InDungeonQuest" -Field "Quest")'
+    # 추적기 판정 - 운영 Test-InDungeonQuest 처럼 그 화면의 추적기 판독문을 $script:lastQuestTrackerText 에 둡니다(캡처 실패면 빈 글 - 운영의 빈 판독과 같음). 선분기 ·
+    #   재입장 대기 ⑧ 의 위치 표본 분류 입력입니다(필드 표본 분류기 C 호출부 단계 2 - 그 전에는 판독문을 쓰지 않아 늘 빈 글이었고, 그대로면 'F' 가 모두 빈 판독 미정이 됨)
+    'Test-InDungeonQuest'            = '$stubScreen = Invoke-StubRead -Name "Test-InDungeonQuest"; if ($null -eq $stubScreen) { $script:lastQuestTrackerText = ""; return $false }; $script:lastQuestTrackerText = [string]$stubScreen.Tracker; return [bool]$stubScreen.Quest'
     'Test-AbyssSelectionScreen'      = 'return (Invoke-StubFlagRead -Name "Test-AbyssSelectionScreen" -Field "Selection")'
     'Test-AbyssMenu'                 = 'return (Invoke-StubFlagRead -Name "Test-AbyssMenu" -Field "Menu")'
     'Test-AbyssKnownDetailScreen'    = 'return (Invoke-StubFlagRead -Name "Test-AbyssKnownDetailScreen" -Field "Detail")'
@@ -737,6 +794,14 @@ $timeoutExit = Get-SourceAssignmentValue 'timeoutExit'
 $ptClearCenter = @(Get-SourceAssignmentValue 'ptClearCenter')
 $ptDetailBack = @(Get-SourceAssignmentValue 'ptDetailBack')
 $allDungeonKeywords = @(Get-SourceAssignmentValue 'allDungeonKeywords')
+# 위치 표본 분류기 상수 여섯(필드 표본 분류기 C - 설계 v1.2 1.1 · 호출부 단계 2): 선분기 · 재입장 대기 ⑧ 이 부르는 Resolve-AbyssLocationSample 이 읽습니다(함수 넷은
+#   의존 추출이 따라 올림). 빠지면 분류가 틀린 채 지나갈 수 있음 - 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음) · 배열 상수는 원소 하나짜리가 스칼라로 풀리지 않게 @() 로 감쌉니다(규칙 3)
+$abyssLocationMarkers = @(Get-SourceAssignmentValue 'abyssLocationMarkers')
+$abyssLocationNameFragments = @(Get-SourceAssignmentValue 'abyssLocationNameFragments')
+$abyssLocationClearTokens = @(Get-SourceAssignmentValue 'abyssLocationClearTokens')
+$abyssLocationClearSkipPrefixes = @(Get-SourceAssignmentValue 'abyssLocationClearSkipPrefixes')
+$abyssLocationClearProgressPattern = Get-SourceAssignmentValue 'abyssLocationClearProgressPattern'
+$abyssLocationTimerPattern = Get-SourceAssignmentValue 'abyssLocationTimerPattern'
 # 재입장 대기의 무변화 창(⑤a 부터 선분기 B2 단계가 그 함수를 부름) - 보고 끔 호출은 무변화 시계를 결론에 쓰지 않아 결과는 같지만 모형을 소스와 맞춥니다(구현 명세 ④ C3)
 $abyssReclickQuietSeconds = Get-SourceAssignmentValue 'abyssReclickQuietSeconds'
 # 재입장 대기의 중간 진단 시각(재입장대기_클리어화면 A3 - B2 단계 대기가 이 시각을 넘기면 진단 캡처 1회) - 빠지면 0초 시계라 첫 회전에 진단이 찍혀 모형이 소스와 달라집니다
@@ -1064,9 +1129,9 @@ function Find-StubWindow {
     return $null
 }
 function Get-ScreenSpec {
-    # 화면 키 → 신호 묶음(해시) - 기본은 모든 판독 음성, 그 위에 화면 모형, 그 위에 덮어쓰기(본류 단계의 행 Main)
+    # 화면 키 → 신호 묶음(해시) - 기본은 모든 판독 음성(추적기 판독문 빈 글), 그 위에 화면 모형, 그 위에 덮어쓰기(본류 단계의 행 Main)
     param([string]$Key, $Overrides = $null)
-    $spec = @{ Prompt = $false; Bottom = ''; Panel = 'none'; Hud = $false; Quest = $false; Selection = $false; Menu = $false; Detail = $false }
+    $spec = @{ Prompt = $false; Bottom = ''; Panel = 'none'; Hud = $false; Quest = $false; Selection = $false; Menu = $false; Detail = $false; Tracker = '' }
     if (-not $SCREEN_CATALOG.ContainsKey($Key)) { throw "TEST-SCREEN: 모르는 화면 키 [$Key]" }
     foreach ($catalogEntry in $SCREEN_CATALOG[$Key].GetEnumerator()) { $spec[$catalogEntry.Key] = $catalogEntry.Value }
     if ($null -ne $Overrides) { foreach ($overrideEntry in $Overrides.GetEnumerator()) { $spec[$overrideEntry.Key] = $overrideEntry.Value } }
@@ -1990,16 +2055,18 @@ function Get-PostReadsExpected {
 }
 
 function Get-StartMeasureExpected {
-    # 시작 직후 계측 줄(S1)의 기대 숫자 - 유효 회전 기록에서: 마지막 두 회전 = 던전 안 2연속, 그 앞 유효 회전의 U·F 수 · 첫 F 부터 2연속 첫 표본까지 초
-    # (끊김 없는 행 전용 - 관측 끊김 0). 반환 @{ U; F; Seconds(F 없으면 $null) }
+    # 시작 직후 계측 줄(S1)의 기대 숫자 - 유효 회전 기록에서: 마지막 두 회전 = 던전 안 2연속, 그 앞 유효 회전의 U·F·미정 수 · 첫 F 부터 2연속 첫 표본까지 초
+    # (끊김 없는 행 전용 - 관측 끊김 0). 미정(위치 표본 미정 화면 FU · FT · FE)은 구간을 끊지 않고 수만 따로 셉니다 - 첫 F 부터 초는 미정 · 알 수 없음을 넘어 잽니다
+    # (필드 표본 분류기 C 설계 v1.2 3절). 반환 @{ U; F; X(미정); Seconds(F 없으면 $null) }
     param($Result)
     $validTurns = @(Get-ValidTurns -Result $Result)
-    $expected = @{ U = 0; F = 0; Seconds = $null }
+    $expected = @{ U = 0; F = 0; X = 0; Seconds = $null }
     if ($validTurns.Count -lt 2) { return $expected }
     $streakStart = $validTurns[$validTurns.Count - 2]
     $firstFieldT = $null
     for ($turnIndex = 0; $turnIndex -lt ($validTurns.Count - 2); $turnIndex++) {
         if ($validTurns[$turnIndex].Key -eq 'U') { $expected.U++ }
+        if ($UNDECIDED_SCREEN_REASONS.ContainsKey([string]$validTurns[$turnIndex].Key)) { $expected.X++ }
         if ($validTurns[$turnIndex].Key -eq 'F') {
             $expected.F++
             if ($null -eq $firstFieldT) { $firstFieldT = [double]$validTurns[$turnIndex].T }
@@ -2010,13 +2077,15 @@ function Get-StartMeasureExpected {
 }
 
 function Test-MeasureLine {
-    # 계측 줄(S1 · S2) 하나를 틀(정규식)로 읽어 숫자를 기대와 견줍니다 - 반환 '' (일치) / 다름 설명
-    param([string]$Line, [string]$Pattern, [int]$ExpectU, [int]$ExpectF, $ExpectSeconds, [int]$ExpectBreaks)
+    # 계측 줄(S1 · S2) 하나를 틀(정규식)로 읽어 숫자를 기대와 견줍니다 - 반환 '' (일치) / 다름 설명. 미정 수(x 묶음 - 필드 표본 분류기 C 호출부 단계 2)는 미정 화면이
+    #   없는 행이면 기본값 0 이 그 기대입니다
+    param([string]$Line, [string]$Pattern, [int]$ExpectU, [int]$ExpectF, $ExpectSeconds, [int]$ExpectBreaks, [int]$ExpectUndecided = 0)
     $lineMatch = [regex]::Match($Line, $Pattern)
     if (-not $lineMatch.Success) { return ('틀 불일치 [' + $Line + ']') }
     $problems = @()
     if ([int]$lineMatch.Groups['u'].Value -ne $ExpectU) { $problems += ('알 수 없음 {0} ≠ {1}' -f $lineMatch.Groups['u'].Value, $ExpectU) }
     if ([int]$lineMatch.Groups['f'].Value -ne $ExpectF) { $problems += ('필드 모양 {0} ≠ {1}' -f $lineMatch.Groups['f'].Value, $ExpectF) }
+    if ((-not $lineMatch.Groups['x'].Success) -or ([int]$lineMatch.Groups['x'].Value -ne $ExpectUndecided)) { $problems += ('미정 [{0}] ≠ {1}' -f $lineMatch.Groups['x'].Value, $ExpectUndecided) }
     if ([int]$lineMatch.Groups['b'].Value -ne $ExpectBreaks) { $problems += ('끊김 {0} ≠ {1}' -f $lineMatch.Groups['b'].Value, $ExpectBreaks) }
     if ($null -eq $ExpectSeconds) {
         if ($lineMatch.Groups['part'].Success) { $problems += '필드 모양 0 인데 첫 표본 초 조각이 있음' }
@@ -2043,6 +2112,315 @@ function Get-SettleLineInfo {
         T     = [double]$Result.LineTimes[$settleIndex]
         Lines = @(Get-PatternLines -Result $Result -Pattern $S3_PATTERN).Count
     }
+}
+
+function Get-UndecidedLines {
+    # [진단] 위치 표본 미정 줄들 - 머리 접두로 셉니다(필드 표본 분류기 C 호출부 단계 2 · 열거용 - 호출부 @())
+    param($Result)
+    return @(@($Result.Lines) | Where-Object { $_.StartsWith($UNDECIDED_HEAD, [StringComparison]::Ordinal) })
+}
+
+function Get-UndecidedLineWant {
+    # [진단] 위치 표본 미정 줄의 기대 글 - 줄 꼴과 집계 걸음은 워커 실물(New-AbyssLocationUndecidedTally → 미정 표본마다 Step-AbyssLocationUndecidedTally →
+    #   Format-AbyssLocationUndecidedLine - 의존 추출이 올린 함수)이 만들고, 넣는 표본은 행의 유효 회전 기록에서 고릅니다(화면 키 → $UNDECIDED_SCREEN_REASONS 의 사유 ·
+    #   카탈로그 판독문 - 표본 모양은 분류기 반환 계약 @{ State; Reason; Text }, 설계 v1.2 1.1). 미정 화면이 없으면 '' (줄 없음). 실물이 없으면(바꾸기 전 워커) 설명 글자 -
+    #   로그에 그런 줄이 없어 그 행이 FAIL 로 드러납니다
+    param([string]$Site, [object[]]$Turns = @())
+    foreach ($tallyFunctionName in @('New-AbyssLocationUndecidedTally', 'Step-AbyssLocationUndecidedTally', 'Format-AbyssLocationUndecidedLine')) {
+        if ($null -eq (Get-Command -Name $tallyFunctionName -CommandType Function -ErrorAction SilentlyContinue)) { return ('(워커 {0} 없음)' -f $tallyFunctionName) }
+    }
+    $wantTally = New-AbyssLocationUndecidedTally
+    foreach ($wantTurn in @($Turns)) {
+        $wantKey = [string]$wantTurn.Key
+        if (-not $UNDECIDED_SCREEN_REASONS.ContainsKey($wantKey)) { continue }
+        $wantSample = [pscustomobject]@{ State = 'hud-undecided'; Reason = [string]$UNDECIDED_SCREEN_REASONS[$wantKey]; Text = [string]$SCREEN_CATALOG[$wantKey].Tracker }
+        $wantTally = Step-AbyssLocationUndecidedTally -Tally $wantTally -Sample $wantSample
+    }
+    return [string](Format-AbyssLocationUndecidedLine -Site $Site -Tally $wantTally)
+}
+
+# ===== [C4] 본류 시작 ② 재판독 도구 (필드 표본 분류기 C 호출부 단계 4 - 설계 v1.2 2절 '본류 시작' 행 · 1.3 · 3절) =====
+$script:mainRereadSourceCache = $null   # Get-MainRereadSource 가 한 번 찾은 원문 자리
+function Get-MainRereadSource {
+    # 본류 시작 ② 재판독의 원문 자리 (주석 뺀 사본 · AST): 층 ② 형제 문장의 'if ($roleNone)' 가운데 참 갈래에 $fieldHudNow 판독(Test-HomeEndEscHud) 대입이 든 것 하나 →
+    #   그 참 갈래(Then) · 참 갈래 안 반복문(Loops) · [진단] Write-RunLog(첫 인자 원문에 '[진단]' - DiagCalls) · 그 줄 틀의 고정 머리(첫 변수 앞 글자 - DiagHead) · 줄 틀의 변수
+    #   이름(DiagVariables) · 양보 문맥(Wait-UserYieldEnd 의 -Context 값 - YieldContexts) · [진단] 줄 만들기 문장(그 줄과 같은 블록에서 줄 앞의 문장 가운데 두 변수의 명시 대입을
+    #   품지 않은 것 + 그 줄 - FormatBlock). 한 번 찾아 둡니다. 못 찾은 것은 Problem 에 적고 비워 둡니다 - 바꾸기 전 워커는 반복문 · [진단] 줄이 없어 그 자리를 쓰는 행이
+    #   FAIL 로 드러납니다(조용히 통과하지 않게)
+    if ($null -ne $script:mainRereadSourceCache) { return $script:mainRereadSourceCache }
+    $source = @{ IfNode = $null; Then = $null; Loops = @(); DiagCalls = @(); DiagHead = ''; DiagVariables = @(); FormatBlock = $null; YieldContexts = @(); Problem = '' }
+    $rereadFlowStatements = @(if ((@($blockIndexes).Count -eq 1) -and ($flowEndIndex -ge $blockIndexes[0])) { $mainStatements[$blockIndexes[0]..$flowEndIndex] })
+    $rereadIfs = @($rereadFlowStatements | Where-Object {
+            ($_ -is [IfStatementAst]) -and ((Get-NormalizedCode -Node $_.Clauses[0].Item1) -ceq '$roleNone') -and
+            (@($_.Clauses[0].Item2.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$fieldHudNow') -and $node.Right.Extent.Text.Contains('Test-HomeEndEscHud') }, $true)).Count -gt 0) })
+    if ($rereadIfs.Count -ne 1) {
+        $source.Problem = "층 ② 의 'if (`$roleNone)' 가운데 참 갈래에 `$fieldHudNow 판독이 든 것이 $($rereadIfs.Count)개(1개여야 함)"
+        $script:mainRereadSourceCache = $source
+        return $source
+    }
+    $source.IfNode = $rereadIfs[0]
+    $source.Then = $rereadIfs[0].Clauses[0].Item2
+    $source.Loops = @($source.Then.FindAll({ param($node) $node -is [LoopStatementAst] }, $true))
+    $source.YieldContexts = @(foreach ($yieldCall in @(Get-CommandNodes -Node $source.Then -Name 'Wait-UserYieldEnd')) {
+            $yieldElements = @($yieldCall.CommandElements)
+            $contextValue = '(-Context 없음)'
+            for ($elementIndex = 0; $elementIndex -lt ($yieldElements.Count - 1); $elementIndex++) {
+                if (($yieldElements[$elementIndex] -is [CommandParameterAst]) -and ($yieldElements[$elementIndex].ParameterName -eq 'Context')) {
+                    $contextNode = $yieldElements[$elementIndex + 1]
+                    $contextValue = $(if ($contextNode -is [StringConstantExpressionAst]) { [string]$contextNode.Value } else { '(문자열 아님: ' + $contextNode.Extent.Text + ')' })
+                }
+            }
+            $contextValue
+        })
+    $source.DiagCalls = @(Get-CommandNodes -Node $source.Then -Name 'Write-RunLog' | Where-Object { (@($_.CommandElements).Count -ge 2) -and ([string]$_.CommandElements[1].Extent.Text).Contains('[진단]') })
+    if ($source.DiagCalls.Count -ne 1) {
+        $source.Problem = "참 갈래의 [진단] Write-RunLog 가 $($source.DiagCalls.Count)개(1개여야 함)"
+        $script:mainRereadSourceCache = $source
+        return $source
+    }
+    $diagArgument = $source.DiagCalls[0].CommandElements[1]
+    if ($diagArgument -is [ExpandableStringExpressionAst]) {
+        # 고정 머리 = 여는 따옴표 뒤 ~ 첫 변수 앞 원문 (줄 틀의 그 부분에 백틱 이스케이프가 없으면 로그 줄의 글자와 같음)
+        $nestedNodes = @($diagArgument.NestedExpressions | Sort-Object { $_.Extent.StartOffset })
+        $source.DiagVariables = @($nestedNodes | ForEach-Object { if ($_ -is [VariableExpressionAst]) { [string]$_.VariablePath.UserPath } else { '(식)' } })
+        $headLength = $(if ($nestedNodes.Count -gt 0) { $nestedNodes[0].Extent.StartOffset - $diagArgument.Extent.StartOffset - 1 } else { $diagArgument.Extent.Text.Length - 2 })
+        $source.DiagHead = $diagArgument.Extent.Text.Substring(1, $headLength)
+    } elseif ($diagArgument -is [StringConstantExpressionAst]) {
+        $source.DiagHead = [string]$diagArgument.Value
+    } else {
+        $source.Problem = '[진단] Write-RunLog 의 첫 인자가 문자열이 아닙니다(' + $diagArgument.GetType().Name + ')'
+    }
+    $diagStatement = Get-OwningStatement -Node $source.DiagCalls[0]
+    $formatTexts = @()
+    foreach ($blockStatement in @($diagStatement.Parent.Statements)) {
+        $assignsBranch = @($blockStatement.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and (@('$fieldHudNow', '$fieldQuestNow') -contains $node.Left.Extent.Text) }, $true)).Count -gt 0
+        if (-not $assignsBranch) { $formatTexts += (Get-StrippedText $blockStatement) }
+        if ([object]::ReferenceEquals($blockStatement, $diagStatement)) { break }
+    }
+    $source.FormatBlock = [scriptblock]::Create($formatTexts -join "`n")
+    $script:mainRereadSourceCache = $source
+    return $source
+}
+
+function Get-MainHudReadTimes {
+    # 본류 단계 Test-HomeEndEscHud 판독의 가상 초 - ',' (캡처 실패 창 안의 실패 판독은 끝에 '!'). [C4] 의 Role none 행에서 본류 단계에 이 이름으로 읽는 곳은 ② 의 첫 표본 ·
+    #   재판독뿐입니다(① 은 Test-DungeonEntered · 시작 패널 입장 대기는 패널 화면에서만 - 이 묶음의 화면에는 패널이 없음). own · next 는 결론 대입이라 빈 글
+    param($Result)
+    return (@(@($Result.ReadLog) | Where-Object { ($_.Phase -eq 'main') -and ($_.Name -eq 'Test-HomeEndEscHud') } | ForEach-Object { (Format-Seconds ([double]$_.T)) + $(if ($_.Failed) { '!' } else { '' }) }) -join ',')
+}
+
+function Get-MainRereadDiagLines {
+    # 본류 시작 재판독 [진단] 줄들 - 원문 줄 틀의 고정 머리(첫 변수 앞 글자)로 셉니다(열거용 - 호출부 @()). 머리를 못 찾은 워커(바꾸기 전)는 0
+    param($Result)
+    $diagHead = [string](Get-MainRereadSource).DiagHead
+    if (-not $diagHead) { return @() }
+    return @(@($Result.Lines) | Where-Object { $_.StartsWith($diagHead, [StringComparison]::Ordinal) })
+}
+
+# 고른 갈래 → [진단] 줄 끝 갈래 글(설계 3절 줄 꼴의 마지막 '→ ' 뒤)의 뜻 - 워커 원문과 독립으로 고정합니다(구현 리뷰 2/2 P2: 기대 줄을 워커의 줄 만들기 문장으로 만들므로
+#   갈래 표시 글을 서로 바꾸면 실제 줄과 기대 줄이 함께 바뀌어 통과했습니다). Must = 들어 있어야 할 말 · MustNot = 들어 있으면 안 되는 말. 설계 3절의 줄 끝은 '고른 갈래' 라
+#   결정 표본 없음도 지금 결론인 필드 갈래를 말하고(Must '필드' · '결정 표본 없음'), 필드 후보 갈래는 '결정 표본 없음' 을 품으면 안 됩니다(두 글을 바꾸는 변이를 잡음). 반대
+#   갈래를 가리키는 구('던전 안' · '던전 갈래' / '필드' · '밖')와 부정('아님')은 품지 않습니다(뜻을 뒤집은 '필드 아님 - 던전 갈래' - 빈틈 찾기 변이 G11 · '던전 안 갈래 아님'.
+#   낱말 '던전' 하나를 막으면 '필드 갈래(던전 밖)' 같은 맞는 글도 막혀 구 단위로 좁힘 - 독립 검토 2026-11-29)
+$MAIN_REREAD_CHOICE_MEANINGS = @(
+    @{ Choice = 'inside'; Must = @('던전 안'); MustNot = @('필드', '결정 표본 없음', '아님', '밖') },
+    @{ Choice = 'field'; Must = @('필드'); MustNot = @('던전 안', '던전 갈래', '결정 표본 없음', '아님') },
+    @{ Choice = ''; Must = @('필드', '결정 표본 없음'); MustNot = @('던전 안', '던전 갈래', '아님') })
+
+function Get-MainRereadChoiceMeaningProblem {
+    # [진단] 줄 끝 갈래 글이 고른 갈래(-Choice - 'inside' · 'field' · '' = 결정 표본 없음)의 뜻($MAIN_REREAD_CHOICE_MEANINGS)과 맞으면 빈 글, 아니면 문제 글
+    param([string]$Line, [string]$Choice)
+    $meaning = @($MAIN_REREAD_CHOICE_MEANINGS | Where-Object { [string]$_.Choice -ceq $Choice })
+    if ($meaning.Count -ne 1) { return ("고른 갈래 '{0}' 의 뜻 표가 {1}개" -f $Choice, $meaning.Count) }
+    $arrowAt = $Line.LastIndexOf('→ ', [StringComparison]::Ordinal)
+    if ($arrowAt -lt 0) { return ("줄에 '→ ' 없음 - {0}" -f $Line) }
+    $tail = $Line.Substring($arrowAt + 2)
+    $missing = @($meaning[0].Must | Where-Object { -not $tail.Contains($_) })
+    $forbidden = @($meaning[0].MustNot | Where-Object { $tail.Contains($_) })
+    if (($missing.Count -eq 0) -and ($forbidden.Count -eq 0)) { return '' }
+    return ("끝 갈래 글 '{0}' - 빠진 말 [{1}] · 없어야 할 말 [{2}]" -f $tail, ($missing -join ','), ($forbidden -join ','))
+}
+
+function Get-MainRereadDiagShapeProblem {
+    # [진단] 줄의 짜임을 워커 원문과 독립으로 봅니다(설계 3절 · 구현 메모 결정 4 의 줄 꼴 '… - 첫 표본 미정(<사유>) · 재판독 <State 들> → <고른 갈래>'): 화살표 '→' 하나 ·
+    #   State 자리('· 재판독 ' 뒤 ~ ' → ' 앞) = 행이 준 State 들을 ' · ' 로 이은 글 · 그 바로 앞이 '첫 표본 미정(<사유>) ' · 끝 갈래 글의 뜻(Get-MainRereadChoiceMeaningProblem).
+    #   맞으면 빈 글. 빈틈 찾기 변이(2026-11-29): 화살표를 하나 더 끼워 '마지막 → 뒤' 만 맞추기(G09) · State 목록을 마지막 표본 하나로 줄이기(G10)는 원문 기반 기대 줄이 실제와 함께
+    #   바뀌어 통과했습니다. 사유 자리는 들어 있는지만 보면 화살표 뒤로 옮긴 꼴도 지나 위치까지 봅니다(독립 검토)
+    param([string]$Line, [string]$Reason, [string[]]$States, [string]$Choice)
+    $arrowCount = $Line.Length - $Line.Replace('→', '').Length
+    if ($arrowCount -ne 1) { return ("화살표 '→' {0}개(1개여야 함) - {1}" -f $arrowCount, $Line) }
+    $statesMark = '· 재판독 '
+    $statesAt = $Line.IndexOf($statesMark, [StringComparison]::Ordinal)
+    $arrowAt = $Line.IndexOf(' → ', [StringComparison]::Ordinal)
+    if (($statesAt -lt 0) -or ($arrowAt -lt ($statesAt + $statesMark.Length))) { return ("State 자리('{0}' ~ ' → ')를 찾지 못함 - {1}" -f $statesMark, $Line) }
+    $reasonPart = '첫 표본 미정(' + $Reason + ') '
+    if (-not $Line.Substring(0, $statesAt).EndsWith($reasonPart, [StringComparison]::Ordinal)) { return ("첫 표본 사유 자리 '{0}' 가 State 자리 바로 앞에 없음 - {1}" -f $reasonPart.TrimEnd(), $Line) }
+    $statesText = $Line.Substring($statesAt + $statesMark.Length, $arrowAt - ($statesAt + $statesMark.Length))
+    $statesWant = (@($States) -join ' · ')
+    if ($statesText -cne $statesWant) { return ("State 자리 '{0}' - 행이 준 State 들 '{1}' 와 다름" -f $statesText, $statesWant) }
+    return (Get-MainRereadChoiceMeaningProblem -Line $Line -Choice $Choice)
+}
+
+function Get-MainRereadDiagRawLine {
+    # 본류 시작 재판독 [진단] 줄을 워커의 줄 만들기 문장(Get-MainRereadSource 의 FormatBlock - 주석 뺀 사본)으로 만듭니다 - 행은 값 셋만 줍니다: 첫 표본의 미정
+    #   사유(-Reason - 분류기 Reason) · 재판독 표본들의 State 차례(-States) · 고른 갈래(-Choice - 워커 지역값 'inside' · 'field' · '' = 결정 표본 없음). 워커 지역 이름 셋
+    #   ($startFirstReason · $startRereadStates · $startRereadChoice)을 이 범위에 두고 그 문장을 점소싱합니다 - Write-RunLog 는 이 함수 안에서만 덮어 줄을 받습니다. 이름이
+    #   바뀌거나 문장이 없으면 다른 글이 나와 [진단] 줄을 기대하는 행이 FAIL 합니다(조용히 통과하지 않게)
+    param([string]$Reason, [string[]]$States, [string]$Choice)
+    $wantSource = Get-MainRereadSource
+    if ($null -eq $wantSource.FormatBlock) { return ('(워커 본류 시작 재판독 [진단] 줄 만들기 문장 없음 - {0})' -f $wantSource.Problem) }
+    $startFirstReason = $Reason
+    $startRereadStates = @($States)
+    $startRereadChoice = $Choice
+    $wantMessages = New-Object System.Collections.Generic.List[string]
+    function Write-RunLog { param([string]$Message) $wantMessages.Add($Message) }
+    . $wantSource.FormatBlock
+    if ($wantMessages.Count -ne 1) { return ('(줄 만들기 문장이 줄 {0}개를 냄)' -f $wantMessages.Count) }
+    return [string]$wantMessages[0]
+}
+
+function Get-MainRereadDiagWant {
+    # 본류 시작 재판독 [진단] 줄의 기대 글 = 워커 원문으로 만든 줄(Get-MainRereadDiagRawLine) + 짜임 · 끝 갈래 글의 뜻 검사(Get-MainRereadDiagShapeProblem - 워커와 독립).
+    #   짜임이나 뜻이 행 값과 다르면 실제 줄과 맞을 수 없는 문제 글을 돌려 그 행이 FAIL 합니다(갈래 표시 글을 서로 바꾸거나 줄 꼴을 바꾸는 변이 - 원문 기반 줄만으로는 실제 ·
+    #   기대가 함께 바뀜)
+    param([string]$Reason, [string[]]$States, [string]$Choice)
+    $wantLine = Get-MainRereadDiagRawLine -Reason $Reason -States $States -Choice $Choice
+    $shapeProblem = Get-MainRereadDiagShapeProblem -Line $wantLine -Reason $Reason -States $States -Choice $Choice
+    if ($shapeProblem) { return ('([진단] 줄 짜임이나 끝 갈래 글의 뜻이 행 값과 다름 - {0})' -f $shapeProblem) }
+    return $wantLine
+}
+
+function Get-MainRereadView {
+    # [C4] 본류 시작 재판독 행의 단언 칸 → 객체. Parts = 표준 칸 11개(본류 HUD 판독 시각 · [진단] 재판독 줄 수 · 그 글(' || ') · 정정 줄('재판독에서 던전 안') 수 ·
+    #   필드 갈래 줄 수 · 순서([진단] 줄이 갈래 줄(정정 · 필드)보다 앞 - [진단] 줄이 없으면 '-' · 갈래 줄이 없으면 '갈래 줄 없음') · $startInsideDetected · 복귀 루프 · exit · 예외 ·
+    #   누른 입력 목록(' / ' - 층 ② 전체의 입력 스텁 기록. 재판독은 누르는 것이 없어야 함 - 규칙 4 · 구현 리뷰 2/2 P2: 분류 뒤에 부작용 없는 클릭을 더해도 다른 칸이 같아 통과하던 틈))
+    param($Result)
+    $viewDiagLines = @(Get-MainRereadDiagLines -Result $Result)
+    $insidePattern = [regex]::Escape($MAIN_REREAD_INSIDE_FRAGMENT)
+    $fieldPattern = [regex]::Escape($MAIN_FIELD_FRAGMENT)
+    $viewDiagIndex = $(if ($viewDiagLines.Count -ge 1) { Get-LineIndex -Result $Result -Line $viewDiagLines[0] } else { -1 })
+    $branchIndexes = @(@((Get-PatternIndex -Result $Result -Pattern $insidePattern), (Get-PatternIndex -Result $Result -Pattern $fieldPattern)) | Where-Object { $_ -ge 0 })
+    $viewOrder = $(if ($viewDiagIndex -lt 0) { '-' } elseif ($branchIndexes.Count -eq 0) { '갈래 줄 없음' } else { [string](@($branchIndexes | Where-Object { $_ -le $viewDiagIndex }).Count -eq 0) })
+    $view = [pscustomobject]@{
+        Hud = (Get-MainHudReadTimes -Result $Result); DiagCount = $viewDiagLines.Count; DiagText = ($viewDiagLines -join ' || ')
+        InsideLines = @(Get-PatternLines -Result $Result -Pattern $insidePattern).Count; FieldLines = @(Get-PatternLines -Result $Result -Pattern $fieldPattern).Count
+        Order = $viewOrder; StartInside = [string]$Result.StartInside; ReturnText = (Get-ReturnText $Result); ExitCode = [string]$Result.ExitCode; Thrown = [string]$Result.Thrown
+        InputList = [string]$Result.InputList
+    }
+    Add-Member -InputObject $view -NotePropertyName Parts -NotePropertyValue @($view.Hud, $view.DiagCount, $view.DiagText, $view.InsideLines, $view.FieldLines, $view.Order,
+        $view.StartInside, $view.ReturnText, $view.ExitCode, $view.Thrown, $view.InputList)
+    return $view
+}
+
+function New-NoneFlowRow {
+    # [C4] Role none 기동 픽스처 - 받은 nonce 없음 · 항목 없음(빈 완료 기록 파일) → Consume-Handoff 가 Role none(선분기 0). 키: Name · Scenario · Custom(기본 비커스텀) · Extra
+    param([string]$Name, [hashtable]$Scenario, [bool]$Custom = $false, [hashtable]$Extra = @{})
+    $flowRow = @{ Name = $Name; Custom = $Custom; Nonce = ''; Entries = @(); Scenario = $Scenario }
+    foreach ($extraEntry in $Extra.GetEnumerator()) { $flowRow[$extraEntry.Key] = $extraEntry.Value }
+    return $flowRow
+}
+
+function Invoke-MainRereadOverrideRow {
+    # [C4] 판독 덮기 행 (Role none) - 층 ② 는 ① 과 ② 첫 표본을 같은 가상 시각에 읽고, 한 표본의 HUD · 추적기 판독도 같은 시각이라 시각 창(CapFail)으로는 만들 수 없는 판독
+    #   모양이 있습니다. 이 함수 범위에만 판독 함수를 덮어 그 모양을 만듭니다(동적 범위 - 스텁 엔진(⑲ HS0 대조 대상)은 그대로 · 덮기는 이 함수가 끝나면 사라짐).
+    #   -FailTarget / -FailMode / -FailSample = 본류 위치 표본 하나의 판독 하나를 판독 도중 캡처 실패로 만듦(표본 차례 1 = 첫 표본 · 2 = 첫 재판독 · 3 = 둘째 재판독 - 본류 단계의
+    #   Test-HomeEndEscHud 판독 기록 수로 셈. Role none 행에서 본류 단계에 이 이름으로 읽는 곳은 ② 뿐(Get-MainHudReadTimes)):
+    #     'tracker' = 그 표본의 Test-InDungeonQuest(바로 앞 판독이 그 표본의 HUD 판독) - 판독문 빈 글 · 반환 거짓(원시 값 HUD 참 · 추적기 거짓). 모드 'flag' = 실패 등록(플래그 참 ·
+    #       일련번호 +1) / 'serial' = 실패 등록 뒤 같은 판독 안에서 성공 등록(플래그 거짓 · 일련번호만 바뀜 - 같은 표본 안 복구)
+    #     'hud' = 그 표본의 Test-HomeEndEscHud. 운영 함수는 캡처를 두 번까지 합니다(일반 → 못 찾으면 이진화) - 스텁은 판독 한 번을 캡처 한 번으로 셈. 모드 'flag' · 'serial' ·
+    #       'double' 은 그 판독 한 번만 시각 창을 지금 시각으로 바꿔 스텁 엔진이 실패 판독 기록('!') · 실패 등록 · 거짓 반환을 그대로 하게 함(추적기는 읽지 않아 원시 값 둘 다
+    #       거짓 - 구현 리뷰 2/2 P2). 'flag' = 실패 중 / 'serial' = 같은 판독 안 복구 / 'double' = 두 캡처 모두 실패(일련번호 +2 - 끊김 없는 캡처 실패의 모양) / 'partial' = 일반
+    #       캡처만 실패하고 이진화 캡처(스텁 판독 한 번)는 성공(플래그 풀림 · 일련번호만 바뀜 · 반환은 화면 값 - HUD 참인 무효 표본)
+    #   실패 중으로 끝나는 모드(flag · double)는 운영 Register-CaptureFailure 처럼 실패 원인 칸도 세웁니다('other' - 운영 Get-CaptureFailInfo 의 끝 갈래 값 · 비었을 때만. 스텁의
+    #   실패 등록은 원인을 세우지 않아 '실패 중' 을 원인 칸으로 읽는 꼴(빈틈 찾기 G07)이 지나갔음 - 성공 등록이 비우는 것은 스텁 그대로)
+    #   -FirstQuest = ① 의 추적기 판독(본류 단계에서 바로 앞 판독이 Test-DungeonEntered 인 첫 Test-InDungeonQuest) 반환을 이 값으로 덮음($null = 덮지 않음 - 스텁 판독 기록 · 판독문은
+    #   원본이 그대로 함). ① 의 HUD 쪽 Test-DungeonEntered 스텁은 화면의 HUD 값이라 HUD 가 보이는 화면에서 이미 참
+    #   대상 × 모드 조합이 위 밖이면 throw(하니스 자기 검사). 반환 @{ Result; FailDone(실패 덮기 발동); FailShape('{일련번호 차이}/{플래그}' - 덮은 판독 바로 뒤의 모양 · 모드 갈래가
+    #   깨져 다른 모드처럼 조용히 도는 것을 잡음); FirstDone(① 덮기 발동) }
+    param([string]$Name, [hashtable]$Scenario, [string]$FailTarget = 'none', [string]$FailMode = '', [int]$FailSample = 1, $FirstQuest = $null)
+    $overrideModes = @{ 'none' = @(''); 'tracker' = @('flag', 'serial'); 'hud' = @('flag', 'serial', 'double', 'partial') }
+    if ((-not $overrideModes.ContainsKey($FailTarget)) -or ($overrideModes[$FailTarget] -cnotcontains $FailMode)) { throw ("덮기 조합 오류: 대상 '{0}' × 모드 '{1}'" -f $FailTarget, $FailMode) }
+    $script:mainRereadFailTarget = $FailTarget
+    $script:mainRereadFailMode = $FailMode
+    $script:mainRereadFailSample = $FailSample
+    $script:mainRereadFailDone = $false
+    $script:mainRereadFailShape = ''
+    $script:mainRereadFirstQuest = $FirstQuest
+    $script:mainRereadFirstDone = $false
+    $mainRereadHudOriginal = ${function:Test-HomeEndEscHud}
+    $mainRereadQuestOriginal = ${function:Test-InDungeonQuest}
+    function Get-MainRereadHudReadCount {
+        # 본류 단계 Test-HomeEndEscHud 판독 기록 수(= 지금까지 읽은 위치 표본 수)
+        return @(@($script:readLog) | Where-Object { ($_.Phase -eq 'main') -and ($_.Name -eq 'Test-HomeEndEscHud') }).Count
+    }
+    function Complete-MainRereadFailOverride {
+        # 덮은 판독 뒤처리 - 실패 중으로 끝났으면 원인 칸(비었을 때만) · 덮은 판독 바로 뒤 모양 기록
+        param([int]$SerialBefore)
+        if ($script:screenCaptureFailing -and ($null -eq $script:captureFailCause)) { $script:captureFailCause = 'other' }
+        $script:mainRereadFailShape = '{0}/{1}' -f ([int]$script:captureFailSerial - $SerialBefore), [bool]$script:screenCaptureFailing
+    }
+    if ($FailTarget -eq 'hud') {
+        function Test-HomeEndEscHud {
+            param([System.Diagnostics.Process]$Game)
+            if ((-not $script:mainRereadFailDone) -and ($script:readPhase -eq 'main') -and ((Get-MainRereadHudReadCount) -eq ($script:mainRereadFailSample - 1))) {
+                $script:mainRereadFailDone = $true
+                $serialBefore = [int]$script:captureFailSerial
+                if ($script:mainRereadFailMode -eq 'partial') {
+                    Register-StubCaptureFail
+                    $hudValue = [bool](& $mainRereadHudOriginal -Game $Game)
+                } else {
+                    $savedCapFail = $script:scenarioCapFail
+                    $failAt = Get-VirtualElapsed
+                    $script:scenarioCapFail = @([pscustomobject]@{ From = $failAt; Until = ($failAt + 0.001) })
+                    try { $hudValue = [bool](& $mainRereadHudOriginal -Game $Game) } finally { $script:scenarioCapFail = $savedCapFail }
+                    if ($script:mainRereadFailMode -eq 'double') { Register-StubCaptureFail }
+                    if ($script:mainRereadFailMode -eq 'serial') { Register-StubCaptureSuccess }
+                }
+                Complete-MainRereadFailOverride -SerialBefore $serialBefore
+                return $hudValue
+            }
+            return (& $mainRereadHudOriginal -Game $Game)
+        }
+    }
+    if (($FailTarget -eq 'tracker') -or ($null -ne $FirstQuest)) {
+        function Test-InDungeonQuest {
+            param([System.Diagnostics.Process]$Game)
+            $lastRead = $(if ($script:readLog.Count -gt 0) { $script:readLog[$script:readLog.Count - 1] } else { $null })
+            $lastName = $(if ($null -ne $lastRead) { [string]$lastRead.Name } else { '' })
+            if (($script:mainRereadFailTarget -eq 'tracker') -and (-not $script:mainRereadFailDone) -and ($script:readPhase -eq 'main') -and ($lastName -eq 'Test-HomeEndEscHud') -and
+                ((Get-MainRereadHudReadCount) -eq $script:mainRereadFailSample)) {
+                $script:mainRereadFailDone = $true
+                $serialBefore = [int]$script:captureFailSerial
+                Register-StubCaptureFail
+                if ($script:mainRereadFailMode -eq 'serial') { Register-StubCaptureSuccess }
+                Complete-MainRereadFailOverride -SerialBefore $serialBefore
+                $script:lastQuestTrackerText = ''
+                return $false
+            }
+            $questValue = (& $mainRereadQuestOriginal -Game $Game)
+            if (($null -ne $script:mainRereadFirstQuest) -and (-not $script:mainRereadFirstDone) -and ($script:readPhase -eq 'main') -and ($lastName -eq 'Test-DungeonEntered')) {
+                $script:mainRereadFirstDone = $true
+                return [bool]$script:mainRereadFirstQuest
+            }
+            return $questValue
+        }
+    }
+    $overrideResult = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name $Name -Scenario $Scenario) -FlowLayer 'main'
+    return [pscustomobject]@{ Result = $overrideResult; FailDone = [bool]$script:mainRereadFailDone; FailShape = [string]$script:mainRereadFailShape; FirstDone = [bool]$script:mainRereadFirstDone }
+}
+
+function Invoke-MainRereadInvalidFirstRow {
+    # [C4] 무효 첫 표본 행 - 시각표 한 화면(-Screen - 기본 F · 'I' 면 ① 도 던전 안)에서 ② 첫 표본의 판독 하나를 덮어 실패(Invoke-MainRereadOverrideRow 의 -FailSample 1)
+    param([string]$Name, [string]$Mode, [string]$Target = 'tracker', [string]$Screen = 'F', $FirstQuest = $null)
+    return (Invoke-MainRereadOverrideRow -Name $Name -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, $Screen)) } -FailTarget $Target -FailMode $Mode -FailSample 1 -FirstQuest $FirstQuest)
+}
+
+function Invoke-MainRereadFirstInsideRow {
+    # [C4] ① 첫 판독만 던전 안인 행 - '① 참 · ② 미정' 은 ① 과 ② 첫 표본이 같은 가상 시각이라 시각표로 만들 수 없어 ① 의 추적기 판독만 참으로 덮습니다(Invoke-MainRereadOverrideRow
+    #   의 -FirstQuest $true). ② 와 재판독은 시각표 화면을 그대로 읽습니다(설계 2절 '첫 판독($startInsideDetected)과 무관하게 필드 갈래' - 빈틈 찾기 변이 G14: ① 이 참이면 결정 없음
+    #   끝을 던전 안으로 두는 꼴이 어느 행에도 닿지 않았음)
+    param([string]$Name, [hashtable]$Scenario)
+    return (Invoke-MainRereadOverrideRow -Name $Name -Scenario $Scenario -FirstQuest $true)
 }
 
 # ===== CH 행 (함수 층 · 본류 시작 구간 층 - 명세 ② 3.2 CH1~CH16) =====
@@ -2397,9 +2775,9 @@ function Test-RowR4L {
 # ===== 단계 2.4 - 분류 순위(K) · 필드 확정(F) 순수 진리표 =====
 function Invoke-ClassifierCase {
     # 분류 함수 한 번 - 판독값(뜻 이름 해시) → 실제 Resolve-AbyssHandoffStartScreen 의 키. 3버튼·팝업·접힌 패널 서명은 같은 하단 판독문으로 실제 판정 함수가
-    # 계산해 서명 매개변수가 있으면 그 값으로 넘깁니다. 예외는 '(예외: …)' 로 돌려 그 행만 FAIL
+    # 계산해 서명 매개변수가 있으면 그 값으로 넘깁니다. 예외는 '(예외: …)' 로 돌려 그 행만 FAIL. 위치 표본 미정(Undecided)은 기본 거짓 - 앞 분류 둘처럼 넘기지 않은 호출
     param([hashtable]$Inputs)
-    $caseValues = @{ Prompt = $false; Bottom = ''; Panel = 'none'; Hud = $false; Quest = $false; Selection = $false; Menu = $false; Detail = $false }
+    $caseValues = @{ Prompt = $false; Bottom = ''; Panel = 'none'; Hud = $false; Quest = $false; Selection = $false; Menu = $false; Detail = $false; Undecided = $false }
     foreach ($inputEntry in $Inputs.GetEnumerator()) { $caseValues[$inputEntry.Key] = $inputEntry.Value }
     $caseValues['Reward3'] = [bool](Test-AbyssRewardText -Text ([string]$caseValues['Bottom']))
     $caseValues['Popup'] = [bool](Test-AbyssFewMembersPopupText -Text ([string]$caseValues['Bottom']))
@@ -2449,7 +2827,22 @@ function Test-RowK {
         # R5d-K1 (구현 단위 ⑤d - 조사 7절 선택 행 · 명세 ⑤d 10절 R1): S 와 3버튼 하단문이 한 표본에 함께 참이면 'prompt'(순위 ④ S 가 ⑥ 3버튼보다 먼저) - 지금 순서를
         #   기록할 뿐입니다(관측 0 · 순서 변경은 규칙 8 로 하지 않음). ⑤d 부터 이 갈림이 next 의 계상을 가르므로(S → 마무리 1회 계상 / 3버튼 → 놓아줌 정지) 순서를
         #   바꾸려면 이 행과 사용자 결정 U-⑤d-1 을 함께 다시 봅니다. 하단문은 3버튼 그대로라 S 참은 점수표 보조 신호에서만 옵니다 - 그 오탐이면 대가는 계상 쪽
-        @{ Name = 'R5d-K1 S + 3버튼 하단문 + HUD 없음 → prompt (prompt > reward3 - 지금 순서 기록 · 관측 0 · 3버튼 위 점수표 오탐이면 계상 쪽: next 는 S 마무리로 1회 계상)'; In = @{ Prompt = $true; Bottom = $BOTTOM_TEXTS.reward3 }; Expect = 'prompt' })
+        @{ Name = 'R5d-K1 S + 3버튼 하단문 + HUD 없음 → prompt (prompt > reward3 - 지금 순서 기록 · 관측 0 · 3버튼 위 점수표 오탐이면 계상 쪽: next 는 S 마무리로 1회 계상)'; In = @{ Prompt = $true; Bottom = $BOTTOM_TEXTS.reward3 }; Expect = 'prompt' },
+        # C2-K (필드 표본 분류기 C 호출부 단계 2 - 설계 v1.2 2절 '이어받기 선분기' 행): 새 인자 -LocationUndecided 는 'field' 바로 앞 한 줄 - HUD 가 보이는 미정만 'hud-undecided'
+        #   이고 그 앞 순위(팝업 · 패널 · 접힌 패널 · S · 던전 안 · 3버튼 · 선택 화면 · 메뉴 · 상세)가 모두 이깁니다. HUD 없음이면 미정 인자는 뜻이 없습니다(unknown 그대로).
+        #   변이: 'field' 뒤에 두기(→ C2-K1 field) · HUD 조건 빼기(→ C2-K6 hud-undecided) · 선택 화면 · 메뉴보다 앞에 두기(→ C2-K4 · K5)
+        @{ Name = 'C2-K1 HUD · 추적기 던전명 없음 · 위치 표본 미정 → hud-undecided (필드 모양으로 세지 않음)'; In = @{ Hud = $true; Undecided = $true }; Expect = 'hud-undecided' },
+        @{ Name = 'C2-K2 대조 - 같은 입력 · 미정 거짓(필드 후보) → field'; In = @{ Hud = $true; Undecided = $false }; Expect = 'field' },
+        @{ Name = 'C2-K3 HUD · 추적기 던전명 · 미정 → inside (던전 안이 먼저 - 분류기에서 미정과 배타지만 순서 기록)'; In = @{ Hud = $true; Quest = $true; Undecided = $true }; Expect = 'inside' },
+        @{ Name = 'C2-K4 선택 화면 · HUD · 미정 → selection (선택 화면이 먼저 - 앞 분류는 미정 없이 field 라 선택 화면을 읽음)'; In = @{ Selection = $true; Hud = $true; Undecided = $true }; Expect = 'selection' },
+        @{ Name = "C2-K5 ESC 메뉴 · HUD · 미정 → menu (메뉴가 열린 채 'Home' 배지를 HUD 로 읽는 관측 화면 - 지금처럼 1회 즉시 정지)"; In = @{ Menu = $true; Hud = $true; Undecided = $true }; Expect = 'menu' },
+        @{ Name = 'C2-K6 HUD 없음 · 미정 → unknown (미정은 HUD 일 때만)'; In = @{ Undecided = $true }; Expect = 'unknown' },
+        @{ Name = 'C2-K7 상세 · HUD 없음 · 미정 → detail (상세는 HUD 없음 조건이라 새 키와 배타)'; In = @{ Detail = $true; Undecided = $true }; Expect = 'detail' },
+        @{ Name = 'C2-K8 패널 ready · HUD · 미정 → ready (패널이 먼저)'; In = @{ Panel = 'ready'; Hud = $true; Undecided = $true }; Expect = 'ready' },
+        @{ Name = 'C2-K9 권장 인원 팝업 하단문 · HUD · 미정 → popup'; In = @{ Bottom = $BOTTOM_TEXTS.popup; Hud = $true; Undecided = $true }; Expect = 'popup' },
+        @{ Name = 'C2-K10 S · HUD · 미정 → prompt'; In = @{ Prompt = $true; Bottom = $BOTTOM_TEXTS.prompt; Hud = $true; Undecided = $true }; Expect = 'prompt' },
+        @{ Name = 'C2-K11 3버튼 하단문 · HUD 없음 · 미정 → reward3'; In = @{ Bottom = $BOTTOM_TEXTS.reward3; Undecided = $true }; Expect = 'reward3' },
+        @{ Name = "C2-K12 3버튼 하단문 · HUD · 미정 → hud-undecided ('reward3' 의 HUD 없음 조건 - R4-K9 의 짝)"; In = @{ Bottom = $BOTTOM_TEXTS.reward3; Hud = $true; Undecided = $true }; Expect = 'hud-undecided' })
     foreach ($case in $cases) { Assert-Case $case.Name (Invoke-ClassifierCase -Inputs $case.In) $case.Expect }
 }
 
@@ -2569,7 +2962,7 @@ function Test-RowNextSelector {
     $measure = Get-StartMeasureExpected -Result $result
     $measureLines = @(Get-PatternLines -Result $result -Pattern $S1_PATTERN)
     $measureProblem = "시작 직후 계측 줄 $($measureLines.Count)개"
-    if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 }
+    if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 -ExpectUndecided $measure.X }
     Assert-Case 'R4-N2 F@0~(W−0.5) 뒤 I · I (점검:226 핵심 행) → 결론 inside · 필드 확정 줄 0 · 복귀 루프 0 · 기록 0(파일 불변) · 시작 직후 계측 줄 1(필드 모양 표본 수·첫 표본부터 던전 안 초 = 하니스 기록, 2표본 이상) · exit 0건 · 입력 0 · 예외 0' `
         (J @($result.StartScreen, (Get-SettleLineInfo -Result $result).Lines, (Get-ReturnText $result), $result.Unchanged, $measureProblem, ($measure.F -ge 2), $result.ExitCode, $result.Inputs, $result.Thrown)) `
         (J @('inside', 0, '', 'True', '', 'True', '', 0, ''))
@@ -2681,11 +3074,12 @@ function Test-RowNextSelector {
     }
 
     # R4-N9s′ (⑤d) - next + I@0 → S@0.7: 던전 안 1표본 뒤(2연속 전)에 S → 결론 'prompt'. 결론은 그 회전의 분류라 앞선 던전 안 표본이 S 결론을 막지 않습니다
-    #   (유효 I 1 · 유효 S 1 - 하니스 자기 검사: 이 행이 정말 'I 다음 S' 를 지났는지)
+    #   (유효 I 1 · 유효 S 1 - 하니스 자기 검사: 이 행이 정말 'I 다음 S' 를 지났는지). 계측 줄 0 은 머리 접두($S1_HEAD)로 셉니다 - 틀(정규식)로 세면 틀이 바뀐 줄이
+    #   있어도 0 으로 공허하게 통과합니다(필드 표본 분류기 C 호출부 단계 2 에서 틀에 미정 묶음이 더해짐)
     $result = Invoke-FlowRow -FlowRow (New-NextFlowRow -Name 'R4-N9s′' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'I', 0.7, 'S')) }) -FlowLayer 'selector'
     Assert-Case 'R4-N9s′ next(커스텀) + I@0 → S@0.7 (던전 안 2연속 전의 S) → 유효 I 표본 1 · 유효 S 표본 1 · 결론 prompt · 선분기 반환 · exit 0건 · 시작 직후 계측 줄 0 · 진단 0 · S17 줄 0 · 안내 줄 1 · 입력 0 · 기록 0 · 예외 0' `
         (J @(@(Get-ValidTurns -Result $result -Key 'I').Count, @(Get-ValidTurns -Result $result -Key 'S').Count, $result.StartScreen, $result.SelectorReturned, $result.ExitCode,
-            @(Get-PatternLines -Result $result -Pattern $S1_PATTERN).Count, (Get-DiagText $result), @(@($result.Lines) | Where-Object { $_.Contains($S17_BASE) }).Count,
+            @(@($result.Lines) | Where-Object { $_.StartsWith($S1_HEAD, [StringComparison]::Ordinal) }).Count, (Get-DiagText $result), @(@($result.Lines) | Where-Object { $_.Contains($S17_BASE) }).Count,
             @(@($result.Lines) | Where-Object { $_.Contains($nextSGuideLine) }).Count, $result.Inputs, $result.Unchanged, $result.Thrown)) `
         (J @(1, 1, 'prompt', 'True', '', 0, '', 0, 1, 0, 'True', ''))
 
@@ -2767,7 +3161,7 @@ function Test-RowOwnSelector {
     $measure = Get-StartMeasureExpected -Result $result
     $measureLines = @(Get-PatternLines -Result $result -Pattern $S1_PATTERN)
     $measureProblem = "시작 직후 계측 줄 $($measureLines.Count)개"
-    if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 }
+    if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 -ExpectUndecided $measure.X }
     Assert-Case 'R4-O2 F@0~(W−0.5) 뒤 I · I (점검:226 핵심 행) → 결론 inside · 선분기 닫기 0(파일 불변 - NA launched) · 복귀 루프 0 · 열쇠 NA · 키 시작값 2/32,66 · 시작 직후 계측 줄 1(하니스 기록) · 예외 0' `
         (J @($result.StartScreen, $result.Unchanged, (Format-JournalEntry (Find-JournalEntry $result.Journal 'NA')), (Get-ReturnText $result), $result.Nonce, $result.AfterEntry, $measureProblem, $result.Thrown)) `
         (J @('inside', 'True', 'NA:entered/launched//', '', 'NA', '2/32,66', '', ''))
@@ -3383,6 +3777,321 @@ function Test-RowB2Waiter {
     }
 }
 
+function Test-RowUndecided {
+    # [C2] 위치 표본 미정 흐름 행 (필드 표본 분류기 C 호출부 단계 2 - 설계 v1.2 2절 '이어받기 선분기' 행 · 3절 · 4.2 · 9절 '선분기' · 구현 메모 결정 2 · 3 · 9 · 12).
+    #   층 ① - 실제 Consume-Handoff → 실제 선분기(own · next). 미정 화면(FU 조각 · FT 시계 · FE 빈 판독)은 HUD 가 보이지만 필드 모양으로 세지 않아 필드 확정(W)을 끊고,
+    #   알 수 없음 30초 시계는 'field' 와 같은 else 갈래로 비웁니다(새 갈래 없음). 결론이 없으면 미결 마감('(start-unknown)' 코드 4 - 9절의 알려진 한계)이고, [진단] 미정
+    #   줄은 필드 확정 줄 바로 뒤 · 미결 마감의 [완료] 줄 앞 두 자리에만 납니다(던전 안 결론은 시작 계측 줄이 미정 수를 실음). 바꾸기 전 워커에서는 미정 화면이 필드
+    #   모양이라 FU 지속이 W 에 확정되고(C2-U1 · U5 FAIL) S1 틀에 미정 묶음이 없습니다(C2-U4 FAIL). [진단] 줄의 기대 글은 Get-UndecidedLineWant(워커 실물이 꼴을 만듦)
+    #   변이: ⑧ 의 새 인자 빼기(→ U1 · U2 · U5) · 계측 구간 이음에서 'hud-undecided' 빼기(→ U4) · 집계 Step 호출 빼기(→ U1′ · U2′ · U5 · U6′) · 필드 확정 줄 뒤 Write 빼기(→ U2′) ·
+    #   앞 분류에 새 인자 넘기기(→ U1′ 선택 화면/메뉴 판독 0) · 알 수 없음 시계 갈래에 미정 더하기(→ U6)
+    $W = [double]$memberFieldSettleSeconds
+    $Tpm = [int]$capturedTimeoutPartyMatch
+    $U30 = [double]$memberUnknownOverlaySeconds
+    $Tpm20 = 20   # 짧은 미결 마감 행(R4-N6‴ · R4-N16u 와 같은 값 - 마감이 W 보다 길어 바꾸기 전 워커는 확정으로 끝남)
+    $alternateTpm = [int]$memberUnknownOverlaySeconds + 30   # C2-U6 - 알 수 없음 정리 초를 넘겨야 '정리 0' 이 뜻을 가짐(소스 캡처값 + 30)
+    $roles = @('next', 'own')
+
+    foreach ($role in $roles) {
+        # C2-U1 · U1′ - FU(조각) 지속: 필드 확정 0 · 결론 없음 → 조정 Tpm 에 미결 마감(S15 next / S16 own 그대로) + [진단] 미정 줄 1(진단 캡처 뒤 · [완료] 줄 바로 앞 ·
+        #   미정 수 = FU 유효 회전 수 · 사유 조각 · 마지막 판독문 T003). 앞 분류는 새 인자 없이 'field' 라 FU 회전마다 선택 화면 · 메뉴를 읽습니다(설계 2절 - 상세는 HUD 참이라 0)
+        $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FU')) }
+        $flowRow = $(if ($role -eq 'own') { New-OwnFlowRow -Name "C2-U1 $role" -Scenario $scenario } else { New-NextFlowRow -Name "C2-U1 $role" -Scenario $scenario })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        $stopWant = $(if ($role -eq 'own') { $S16_OWN_UNKNOWN_FORMAT -f $Tpm } else { $S15_NEXT_UNKNOWN_FORMAT -f $Tpm })
+        Assert-Case "C2-U1 $role · FU(조각) 지속 → 필드 확정 줄 0 · 결론 없음 · 진단 '$DIAG_UNKNOWN' · 미결 마감(S15 next / S16 own · Tpm) · exit 4 · 끝 = 조정 Tpm 무렵 · 이벤트 정리 0 · 입력 0 · 기록 0 · 예외 0" `
+            (J @((Get-SettleLineInfo -Result $result).Lines, $result.StartScreen, (Get-DiagText $result 'selector'), (Get-StopLines $result), $result.ExitCode,
+                (($result.EndT -ge ($Tpm - $TIME_EPSILON)) -and ($result.EndT -lt ($Tpm + 1.5))), @(Get-OverlayTimes -Result $result).Count, $result.Inputs, $result.Unchanged, $result.Thrown)) `
+            (J @(0, '', $DIAG_UNKNOWN, $stopWant, '4', 'True', 0, 0, 'True', ''))
+        $undecidedTurns = @(Get-ValidTurns -Result $result -Key 'FU')
+        $undecidedLines = @(Get-UndecidedLines -Result $result)
+        $undecidedWant = Get-UndecidedLineWant -Site $UNDECIDED_SITE_PENDING -Turns @(Get-ValidTurns -Result $result)
+        $undecidedAt = Get-LineIndex -Result $result -Line $undecidedWant
+        $stopAt = Get-LineIndex -Result $result -Line $stopWant
+        $diagEventAt = Get-EventPosition -Result $result -Name ('diag:' + $DIAG_UNKNOWN)
+        $undecidedEventAt = Get-EventPosition -Result $result -Name ('log:' + $UNDECIDED_HEAD)
+        $selectorReads = @(@($result.ReadLog) | Where-Object { $_.Phase -eq 'selector' })
+        $earlyReadText = '{0}/{1}' -f @($selectorReads | Where-Object { $_.Name -eq 'Test-AbyssSelectionScreen' }).Count, @($selectorReads | Where-Object { $_.Name -eq 'Test-AbyssMenu' }).Count
+        Assert-Case "C2-U1′ $role · 같은 입력 → [진단] 미정 줄 1 = 실물 꼴(자리 '$UNDECIDED_SITE_PENDING' · 미정 수 = FU 유효 회전 수 · 조각) · 진단 캡처 뒤 · [완료] 줄 바로 앞 · FU 유효 회전 1 이상 · 선택 화면/메뉴 판독 = FU 회전 수(앞 분류는 새 인자 없음)" `
+            (J @($undecidedLines.Count, ($undecidedLines -join ' || '), (($undecidedAt -ge 0) -and ($stopAt -eq ($undecidedAt + 1))), (($diagEventAt -ge 0) -and ($undecidedEventAt -gt $diagEventAt)),
+                ($undecidedTurns.Count -ge 1), $earlyReadText)) `
+            (J @(1, $undecidedWant, 'True', 'True', 'True', ('{0}/{0}' -f $undecidedTurns.Count)))
+
+        # C2-U2 · U2′ - F@0 · FU 1표본(@3.2~3.7 - 3.5 회전) · F 지속: 미정이 필드 연속을 끊어 확정 ≥ 미정 뒤 첫 F 회전 + W(한 박자 안) · 확정 줄 표본 수 = 그 F 부터 확정 회전까지의
+        #   유효 F 수 · 확정 줄 바로 다음 줄 = [진단] 미정 줄(자리 '필드 확정까지' · 미정 1 · 조각). own 은 닫기 줄(S4)이 확정 줄 앞이라 '바로 뒤' 가 그대로 섭니다
+        $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'F', 3.2, 'FU', 3.7, 'F')) }
+        $flowRow = $(if ($role -eq 'own') { New-OwnFlowRow -Name "C2-U2 $role" -Scenario $scenario } else { New-NextFlowRow -Name "C2-U2 $role" -Scenario $scenario })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        $settle = Get-SettleLineInfo -Result $result
+        $validTurns = @(Get-ValidTurns -Result $result)
+        $lastUndecided = @($validTurns | Where-Object { $UNDECIDED_SCREEN_REASONS.ContainsKey([string]$_.Key) }) | Select-Object -Last 1
+        $firstFieldAfter = $null
+        if ($null -ne $lastUndecided) { $firstFieldAfter = @($validTurns | Where-Object { ($_.Key -eq 'F') -and ([double]$_.T -gt [double]$lastUndecided.T) }) | Select-Object -First 1 }
+        $lowerBound = $(if ($null -ne $firstFieldAfter) { [double]$firstFieldAfter.T + $W } else { -1 })
+        $countedAfter = -1
+        if ($settle.Found -and ($null -ne $firstFieldAfter)) {
+            $countedAfter = @($validTurns | Where-Object { ($_.Key -eq 'F') -and ([double]$_.T -ge ([double]$firstFieldAfter.T - $TIME_EPSILON)) -and ([double]$_.T -le ($settle.T + $TIME_EPSILON)) }).Count
+        }
+        Assert-True "C2-U2 $role · F@0 · FU 1표본 · F 지속 → 미정이 필드 연속을 끊음: 필드 확정 줄 1 · 확정 ≥ 미정 뒤 첫 F + W(한 박자 안) · 확정 줄 표본 수 = 그 F 부터 확정 회전까지 유효 F 수 · 폭 W 이상 · 결론 field · 예외 0" `
+            ($settle.Found -and ($settle.Lines -eq 1) -and ($null -ne $firstFieldAfter) -and ($settle.T -ge ($lowerBound - $TIME_EPSILON)) -and ($settle.T -lt ($lowerBound + 1.5)) -and
+                ($settle.Count -eq $countedAfter) -and ($settle.Span -ge ($W - $TIME_EPSILON)) -and ($result.StartScreen -eq 'field') -and (-not $result.Thrown)) `
+            ('확정 {0}초(하한 {1}) · 표본 {2}(기대 {3}) · 폭 {4} · 미정 회전 {5} · 결론 [{6}] · 예외 [{7}]' -f (Format-Seconds $settle.T), (Format-Seconds $lowerBound), $settle.Count, $countedAfter,
+                (Format-Seconds $settle.Span), @($validTurns | Where-Object { $UNDECIDED_SCREEN_REASONS.ContainsKey([string]$_.Key) }).Count, $result.StartScreen, $result.Thrown)
+        $settleIndex = Get-PatternIndex -Result $result -Pattern $S3_PATTERN
+        $undecidedLines = @(Get-UndecidedLines -Result $result)
+        $undecidedWant = Get-UndecidedLineWant -Site $UNDECIDED_SITE_SETTLE -Turns @($validTurns | Where-Object { [double]$_.T -le ($settle.T + $TIME_EPSILON) })
+        Assert-Case "C2-U2′ $role · 같은 입력 → [진단] 미정 줄 1 = 실물 꼴(자리 '$UNDECIDED_SITE_SETTLE' · 미정 1 · 조각) · 필드 확정 줄 바로 다음 줄" `
+            (J @($undecidedLines.Count, ($undecidedLines -join ' || '), (($settleIndex -ge 0) -and ((Get-LineIndex -Result $result -Line $undecidedWant) -eq ($settleIndex + 1))))) `
+            (J @(1, $undecidedWant, 'True'))
+
+        # C2-U3 - 대조: F 지속(미정 0) → 필드 확정 줄 1 · [진단] 미정 줄 0(미정이 0 이면 줄 없음 - 결정 2). 바꾸기 전 워커에서도 같습니다(바뀌지 않은 동작 - '0 이면 찍지 않음' 변이를 잡음)
+        $flowRow = $(if ($role -eq 'own') { New-OwnFlowRow -Name "C2-U3 $role" -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'F')) } } else { New-NextFlowRow -Name "C2-U3 $role" -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'F')) } })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        Assert-Case "C2-U3 $role · F 지속(미정 0 - 대조) → 필드 확정 줄 1 · [진단] 미정 줄 0 · 결론 field · 예외 0" `
+            (J @((Get-SettleLineInfo -Result $result).Lines, @(Get-UndecidedLines -Result $result).Count, $result.StartScreen, $result.Thrown)) (J @(1, 0, 'field', ''))
+
+        # C2-U4 - U · FU · F · I · I(경계는 회전 사이): 시작 계측 줄(S1) = 알 수 없음 1 · 필드 모양 1 · 미정 1(미정이 구간을 끊지 않음 - 첫 필드 모양 표본부터 던전 안 초는 하니스
+        #   기록) · 던전 안 결론에는 [진단] 미정 줄 0(자리는 필드 확정 · 미결 마감 둘뿐). 하니스 자기 검사: 하니스가 센 U/F/미정 = 1/1/1
+        $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'U', 0.35, 'FU', 1.05, 'F', 1.75, 'I')) }
+        $flowRow = $(if ($role -eq 'own') { New-OwnFlowRow -Name "C2-U4 $role" -Scenario $scenario } else { New-NextFlowRow -Name "C2-U4 $role" -Scenario $scenario })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        $measure = Get-StartMeasureExpected -Result $result
+        $measureLines = @(Get-PatternLines -Result $result -Pattern $S1_PATTERN)
+        $measureProblem = "시작 직후 계측 줄 $($measureLines.Count)개(머리 $(@(@($result.Lines) | Where-Object { $_.StartsWith($S1_HEAD, [StringComparison]::Ordinal) }).Count))"
+        if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 -ExpectUndecided $measure.X }
+        Assert-Case "C2-U4 $role · U · FU · F · I · I → 결론 inside · 하니스 U/F/미정 1/1/1 · 시작 직후 계측 줄 1(알 수 없음 · 필드 모양 · 미정 수 · 첫 필드 모양 표본부터 던전 안 초 = 하니스 기록) · [진단] 미정 줄 0 · 예외 0" `
+            (J @($result.StartScreen, ('{0}/{1}/{2}' -f $measure.U, $measure.F, $measure.X), $measureProblem, @(Get-UndecidedLines -Result $result).Count, $result.Thrown)) `
+            (J @('inside', '1/1/1', '', 0, ''))
+
+        # C2-U7 - U · FU(두 표본 이상) · F · I · I: 알 수 없음 · 필드 모양 · 미정 수가 서로 다른 입력 - 시작 계측 줄(S1)의 미정 칸이 미정 수인지(알 수 없음 · 필드 모양 수가 아님).
+        #   C2-U4 는 셋이 모두 1 이라 칸 값을 바꿔 넣어도 통과합니다(변이: S1 미정 칸에 알 수 없음 수 - 이름 변이 45 뒤 추가 변이에서 생존). 전제: 하니스가 센 미정 수 ≠ 알 수 없음 수 · ≠ 필드 모양 수
+        $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'U', 0.35, 'FU', 1.75, 'F', 2.45, 'I')) }
+        $flowRow = $(if ($role -eq 'own') { New-OwnFlowRow -Name "C2-U7 $role" -Scenario $scenario } else { New-NextFlowRow -Name "C2-U7 $role" -Scenario $scenario })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        $measure = Get-StartMeasureExpected -Result $result
+        $measureLines = @(Get-PatternLines -Result $result -Pattern $S1_PATTERN)
+        $measureProblem = "시작 직후 계측 줄 $($measureLines.Count)개(머리 $(@(@($result.Lines) | Where-Object { $_.StartsWith($S1_HEAD, [StringComparison]::Ordinal) }).Count))"
+        if ($measureLines.Count -eq 1) { $measureProblem = Test-MeasureLine -Line $measureLines[0] -Pattern $S1_PATTERN -ExpectU $measure.U -ExpectF $measure.F -ExpectSeconds $measure.Seconds -ExpectBreaks 0 -ExpectUndecided $measure.X }
+        Assert-Case "C2-U7 $role · U · FU(두 표본 이상) · F · I · I → 결론 inside · 전제(하니스 미정 수 ≠ 알 수 없음 수 · ≠ 필드 모양 수) · 시작 직후 계측 줄 1(숫자 = 하니스 기록) · 예외 0" `
+            (J @($result.StartScreen, (($measure.X -ne $measure.U) -and ($measure.X -ne $measure.F)), $measureProblem, $result.Thrown)) `
+            (J @('inside', 'True', '', ''))
+    }
+
+    # C2-U5 - 사유 둘(빈 판독 FE · next / 던전 시계 FT · own) 지속 · Tpm 20 → 필드 확정 줄 0 · 미결 마감(S15 · S16 의 초 = 20) · [진단] 미정 줄 1 = 실물 꼴(그 사유 수 = 유효
+    #   회전 수 · 마지막 판독문 - 빈 판독은 빈 글). 빈 판독은 명시 행만 씁니다(설계 4.2)
+    foreach ($reasonCase in @(@{ Role = 'next'; Key = 'FE'; Label = '빈 판독' }, @{ Role = 'own'; Key = 'FT'; Label = '던전 시계' })) {
+        $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, $reasonCase.Key)) }
+        $rowName = 'C2-U5 {0} {1}' -f $reasonCase.Role, $reasonCase.Key
+        $flowRow = $(if ($reasonCase.Role -eq 'own') { New-OwnFlowRow -Name $rowName -Scenario $scenario -Extra @{ Tpm = $Tpm20 } } else { New-NextFlowRow -Name $rowName -Scenario $scenario -Extra @{ Tpm = $Tpm20 } })
+        $result = Invoke-FlowRow -FlowRow $flowRow -FlowLayer 'selector'
+        $stopWant = $(if ($reasonCase.Role -eq 'own') { $S16_OWN_UNKNOWN_FORMAT -f $Tpm20 } else { $S15_NEXT_UNKNOWN_FORMAT -f $Tpm20 })
+        $undecidedLines = @(Get-UndecidedLines -Result $result)
+        $undecidedWant = Get-UndecidedLineWant -Site $UNDECIDED_SITE_PENDING -Turns @(Get-ValidTurns -Result $result)
+        Assert-Case ('{0} · {1}({2}) 지속 · Tpm {3} → 필드 확정 줄 0 · 미결 마감 정지 줄 · exit 4 · [진단] 미정 줄 1 = 실물 꼴(사유 {2} · 미정 수 = 유효 회전 수 · 마지막 판독문) · [완료] 줄 바로 앞 · 유효 회전 1 이상 · 예외 0' -f $rowName, $reasonCase.Key, $reasonCase.Label, $Tpm20) `
+            (J @((Get-SettleLineInfo -Result $result).Lines, (Get-StopLines $result), $result.ExitCode, $undecidedLines.Count, ($undecidedLines -join ' || '),
+                ((Get-LineIndex -Result $result -Line $stopWant) -eq ((Get-LineIndex -Result $result -Line $undecidedWant) + 1)), (@(Get-ValidTurns -Result $result -Key $reasonCase.Key).Count -ge 1), $result.Thrown)) `
+            (J @(0, $stopWant, '4', 1, $undecidedWant, 'True', 'True', ''))
+    }
+
+    # C2-U6 · U6′ - U · FU 교대(매 회전) · Tpm = 알 수 없음 정리 초 + 30 → 이벤트 정리 0 · 정리 안내(S8) 0: 미정은 'field' 와 같은 else 갈래로 알 수 없음 시계를 비웁니다(설계 2절 -
+    #   새 갈래를 만들지 않음). 바꾸기 전 워커도 FU 가 필드 모양이라 같은 갈래 - U6 은 바뀌지 않은 동작을 지키는 행입니다(미정을 알 수 없음 시계 쪽으로 보내는 변이를 잡음).
+    #   U6′ 은 같은 입력의 [진단] 미정 줄(미정 수 = FU 유효 회전 수)
+    Assert-True ('C2-U6 전제 - Tpm {0} > 알 수 없음 정리 {1}초' -f $alternateTpm, $U30) ($alternateTpm -gt $U30) ''
+    $result = Invoke-FlowRow -FlowRow (New-NextFlowRow -Name 'C2-U6' -Scenario @{ Cycle = @('U', 'FU') } -Extra @{ Tpm = $alternateTpm }) -FlowLayer 'selector'
+    $overlayTimes = @(Get-OverlayTimes -Result $result)
+    Assert-True ("C2-U6 next · U · FU 교대 · Tpm $alternateTpm → 이벤트 정리 0 · 정리 안내 0 · 미결 마감 S15(Tpm $alternateTpm) · exit 4 · FU 유효 회전 2 이상") `
+        (($overlayTimes.Count -eq 0) -and ((Get-LineCount -Result $result -Line ($S8_OVERLAY_FORMAT -f $memberUnknownOverlaySeconds)) -eq 0) -and ((Get-StopLines $result) -ceq ($S15_NEXT_UNKNOWN_FORMAT -f $alternateTpm)) -and
+            ($result.ExitCode -eq '4') -and (@(Get-ValidTurns -Result $result -Key 'FU').Count -ge 2)) `
+        ('정리 {0}회 @{1} · 정지 [{2}] · exit [{3}] · FU 회전 {4} · 예외 [{5}]' -f $overlayTimes.Count, (@($overlayTimes | ForEach-Object { Format-Seconds $_ }) -join ','), (Get-StopLines $result), $result.ExitCode,
+            @(Get-ValidTurns -Result $result -Key 'FU').Count, $result.Thrown)
+    $undecidedLines = @(Get-UndecidedLines -Result $result)
+    $undecidedWant = Get-UndecidedLineWant -Site $UNDECIDED_SITE_PENDING -Turns @(Get-ValidTurns -Result $result)
+    Assert-Case 'C2-U6′ 같은 입력 → [진단] 미정 줄 1 = 실물 꼴(미정 수 = FU 유효 회전 수 · 조각 - 알 수 없음 회전은 세지 않음)' (J @($undecidedLines.Count, ($undecidedLines -join ' || '))) (J @(1, $undecidedWant))
+}
+
+function Test-RowMainReread {
+    # [C4] 본류 시작 ② 재판독 흐름 행 (필드 표본 분류기 C 호출부 단계 4 - 설계 v1.2 2절 '본류 시작' 행 · 1.2 · 1.3 · 3절 · 9절 '본류 시작'). 층 ② · Role none(받은 항목 없음 -
+    #   선분기 0)이 기본. 단언 칸은 Get-MainRereadView 의 표준 열(본류 HUD 판독 시각 · [진단] 줄 수 · 그 글 · 정정 줄 수 · 필드 갈래 줄 수 · 순서 · $startInsideDetected · 복귀 ·
+    #   exit · 예외 · 누른 입력 목록)이고, 본류 HUD 판독 시각은 ② 의 첫 표본 · 재판독뿐이라 재판독 수 · 0.7초 간격 · 양보 · 무효('!')를 그대로 보여 줍니다. [진단] 줄의 기대 글은
+    #   워커의 줄 만들기 문장 + 워커와 독립인 짜임 · 뜻 검사(Get-MainRereadDiagWant - 행은 사유 · State 차례 · 갈래만 줌). 바꾸기 전 워커는 미정 첫 표본도 필드 모양이라 곧바로 필드
+    #   갈래(복귀 10/ · exit 10, 마무리 복구면 exit 0)이고 재판독 · [진단] 줄이 없어 M2 ~ M8 이 FAIL 합니다. M1(첫 표본 결정 · 무효)과 M9(Role own · next)는 바뀌지 않는 동작이라 그
+    #   워커에서도 통과하는 대조입니다.
+    #   변이(시제품 사본에 넣어 실행 확인 - 2026-11-28): 미정이어도 재판독 없이(첫 회차 break 조건 반전 → M1 · M2 ~ M8) · 재판독 inside 를 필드로(→ M2 · M2c · M6 · M8) · 결정
+    #   표본 없음 끝을 원시 값으로(명시 대입 삭제 → M5) · 재판독 3번(→ M4 · M5 · M7) · 대기 삭제(→ M2 ~ M8 판독 시각) · 양보 게이트 삭제 · 양보가 횟수를 씀 · 첫 표본에도 게이트
+    #   (→ M7) · Valid 를 참으로(→ M1 무효 tracker 행 · M4c · M5b) · Valid 에서 일련번호 빼기(→ M1 무효 serial) · 복사를 판독 앞으로(→ M1 F · M2 사유 · M3 ~ M7) · [진단] 줄 삭제
+    #   (→ M2 ~ M8) · [진단] 줄 늘 냄(→ M1) · Role own 에도 재판독(→ M9 own).
+    #   구현 리뷰 2/2 보강 · 빈틈 찾기(2026-11-29 실행 확인): 분류 뒤 클릭 · [진단] 줄 뒤 커서 물리기(→ 표준 칸 입력 목록 · C4-P6) · 무효 첫 표본을 필드 값으로(→ M1 무효 hud 행) ·
+    #   갈래 표시 글 맞바꿈 둘(→ 기대 줄의 짜임 · 뜻 검사 · C4-P7) 과 아래 행 주석의 빈틈 찾기 변이(G · R)
+    $source = Get-MainRereadSource
+
+    # C4-M1 - 첫 표본이 결정(필드 후보 F · 던전 안 I · HUD 없음 U)이면 재판독 0 · [진단] 0 · 원시 값 그대로 지금 갈래(F = 필드 갈래 exit 10 / I = ① 이 이미 던전 안이라 두 if 를
+    #   건너뜀 / U = 두 if 를 건너뛰어 층 ② 뒤 상세 · 카드 쪽) - 바꾸기 전 워커와 같음
+    foreach ($firstCase in @(
+            @{ Key = 'F'; Label = '필드 후보'; Want = @('0', 0, '', 0, 1, '-', 'False', '10/', '10', '', '') },
+            @{ Key = 'I'; Label = '던전 안'; Want = @('0', 0, '', 0, 0, '-', 'True', '', '', '', '') },
+            @{ Key = 'U'; Label = 'HUD 없음'; Want = @('0', 0, '', 0, 0, '-', 'False', '', '', '', '') })) {
+        $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name ('C4-M1 ' + $firstCase.Key) -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, $firstCase.Key)) }) -FlowLayer 'main'
+        Assert-Case ('C4-M1 첫 표본 {0}({1}) 지속 → 본류 HUD 판독 0초 1번 · [진단] 0 · 정정 · 필드 갈래 줄 · $startInsideDetected · 복귀 · exit 는 지금 그대로 · 예외 0 · 입력 0 (지금 워커와 같음)' -f $firstCase.Label, $firstCase.Key) `
+            (J (Get-MainRereadView -Result $result).Parts) (J $firstCase.Want)
+    }
+    # 첫 표본 무효(판독 도중 캡처 실패) → 재판독 없이 원시 값 그대로 지금 갈래 (설계 2절 '지금도 가드가 없는 자리 · 바꾸지 않음'). 덮기 도움 함수(Invoke-MainRereadOverrideRow)로
+    #   판독 하나를 실패시키고, 덮은 판독 바로 뒤의 모양('{일련번호 차이}/{플래그}')과 ① 덮기 발동도 함께 봅니다(모드 갈래가 깨져 다른 모드처럼 도는 것을 잡음).
+    #   - 추적기 판독 실패(tracker): 원시 값 HUD 참 · 추적기 거짓 → 필드 갈래(① 과 무관 - I 화면이어도). Valid 를 참으로 두는 변이(또는 일련번호를 빼고 플래그만 보는 변이 -
+    #     serial)면 빈 판독 미정으로 읽어 재판독합니다(HUD 0 · 0.7 · [진단] 1)
+    #   - HUD 판독 실패(hud): 'flag' · 'serial' · 'double'(두 캡처 모두 실패 · 일련번호 +2)은 추적기를 읽지 않아 원시 값 둘 다 거짓 → 두 if 를 건너뛰는 HUD 거짓 길(C4-M1 U 와 같은
+    #     끝 · 본류 HUD 판독 '0!') / 'partial'(일반 캡처만 실패 · 이진화 성공)은 원시 값이 화면 값(I 화면 = HUD 참 · 추적기 참) → ① 이 던전 안이면 두 if 를 건너뜀 · ① 이 거짓이면
+    #     정정(재판독에서 던전 안)
+    #   무효를 필드 값(HUD 참 · 추적기 거짓)으로 바꾸는 변이는 추적기 실패 행과 끝이 같아 HUD 실패 행만 잡습니다. 빈틈 찾기(2026-11-29)로 더한 행: double(무효를 일련번호 차이
+    #   2 미만일 때만 그대로 두는 꼴 G05) · partial I(무효면 추적기를 거짓으로 덮는 꼴 G04) · flag I(① 이 던전 안이면 무효 HUD 를 거짓으로 덮는 꼴 G06) · partial I ① 거짓(무효면
+    #   HUD 를 거짓으로 덮는 꼴 - 원시 값 참 · 참에서만 드러남)
+    foreach ($invalidCase in @(
+            @{ Target = 'tracker'; Mode = 'flag'; RowName = 'C4-M1 무효 flag'; Label = '추적기 판독 도중 캡처 실패 - 실패 중'; Branch = '원시 값(HUD 참 · 추적기 거짓) 그대로 필드 갈래 · 복귀 10/ · exit 10'
+                Shape = '1/True'; Parts = @('0', 0, '', 0, 1, '-', 'False', '10/', '10', '', '') },
+            @{ Target = 'tracker'; Mode = 'serial'; RowName = 'C4-M1 무효 serial'; Label = '추적기 판독 도중 실패 → 같은 표본 안 복구 - 일련번호만 바뀜'; Branch = '원시 값(HUD 참 · 추적기 거짓) 그대로 필드 갈래 · 복귀 10/ · exit 10'
+                Shape = '1/False'; Parts = @('0', 0, '', 0, 1, '-', 'False', '10/', '10', '', '') },
+            @{ Target = 'hud'; Mode = 'flag'; RowName = 'C4-M1 무효 hud flag'; Label = 'HUD 판독 도중 캡처 실패 - 실패 중'; Branch = "원시 값(HUD 거짓 · 추적기 거짓) 그대로 HUD 거짓 길 · 본류 HUD 판독 '0!' · 정정 0 · 필드 갈래 0 · 복귀 0 · exit 0건"
+                Shape = '1/True'; Parts = @('0!', 0, '', 0, 0, '-', 'False', '', '', '', '') },
+            @{ Target = 'hud'; Mode = 'serial'; RowName = 'C4-M1 무효 hud serial'; Label = 'HUD 판독 도중 실패 → 같은 표본 안 복구 - 일련번호만 바뀜'; Branch = "원시 값(HUD 거짓 · 추적기 거짓) 그대로 HUD 거짓 길 · 본류 HUD 판독 '0!' · 정정 0 · 필드 갈래 0 · 복귀 0 · exit 0건"
+                Shape = '1/False'; Parts = @('0!', 0, '', 0, 0, '-', 'False', '', '', '', '') },
+            @{ Target = 'hud'; Mode = 'double'; RowName = 'C4-M1 무효 hud double'; Label = 'HUD 판독의 두 캡처(일반 · 이진화)가 모두 실패 - 일련번호 +2'; Branch = "원시 값(HUD 거짓 · 추적기 거짓) 그대로 HUD 거짓 길 · 본류 HUD 판독 '0!' · 정정 0 · 필드 갈래 0 · 복귀 0 · exit 0건"
+                Shape = '2/True'; Parts = @('0!', 0, '', 0, 0, '-', 'False', '', '', '', '') },
+            @{ Target = 'hud'; Mode = 'partial'; Screen = 'I'; RowName = 'C4-M1 무효 hud partial I'; Label = 'I 화면(① 던전 안) · HUD 판독의 일반 캡처만 실패하고 이진화 캡처는 성공 - HUD 참 · 일련번호만 바뀜'
+                Branch = '원시 값(HUD 참 · 추적기 참) 그대로 - ① 이 던전 안이라 정정 · 필드 if 를 건너뜀(지금의 던전 안 시작) · 복귀 0 · exit 0건'
+                Shape = '1/False'; Parts = @('0', 0, '', 0, 0, '-', 'True', '', '', '', '') },
+            @{ Target = 'hud'; Mode = 'partial'; Screen = 'I'; FirstQuest = $false; RowName = 'C4-M1 무효 hud partial I ① 거짓'; Label = 'I 화면 · ① 추적기만 거짓으로 덮음(① 거짓) · HUD 판독의 일반 캡처만 실패하고 이진화 캡처는 성공'
+                Branch = '원시 값(HUD 참 · 추적기 참) 그대로 - ① 이 거짓이라 정정 줄 1 · $startInsideDetected 참 · 필드 갈래 0 · 복귀 0 · exit 0건'
+                Shape = '1/False'; Parts = @('0', 0, '', 1, 0, '-', 'True', '', '', '', '') },
+            @{ Target = 'tracker'; Mode = 'flag'; Screen = 'I'; RowName = 'C4-M1 무효 flag I'; Label = 'I 화면(① 던전 안) · ② 추적기 판독 도중 캡처 실패 - 실패 중'
+                Branch = '원시 값(HUD 참 · 추적기 거짓) 그대로 필드 갈래(① 과 무관 - 지금 그대로) · 복귀 10/ · exit 10'
+                Shape = '1/True'; Parts = @('0', 0, '', 0, 1, '-', 'True', '10/', '10', '', '') })) {
+        $invalidScreen = $(if ($invalidCase.ContainsKey('Screen')) { [string]$invalidCase.Screen } else { 'F' })
+        $invalidFirstQuest = $(if ($invalidCase.ContainsKey('FirstQuest')) { $invalidCase.FirstQuest } else { $null })
+        $invalidRun = Invoke-MainRereadInvalidFirstRow -Name $invalidCase.RowName -Mode $invalidCase.Mode -Target $invalidCase.Target -Screen $invalidScreen -FirstQuest $invalidFirstQuest
+        $invalidFirstWant = [string]($null -ne $invalidFirstQuest)
+        Assert-Case ('{0} 첫 표본 무효({1}) - {2} 화면의 ② 첫 표본 판독을 덮어 실패 → 덮기 발동 · 덮은 판독 뒤 모양 {3} · ① 덮기 {4} · [진단] 0 · {5} · 예외 0 · 입력 0 (지금 워커와 같음)' -f `
+                $invalidCase.RowName, $invalidCase.Label, $invalidScreen, $invalidCase.Shape, $invalidFirstWant, $invalidCase.Branch) `
+            (J (@([string]$invalidRun.FailDone, $invalidRun.FailShape, [string]$invalidRun.FirstDone) + @((Get-MainRereadView -Result $invalidRun.Result).Parts))) `
+            (J (@('True', $invalidCase.Shape, $invalidFirstWant) + @($invalidCase.Parts)))
+    }
+
+    # C4-M2 - 첫 표본 미정(조각 FU · 시계 FT · 빈 판독 FE) → 0.7초 뒤 재판독이 던전 안(I@0.5) → 두 변수 참 · 참 → 지금의 '재판독에서 던전 안' 정정(① 거짓이라) →
+    #   $startInsideDetected 참(층 ② 뒤 = 키 지점 · 클리어 대기 재개 쪽) · 필드 갈래 0 · [진단] 1(사유 · 재판독 inside · 던전 안 갈래)이 정정 줄보다 앞. 바꾸기 전 워커는 필드 갈래
+    #   → 복귀 루프 코드 10(9절 '지금' - 던전 안이면 복귀 루프의 던전 안 20초 코드 4)
+    foreach ($reasonKey in @('FU', 'FT', 'FE')) {
+        $reasonText = [string]$UNDECIDED_SCREEN_REASONS[$reasonKey]
+        $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name ('C4-M2 ' + $reasonKey) -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, $reasonKey, 0.5, 'I')) }) -FlowLayer 'main'
+        Assert-Case ('C4-M2 {0}({1})@0 · I@0.5 → 본류 HUD 판독 0 · 0.7 · [진단] 1(사유 {1} · 재판독 inside · 던전 안 갈래) · 정정 줄 1 · 필드 갈래 0 · [진단] 이 갈래 줄 앞 · $startInsideDetected 참 · 복귀 0 · exit 0건 · 예외 0 · 입력 0' -f $reasonKey, $reasonText) `
+            (J (Get-MainRereadView -Result $result).Parts) (J @('0,0.7', 1, (Get-MainRereadDiagWant -Reason $reasonText -States @('inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', ''))
+    }
+    # C4-M2c - 커스텀 수동 기동(Role none)의 같은 입력: 재판독 inside 가 지금의 정정 블록을 타 정리 전용 판정을 다시 내립니다(첫 판정 인자 Inside=False → 둘째 Inside=True ·
+    #   정리 전용 참 - V18r 이 원문으로 세는 '본류 Test-CustomCleanupOnly 호출 2곳' 의 둘째를 실행으로 봄). 바꾸기 전 워커는 한 번(Inside=False) · 정리 전용 거짓 · exit 10
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M2c' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'I')) } -Custom $true) -FlowLayer 'main'
+    $customView = Get-MainRereadView -Result $result
+    Assert-Case 'C4-M2c 커스텀 수동 · FU@0 · I@0.5 → Role none · 정리 전용 판정 인자 Inside=False → Inside=True · 정리 전용 참 · 본류 HUD 판독 0 · 0.7 · [진단] 1 · 정정 줄 1 · 필드 갈래 0 · $startInsideDetected 참 · exit 0건 · 예외 0 · 입력 0' `
+        (J @($result.Role, $result.CleanupCalls, $result.CustomCleanupOnly, $customView.Hud, $customView.DiagCount, $customView.InsideLines, $customView.FieldLines, $customView.StartInside,
+            $customView.ExitCode, $customView.Thrown, $customView.InputList)) `
+        (J @('none', 'Inside=False Result=False / Inside=True Result=False', 'True', '0,0.7', 1, 1, 0, 'True', '', '', ''))
+
+    # C4-M3 - 미정 → 재판독 필드 후보(F@0.5) → 필드 갈래(지금과 같은 끝 · 0.7초 늦게) · [진단] 1(재판독 field-candidate · 필드 갈래)이 필드 갈래 줄보다 앞
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M3' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'F')) }) -FlowLayer 'main'
+    Assert-Case 'C4-M3 FU@0 · F@0.5 → 본류 HUD 판독 0 · 0.7 · [진단] 1(조각 · 재판독 field-candidate · 필드 갈래) · 정정 0 · 필드 갈래 1 · [진단] 앞 · $startInsideDetected 거짓 · 복귀 10/ · exit 10 · 예외 0 · 입력 0' `
+        (J (Get-MainRereadView -Result $result).Parts) (J @('0,0.7', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('field-candidate') -Choice 'field'), 0, 1, 'True', 'False', '10/', '10', '', ''))
+
+    # C4-M4 - 재판독 두 번이 모두 비결정(미정 · HUD 없음 · 무효)이면 지금 결론(필드 갈래)을 명시 대입 → 필드 갈래 · 본류 HUD 판독 3(0 · 0.7 · 1.4 - 0.7초 간격 · 최대 2번) ·
+    #   [진단] 1(재판독 State 차례 · 결정 표본 없음 갈래). 무효 표본(캡처 실패 창 안의 HUD 판독 '!')도 횟수에 셉니다(설계 2절 - 동결 블록 없음 · 유효 여부와 무관하게 2번에서 끝)
+    foreach ($noneCase in @(
+            @{ Name = 'C4-M4a'; Label = 'FU 지속(미정 · 미정 · 미정)'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FU')) }; Reason = 'fragment'; States = @('hud-undecided', 'hud-undecided'); Hud = '0,0.7,1.4' },
+            @{ Name = 'C4-M4b'; Label = 'FT@0 · U@0.5 · FT@1.2(미정 · HUD 없음 · 미정)'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FT', 0.5, 'U', 1.2, 'FT')) }; Reason = 'timer'; States = @('no-hud', 'hud-undecided'); Hud = '0,0.7,1.4' },
+            @{ Name = 'C4-M4c'; Label = 'FE 지속 + 캡처 실패 0.5~1.0초(미정 · 무효 · 미정)'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FE')); CapFail = @(New-Windows -Pairs @(0.5, 1.0)) }; Reason = 'empty'; States = @('invalid', 'hud-undecided'); Hud = '0,0.7!,1.4' })) {
+        $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name $noneCase.Name -Scenario $noneCase.Scenario) -FlowLayer 'main'
+        Assert-Case ('{0} {1} → 본류 HUD 판독 {2} · [진단] 1(사유 {3} · 재판독 {4} · 결정 표본 없음 갈래) · 정정 0 · 필드 갈래 1 · [진단] 앞 · $startInsideDetected 거짓 · 복귀 10/ · exit 10 · 예외 0 · 입력 0' -f $noneCase.Name, $noneCase.Label, $noneCase.Hud, $noneCase.Reason, ($noneCase.States -join ' · ')) `
+            (J (Get-MainRereadView -Result $result).Parts) (J @($noneCase.Hud, 1, (Get-MainRereadDiagWant -Reason $noneCase.Reason -States $noneCase.States -Choice ''), 0, 1, 'True', 'False', '10/', '10', '', ''))
+    }
+
+    # C4-M4d - ① 첫 판독은 던전 안인데 ② 는 미정 지속(FU) → 결정 표본 없음 → 명시 대입(참 · 거짓)이 ① 과 무관하게 필드 갈래로 보냄(설계 2절 '첫 판독($startInsideDetected)과
+    #   무관하게 필드 갈래인 것도 지금과 같습니다' - $startInsideDetected 는 참으로 남고 필드 갈래 → 복귀 10/ · exit 10). ① 만 덮는 도움 함수(Invoke-MainRereadFirstInsideRow).
+    #   빈틈 찾기 변이 G14(① 이 참이면 결정 없음 끝의 추적기를 참으로 - 클리어 대기 재개)는 ① 참 · ② 미정 행이 없어 살아남았음
+    $firstInsideRun = Invoke-MainRereadFirstInsideRow -Name 'C4-M4d' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU')) }
+    Assert-Case 'C4-M4d ① 던전 안(덮기) · ② FU 지속 → 덮기 발동 · 본류 HUD 판독 0 · 0.7 · 1.4 · [진단] 1(조각 · 미정 둘 · 결정 표본 없음 갈래) · 정정 0 · 필드 갈래 1(① 과 무관) · $startInsideDetected 참 · 복귀 10/ · exit 10 · 예외 0 · 입력 0' `
+        (J (@([string]$firstInsideRun.FirstDone) + @((Get-MainRereadView -Result $firstInsideRun.Result).Parts))) `
+        (J @('True', '0,0.7,1.4', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('hud-undecided', 'hud-undecided') -Choice ''), 0, 1, 'True', 'True', '10/', '10', '', ''))
+
+    # C4-M5 - 마지막 재판독이 HUD 없음 · 무효여도(그 표본의 원시 값은 HUD 거짓) 명시 대입으로 필드 갈래 - 원시 값을 쓰면 두 if 를 건너뛰어 층 ② 뒤 상세 · 카드 쪽으로 감(설계 2절
+    #   '비결정 표본의 원시 값을 쓰지 않음' - 첫 표본에 HUD 가 보였으므로 그 뒤 HUD 없음은 과도). 바꾸기 전 워커는 첫 표본에서 곧바로 필드 갈래(본류 HUD 판독 1)
+    foreach ($rawCase in @(
+            @{ Name = 'C4-M5a'; Label = 'FU@0 · U@0.5 지속(미정 · HUD 없음 · HUD 없음)'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'U')) }; States = @('no-hud', 'no-hud'); Hud = '0,0.7,1.4' },
+            @{ Name = 'C4-M5b'; Label = 'FU 지속 + 캡처 실패 1.0~1.5초(미정 · 미정 · 무효)'; Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FU')); CapFail = @(New-Windows -Pairs @(1.0, 1.5)) }; States = @('hud-undecided', 'invalid'); Hud = '0,0.7,1.4!' })) {
+        $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name $rawCase.Name -Scenario $rawCase.Scenario) -FlowLayer 'main'
+        Assert-Case ('{0} {1} → 본류 HUD 판독 {2} · [진단] 1(조각 · 재판독 {3} · 결정 표본 없음 갈래) · 명시 대입으로 필드 갈래 1 · 정정 0 · $startInsideDetected 거짓 · 복귀 10/ · exit 10 · 예외 0 · 입력 0' -f $rawCase.Name, $rawCase.Label, $rawCase.Hud, ($rawCase.States -join ' · ')) `
+            (J (Get-MainRereadView -Result $result).Parts) (J @($rawCase.Hud, 1, (Get-MainRereadDiagWant -Reason 'fragment' -States $rawCase.States -Choice ''), 0, 1, 'True', 'False', '10/', '10', '', ''))
+    }
+
+    # C4-M6 - HUD 없음은 비결정: FU@0 · U@0.5 · I@1.0 → 첫 재판독 HUD 없음 다음 둘째 재판독 던전 안 → 정정 → $startInsideDetected 참 (HUD 없음을 결정으로 보는 변이면 둘째
+    #   재판독 0 · 원시 값 HUD 거짓으로 상세 · 카드 쪽)
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M6' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'U', 1.0, 'I')) }) -FlowLayer 'main'
+    Assert-Case 'C4-M6 FU@0 · U@0.5 · I@1.0 → 본류 HUD 판독 0 · 0.7 · 1.4 · [진단] 1(조각 · 재판독 no-hud · inside · 던전 안 갈래) · 정정 줄 1 · 필드 갈래 0 · [진단] 앞 · $startInsideDetected 참 · 복귀 0 · exit 0건 · 예외 0 · 입력 0' `
+        (J (Get-MainRereadView -Result $result).Parts) (J @('0,0.7,1.4', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('no-hud', 'inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', ''))
+    # C4-M6b - 둘째 재판독이 필드 후보: FU@0 · U@0.5 · F@1.0 → HUD 없음 다음 필드 후보로 끝 → 필드 갈래(필드 후보 갈래 글 · 복귀 10/ · exit 10). 둘째 재판독의 필드 후보 갈래를 지나는
+    #   행이 없던 빈 길(빈틈 찾기 2026-11-29 - 이 길에서만 도는 꼴은 행동 칸에 드러나지 않았음)
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M6b' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'U', 1.0, 'F')) }) -FlowLayer 'main'
+    Assert-Case 'C4-M6b FU@0 · U@0.5 · F@1.0 → 본류 HUD 판독 0 · 0.7 · 1.4 · [진단] 1(조각 · 재판독 no-hud · field-candidate · 필드 갈래) · 정정 0 · 필드 갈래 1 · [진단] 앞 · $startInsideDetected 거짓 · 복귀 10/ · exit 10 · 예외 0 · 입력 0' `
+        (J (Get-MainRereadView -Result $result).Parts) (J @('0,0.7,1.4', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('no-hud', 'field-candidate') -Choice 'field'), 0, 1, 'True', 'False', '10/', '10', '', ''))
+    # C4-M6c · M6d - 재판독 표본의 무효도 비결정입니다(설계 2절 '재판독 표본 HUD 없음 · 미정 · 무효는 비결정' - 결정은 State 로만). FU@0 · I@0.5 에서 첫 재판독(0.7초)의 판독
+    #   하나를 덮어 HUD 가 보이는 무효 표본을 만듭니다: M6c = HUD 판독의 일반 캡처만 실패(이진화 성공 - 원시 값 HUD 참 · 추적기 참) / M6d = 추적기 판독 실패(원시 값 HUD 참 · 추적기
+    #   거짓). 둘 다 비결정이라 둘째 재판독(1.4초)의 던전 안으로 정정 → State 'invalid · inside'. 독립 검토(2026-11-29): 재판독 쪽 무효 행이 HUD 판독 실패(원시 값 거짓 · 거짓)
+    #   하나뿐이라, 던전 안 결정을 State 대신 원시 값(HUD ∧ 추적기)으로 내리는 꼴 · 무효 ∧ HUD 참 ∧ 추적기 거짓을 필드로 치는 꼴이 행동 · 정적 행을 모두 지났음
+    foreach ($rereadInvalidCase in @(
+            @{ RowName = 'C4-M6c'; Target = 'hud'; Mode = 'partial'; Shape = '1/False'; Label = '첫 재판독 HUD 판독의 일반 캡처만 실패(원시 값 HUD 참 · 추적기 참)' },
+            @{ RowName = 'C4-M6d'; Target = 'tracker'; Mode = 'flag'; Shape = '1/True'; Label = '첫 재판독 추적기 판독 도중 캡처 실패(원시 값 HUD 참 · 추적기 거짓)' })) {
+        $rereadInvalidRun = Invoke-MainRereadOverrideRow -Name $rereadInvalidCase.RowName -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'I')) } `
+            -FailTarget $rereadInvalidCase.Target -FailMode $rereadInvalidCase.Mode -FailSample 2
+        Assert-Case ('{0} FU@0 · I@0.5 · {1} → 덮기 발동 · 모양 {2} · 본류 HUD 판독 0 · 0.7 · 1.4 · [진단] 1(조각 · 재판독 invalid · inside · 던전 안 갈래) · 정정 줄 1 · 필드 갈래 0 · $startInsideDetected 참 · 복귀 0 · exit 0건 · 예외 0 · 입력 0' -f `
+                $rereadInvalidCase.RowName, $rereadInvalidCase.Label, $rereadInvalidCase.Shape) `
+            (J (@([string]$rereadInvalidRun.FailDone, $rereadInvalidRun.FailShape) + @((Get-MainRereadView -Result $rereadInvalidRun.Result).Parts))) `
+            (J @('True', $rereadInvalidCase.Shape, '0,0.7,1.4', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('invalid', 'inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', ''))
+    }
+
+    # C4-M7 - 조작 중이면 양보 뒤 이어 읽음(규칙 4 - 누르는 것 없음): FU 지속 + 조작 0~3초 → 첫 표본은 0초(게이트 없음) · 첫 재판독은 0.7초 대기 뒤 게이트가 3초까지 양보하고 그
+    #   회차를 읽음 · 둘째는 그 뒤 0.7초(양보가 횟수를 쓰지 않음 - 판독 3) · 양보 문맥 = $MAIN_REREAD_YIELD_CONTEXT(구현 메모 결정 5 - 워커 원문과 독립) 하나. 양보를 횟수에 세는
+    #   변이면 '0,3.7' · 게이트를 지우면 '0,0.7,1.4' 와 문맥 0 · 첫 표본에도 게이트면 '3,3.7,4.4'
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M7' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU')); Active = @(New-Windows -Pairs @(0, 3)) }) -FlowLayer 'main'
+    $yieldWant = $MAIN_REREAD_YIELD_CONTEXT
+    Assert-Case 'C4-M7 FU 지속 + 조작 0~3초 → 본류 HUD 판독 0 · 3 · 3.7 · [진단] 1(조각 · 미정 둘 · 결정 표본 없음 갈래) · 필드 갈래 1 · 복귀 10/ · exit 10 · 예외 0 · 입력 0(양보는 누르지 않음) · 양보 문맥 = 시작 위치 재판독 하나' `
+        (J (@((Get-MainRereadView -Result $result).Parts) + @($result.YieldContexts))) `
+        (J @('0,3,3.7', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('hud-undecided', 'hud-undecided') -Choice ''), 0, 1, 'True', 'False', '10/', '10', '', '', $yieldWant))
+    # C4-M7b - 양보 뒤 표본도 결정입니다(설계 2절 '조작 중이면 양보 뒤 이어 읽음'): FU@0 · I@0.5 + 조작 0~3초 → 첫 재판독이 0.7초 대기 뒤 3초까지 양보하고 그 회차를 읽어 던전 안 →
+    #   정정 · $startInsideDetected 참(본류 HUD 판독 0 · 3). 빈틈 찾기 변이 G13(양보가 있었으면 던전 안 표본을 결정으로 치지 않음)은 양보 행이 미정 지속 하나뿐이라 살아남았음
+    $result = Invoke-FlowRow -FlowRow (New-NoneFlowRow -Name 'C4-M7b' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'I')); Active = @(New-Windows -Pairs @(0, 3)) }) -FlowLayer 'main'
+    Assert-Case 'C4-M7b FU@0 · I@0.5 + 조작 0~3초 → 본류 HUD 판독 0 · 3 · [진단] 1(조각 · 재판독 inside · 던전 안 갈래) · 정정 줄 1 · 필드 갈래 0 · $startInsideDetected 참 · 복귀 0 · exit 0건 · 예외 0 · 입력 0 · 양보 문맥 = 시작 위치 재판독 하나' `
+        (J (@((Get-MainRereadView -Result $result).Parts) + @($result.YieldContexts))) `
+        (J @('0,3', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', '', $yieldWant))
+
+    # C4-M8 - 마무리 복구 워커(RECOVERY=1 · RESTART=1 + 열린 entered → Role none · 선분기 0 - V18 복구 꼴): 미정 → 재판독 던전 안 → 정정 블록의 마무리 복구 throw(코드 1 - 설계 9절
+    #   '마무리 복구 워커는 지금 코드대로 throw'). 바꾸기 전 워커는 같은 화면에서 필드 갈래 → 복귀 10/ → 마무리 복구 exit 0(이 판은 던전 안이었음)
+    $result = Invoke-FlowRow -FlowRow @{ Name = 'C4-M8'; Custom = $true; Recovery = $true; Restart = $true; Nonce = $NONCE_A; Entries = @((New-ChOwnEntry)); Scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'FU', 0.5, 'I')) } } -FlowLayer 'main'
+    $recoveryView = Get-MainRereadView -Result $result
+    Assert-Case "C4-M8 RECOVERY=1·RESTART=1 + 열린 entered · FU@0 · I@0.5 → Role none · 선분기 0 · 본류 HUD 판독 0 · 0.7 · [진단] 1 · 정정 줄 1 · 필드 갈래 0 · 복귀 0 · exit 0건 · throw('완료 항목 마무리 복구 중 어비스 내부 화면' - 9절) · 입력 0" `
+        (J @($result.Role, $result.SelectorCalls, $recoveryView.Hud, $recoveryView.DiagCount, $recoveryView.InsideLines, $recoveryView.FieldLines, $recoveryView.ReturnText, $result.ExitCode,
+            ([string]$result.Thrown).Contains('완료 항목 마무리 복구 중 어비스 내부 화면이 감지됐습니다'), $recoveryView.InputList)) `
+        (J @('none', 0, '0,0.7', 1, 1, 0, '', '', 'True', ''))
+
+    # C4-M9 - Role own · next 는 ② 를 판독하지 않고 선분기 결론을 대입합니다(설계 2절 '재판독 · 분류는 $roleNone 참 갈래 안에서만' - 지금 그대로): 본류 단계 화면을 미정 · 던전
+    #   안 모양으로 덮어도(Main) 본류 HUD 판독 0 · (본류) 판독 메뉴 1 · [진단] 0 · 결론대로 끝. Role own 에도 재판독하는 변이면 덮은 화면을 읽어 결론과 다른 갈래로 감(next × 결론
+    #   inside → 미정 셋 → 필드 갈래 exit 10 / own × 결론 field → 던전 안 → 정정 · exit 0건)
+    $mainUndecided = @{ Hud = $true; Quest = $false; Tracker = $TRACKER_TEXTS.fragment }
+    $mainInside = @{ Hud = $true; Quest = $true; Tracker = $TRACKER_TEXTS.inside }
+    foreach ($roleCase in @(
+            @{ Name = 'C4-M9 next'; Row = (New-NextFlowRow -Name 'C4-M9 next' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'I')); Main = $mainUndecided }); Label = 'next · I(결론 inside) + 본류 화면 미정 모양(HUD · 조각)'; Want = @('next', 'inside', '', 0, 0, 0, 'True', '', '', '') },
+            @{ Name = 'C4-M9 own'; Row = (New-OwnFlowRow -Name 'C4-M9 own' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'F')); Main = $mainInside }); Label = 'own · F 지속(결론 field) + 본류 화면 던전 안 모양'; Want = @('own', 'field', '', 0, 0, 1, 'False', '10/', '10', '') })) {
+        $result = Invoke-FlowRow -FlowRow $roleCase.Row -FlowLayer 'main'
+        $roleView = Get-MainRereadView -Result $result
+        Assert-Case ('{0} {1} → Role · 결론 · 본류 HUD 판독 0 · (본류) 판독 메뉴 1 · [진단] 0 · 정정 · 필드 갈래 줄 · $startInsideDetected · 복귀 · exit 는 결론대로 · 예외 0 · 입력 0 (지금 워커와 같음)' -f $roleCase.Name, $roleCase.Label) `
+            (J @($result.Role, $result.StartScreen, $roleView.Hud, $roleView.DiagCount, $roleView.InsideLines, $roleView.FieldLines, $roleView.StartInside, $roleView.ReturnText, $roleView.ExitCode, $roleView.Thrown, $result.PostReads,
+                $roleView.InputList)) `
+            (J ($roleCase.Want + @((Get-PostReadsExpected -Menu 1), '')))
+    }
+}
+
 function Test-RowRoleHarness {
     # 하니스 단언 (명세 2.6 · R4 4.3 '두지 않는 것' 의 근거): 층 ② 의 Role≠none 행은 전부 run:18527 앞에서 exit 하거나 $startInsideDetected 참으로 나옵니다 -
     #   카드 클릭(run:18558)의 Role 정지가 필요 없는 이유(결론 넷이 모두 앞에서 끝남). 예외로 끝난 행(V18 복구 throw 는 Role none 이라 밖)도 실패로 셉니다
@@ -3593,6 +4302,17 @@ function Test-StaticFlow {
         $exitConclusions.Count, (@($exitConclusions | ForEach-Object { Get-RoleNoneBranch -Node $_ }) -join ','))
     Assert-Case 'R4-P4 run:18222·18235·18468~18469 판독은 $roleNone 참 갈래 안에만 · 같은 변수의 결론 대입은 거짓 갈래' ($p4Rows -join ' || ') `
         (@('$fieldHudNow 판독 1(then) 결론 1(else)', '$fieldQuestNow 판독 1(then) 결론 1(else)', '$startClearDetected 판독 1(then) 결론 1(else)', '$startExitDetected 재판독(이벤트 정리 if 안) 1(then) 결론 1(else)') -join ' || ')
+
+    # R4-P4b [C4] (필드 표본 분류기 C 호출부 단계 4 - 설계 v1.2 2절 '본류 시작' 행 '재판독 · 분류는 $roleNone 참 갈래 안에서만'): 층 ② 의 함수 밖 HUD · 추적기 판독과 위치 표본
+    #   분류는 시작 패널 입장 대기($entryHud · $entryQuest - if ($startMatchingDetected) 안이라 '-')를 빼면 모두 $roleNone 참 갈래(① · ② 의 첫 표본 · 재판독 - 원문 차례). R4-P4 는
+    #   대입문 왼쪽 이름으로만 세서 다른 변수로 읽는 재판독이나 Role none 밖으로 샌 분류를 보지 못합니다. 바꾸기 전 워커는 분류 0 이라 FAIL
+    $p4bStatements = @(if ((@($blockIndexes).Count -eq 1) -and ($flowEndIndex -ge $blockIndexes[0])) { $mainStatements[$blockIndexes[0]..$flowEndIndex] })
+    $p4bRows = @(foreach ($p4bName in @('Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Resolve-AbyssLocationSample')) {
+            $p4bCalls = @($p4bStatements | ForEach-Object { Get-CommandNodes -Node $_ -Name $p4bName } | Sort-Object { $_.Extent.StartOffset })
+            '{0} {1}({2})' -f $p4bName, $p4bCalls.Count, (@($p4bCalls | ForEach-Object { $p4bBranch = Get-RoleNoneBranch -Node $_; if ($p4bBranch) { $p4bBranch } else { '-' } }) -join ',')
+        })
+    Assert-Case 'R4-P4b 층 ② 함수 밖 HUD · 추적기 판독 · 위치 표본 분류 - 시작 패널 입장 대기(-) 밖은 모두 $roleNone 참 갈래 (원문 차례)' ($p4bRows -join ' || ') `
+        'Test-HomeEndEscHud 2(-,then) || Test-InDungeonQuest 3(-,then,then) || Resolve-AbyssLocationSample 1(then)'
 
     # R4-P5 - 필드 확정 식 1(순수 함수) · 호출 인자 전부 -SettleSeconds $memberFieldSettleSeconds · 복귀 루프 식 그대로 1 · W 상수 하나(새 상수 0)
     $stepText = Get-StrippedText $stepNode
@@ -3949,6 +4669,261 @@ function Test-StaticFlow {
         (J @(($releaseStrings.Count -ge 1), $releaseOutsideSelector.Count, $releaseInTouchEnd.Count)) (J @('True', 2, 2))
 }
 
+function Test-StaticUndecided {
+    # [C2] 정적 (주석 뺀 사본 · AST - 필드 표본 분류기 C 호출부 단계 2: 설계 v1.2 2절 '이어받기 선분기' 행 · 4.2 · 구현 메모 결정 4 · 5 · 7 · 8 · 12). 새 인자는 [bool] 이고 분류
+    #   함수는 단순 함수라 이름을 틀리거나 빠뜨리면 오류 없이 기본값 거짓 = 바꾸기 전 동작이 됩니다 - 흐름 행(C2-U*)이 미정 화면으로 값이 실제로 닿는지를 보고, 이 행들은
+    #   그 값의 출처(같은 회전 ⑤ 의 지역 판독문으로 부른 위치 표본) · 앞 분류의 '넘기지 않음'(선택 화면 · 메뉴를 읽을지 정하는 분류 - 미정 표본도 지금처럼 field 라 두 신호를
+    #   읽음) · [진단] 줄의 자리 둘 · 집계 변수(선분기 전용 이름 · while 앞 초기화 · 미정 분류 갈래 안 걸음 · 조건문 0)를 봅니다.
+    #   변이: ⑧ 의 새 인자 빼기 · 앞 분류에 새 인자 넘기기 · 값 식을 상수로 · ⑧ 에서 전역 판독문 읽기 · 판독문 복사의 HUD 조건 빼기 · Step 호출 빼기 · S3 뒤 Write 빼기
+    $selectorNode = Get-FlowFunctionNode 'Invoke-AbyssHandoffStart'
+    $classifyCalls = @(Get-CommandNodes -Node $selectorNode -Name 'Resolve-AbyssHandoffStartScreen' | Sort-Object { $_.Extent.StartOffset })
+    $classifyParams = @($classifyCalls | ForEach-Object { (@($_.CommandElements | Where-Object { $_ -is [CommandParameterAst] } | ForEach-Object { $_.ParameterName } | Sort-Object) -join ',') })
+    $undecidedArgument = $(if ($classifyCalls.Count -eq 2) { Get-CommandArgumentText -Command $classifyCalls[1] -Parameter 'LocationUndecided' } else { '(분류 호출 2개 아님)' })
+    $earlyNames = @('PromptVisible', 'BottomText', 'PanelKind', 'HudVisible', 'InDungeonQuest')
+    $fullNames = $earlyNames + @('SelectionVisible', 'MenuVisible', 'DetailVisible', 'LocationUndecided')
+    Assert-Case "C2-P1 선분기 분류 호출 2(소스 차례: 앞 분류 → ⑧) · 앞 분류 인자 다섯(새 인자 없음) · ⑧ 인자 = 다섯 + 선택 화면 · 메뉴 · 상세 · LocationUndecided(이름 차례 무관) · 새 인자 값 식 = (`$locationSample.State -eq 'hud-undecided')" `
+        (J @($classifyCalls.Count, ($classifyParams -join ' / '), $undecidedArgument)) `
+        (J @(2, ((@($earlyNames | Sort-Object) -join ',') + ' / ' + (@($fullNames | Sort-Object) -join ',')), "(`$locationSample.State -eq 'hud-undecided')"))
+
+    # C2-P1′ - 위치 표본의 출처: ⑧ 분류 호출 바로 앞 문장 = $locationSample 대입 1(Resolve-AbyssLocationSample 인자 넷 - 회전 가드 뒤라 Valid 참 리터럴 · HUD · 추적기 판정 ·
+    #   ⑤ 의 지역 판독문) · $trackerTextNow 대입 1 = ⑤ 의 $questNow 대입 바로 다음 문장(설계 1.3 - 추적기 판독 바로 뒤 · HUD 거짓 회전은 빈 글)
+    $sampleAssigns = @($selectorNode.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$locationSample') }, $true))
+    $sampleCommands = @(if ($sampleAssigns.Count -eq 1) { $sampleAssigns[0].Right.FindAll({ param($node) $node -is [CommandAst] }, $true) })
+    $sampleText = '(대입 {0}개 · 명령 {1}개)' -f $sampleAssigns.Count, $sampleCommands.Count
+    if ($sampleCommands.Count -eq 1) {
+        $sampleText = '{0} [{1}] {2}' -f $sampleCommands[0].GetCommandName(), (@($sampleCommands[0].CommandElements | Where-Object { $_ -is [CommandParameterAst] } | ForEach-Object { $_.ParameterName }) -join ','),
+            ((@('Valid', 'HudVisible', 'InDungeonQuest', 'TrackerText') | ForEach-Object { '-{0} {1}' -f $_, (Get-CommandArgumentText -Command $sampleCommands[0] -Parameter $_) }) -join ' ')
+    }
+    $sampleBeforeClassify = ($sampleAssigns.Count -eq 1) -and ($classifyCalls.Count -eq 2) -and [object]::ReferenceEquals((Get-NextStatement -Statement $sampleAssigns[0]), (Get-OwningStatement -Node $classifyCalls[1]))
+    $trackerAssigns = @($selectorNode.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$trackerTextNow') }, $true))
+    $questAssigns = @($selectorNode.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$questNow') }, $true))
+    $trackerText = $(if ($trackerAssigns.Count -eq 1) { Get-NormalizedCode -Node $trackerAssigns[0].Right } else { '(대입 {0}개)' -f $trackerAssigns.Count })
+    $trackerAfterQuest = ($trackerAssigns.Count -eq 1) -and ($questAssigns.Count -eq 1) -and [object]::ReferenceEquals((Get-NextStatement -Statement $questAssigns[0]), $trackerAssigns[0])
+    Assert-Case "C2-P1′ ⑧ 위치 표본 = 분류 호출 바로 앞 문장의 `$locationSample 대입 1(Resolve-AbyssLocationSample 인자 넷) · `$trackerTextNow 대입 1 = ⑤ 의 `$questNow 대입 바로 다음 문장 · 값 식(HUD 거짓 회전은 빈 글)" `
+        (J @($sampleText, $sampleBeforeClassify, $trackerText, $trackerAfterQuest)) `
+        (J @('Resolve-AbyssLocationSample [Valid,HudVisible,InDungeonQuest,TrackerText] -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $trackerTextNow', 'True',
+            "`$(if (`$hudNow) { [string]`$script:lastQuestTrackerText } else { '' })", 'True'))
+
+    # C2-P2 - [진단] 미정 줄 Write 2: 자리 ① 필드 확정 줄(S3 확장 문자열 Write-RunLog) 문장의 바로 다음 문장 · 자리 ② 미결 마감 갈래의 진단 캡처('이어받기 시작 화면 미확인')
+    #   문장 바로 다음 · '(start-unknown)' [완료] 줄을 품은 문장 바로 앞(결정 12) · -Site 글자 둘(결정 2) · -Tally = 선분기 전용 집계 변수. 그 변수의 대입 = while 앞 New 1 +
+    #   "$screen -eq 'hud-undecided'" 갈래 안 Step 1(결정 3 · 4 - 분류 결과 기준 · 반환을 같은 변수에 다시 대입) · 선분기 조건문 안 0(진단 전용 - 판정에 쓰지 않음)
+    $writeCalls = @(Get-CommandNodes -Node $selectorNode -Name 'Write-AbyssLocationUndecidedLine' | Sort-Object { $_.Extent.StartOffset })
+    $writeRows = @($writeCalls | ForEach-Object { '{0} {1}' -f (Get-CommandArgumentText -Command $_ -Parameter 'Site'), (Get-CommandArgumentText -Command $_ -Parameter 'Tally') })
+    $settleLogStatements = @(Get-CommandNodes -Node $selectorNode -Name 'Write-RunLog' | Where-Object { (@($_.CommandElements).Count -ge 2) -and ([string]$_.CommandElements[1].Extent.Text).Contains('[어비스] 이어받기 시작: 던전 밖(HUD) 확인 - 필드 모양이 ') } |
+            ForEach-Object { Get-OwningStatement -Node $_ })
+    $siteSettle = ($writeCalls.Count -eq 2) -and ($settleLogStatements.Count -eq 1) -and [object]::ReferenceEquals((Get-NextStatement -Statement $settleLogStatements[0]), (Get-OwningStatement -Node $writeCalls[0]))
+    $pendingDiagStatements = @(Get-CommandNodes -Node $selectorNode -Name 'Write-LifeDiagnostics' | Where-Object { (Get-CommandArgumentText -Command $_ -Parameter 'Context') -ceq "'$DIAG_UNKNOWN'" } |
+            ForEach-Object { Get-OwningStatement -Node $_ })
+    $pendingWriteStatement = $(if ($writeCalls.Count -eq 2) { Get-OwningStatement -Node $writeCalls[1] } else { $null })
+    $pendingNext = $(if ($null -ne $pendingWriteStatement) { Get-NextStatement -Statement $pendingWriteStatement } else { $null })
+    $sitePending = ($pendingDiagStatements.Count -eq 1) -and ($null -ne $pendingWriteStatement) -and [object]::ReferenceEquals((Get-NextStatement -Statement $pendingDiagStatements[0]), $pendingWriteStatement) -and
+        ($null -ne $pendingNext) -and (Get-StrippedText $pendingNext).Contains('(start-unknown)')
+    $selectorWhile = @($selectorNode.Body.EndBlock.Statements | Where-Object { $_ -is [WhileStatementAst] }) | Select-Object -First 1
+    $tallyRows = @($selectorNode.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$handoffUndecided') }, $true) | Sort-Object { $_.Extent.StartOffset } | ForEach-Object {
+            '{0}@{1}[{2}]' -f (Get-NormalizedCode -Node $_.Right), $(if (($null -ne $selectorWhile) -and ($_.Extent.StartOffset -lt $selectorWhile.Extent.StartOffset)) { 'while 앞' } else { 'while 안' }),
+                [string](@(Get-EnclosingConditions -Node $_) | Select-Object -First 1)
+        })
+    $conditionTexts = @(foreach ($conditionNode in $selectorNode.FindAll({ param($node) ($node -is [IfStatementAst]) -or ($node -is [LoopStatementAst]) }, $true)) {
+            if ($conditionNode -is [IfStatementAst]) { foreach ($clause in $conditionNode.Clauses) { Get-NormalizedCode -Node $clause.Item1 } }
+            elseif ($null -ne $conditionNode.Condition) { Get-NormalizedCode -Node $conditionNode.Condition }
+        })
+    $tallyInConditions = @($conditionTexts | Where-Object { $_ -match '\$\{?handoffUndecided\b' }).Count
+    Assert-Case "C2-P2 선분기 [진단] 미정 줄 Write 2 - 자리 ① 필드 확정 줄 바로 다음 문장 · 자리 ② 미결 마감 진단 캡처 바로 다음 · '(start-unknown)' [완료] 줄 문장 바로 앞 · -Site · -Tally / 집계 대입 = while 앞 New 1 + 미정 분류 갈래 안 Step 1 / 조건문 안 집계 변수 0" `
+        (J @(($writeRows -join ' / '), $siteSettle, $sitePending, ($tallyRows -join ' / '), $tallyInConditions)) `
+        (J @(("'{0}' `$handoffUndecided / '{1}' `$handoffUndecided" -f $UNDECIDED_SITE_SETTLE, $UNDECIDED_SITE_PENDING), 'True', 'True',
+            "New-AbyssLocationUndecidedTally@while 앞[] / Step-AbyssLocationUndecidedTally -Tally `$handoffUndecided -Sample `$locationSample@while 안[`$screen -eq 'hud-undecided']", 0))
+}
+
+function Test-StaticMainReread {
+    # [C4] 정적 (주석 뺀 사본 · AST - 필드 표본 분류기 C 호출부 단계 4: 설계 v1.2 2절 '본류 시작' 행 · 1.2 · 1.3 · 3절). 행동 행(C4-M*)이 재판독 결정표 · 시각 · 양보를 보고, 이
+    #   행들은 행동으로 잘 드러나지 않는 배선을 봅니다 - 고리 모양(foreach 0..2 - 셈을 되돌리는 길 없음 · 판독 · 복사 · 분류 한 자리 - 설계 1.2 '판독을 늘리는 곳은 이 재판독
+    #   하나') · 두 판독 앞뒤 일련번호의 Valid · 복사 = 추적기 판독 바로 뒤(설계 1.3) · 대기 · 양보는 회차 1 · 2 만(마감 · 동결 도움 함수 0 - 동결 블록 없음) · 명시 대입 두
+    #   갈래(고리 뒤 '재판독을 했음' 갈래 안) · [진단] 줄 한 곳(층 ② 에서 그 갈래 안 하나 · 미정 줄 머리와 다른 머리 · 틀 변수 셋). 바꾸기 전 워커는 고리 · 분류 · [진단] 줄이
+    #   없어 모두 FAIL. 변이(시제품 사본에 넣어 실행 확인 - 2026-11-28): 고리를 for 로 · 재판독 3번(→ P1) · 복사를 판독 앞으로 · Valid 를 참으로 · Valid 에서 일련번호 빼기 ·
+    #   동결 블록 더하기(→ P2) · 대기 삭제 · 양보 게이트 삭제 · 양보 뒤 continue · 첫 회차에도 양보 · 동결 블록 더하기(→ P3) · 명시 대입 삭제(→ P4) · [진단] 줄 삭제 · 늘 냄(→ P5) ·
+    #   Role own 에도 재판독(→ P1 ~ P5 · R4-P4b). 2026-11-29 보강(구현 리뷰 2/2 · 빈틈 찾기 · 독립 검토): 누르는 것 없음 P6(명령 허용 목록 · 메서드 호출 · function: 변수) · [진단] 줄
+    #   짜임 · 끝 갈래 글의 뜻 P7(워커 원문과 독립) · 쓰기 자리 허용 목록 · 로그 쓰기 1곳 P8 · 결정은 State 로만 P9(고리 안 if 조건 원문 · 고른 갈래 값) · 양보 문맥은 상수
+    #   $MAIN_REREAD_YIELD_CONTEXT 와 견줌(P3)
+    $source = Get-MainRereadSource
+    $thenBlock = $source.Then
+    $loops = @($source.Loops)
+    $loop = $(if ($loops.Count -eq 1) { $loops[0] } else { $null })
+
+    # C4-P1 - 고리 모양 · 한 자리: ② 참 갈래 안 반복문 = foreach 하나(0..2 - 첫 표본 + 재판독 최대 2번) · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기가 참 갈래에 1곳씩이고
+    #   모두 그 고리 몸통 안(첫 표본과 재판독이 같은 문장 - 판독을 늘리는 곳 하나)
+    $loopText = (@($loops | ForEach-Object { if ($_ -is [ForEachStatementAst]) { 'foreach {0} in {1}' -f (Get-NormalizedCode -Node $_.Variable), (Get-NormalizedCode -Node $_.Condition) } else { $_.GetType().Name } }) -join ' / ')
+    $placeRows = @(foreach ($placeName in @('Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Resolve-AbyssLocationSample')) {
+            $placeCalls = @(Get-CommandNodes -Node $thenBlock -Name $placeName)
+            '{0} {1}/{2}' -f $placeName, $placeCalls.Count, @($placeCalls | Where-Object { ($null -ne $loop) -and (Test-AstWithin -Node $_ -Ancestor $loop.Body) }).Count
+        })
+    $trackerReads = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) ($node -is [VariableExpressionAst]) -and ([string]$node.VariablePath.UserPath -match '(^|:)lastQuestTrackerText$') }, $true) })
+    $placeRows += ('$script:lastQuestTrackerText {0}/{1}' -f $trackerReads.Count, @($trackerReads | Where-Object { ($null -ne $loop) -and (Test-AstWithin -Node $_ -Ancestor $loop.Body) }).Count)
+    Assert-Case 'C4-P1 ② 참 갈래 찾음 · 반복문 = foreach 0..2 하나 · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기 = 참 갈래 1곳씩 / 그 고리 몸통 안 1곳씩' `
+        (J @(($null -ne $source.IfNode), $loops.Count, $loopText, ($placeRows -join ' · '))) `
+        (J @('True', 1, 'foreach $startLocationTry in 0..2', 'Test-HomeEndEscHud 1/1 · Test-InDungeonQuest 1/1 · Resolve-AbyssLocationSample 1/1 · $script:lastQuestTrackerText 1/1'))
+
+    # C4-P2 - 한 표본의 여섯 문장이 이 차례로 이어짐(설계 1.3): 두 판독 앞 캡처 실패 일련번호 → HUD 판독 → (HUD 일 때) 추적기 판독 → 바로 다음 문장에서 판독문 지역값 복사(HUD 거짓이면
+    #   빈 글 - 전역의 옛 판독을 쓰지 않음) → Valid = 실패 중 아님 ∧ 일련번호 같음(회전 가드 없는 자리 - 두 판독 앞뒤) → 분류 호출(인자 넷 = 그 값들)
+    $hudReadAssigns = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$fieldHudNow') -and $node.Right.Extent.Text.Contains('Test-HomeEndEscHud') }, $true) })
+    $chainText = '(HUD 판독 대입 {0}개)' -f $hudReadAssigns.Count
+    if ($hudReadAssigns.Count -eq 1) {
+        $chainSiblings = @($hudReadAssigns[0].Parent.Statements)
+        $chainAt = -1
+        for ($siblingIndex = 0; $siblingIndex -lt $chainSiblings.Count; $siblingIndex++) { if ([object]::ReferenceEquals($chainSiblings[$siblingIndex], $hudReadAssigns[0])) { $chainAt = $siblingIndex } }
+        $chainText = (@(for ($chainIndex = ($chainAt - 1); $chainIndex -le ($chainAt + 4); $chainIndex++) {
+                    if (($chainIndex -ge 0) -and ($chainIndex -lt $chainSiblings.Count)) { Get-NormalizedCode -Node $chainSiblings[$chainIndex] } else { '(문장 없음)' }
+                }) -join ' ; ')
+    }
+    $chainWant = @('$startLocationSerial = $script:captureFailSerial', '$fieldHudNow = Test-HomeEndEscHud -Game $game',
+        '$fieldQuestNow = $(if ($fieldHudNow) { Test-InDungeonQuest -Game $game } else { $false })',
+        "`$startLocationText = `$(if (`$fieldHudNow) { [string]`$script:lastQuestTrackerText } else { '' })",
+        '$startLocationValid = (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $startLocationSerial)',
+        '$startLocationSample = Resolve-AbyssLocationSample -Valid $startLocationValid -HudVisible $fieldHudNow -InDungeonQuest $fieldQuestNow -TrackerText $startLocationText') -join ' ; '
+    Assert-Case 'C4-P2 한 표본 여섯 문장 차례 - 일련번호 → HUD 판독 → 추적기 판독 → 판독문 복사(바로 다음 문장 · HUD 거짓이면 빈 글) → Valid(실패 중 아님 ∧ 일련번호 같음) → 분류 호출(인자 넷)' $chainText $chainWant
+
+    # C4-P3 - 대기 · 양보는 회차 1 · 2 만: 고리 몸통 첫 문장 = 회차 > 0 if 안에 0.7초 대기 → 조작 중이면 양보(양보 뒤 같은 회차를 읽음 - continue 없음 · 규칙 4). 참 갈래의 대기 · 조작
+    #   확인 · 양보는 그 if 안 하나씩 · 마감 보정 · 동결 도움 함수 0 · 캡처 실패 플래그 단독 if 0(동결 블록 없음 - 설계 2절 · 규칙 15 의 미반영 구간) · exit · throw 0
+    $gateFirst = $(if (($null -ne $loop) -and (@($loop.Body.Statements).Count -ge 1)) { @($loop.Body.Statements)[0] } else { $null })
+    $gateText = $(if ($gateFirst -is [IfStatementAst]) { Get-NormalizedCode -Node $gateFirst } else { '(고리 몸통 첫 문장이 if 아님)' })
+    $gateContexts = @($source.YieldContexts)
+    $gateWant = "if (`$startLocationTry -gt 0) { Start-Sleep -Milliseconds 700 if (Test-UserRecentlyActive) { Wait-UserYieldEnd -Game `$game -Context '$MAIN_REREAD_YIELD_CONTEXT' } }"
+    $gateText = '{0} || 양보 문맥 {1}개' -f $gateText, $gateContexts.Count
+    $gateWant = '{0} || 양보 문맥 1개' -f $gateWant
+    $gateCounts = @(foreach ($gateName in @('Start-Sleep', 'Test-UserRecentlyActive', 'Wait-UserYieldEnd', 'Invoke-UserYieldWithDeadline', 'Get-YieldAdjustedDeadline', 'Get-FreezeAdjustedDeadline',
+                'Test-SafeStopDuringCaptureFail', 'Test-CaptureRecovered')) {
+            '{0} {1}' -f $gateName, @(Get-CommandNodes -Node $thenBlock -Name $gateName).Count
+        })
+    $flagClauses = @(if ($null -ne $thenBlock) {
+            foreach ($flagIf in @($thenBlock.FindAll({ param($node) $node -is [IfStatementAst] }, $true))) {
+                foreach ($flagClause in $flagIf.Clauses) { if ((Get-NormalizedCode -Node $flagClause.Item1) -match '^\(?\$script:screenCaptureFailing\)?$') { $flagClause } }
+            }
+        })
+    $endStatements = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) ($node -is [ExitStatementAst]) -or ($node -is [ThrowStatementAst]) }, $true) })
+    $gateCounts += ('플래그 단독 if {0}' -f $flagClauses.Count)
+    $gateCounts += ('exit · throw {0}' -f $endStatements.Count)
+    Assert-Case 'C4-P3 대기 · 양보는 회차 1 · 2 만(고리 몸통 첫 문장 원문 - 양보 문맥은 상수 시작 위치 재판독 · 하나) · 참 갈래 대기 · 조작 확인 · 양보 1 · 마감 보정 · 동결 도움 0 · 플래그 단독 if 0 · exit · throw 0' `
+        (J @($gateText, ($gateCounts -join ' · '))) `
+        (J @($gateWant, 'Start-Sleep 1 · Test-UserRecentlyActive 1 · Wait-UserYieldEnd 1 · Invoke-UserYieldWithDeadline 0 · Get-YieldAdjustedDeadline 0 · Get-FreezeAdjustedDeadline 0 · Test-SafeStopDuringCaptureFail 0 · Test-CaptureRecovered 0 · 플래그 단독 if 0 · exit · throw 0'))
+
+    # C4-P4 - 명시 대입 두 갈래(설계 2절 '끝까지 결정 표본이 없으면 지금 결론을 명시 대입 · 비결정 표본의 원시 값을 쓰지 않음'): 참 갈래에서 두 변수에 참 · 거짓 상수를 넣는 대입 =
+    #   던전 안 갈래(참 · 참)와 그 밖 갈래(참 · 거짓) 넷 · 가까운 조건 둘 = 고른 갈래 비교 / '재판독을 했음' · 그 문장(참 갈래의 형제)은 고리 뒤 하나
+    $explicitAssigns = @(if ($null -ne $thenBlock) {
+            $thenBlock.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and (@('$fieldHudNow', '$fieldQuestNow') -contains $node.Left.Extent.Text) -and (@('$true', '$false') -contains $node.Right.Extent.Text.Trim()) }, $true) |
+                Sort-Object { $_.Extent.StartOffset }
+        })
+    $explicitRows = @($explicitAssigns | ForEach-Object { '{0}={1}@{2}' -f $_.Left.Extent.Text, $_.Right.Extent.Text.Trim(), ((@(Get-EnclosingConditions -Node $_) | Select-Object -First 2) -join '/') })
+    $explicitTopStarts = @($explicitAssigns | ForEach-Object {
+            $explicitTop = $_
+            while (($null -ne $explicitTop.Parent) -and (-not [object]::ReferenceEquals($explicitTop.Parent, $thenBlock))) { $explicitTop = $explicitTop.Parent }
+            $explicitTop.Extent.StartOffset
+        } | Sort-Object -Unique)
+    $explicitAfterLoop = ($null -ne $loop) -and ($explicitTopStarts.Count -eq 1) -and ($explicitTopStarts[0] -gt $loop.Extent.EndOffset)
+    $explicitWant = @("`$fieldHudNow=`$true@`$startRereadChoice -eq 'inside'/`$startRereadRan", "`$fieldQuestNow=`$true@`$startRereadChoice -eq 'inside'/`$startRereadRan",
+        "`$fieldHudNow=`$true@else:`$startRereadChoice -eq 'inside'/`$startRereadRan", "`$fieldQuestNow=`$false@else:`$startRereadChoice -eq 'inside'/`$startRereadRan") -join ' · '
+    Assert-Case 'C4-P4 명시 대입 = 던전 안 갈래(참 · 참) · 그 밖 갈래(참 · 거짓) 넷 · 가까운 조건 = 고른 갈래 비교 / 재판독을 했음 · 그 문장은 고리 뒤 하나' `
+        (J @(($explicitRows -join ' · '), $explicitAfterLoop)) (J @($explicitWant, 'True'))
+
+    # C4-P5 - [진단] 줄 한 곳(설계 3절 '본류 시작 - 재판독이 돌 때 한 줄'): 층 ② 의 [진단] Write-RunLog = 1 · 가까운 조건 = 재판독을 했음 / $roleNone(첫 표본이 결정인 경로 밖) ·
+    #   줄 틀 머리가 '[진단] ' 으로 시작하고 미정 줄 머리($UNDECIDED_HEAD - C2 행이 세는 줄)와 다름 · 틀 변수 셋(사유 · State 차례 · 갈래) · ② if 바로 다음 형제 문장 = 지금의
+    #   정정 if(재판독은 그 앞에서 두 변수만 정함 - test_abyss_custom_worker 의 '재판독으로 던전 안' 배선 단언이 보는 자리)
+    $flowStatements = @(if ((@($blockIndexes).Count -eq 1) -and ($flowEndIndex -ge $blockIndexes[0])) { $mainStatements[$blockIndexes[0]..$flowEndIndex] })
+    $flowDiagCalls = @($flowStatements | ForEach-Object { Get-CommandNodes -Node $_ -Name 'Write-RunLog' } | Where-Object { (@($_.CommandElements).Count -ge 2) -and ([string]$_.CommandElements[1].Extent.Text).Contains('[진단]') })
+    $diagPlaces = (@($flowDiagCalls | ForEach-Object { @(Get-EnclosingConditions -Node $_) -join '/' }) -join ' || ')
+    $diagHead = [string]$source.DiagHead
+    $headSeparate = $diagHead.StartsWith('[진단] ', [StringComparison]::Ordinal) -and (-not $diagHead.StartsWith($UNDECIDED_HEAD, [StringComparison]::Ordinal))
+    $correctionIfs = @($flowStatements | Where-Object { ($_ -is [IfStatementAst]) -and ((Get-NormalizedCode -Node $_.Clauses[0].Item1) -ceq '$fieldHudNow -and $fieldQuestNow -and -not $startInsideDetected') })
+    $nextIsCorrection = ($null -ne $source.IfNode) -and ($correctionIfs.Count -eq 1) -and [object]::ReferenceEquals((Get-NextStatement -Statement $source.IfNode), $correctionIfs[0])
+    Assert-Case 'C4-P5 층 ② [진단] Write-RunLog 1 · 가까운 조건 재판독을 했음 / $roleNone · 머리 [진단] 이고 미정 줄 머리와 다름 · 틀 변수 3 · ② if 다음 형제 = 정정 if' `
+        (J @($flowDiagCalls.Count, $diagPlaces, $headSeparate, @($source.DiagVariables).Count, $nextIsCorrection)) (J @(1, '$startRereadRan/$roleNone', 'True', 3, 'True'))
+
+    # C4-P6 - 누르는 것 없음(규칙 4 · 구현 메모 결정 5 '누르는 것 없음' - 재판독 갈래는 대기 · 양보 · 판독 · 분류 · 로그만): ② 참 갈래의 명령 이름(중복 뺌 · 정렬) = 허용 목록 일곱(대기 · 조작 확인 · 양보 · HUD 판독 ·
+    #   추적기 판독 · 분류 · 로그) 그대로 · 이름 없는 호출(& · . 스크립트 블록) 0 · 메서드 호출(정적 [형식]::메서드 - P/Invoke 입력 자리 · 인스턴스 .Invoke() 등) 0 · function: 드라이브
+    #   변수(${function:이름} - 함수를 명령 이름 없이 부르는 자리) 0. 구현 리뷰 2/2 P2: 분류 뒤에 부작용 없는 좌표 클릭을 더해도 여섯 문장 차례(P2) · 고리 첫 문장(P3)이 같아 통과하던
+    #   틈 - 행동 행은 표준 칸의 입력 목록이 같은 계약을 봄. 빈틈 찾기 변이 G01(${function:Click-GamePoint}.Invoke 를 $game 가드 안에 - 하니스의 $game 은 늘 $null 이라 행동
+    #   칸이 보지 못함)이 명령 이름 · 정적 메서드만 세던 이 행을 피해 살아남았음
+    $allowedCommands = @('Resolve-AbyssLocationSample', 'Start-Sleep', 'Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Test-UserRecentlyActive', 'Wait-UserYieldEnd', 'Write-RunLog')
+    $thenCommands = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) $node -is [CommandAst] }, $true) })
+    $thenCommandNames = @($thenCommands | ForEach-Object { $commandName = $_.GetCommandName(); if ($commandName) { $commandName } else { '(이름 없는 호출)' } } | Sort-Object -Unique)
+    $outsideAllowed = @($thenCommandNames | Where-Object { $allowedCommands -notcontains $_ })
+    $memberInvokes = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) $node -is [InvokeMemberExpressionAst] }, $true) })
+    $staticInvokes = @($memberInvokes | Where-Object { $_.Static })
+    $functionDriveVariables = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) ($node -is [VariableExpressionAst]) -and ([string]$node.VariablePath.DriveName -eq 'function') }, $true) })
+    Assert-Case 'C4-P6 ② 참 갈래 명령 = 허용 목록(대기 · 조작 확인 · 양보 · HUD 판독 · 추적기 판독 · 분류 · 로그) 그대로 · 목록 밖 명령 0(입력 함수 포함) · 정적 · 인스턴스 메서드 호출 0 · function: 변수 0' `
+        (J @(($thenCommandNames -join ','), $(if ($outsideAllowed.Count -eq 0) { '없음' } else { $outsideAllowed -join ',' }), $staticInvokes.Count, ($memberInvokes.Count - $staticInvokes.Count),
+            $functionDriveVariables.Count)) `
+        (J @((@($allowedCommands | Sort-Object) -join ','), '없음', 0, 0, 0))
+
+    # C4-P7 - [진단] 줄 짜임 · 끝 갈래 글의 뜻(워커 원문과 독립 - Get-MainRereadDiagShapeProblem · $MAIN_REREAD_CHOICE_MEANINGS): 워커의 줄 만들기 문장을 고른 갈래 셋으로 돌린
+    #   줄마다 화살표 하나 · 첫 표본 사유 자리 · State 자리(행 값을 ' · ' 로 이은 글) · 끝 갈래 글이 'inside' → 던전 안 · 'field' → 필드(결정 표본 없음 아님) · '' → 결정 표본 없음.
+    #   구현 리뷰 2/2 P2: 기대 줄을 같은 원문으로 만드는 행만으로는 두 갈래 표시 글을 서로 바꿔도 실제 · 기대가 함께 바뀌어 통과했습니다(행의 기대 줄 도움 함수
+    #   Get-MainRereadDiagWant 도 같은 검사를 거침)
+    $meaningRows = @(foreach ($meaningEntry in $MAIN_REREAD_CHOICE_MEANINGS) {
+            $meaningChoice = [string]$meaningEntry.Choice
+            $meaningStates = @('no-hud', 'hud-undecided')
+            $meaningLine = Get-MainRereadDiagRawLine -Reason 'fragment' -States $meaningStates -Choice $meaningChoice
+            $meaningProblem = Get-MainRereadDiagShapeProblem -Line $meaningLine -Reason 'fragment' -States $meaningStates -Choice $meaningChoice
+            '{0}: {1}' -f $(if ($meaningChoice) { $meaningChoice } else { '(빈 선택)' }), $(if ($meaningProblem) { $meaningProblem } else { '맞음' })
+        })
+    Assert-Case "C4-P7 [진단] 줄 짜임(화살표 하나 · 사유 · State 자리) · 끝 갈래 글의 뜻 - 'inside' → 던전 안 · 'field' → 필드(결정 표본 없음 아님) · 빈 선택 → 결정 표본 없음 (워커 원문과 독립)" `
+        ($meaningRows -join ' · ') 'inside: 맞음 · field: 맞음 · (빈 선택): 맞음'
+
+    # C4-P8 - ② 는 두 판독 변수와 자기 지역값만 정합니다(C4-P5 의 '재판독은 그 앞에서 두 변수만 정함' · 설계 2절 변수 이름 유지): 참 갈래 대입문 왼쪽 이름(중복 뺌 · 정렬) =
+    #   $fieldHudNow · $fieldQuestNow + start 접두 지역값 열 · 로그 쓰기(Write-RunLog)는 인자 꼴과 무관하게 1곳. 빈틈 찾기 변이(2026-11-29): 스크립트 범위 설정 변수를 덮는 대입
+    #   (G03 - 운영에서 ② 는 최상위라 $refocusIdleSeconds = 0 이 뒤 전면화 정책을 바꿈 · 하니스는 함수 범위라 칸이 같음) · 무효 첫 표본에 변수 인자로 [진단] 줄을 더 남기기(G08 -
+    #   P5 는 첫 인자 원문에 '[진단]' 이 든 것만 셈)가 살아남았음. 쓰기 자리는 대입문 왼쪽(형 지정 [형식]$x = … 은 변수로 풀어 셈) · ++/-- 대상 · foreach 변수(고리 회차
+    #   $startLocationTry 만 허용) · -…Variable 매개변수(-OutVariable 등 - 이름으로 변수를 쓰는 자리)를 모두 셉니다(독립 검토 2026-11-29 - 대입문만 보면 이 꼴들을 보지 못함)
+    $allowedAssignNames = @('fieldHudNow', 'fieldQuestNow', 'startFirstReason', 'startLocationSample', 'startLocationSerial', 'startLocationText', 'startLocationTry', 'startLocationValid',
+        'startRereadChoice', 'startRereadChoiceLabel', 'startRereadRan', 'startRereadStates', 'startRereadStatesText')
+    $writeNames = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $thenBlock) {
+        foreach ($assignNode in @($thenBlock.FindAll({ param($node) $node -is [AssignmentStatementAst] }, $true))) {
+            $leftNode = $assignNode.Left
+            while ($leftNode -is [ConvertExpressionAst]) { $leftNode = $leftNode.Child }
+            $writeNames.Add($(if ($leftNode -is [VariableExpressionAst]) { [string]$leftNode.VariablePath.UserPath } else { '(변수 아님: ' + $leftNode.Extent.Text + ')' }))
+        }
+        $stepKinds = @([TokenKind]::PlusPlus, [TokenKind]::MinusMinus, [TokenKind]::PostfixPlusPlus, [TokenKind]::PostfixMinusMinus)
+        foreach ($stepNode in @($thenBlock.FindAll({ param($node) $node -is [UnaryExpressionAst] }, $true) | Where-Object { $stepKinds -contains $_.TokenKind })) {
+            $writeNames.Add($(if ($stepNode.Child -is [VariableExpressionAst]) { [string]$stepNode.Child.VariablePath.UserPath } else { '(변수 아님: ' + $stepNode.Child.Extent.Text + ')' }))
+        }
+        foreach ($loopNode in @($thenBlock.FindAll({ param($node) $node -is [ForEachStatementAst] }, $true))) { $writeNames.Add([string]$loopNode.Variable.VariablePath.UserPath) }
+        foreach ($commandNode in @($thenBlock.FindAll({ param($node) $node -is [CommandAst] }, $true))) {
+            $commandElements = @($commandNode.CommandElements)
+            for ($elementIndex = 0; $elementIndex -lt $commandElements.Count; $elementIndex++) {
+                $elementNode = $commandElements[$elementIndex]
+                if (($elementNode -is [CommandParameterAst]) -and ($elementNode.ParameterName -match 'Variable$')) {
+                    $variableArgument = $(if ($null -ne $elementNode.Argument) { $elementNode.Argument.Extent.Text } elseif (($elementIndex + 1) -lt $commandElements.Count) { $commandElements[$elementIndex + 1].Extent.Text } else { '' })
+                    $writeNames.Add(('(-{0} {1})' -f $elementNode.ParameterName, $variableArgument))
+                }
+            }
+        }
+    }
+    $assignNames = @($writeNames | Sort-Object -Unique)
+    $outsideAssigns = @($assignNames | Where-Object { $allowedAssignNames -cnotcontains $_ })
+    $thenLogCalls = @(Get-CommandNodes -Node $thenBlock -Name 'Write-RunLog')
+    Assert-Case 'C4-P8 ② 참 갈래 쓰기 자리(대입 · ++/-- · foreach 변수 · -…Variable) 이름 = 두 판독 변수 + start 지역값 열(목록 밖 0) · Write-RunLog 1곳(인자 꼴 무관)' `
+        (J @(($assignNames -join ','), $(if ($outsideAssigns.Count -eq 0) { '없음' } else { $outsideAssigns -join ',' }), $thenLogCalls.Count)) `
+        (J @((@($allowedAssignNames | Sort-Object) -join ','), '없음', 1))
+
+    # C4-P9 - 결정은 분류 State 로만(설계 2절 '재판독 표본이 inside · field-candidate 면 그 갈래 · no-hud · hud-undecided · invalid 는 비결정' · 구현 메모 결정 4): 고리 몸통 안 if 조건
+    #   원문(소스 차례) = 회차 게이트 · 조작 확인 · HUD 일 때만 추적기 판독 · 판독문 복사 · 첫 회차 · State 비교 셋, 고른 갈래 값 대입(참 갈래 소스 차례) = 처음 '' · 고리 안 'inside' ·
+    #   'field'. 독립 검토(2026-11-29): 던전 안 결정을 State 대신 원시 값(HUD ∧ 추적기)으로 내리는 꼴이 행동 · 정적 행을 모두 지났음(재판독 무효 표본이 HUD 거짓 모양뿐이던 때 -
+    #   C4-M6c · M6d 가 행동으로도 봄). 빈틈 찾기 변이 가운데 조건을 바꾸는 꼴(무효를 일련번호 차이로 거르기 G05 · 원인 칸으로 첫 회차 건너뛰기 G07 · 양보가 있었으면 던전 안을
+    #   결정으로 치지 않기 G13)과 고른 갈래 값을 바꾸는 꼴(G12)도 이 행이 원문으로 봅니다
+    $loopConditions = @(if ($null -ne $loop) {
+            foreach ($loopIf in @($loop.Body.FindAll({ param($node) $node -is [IfStatementAst] }, $true) | Sort-Object { $_.Extent.StartOffset })) {
+                foreach ($loopClause in $loopIf.Clauses) { Get-NormalizedCode -Node $loopClause.Item1 }
+            }
+        })
+    $loopConditionWant = @('$startLocationTry -gt 0', 'Test-UserRecentlyActive', '$fieldHudNow', '$fieldHudNow', '$startLocationTry -eq 0', "`$startLocationSample.State -ne 'hud-undecided'",
+        "`$startLocationSample.State -eq 'inside'", "`$startLocationSample.State -eq 'field-candidate'")
+    $choiceValues = @(if ($null -ne $thenBlock) {
+            $thenBlock.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$startRereadChoice') }, $true) | Sort-Object { $_.Extent.StartOffset } |
+                ForEach-Object { '{0}@{1}' -f (Get-NormalizedCode -Node $_.Right), $(if (($null -ne $loop) -and (Test-AstWithin -Node $_ -Ancestor $loop.Body)) { '고리' } else { '고리 밖' }) }
+        })
+    Assert-Case "C4-P9 결정은 State 로만 - 고리 안 if 조건 원문 차례(게이트 · 조작 확인 · 추적기 판독 · 복사 · 첫 회차 · State 비교 셋) · 고른 갈래 값 대입('' 고리 밖 · 'inside' · 'field' 고리)" `
+        (J @(($loopConditions -join ' ; '), ($choiceValues -join ' ; '))) (J @(($loopConditionWant -join ' ; '), "''@고리 밖 ; 'inside'@고리 ; 'field'@고리"))
+}
+
 # ===== 실행 =====
 try {
     # ① 추출 확인 · exit 치환(동작 행보다 먼저 - 명세 ② 2.0-8) · 서명 대조
@@ -3966,7 +4941,7 @@ try {
     $flowSignatureNames = @($FLOW_MOCK_NAMES + @('Invoke-AbyssHandoffStart', 'Resolve-AbyssHandoffStartScreen', 'Test-CustomCleanupOnly', 'Add-AbyssJournalClearedEntry'))
     $flowSignatureRows = @(foreach ($mockName in $flowSignatureNames) { '{0}:{1}' -f $mockName, ((Get-ParamSignature -Ast $workerAst -Name $mockName) -ceq (Get-LiveParamSignature -Name $mockName)) })
     Assert-Case ('단계 2.4~2.6 모의·감시 서명 = 실제 함수 서명(' + $flowSignatureNames.Count + '개)') ($flowSignatureRows -join ' ') (@($flowSignatureNames | ForEach-Object { '{0}:True' -f $_ }) -join ' ')
-    Assert-Case 'K 분류 함수(Resolve-AbyssHandoffStartScreen) 매개변수를 뜻으로 대응함 (명세 2.4 입력 - 하단 판독문 · 패널 · HUD · 추적기 · 3버튼 · 선택 화면 · 메뉴 · 상세 + S)' $classifierProblem ''
+    Assert-Case 'K 분류 함수(Resolve-AbyssHandoffStartScreen) 매개변수를 뜻으로 대응함 (명세 2.4 입력 - 하단 판독문 · 패널 · HUD · 추적기 · 3버튼 · 선택 화면 · 메뉴 · 상세 + S + 위치 표본 미정 - C2)' $classifierProblem ''
 
     # ② 정적 (주석 뺀 사본 · AST - 명세 ② 3.2 정적 표)
     $memberAt = $workerCode.IndexOf($MEMBER_IF_TEXT, [StringComparison]::Ordinal)
@@ -4090,6 +5065,8 @@ try {
     $staticReady = ($null -ne (Get-FlowFunctionNode 'Invoke-AbyssHandoffStart')) -and ($null -ne $memberFieldSettleSeconds)
     $FLOW_ROW_GROUPS = @(
         @{ Name = 'StaticFlow'; Function = 'Test-StaticFlow'; Needs = $staticReady },
+        @{ Name = 'StaticUndecided'; Function = 'Test-StaticUndecided'; Needs = $staticReady },   # [C2] 필드 표본 분류기 C 호출부 단계 2 - 정적
+        @{ Name = 'StaticMainReread'; Function = 'Test-StaticMainReread'; Needs = $staticReady },   # [C4] 필드 표본 분류기 C 호출부 단계 4 - 정적(본류 시작 ② 재판독)
         @{ Name = 'K'; Function = 'Test-RowK'; Needs = $classifierReady },
         @{ Name = 'F'; Function = 'Test-RowF'; Needs = $stepReady },
         @{ Name = 'K1'; Function = 'Test-RowK1'; Needs = $selectorReady },
@@ -4103,6 +5080,8 @@ try {
         @{ Name = 'RS0'; Function = 'Test-RowRS0'; Needs = $flowReady },
         @{ Name = 'RoleHarness'; Function = 'Test-RowRoleHarness'; Needs = $flowReady },
         @{ Name = 'B2Waiter'; Function = 'Test-RowB2Waiter'; Needs = $selectorReady },
+        @{ Name = 'Undecided'; Function = 'Test-RowUndecided'; Needs = $selectorReady },   # [C2] 필드 표본 분류기 C 호출부 단계 2 - 흐름(정지 문구 모음을 쓰지 않아 LG 앞뒤 무관)
+        @{ Name = 'MainReread'; Function = 'Test-RowMainReread'; Needs = $flowReady },   # [C4] 필드 표본 분류기 C 호출부 단계 4 - 본류 시작 ② 재판독 흐름(정지 문구 모음을 쓰지 않아 LG 앞뒤 무관)
         @{ Name = 'LG'; Function = 'Test-RowLG'; Needs = ($staticReady -and $flowReady) })
     foreach ($rowGroup in $FLOW_ROW_GROUPS) {
         if (-not $rowGroup.Needs) {

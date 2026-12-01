@@ -23,7 +23,9 @@
 #      1908 렌더 2장은 서명 참·패널 none (순수 진리표·화면 함수 계약은 tests\test_abyss_reward_pair_finder.ps1)
 #   ⑤ ⑤b4 관측 0 전이 표 대조(구현 명세 ⑤b4 B-13 · 명세 리뷰 2 P3 - 3절): tests\test_abyss_party_leader.ps1 §10 이 OCR 없이 재생하는 관측 0 전이 표를
 #      3-1 표와 따로 둔 manifest(재생 행 이름 · 묶음 · 첫 · 끝 프레임 · 정확한 줄 수)로 완전성 대조 - 누락 · 군더더기 · 차례 · 중복 · 줄 수 차이 FAIL (OCR · 보관 프레임 없이 늘 돎, 1절 뒤)
-#      3-2 보관 프레임 → 원문 판독 → 표 값으로 대조 (하단 판독문 · 두 점 · S · 패널 종류 · HUD · 추적기 · 스윕 참 · 재입장 대기 분류 - 보관 프레임 · OCR 엔진이 없을 때만 SKIP)
+#      3-2 보관 프레임 → 원문 판독 → 표 값으로 대조 (하단 판독문 · 두 점 · S · 패널 종류 · HUD · 추적기 · 스윕 참 · 재입장 대기 ⑧ 분류 - 보관 프레임 · OCR 엔진이 없을 때만 SKIP)
+#      ⑧ 분류는 2026-11-28 필드 표본 분류기 C 호출부 단계 2 부터 위치 표본(추적기 판독 바로 뒤 지역값 → Resolve-AbyssLocationSample)이 HUD 보임 미정이면 새 인자
+#      -LocationUndecided 를 넘기는 꼴입니다. 3-1b 가 그 거울의 인자를 워커 재입장 대기 ⑧ 원문과 대조합니다(OCR · 보관 프레임 없이 늘 - 2절의 SKIP 앞)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
@@ -177,6 +179,70 @@ $replayBlocks = New-Object System.Collections.Generic.List[string]
 foreach ($blockRow in $replayTableRows) { if (($replayBlocks.Count -eq 0) -or ($replayBlocks[$replayBlocks.Count - 1] -cne $blockRow.set)) { $replayBlocks.Add($blockRow.set) } }
 Check-Equal "⑤b4 표 manifest 대조 - 묶음 덩어리 차례 = manifest 차례 (묶음마다 한 덩어리 - 끼어든 줄 0)" ($replayBlocks.ToArray() -join ',') ($manifestSets -join ',')
 Check-Equal "⑤b4 표 manifest 대조 - 표 F 줄 합 = manifest 줄 수 합" $replayTableRows.Count (@($replayManifest | ForEach-Object { $_.rows } | Measure-Object -Sum).Sum)
+
+# ── 3-1b. 3-2 분류 거울 = 워커 재입장 대기 ⑧ 원문 (필드 표본 분류기 C 호출부 단계 2 - 2026-11-28 · 설계 v1.2 2절 '재입장 대기' 행 · 1.3 · 4.2 - OCR · 보관 프레임 없이 늘 돎: 2절의 SKIP 앞) ─────────
+# 3-2 는 표의 분류 칸을 워커 재입장 대기(Wait-AbyssReentry) ⑧ 의 전체 분류와 같은 꼴로 다시 냅니다. 그 거울이 워커와 어긋나면(새 인자 -LocationUndecided 를 빠뜨림 · 분류 입력
+# 판독문을 다른 자리에서 뜸) 표의 분류 칸과 함께 옛 'field' 를 조용히 단언합니다(설계 리뷰 2/2-나 점검 party-tests-3). 그래서 거울의 세 자리를 워커 원문과 글자로 맞추고(①~③)
+# 거울이 넘기는 이름이 워커 함수의 param 에 실제로 있는지 봅니다(④ - 넘김 수를 함께 적어 호출을 못 찾은 빈 목록이 통과하지 않게) -
+#   ① 분류 입력 판독문 대입($trackerTextNow - ⑤ 의 추적기 판독 바로 뒤 지역값 · HUD 거짓이면 빈 글) 원문
+#   ② 위치 표본 호출(Resolve-AbyssLocationSample)의 인자 이름 · 무효 · HUD · 판독문 인자 값
+#   ③ 전체 분류 호출(Resolve-AbyssHandoffStartScreen 가운데 선택 화면 인자가 있는 ⑧ 호출)의 인자 이름(선택 화면 · 메뉴 둘은 뺌 - 이 재생에서 늘 거짓)과 미정 인자 값
+#   ④ 거울이 넘기는 인자 이름이 워커 두 분류 함수의 param 에 모두 있음 - 두 함수는 CmdletBinding 없는 단순 함수라 모르는 이름을 예외 없이 $args 로 흘립니다
+#      (2026-11-28 RED 실행: 단계 2 전 워커의 분류 함수가 -LocationUndecided 를 조용히 버려 옛 'field' 를 돌려줬고, 표도 옛 값이라 분류 칸 대조가 통과했음)
+# 던전 안 인자는 값을 보지 않습니다 - 워커는 HUD 가 참일 때만 추적기를 읽어 $questNow 가 이미 HUD 조건이고, 3-2 는 표의 추적기 칸(HUD 와 무관한 판독)을 채우느라
+# ($hudNow -and $questNow) 로 넘깁니다(값은 같음). 하단 판독문 · 패널 인자도 변수 이름만 다릅니다(3-2 의 스태시 · 패널 지역값)
+$mirrorWorkerAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
+$mirrorSelfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+function Get-MirrorCallText {
+  # 호출 하나의 인자 이름(정렬 · -SkipNames 뺌)과 -ValueNames 인자의 값 글자 - 호출이 정확히 1개가 아니면 그 개수
+  param([object[]]$Calls, [string[]]$SkipNames = @(), [string[]]$ValueNames = @())
+  if (@($Calls).Count -ne 1) { return ('(호출 {0}개)' -f @($Calls).Count) }
+  $argNames = New-Object System.Collections.Generic.List[string]
+  $argValues = @{}
+  $callElements = @($Calls[0].CommandElements)
+  for ($callIndex = 1; $callIndex -lt $callElements.Count; $callIndex++) {
+    $callElement = $callElements[$callIndex]
+    if (-not ($callElement -is [System.Management.Automation.Language.CommandParameterAst])) { continue }
+    $valueText = '(스위치)'
+    if ($null -ne $callElement.Argument) { $valueText = $callElement.Argument.Extent.Text }
+    elseif (($callIndex + 1 -lt $callElements.Count) -and (-not ($callElements[$callIndex + 1] -is [System.Management.Automation.Language.CommandParameterAst]))) {
+      $valueText = $callElements[$callIndex + 1].Extent.Text
+      $callIndex++
+    }
+    if ($SkipNames -notcontains $callElement.ParameterName) { $argNames.Add($callElement.ParameterName) }
+    $argValues[$callElement.ParameterName] = $valueText
+  }
+  $valueTexts = foreach ($valueName in $ValueNames) { '{0}={1}' -f $valueName, $(if ($argValues.ContainsKey($valueName)) { $argValues[$valueName] } else { '(없음)' }) }
+  return ('[{0}] {1}' -f ((@($argNames) | Sort-Object -CaseSensitive) -join ','), (@($valueTexts) -join ' '))
+}
+function Get-MirrorSiteTexts {
+  # 한 AST(워커의 재입장 대기 함수 / 이 시험 파일)에서 거울 세 자리의 글자 - 대입 · 호출이 정확히 1개가 아니면 그 개수. -FullCallNeedsSelection = ⑧ 호출을 선택 화면 인자로 고름(워커 쪽 -
+  # 앞 분류 호출은 그 인자가 없음). 시험 쪽은 분류 호출이 3-2 의 하나뿐입니다
+  param($Root, [switch]$FullCallNeedsSelection)
+  if ($null -eq $Root) { return @('(함수 없음)', '(함수 없음)', '(함수 없음)') }
+  $trackerAssigns = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$trackerTextNow') }, $true))
+  $locationCalls = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssLocationSample') }, $true))
+  $fullCalls = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssHandoffStartScreen') }, $true) | Where-Object {
+      (-not $FullCallNeedsSelection) -or (@($_.CommandElements | Where-Object { ($_ -is [System.Management.Automation.Language.CommandParameterAst]) -and ($_.ParameterName -eq 'SelectionVisible') }).Count -gt 0) })
+  $trackerText = $(if ($trackerAssigns.Count -eq 1) { [string]$trackerAssigns[0].Extent.Text } else { '(대입 {0}개)' -f $trackerAssigns.Count })
+  return @($trackerText, (Get-MirrorCallText -Calls $locationCalls -ValueNames @('Valid', 'HudVisible', 'TrackerText')),
+    (Get-MirrorCallText -Calls $fullCalls -SkipNames @('SelectionVisible', 'MenuVisible') -ValueNames @('LocationUndecided')))
+}
+$mirrorWaiterAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Wait-AbyssReentry') }, $true)
+$mirrorWorkerSites = @(Get-MirrorSiteTexts -Root $mirrorWaiterAst -FullCallNeedsSelection)
+$mirrorSelfSites = @(Get-MirrorSiteTexts -Root $mirrorSelfAst)
+Check-Equal '3-1b ① 분류 입력 판독문 대입 원문 = 워커 재입장 대기 ⑤ (추적기 판독 바로 뒤 지역값 · HUD 거짓이면 빈 글 - 분류기 C 단계 2)' $mirrorSelfSites[0] $mirrorWorkerSites[0]
+Check-Equal '3-1b ② 위치 표본 호출 인자 이름 · 무효 · HUD · 판독문 값 = 워커 재입장 대기 ⑧ (분류기 C 단계 2)' $mirrorSelfSites[1] $mirrorWorkerSites[1]
+Check-Equal '3-1b ③ 전체 분류 호출 인자 이름(선택 화면 · 메뉴 뺌) · 미정 인자 값 = 워커 재입장 대기 ⑧ (새 인자 -LocationUndecided 를 넘김 - 분류기 C 단계 2)' $mirrorSelfSites[2] $mirrorWorkerSites[2]
+$mirrorParamGaps = foreach ($mirrorFunctionName in @('Resolve-AbyssLocationSample', 'Resolve-AbyssHandoffStartScreen')) {
+  $mirrorFunctionAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $mirrorFunctionName) }, $true)
+  $declaredNames = @(if (($null -ne $mirrorFunctionAst) -and ($null -ne $mirrorFunctionAst.Body.ParamBlock)) { $mirrorFunctionAst.Body.ParamBlock.Parameters | ForEach-Object { [string]$_.Name.VariablePath.UserPath } })
+  $passedNames = @($mirrorSelfAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq $mirrorFunctionName) }, $true) |
+      ForEach-Object { $_.CommandElements } | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { [string]$_.ParameterName })
+  '{0}: 넘김 {1} · param 에 없음 [{2}]' -f $mirrorFunctionName, $passedNames.Count, ((@($passedNames | Where-Object { $declaredNames -notcontains $_ }) | Sort-Object -CaseSensitive) -join ',')
+}
+Check-Equal '3-1b ④ 거울이 넘기는 인자 이름이 워커 두 분류 함수의 param 에 모두 있음 (단순 함수는 모르는 이름을 오류 없이 버림 - 위치 표본 넷 · 전체 분류 여섯)' ($mirrorParamGaps -join ' / ') `
+  'Resolve-AbyssLocationSample: 넘김 4 · param 에 없음 [] / Resolve-AbyssHandoffStartScreen: 넘김 6 · param 에 없음 []'
 
 # ── 2. 캡처 재생 (운영 판독 함수 그대로 - 오프라인) ─────────────────────────────
 $abyssDir = Join-Path $projectRoot '던전이미지\어비스'
@@ -645,7 +711,8 @@ Check-Equal '재생 중 나가기 헬퍼 진단 캡처(미검출 정지) 0회' $
 # 분류)는 그 테스트가 OCR 없이 원문 재입장 대기 · '다시 하기' 클릭 루프를 재생하는 입력입니다. 여기서는 표가 보관 프레임과 어긋나지 않는지를 '보관 프레임 → 원문 판독 →
 # 표 값' 으로 지킵니다 - 표는 3-1 이 ④ 소스의 here-string 에서 읽은 그대로이고(사본 없음), 판독은 2절과 같은 PNG 대체 캡처 + 운영 함수입니다(짝 = Find-AbyssRewardButtonPair ·
 # S 와 스태시 = Test-DungeonClearPrompt · 패널 = Get-AbyssPanelKind · HUD · 추적기(HUD 와 무관하게 한 번 - 표의 추적기 칸) · 스윕 = Invoke-PurchasePopupSweep 원문(클릭 ·
-# 포커스 · 커서 · 대기 모의, exit 는 센티널) · 분류 = Resolve-AbyssHandoffStartScreen(추적기는 HUD 참일 때만 - 재입장 대기 ⑤ 판독과 같은 꼴)). 같은 파일을 여러 시각에
+# 포커스 · 커서 · 대기 모의, exit 는 센티널) · 분류 = Resolve-AbyssHandoffStartScreen(추적기는 HUD 참일 때만 - 재입장 대기 ⑤ 판독과 같은 꼴 · 2026-11-28 분류기 C 호출부 단계 2 부터
+# 재입장 대기 ⑧ 꼴: 추적기 판독 바로 뒤 지역값으로 원문 Resolve-AbyssLocationSample 을 돌려 HUD 보임 미정이면 -LocationUndecided 참 - 거울 글자는 3-1b)). 같은 파일을 여러 시각에
 # 쓰는 줄(1908 다 올라온 무커서 프레임)은 한 번 읽어 그 줄 모두와 대조합니다. 보관 프레임이 하나라도 없으면 이 절만 SKIP (OCR 엔진이 없으면 2절이 먼저 SKIP 하고 끝남 -
 # 표 · manifest 대조는 3-1 이 늘 돎. 판독문은 진리표 자산 - 규칙 문서 '실기 검증' 5)
 if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableColumns)) {
@@ -656,8 +723,10 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
     "SKIP 보존 캡처가 없어 ⑤b4 관측 0 전이 표 대조를 건너뜁니다: $(Join-Path $abyssDir $replayMissing[0]) (없는 파일 $($replayMissing.Count)/$($replayTableFiles.Count))"
   } else {
     # 스윕 · 재입장 대기 분류 운영 함수 (스윕이 부르는 팝업 닫기 넷 · 재시작 안내 판정 · 협동 미션 보드 · 네트워크 재시도 단어 - 나머지 판독 함수는 2절에서 올림)
+    # + 위치 표본 분류기 넷(분류기 C 호출부 단계 2 - 재입장 대기 ⑧ 이 부르는 Resolve-AbyssLocationSample 과 그 조각 · 범위 함수, 상수 여섯은 아래 대입 캡처)
     foreach ($name in @('Resolve-AbyssHandoffStartScreen', 'Test-GameRestartPopup', 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen', 'Close-WeeklyCoopResetPopup',
-        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord')) {
+        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord',
+        'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
       Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
     }
     # 스윕의 exit(게임 재시작 안내 = 코드 4)는 센티널 throw 로 - 줄 단독 exit 수 = exit 토큰 수 · 바꾼 뒤 exit 토큰 0 (안 바뀌면 테스트 프로세스가 끝남)
@@ -671,7 +740,9 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
       Invoke-Expression $sweepSentinel
       function Move-CursorOutsideGame { param($Game) }
       function Wait-UserYieldEnd { param($Game, [string]$Context) }
-      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup')) {
+      # 영역 둘 + 위치 표본 분류기 상수 여섯(표지 · 추적기 조각 · '클리' · '들리어' 토큰 · 앞말 제외 · 진행 분수 · 던전 시계 - 못 찾으면 아래에서 FAIL: 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음))
+      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup', 'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes',
+          'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
         $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
         if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
         Invoke-Expression $assign.Extent.Text
@@ -687,21 +758,36 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
         $panelNow = [string](Get-AbyssPanelKind -Game $null)
         $hudNow = [bool](Test-HomeEndEscHud -Game $null)
         $questNow = [bool](Test-InDungeonQuest -Game $null)
-        $classNow = [string](Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $stashNow -PanelKind $panelNow -HudVisible $hudNow -InDungeonQuest ($hudNow -and $questNow))
+        # 재입장 대기 ⑧ 의 거울 (분류기 C 호출부 단계 2 - 설계 v1.2 2절 '재입장 대기' 행 · 1.3): 분류 입력 판독문은 ⑤ 와 같이 추적기 판독 바로 뒤 지역값입니다(HUD 거짓이면
+        #   빈 글 - 위 판독은 표의 추적기 칸을 채우느라 HUD 와 무관하게 하지만 분류 입력은 워커 꼴 그대로). 위치 표본이 HUD 보임 미정(빈 판독 · 던전 조각 · 던전 시계)이면 새 인자로
+        #   넘겨 'hud-undecided' 가 됩니다. 세 자리의 글자는 3-1b 가 워커 원문과 맞춥니다. 새 인자가 없는 워커(단계 2 전)의 분류 함수는 예외 없이 그 인자를 버리고
+        #   옛 'field' 를 돌려줍니다(CmdletBinding 없는 단순 함수는 모르는 이름을 $args 로 흘림 - 2026-11-28 RED 실행에서 확인) - 그 어긋남은 3-1b ③ · ④ 가 글자로 잡습니다.
+        #   분류기 안의 예외(상수 캡처가 어긋난 IndexOf(null) 등)는 'EXC:' 로 남겨 분류 칸 대조가 FAIL 로 드러나게 합니다(스윕 칸과 같은 꼴 - 시험은 끝까지 돎)
+        $trackerTextNow = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '' })
+        $locationSample = $null
+        $classNow = [string]$(try {
+            $locationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest ($hudNow -and $questNow) -TrackerText $trackerTextNow
+            Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $stashNow -PanelKind $panelNow -HudVisible $hudNow -InDungeonQuest ($hudNow -and $questNow) `
+              -LocationUndecided ($locationSample.State -eq 'hud-undecided')
+          } catch { 'EXC:' + $_.Exception.Message })
+        $locationNow = $(if ($null -ne $locationSample) { '{0}/{1}' -f $locationSample.State, $locationSample.Reason } else { '(없음)' })
         $script:clicks = @(); $script:logs = @(); $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
         $sweepNow = [string]$(try { [bool](Invoke-PurchasePopupSweep -Game $null) } catch { 'EXC:' + $_.Exception.Message })
+        # location · tracker 는 대조 칸이 아닙니다(표에 그 칸이 없음) - 분류 칸 불일치 꼬리에 붙여 바뀐 칸의 위치 표본 · 판독문을 보여 줌
         $replayReads[$replayFile] = @{ bottom = [string]$pairNow.Text; stash = $stashNow; retry = (Format-PairPoint $pairNow.Retry); other = (Format-PairPoint $pairNow.Other); prompt = [string]$promptNow
-          panel = $panelNow; hud = [string]$hudNow; quest = [string]$questNow; sweep = $sweepNow; class = $classNow }
+          panel = $panelNow; hud = [string]$hudNow; quest = [string]$questNow; sweep = $sweepNow; class = $classNow; location = $locationNow; tracker = $trackerTextNow }
       }
       if ($script:sourceBitmap) { $script:sourceBitmap.Dispose() }
       # 칸마다 대조 (스태시는 표의 하단 판독문 칸과 - 재생의 S 판독 스텁이 그 칸을 스태시로 씀)
       $replayColumnLabels = [ordered]@{ 'bottom' = '하단 판독문(짝 판독문)'; 'stash' = 'S 판독 스태시(공백 제거) = 하단 판독문'; 'retry' = "'다시 하기' 점"; 'other' = "'다른 던전 가기' 점"
-        'prompt' = 'S(클리어 문구)'; 'panel' = '패널 종류'; 'hud' = 'HUD'; 'quest' = '추적기'; 'sweep' = '스윕 참'; 'class' = '재입장 대기 분류' }
+        'prompt' = 'S(클리어 문구)'; 'panel' = '패널 종류'; 'hud' = 'HUD'; 'quest' = '추적기'; 'sweep' = '스윕 참'; 'class' = '재입장 대기 ⑧ 분류(위치 표본 미정 인자 포함 - 분류기 C 단계 2)' }
       foreach ($replayColumn in @($replayColumnLabels.Keys)) {
         $tableColumn = $(if ($replayColumn -eq 'stash') { 'bottom' } else { $replayColumn })
         $columnMismatches = @(foreach ($replayRow in $replayTableRows) {
             $readValue = [string]$replayReads[$replayRow.file][$replayColumn]
-            if ($readValue -cne [string]$replayRow[$tableColumn]) { '{0}@{1}:[{2}]≠[{3}]' -f $replayRow.set, $replayRow.time, $readValue, $replayRow[$tableColumn] }
+            # 분류 칸 불일치는 그 프레임의 위치 표본(상태/사유)과 분류 입력 판독문을 꼬리에 붙입니다 - 표를 다시 채울 때의 근거
+            $classTail = $(if ($replayColumn -eq 'class') { ' (위치 표본 {0} · 판독문 [{1}])' -f $replayReads[$replayRow.file]['location'], $replayReads[$replayRow.file]['tracker'] } else { '' })
+            if ($readValue -cne [string]$replayRow[$tableColumn]) { '{0}@{1}:[{2}]≠[{3}]{4}' -f $replayRow.set, $replayRow.time, $readValue, $replayRow[$tableColumn], $classTail }
           })
         $mismatchNote = $(if ($columnMismatches.Count -gt 0) { ' / 불일치: ' + (($columnMismatches | Select-Object -First 4) -join ' · ') } else { '' })
         Check-Equal ("⑤b4 관측 0 전이 표 대조 - {0}: 표 {1}줄(보관 프레임 {2}장) = 원문 판독{3}" -f $replayColumnLabels[$replayColumn], $replayTableRows.Count, $replayTableFiles.Count, $mismatchNote) $columnMismatches.Count 0

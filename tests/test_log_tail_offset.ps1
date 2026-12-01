@@ -1044,7 +1044,8 @@ if ($clearedSuccessTexts.Count -eq 1 -and $clearedWarningTexts.Count -eq 1 -and 
 #     B2 단계의 줄도 그 함수가 써서 옛 H8(선분기)·H8w(재입장 대기) 두 표본을 하나로 합쳤습니다
 #  ③ 보존 줄(명세 ② 2.7 '보이는 그대로 둘 줄' · 3.4): [경고] 닫기 실패(R2·own) · cleared 저장 실패 · 필드 확정 결과 줄 · 키 '이미 보낸 키' 줄 · [안내] 복구 기동 ·
 #     B2 단계 시작 줄 · 이벤트 정리 안내 줄 · 권장 인원 팝업 관측 안내(재입장 대기 - 구현 명세 ④) · [경고] 재입장 클릭·완료 기록 실패(구현 명세 ⑤b2) ·
-#     재매칭 패널 확인 안내 · 필드 확정 결과 줄(재입장 대기) · 재매칭 ESC 취소 정지 줄(구현 단위 5b-8) · 재입장 재개 줄 넷(선분기 셋 - 시작 · 패널류·3버튼 감지 · 필드 정지 · 재개 끝의 재개 판단 줄 - 구현 단계 ⑤c)
+#     재매칭 패널 확인 안내 · 필드 확정 결과 줄(재입장 대기) · 재매칭 ESC 취소 정지 줄(구현 단위 5b-8) · 재입장 재개 줄 넷(선분기 셋 - 시작 · 패널류·3버튼 감지 · 필드 정지 · 재개 끝의 재개 판단 줄 - 구현 단계 ⑤c) ·
+#     필드 확정 결과 줄(복귀 루프 - 2026-11-28 필드 표본 분류기 C 호출부 단계 2: 미정 집계는 그 뒤 [진단] 줄로 따로 - 파일 끝의 숨김 행)
 #  ④ 판별은 원문(명세 ② 2.7 · J11): 타이머 통상 tail 의 수집 식(기본·복구 로그)과 공통 최종 수집(Invoke-ExitLogFinalCollect)이 남기는 [완료] 사유에는 꼬리가
 #     남고 창 줄에서만 빠집니다. 코드 4 상태줄($code4Reason)의 꼬리 0 은 tests\test_abyss_handoff_gui.ps1 가 실제 타이머 틱으로 봅니다
 function Get-WorkerOwnerFunctionName {
@@ -1109,6 +1110,18 @@ function Expand-WorkerStringSample {
   }
   # 바깥 큰따옴표를 뗍니다 - 이 절이 캡처하는 확장 문자열은 전부 한 줄 큰따옴표이고 이스케이프 글자가 없습니다
   return $sampleText.Substring(1, $sampleText.Length - 2)
+}
+
+function Get-WorkerStringSlotNames {
+  # 워커 문자열 노드의 값 자리 이름 - 변수 자리(${이름} · $이름)와 변수 하나뿐인 부분식 자리($($이름))는 그 이름, 그 밖의 부분식은 '$(…)' (열거용 - 호출부 @()).
+  # 상수 문자열은 자리가 없습니다. Expand-WorkerStringSample 이 -Values 로 채우는 자리와 같은 기준입니다(2026-11-28 분류기 C 단계 2 - 남는 표본 채움 검사)
+  param($Node)
+  if (-not ($Node -is [System.Management.Automation.Language.ExpandableStringExpressionAst])) { return }
+  foreach ($nestedNode in @($Node.NestedExpressions)) {
+    if ($nestedNode -is [System.Management.Automation.Language.VariableExpressionAst]) { [string]$nestedNode.VariablePath.UserPath; continue }
+    $subVariableName = Get-SubExpressionVariableName $nestedNode
+    if ($null -ne $subVariableName) { $subVariableName } else { '$(…)' }
+  }
 }
 
 function Get-WorkerLogArgumentNodes {
@@ -1278,12 +1291,14 @@ $hideSpecs = @(
      Fills = @(@{ Reason = 'abandoned-death-exit' }, @{ Reason = 'cleanup-only' }) }
   @{ Id = 'H7'; Label = 'own 닫기 성공'; Function = 'Close-AbyssOwnEntryBeforeEntry'; Prefix = '[어비스]'
      Fills = @(@{ closeScreen = 'field' }, @{ closeScreen = 'popup' }, @{ closeScreen = 'ready' }, @{ closeScreen = 'matching' }, @{ closeScreen = 'entry-waiting' }) }
+  # H8 · H9 의 미정 수(entryUndecided · startUndecided)는 2026-11-28 필드 표본 분류기 C 호출부 단계 2(설계 v1.2 3절 · 구현 메모 결정 9): 'hud-undecided' 는 구간을
+  #   이어 가는 분류이고 수는 따로 셉니다 - '필드 모양 N표본[, 첫 필드 모양 …]' 뒤 · ', 관측 끊김' 앞이라 줄의 머리 · 끝(숨김 규칙의 앵커)은 그대로입니다
   @{ Id = 'H8'; Label = '[어비스] 입장 계측(재입장 대기 - 선분기 B2 단계 포함)'; Function = 'Wait-AbyssReentry'; Prefix = '[어비스] 입장 계측 - '
-     Fills = @(@{ entryUnknown = '3'; entryField = '0'; entryFieldPart = ''; entryBreaks = '0'; memberFieldSettleSeconds = $hideSettleSeconds },
-               @{ entryUnknown = '0'; entryField = '2'; entryFieldPart = $hideAbyssFieldPart; entryBreaks = '1'; memberFieldSettleSeconds = $hideSettleSeconds }) }
+     Fills = @(@{ entryUnknown = '3'; entryField = '0'; entryFieldPart = ''; entryUndecided = '0'; entryBreaks = '0'; memberFieldSettleSeconds = $hideSettleSeconds },
+               @{ entryUnknown = '0'; entryField = '2'; entryFieldPart = $hideAbyssFieldPart; entryUndecided = '2'; entryBreaks = '1'; memberFieldSettleSeconds = $hideSettleSeconds }) }
   @{ Id = 'H9'; Label = '[어비스] 이어받기 시작 계측'; Function = 'Invoke-AbyssHandoffStart'; Prefix = '[어비스] 이어받기 시작 계측 - '
-     Fills = @(@{ startUnknown = '4'; startField = '0'; startFieldPart = ''; startBreaks = '0' },
-               @{ startUnknown = '1'; startField = '3'; startFieldPart = $hideAbyssFieldPart; startBreaks = '2' }) }
+     Fills = @(@{ startUnknown = '4'; startField = '0'; startFieldPart = ''; startUndecided = '0'; startBreaks = '0' },
+               @{ startUnknown = '1'; startField = '3'; startFieldPart = $hideAbyssFieldPart; startUndecided = '1'; startBreaks = '2' }) }
   @{ Id = 'H11'; Label = '입장 기록 저장'; Function = 'Add-AbyssJournalEnteredEntry'; Prefix = '[어비스]'; Fills = @(@{}) }
 )
 # 표본 목록은 일반 배열입니다 - PS 5.1 은 해시테이블을 담은 List[object] 를 @() 로 감싸면 ArgumentException 을 냅니다(이 절 작성 때 실측)
@@ -1292,6 +1307,14 @@ foreach ($hideSpec in $hideSpecs) {
   $hideNodes = @(Get-WorkerLogArgumentNodes -FunctionName $hideSpec.Function -Prefix $hideSpec.Prefix)
   Check-Equal ("워커 {0}({1}): {2} 의 '{3}' Write-RunLog 첫 인자 1곳" -f $hideSpec.Id, $hideSpec.Label, $hideSpec.Function, $hideSpec.Prefix) $hideNodes.Count 1
   if ($hideNodes.Count -ne 1) { continue }
+  # 표본 채움 이름 = 줄의 값 자리 이름 (2026-11-28 분류기 C 단계 2 - S1 · S2 의 미정 수 자리): 모자란 채움은 아래 '채울 수 없는 자리' 가 잡지만, 남는 채움(워커 줄에서
+  #   자리를 지움)은 숨김이 그대로라 다른 행으로 드러나지 않습니다 - 표본이 워커 줄과 같은 자리를 채우는지 봅니다
+  $hideSlotNames = @(Get-WorkerStringSlotNames $hideNodes[0] | Sort-Object -Unique)
+  $hideFillProblems = @(foreach ($hideFill in @($hideSpec.Fills)) {
+      $hideFillKeys = @($hideFill.Keys | ForEach-Object { [string]$_ } | Sort-Object)
+      if (($hideFillKeys -join ',') -ne ($hideSlotNames -join ',')) { '채움[{0}] ≠ 자리[{1}]' -f ($hideFillKeys -join ','), ($hideSlotNames -join ',') }
+    })
+  Check-Equal ('워커 {0}({1}): 표본 채움 이름 = 줄의 값 자리 이름 (남는 채움 = 줄에서 빠진 자리)' -f $hideSpec.Id, $hideSpec.Label) $(if ($hideFillProblems.Count -eq 0) { '같음' } else { $hideFillProblems -join ' / ' }) '같음'
   $hideLines = New-Object System.Collections.Generic.List[string]
   foreach ($hideFill in @($hideSpec.Fills)) {
     $hideLine = Expand-WorkerStringSample -Node $hideNodes[0] -Values $hideFill
@@ -1399,6 +1422,13 @@ $keepSpecs = @(
      Fills = @(@{ resumeCause = '안전 중지 예약 확인' }, @{ resumeCause = '마무리 실행' }, @{ resumeCause = '마지막 판' }, @{ resumeCause = '지정 시간 21:30 도달' }) }
   # 구현 단위 복귀 연장 1.5 - 마감 뒤 안전 중지 세 갈래: 코드 0 은 상태줄에 사유가 안 나와 화면을 확인하라는 안내가 창의 이 줄뿐입니다 - 꼬리 규칙에 깎이면 안 됩니다
   @{ Label = '마감 뒤 안전 중지 줄(구현 단위 복귀 연장)'; Function = 'Return-ToAbyssSelection'; Prefix = '[완료] 안전 중지 예약 확인 - 복귀 대기 시간 안에 화면 복귀를 확인하지 못'; Want = 3; Fills = @(@{}) }
+  # 2026-11-28 분류기 C 호출부 단계 1: 클리어 감시 필드 증명 첫 확정 줄 - 패널 창에 그대로 보여야 함(값 자리는 지역 변수 - 이 틀이 $($x.y) 자리를 못 채우므로)
+  @{ Label = '클리어 감시 필드 증명 첫 확정 줄(분류기 C 호출부 단계 1)'; Function = 'Wait-ForDungeonClearScreen'; Prefix = '[어비스] 클리어 대기 중 필드 상태 확인('; Want = 1
+     Fills = @(@{ proofCount = '2'; proofSeconds = '6.1' }, @{ proofCount = '3'; proofSeconds = '12' }) }
+  # 2026-11-28 분류기 C 호출부 단계 2(설계 v1.2 3절 '복귀 루프 · 선분기 · 재입장 대기 - W 확정 줄 문구는 바꾸지 않는다'): 복귀 루프의 W 확정 줄도 패널 창에 그대로 -
+  #   미정 집계는 그 뒤 [진단] 한 줄로 따로 남습니다(아래 숨김 행). 선분기 · 재입장 대기의 W 확정 줄은 위 S3 · 'field-cancelled' 행이 봅니다
+  @{ Label = '필드 확정 결과 줄(복귀 루프 - 분류기 C 호출부 단계 2)'; Function = 'Return-ToAbyssSelection'; Prefix = '[어비스] 던전 밖(HUD) 확인 - '; Want = 1
+     Fills = @(@{ memberFieldSettleSeconds = $hideSettleSeconds }) }
 )
 foreach ($keepSpec in $keepSpecs) {
   $keepNodes = @(Get-WorkerLogArgumentNodes -FunctionName $keepSpec.Function -Prefix ([string]$keepSpec.Prefix) -Fragment ([string]$keepSpec.Fragment))
@@ -1493,6 +1523,209 @@ if ($finalCollectReady) {
   }
 }
 
+# 2026-11-28 분류기 C 호출부 단계 1(설계 v1.2 3절): 클리어 감시의 새 [진단] 줄 셋(계측 줄 · 판독문 줄 · 첫 확정 판독 줄)은 창에서 숨고 로그 파일에만 남습니다 -
+#   계측 줄 둘은 Format-AbyssClearFieldMetricsLines 의 -f 형식 원문, 첫 확정 판독 줄은 클리어 감시의 Write-RunLog 원문을 표본 값으로 채워 봅니다
+$clearMetricFormats = @($workerAst.FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.BinaryExpressionAst]) -and ($node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) -and
+      ($node.Left -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ([string]$node.Left.Value).StartsWith('[진단] 클리어 대기 위치 표본: ') }, $true) | Sort-Object { $_.Extent.StartOffset })
+Check-Equal "워커: '[진단] 클리어 대기 위치 표본: ' -f 식 2곳(계측 줄 · 판독문 줄) = Format-AbyssClearFieldMetricsLines" ((@($clearMetricFormats) | ForEach-Object { Get-WorkerOwnerFunctionName $_ }) -join ',') 'Format-AbyssClearFieldMetricsLines,Format-AbyssClearFieldMetricsLines'
+foreach ($clearMetricFormat in $clearMetricFormats) {
+  $clearMetricLine = [string]$clearMetricFormat.Left.Value -replace '\{\d+(:[^}]*)?\}', '3'
+  Check-Equal ('GUI: 클리어 감시 계측 [진단] 줄 숨김 - {0}' -f $clearMetricLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $clearMetricLine) $false) $null
+  Check-Equal ('GUI: 클리어 감시 계측 [진단] 줄 숨김(커스텀 창) - {0}' -f $clearMetricLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $clearMetricLine) $true) $null
+}
+$clearProofDiagNodes = @(Get-WorkerLogArgumentNodes -FunctionName 'Wait-ForDungeonClearScreen' -Prefix '[진단] 클리어 대기 필드 증명 추적기 판독')
+Check-Equal '워커: 클리어 감시 첫 확정 [진단] 판독 줄 1곳' $clearProofDiagNodes.Count 1
+if ($clearProofDiagNodes.Count -eq 1) {
+  $clearProofDiagLine = Expand-WorkerStringSample -Node $clearProofDiagNodes[0] -Values @{ proofFirstText = '[주간목표]모험가'; clearTrackerText = '[주간목표]모험가의길' }
+  Check-Equal ('GUI: 클리어 감시 첫 확정 [진단] 판독 줄 숨김 - {0}' -f $clearProofDiagLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $clearProofDiagLine) $false) $null
+}
+
+# 2026-11-28 분류기 C 호출부 단계 2(설계 v1.2 3절 · 구현 메모 결정 2 · 10 · 11 · 12): 복귀 루프 · 이어받기 선분기 · 재입장 대기의 위치 표본 미정 [진단] 줄도 창에서 숨고
+#   로그 파일에만 남습니다. 자리마다 한 문장(Write-AbyssLocationUndecidedLine -Site <자리> -Tally <집계>)이라 그 호출의 자리 글을 워커 AST 에서 캡처하고(재입장 대기 것은
+#   ${Context} 를 워커가 Wait-AbyssReentry 에 넘기는 -Context 문자열로 채움), 워커 원문 집계 · 글 만들기 함수(New · Step · Format)로 표본 줄을 만들어 봅니다.
+#   자리 글은 구현 메모 결정 2 의 다섯 글이고(재입장 대기는 문맥을 넣어 같은 워커의 선분기 줄과 섞이지 않게 - 결정 10), 줄에 다른 시험이 세는 글이 들지 않아야 합니다
+function Get-CommandParameterArgument {
+  # 명령의 -Name 인자 노드 (없으면 $null · '-Name:값' 꼴이면 그 값)
+  param($CommandAst, [string]$Name)
+  $commandElements = @($CommandAst.CommandElements)
+  for ($elementIndex = 1; $elementIndex -lt $commandElements.Count; $elementIndex++) {
+    $commandElement = $commandElements[$elementIndex]
+    if (($commandElement -is [System.Management.Automation.Language.CommandParameterAst]) -and ($commandElement.ParameterName -eq $Name)) {
+      if ($null -ne $commandElement.Argument) { return $commandElement.Argument }
+      if (($elementIndex + 1) -lt $commandElements.Count) { return $commandElements[$elementIndex + 1] }
+      return $null
+    }
+  }
+  return $null
+}
+$undecidedWriteCalls = @($workerAst.FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Write-AbyssLocationUndecidedLine') }, $true) | Sort-Object { $_.Extent.StartOffset })
+$undecidedSiteRows = [string[]]@($undecidedWriteCalls | ForEach-Object {
+    $undecidedSiteNode = Get-CommandParameterArgument -CommandAst $_ -Name 'Site'
+    '{0}:{1}' -f (Get-WorkerOwnerFunctionName $_), $(if (($undecidedSiteNode -is [System.Management.Automation.Language.StringConstantExpressionAst]) -or
+        ($undecidedSiteNode -is [System.Management.Automation.Language.ExpandableStringExpressionAst])) { [string]$undecidedSiteNode.Value } else { '(문자열 아님)' })
+  })
+[Array]::Sort($undecidedSiteRows, [StringComparer]::Ordinal)
+Check-Equal '워커: 위치 표본 미정 [진단] 줄 쓰기 5곳의 함수 · 자리 글 = 복귀 루프 2(필드 확정 · 마감) · 이어받기 선분기 2(필드 확정 · 미결 마감) · 재입장 대기 1(문맥을 넣은 필드 확정) (구현 메모 결정 2 · 10)' `
+  ($undecidedSiteRows -join ' | ') `
+  'Invoke-AbyssHandoffStart:이어받기 시작 미결 마감까지 | Invoke-AbyssHandoffStart:이어받기 시작 필드 확정까지 | Return-ToAbyssSelection:복귀 루프 마감까지 | Return-ToAbyssSelection:복귀 루프 필드 확정까지 | Wait-AbyssReentry:재입장 대기(${Context}) 필드 확정까지'
+$undecidedLineAsts = @(@('New-AbyssLocationUndecidedTally', 'Step-AbyssLocationUndecidedTally', 'Format-AbyssLocationUndecidedLine') | ForEach-Object {
+    $undecidedFunctionName = $_
+    $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $undecidedFunctionName) }, $true)
+  } | Where-Object { $null -ne $_ })
+Check-Equal '워커: [진단] 미정 줄의 집계 · 글 만들기 함수 셋(New · Step · Format) 있음 - 표본 줄을 워커 원문으로 만듦' $undecidedLineAsts.Count 3
+if ($undecidedLineAsts.Count -eq 3) {
+  foreach ($undecidedLineAst in $undecidedLineAsts) { Invoke-Expression ([string]$undecidedLineAst.Extent.Text) }
+  # 표본 집계 - 미정 셋(조각 · 빈 판독 · 시계)을 워커 원문 걸음으로 더함. 판독문은 진리표 자료 location_corpus.json 의 글자 그대로(T003 · T045)
+  $undecidedTally = New-AbyssLocationUndecidedTally
+  foreach ($undecidedSample in @(
+      [pscustomobject]@{ State = 'hud-undecided'; Reason = 'fragment'; Text = '01029뮈스트十수허상의경박자클리어부활6회이내로클i' },
+      [pscustomobject]@{ State = 'hud-undecided'; Reason = 'empty'; Text = '' },
+      [pscustomobject]@{ State = 'hud-undecided'; Reason = 'timer'; Text = ',兮10:33뮈스트十' })) {
+    $undecidedTally = Step-AbyssLocationUndecidedTally -Tally $undecidedTally -Sample $undecidedSample
+  }
+  # 재입장 대기 자리의 문맥 표본 = 워커가 Wait-AbyssReentry 에 넘기는 -Context 문자열(실제로 찍힐 자리 글)
+  $undecidedContexts = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Wait-AbyssReentry') }, $true) |
+      ForEach-Object { Get-CommandParameterArgument -CommandAst $_ -Name 'Context' } | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] } |
+      ForEach-Object { [string]$_.Value } | Sort-Object -Unique)
+  # 다른 시험이 세는 글(구현 메모 결정 2) - 이 줄이 그 글을 담으면 그 시험들의 줄 수 · 개수 단언이 어긋납니다
+  $undecidedForbidden = @('선택 화면 복귀 확인', '출처 없음', '복귀 대기 시간 안에 화면 복귀를 확인하지 못', '던전 밖(HUD)', '복귀 중 아는 창을 눌러', '입장 계측', '이어받기 시작 계측', '(start-unknown)', '(release)')
+  foreach ($undecidedCall in $undecidedWriteCalls) {
+    $undecidedSiteNode = Get-CommandParameterArgument -CommandAst $undecidedCall -Name 'Site'
+    $undecidedSiteFills = @(if ($undecidedSiteNode -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) { foreach ($undecidedContext in $undecidedContexts) { @{ Context = $undecidedContext } } } else { @{} })
+    if ($undecidedSiteFills.Count -eq 0) { Check-Equal ('워커 [진단] 미정 줄({0}): 자리 글을 채울 문맥 표본(Wait-AbyssReentry -Context 문자열)이 있음' -f (Get-WorkerOwnerFunctionName $undecidedCall)) $false $true }
+    foreach ($undecidedSiteFill in $undecidedSiteFills) {
+      $undecidedSiteText = Expand-WorkerStringSample -Node $undecidedSiteNode -Values $undecidedSiteFill
+      if ($null -eq $undecidedSiteText) {
+        Check-Equal ('워커 [진단] 미정 줄: 자리 글을 표본 값으로 채울 수 없는 자리 (줄 {0})' -f $undecidedCall.Extent.StartLineNumber) $false $true
+        continue
+      }
+      $undecidedLine = [string](Format-AbyssLocationUndecidedLine -Site $undecidedSiteText -Tally $undecidedTally)
+      $undecidedForbiddenHits = @($undecidedForbidden | Where-Object { $undecidedLine.Contains($_) })
+      Check-Equal ('GUI: 위치 표본 미정 [진단] 줄 숨김(시각 접두 · 커스텀 창 · 접두 없음) · 다른 시험이 세는 글 0 - {0}' -f $undecidedLine) `
+        ('{0} | {1} | {2} | {3} | {4}' -f $undecidedLine.StartsWith('[진단] '), ($null -eq (Convert-WorkerLogLineForGui ('12:00:00 ' + $undecidedLine) $false)),
+          ($null -eq (Convert-WorkerLogLineForGui ('12:00:00 ' + $undecidedLine) $true)), ($null -eq (Convert-WorkerLogLineForGui $undecidedLine $false)),
+          $(if ($undecidedForbiddenHits.Count -eq 0) { '없음' } else { $undecidedForbiddenHits -join ',' })) `
+        'True | True | True | True | 없음'
+    }
+  }
+}
+
+# 2026-11-28 분류기 C 호출부 단계 4(설계 v1.2 2절 '본류 시작' 행 · 3절): 본류 시작(Role none)의 첫 표본이 미정이라 재판독이 돌 때 남기는 [진단] 한 줄도 창에서 숨고
+#   로그 파일에만 남습니다. 본류 시작은 워커 최상위 try 안(함수 밖 - 소속 '(최상위)')이라 함수 이름으로 찾는 Get-WorkerLogArgumentNodes 로는 찾지 못합니다 - Write-RunLog 첫 인자를
+#   워커 전체에서 직접 찾고 소속이 '(최상위)' 1곳인지 봅니다. 머리('[진단]')가 아니라 본문 조각으로 찾아, 머리가 다른 태그로 바뀌면 이 줄을 찾은 채 아래 숨김 행이 FAIL 합니다.
+#   표본 줄: 첫 표본 사유는 분류 함수의 미정 사유 셋(빈 판독 · 조각 · 시계 - 단계 2 표본과 같은 값), 재판독 State 목록 글 · 고른 갈래 글은 워커 최상위의 두 대입문 원문을
+#   표본 입력(재판독 State 목록 · 고른 갈래 'inside' · 'field' · '')으로 실행해 만듭니다 - 갈래 글을 손으로 적으면 그 글이 다른 시험이 세는 글을 담게 바뀌어도 못 봅니다
+$MAIN_REREAD_DIAG_FRAGMENT = '위치 표본 재판독(본류 시작)'
+$mainRereadLogArgs = @($workerAst.FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Write-RunLog') -and ($node.CommandElements.Count -ge 2) -and
+      (($node.CommandElements[1] -is [System.Management.Automation.Language.StringConstantExpressionAst]) -or
+       ($node.CommandElements[1] -is [System.Management.Automation.Language.ExpandableStringExpressionAst])) -and
+      ([string]$node.CommandElements[1].Value).Contains($MAIN_REREAD_DIAG_FRAGMENT) }, $true) | ForEach-Object { $_.CommandElements[1] })
+Check-Equal "워커: 본류 시작 재판독 [진단] 줄(본문 조각 '위치 표본 재판독(본류 시작)') 쓰기 = 최상위(함수 밖) Write-RunLog 첫 인자 1곳" `
+  ((@($mainRereadLogArgs) | ForEach-Object { Get-WorkerOwnerFunctionName $_ }) -join ',') '(최상위)'
+# 갈래 글 · State 목록 글을 만드는 워커 대입문 - 함수 밖 1곳씩이고 오른쪽에 명령이 없어(식만) 원문을 그대로 실행해도 부작용이 없습니다
+$MAIN_REREAD_FORMAT_VARIABLES = @('startRereadStatesText', 'startRereadChoiceLabel')
+$mainRereadFormatAssigns = @{}
+foreach ($mainRereadFormatName in $MAIN_REREAD_FORMAT_VARIABLES) {
+  $mainRereadFormatAssigns[$mainRereadFormatName] = @($workerAst.FindAll({ param($node)
+        ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left -is [System.Management.Automation.Language.VariableExpressionAst]) -and
+        ([string]$node.Left.VariablePath.UserPath -eq $mainRereadFormatName) -and ((Get-WorkerOwnerFunctionName $node) -eq '(최상위)') }, $true))
+}
+$mainRereadAssignRows = foreach ($mainRereadFormatName in $MAIN_REREAD_FORMAT_VARIABLES) {
+  $mainRereadAssignList = @($mainRereadFormatAssigns[$mainRereadFormatName])
+  $mainRereadAssignCommands = @($mainRereadAssignList | ForEach-Object { $_.Right.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) }).Count
+  '{0} {1}곳 · 명령 {2}' -f $mainRereadFormatName, $mainRereadAssignList.Count, $mainRereadAssignCommands
+}
+Check-Equal '워커: 본류 시작 재판독 [진단] 줄의 State 목록 글 · 고른 갈래 글 대입 = 최상위 1곳씩 · 오른쪽 명령 0 (그 원문을 표본 입력으로 실행해 줄을 만듦)' `
+  (@($mainRereadAssignRows) -join ' / ') ((@($MAIN_REREAD_FORMAT_VARIABLES) | ForEach-Object { '{0} 1곳 · 명령 0' -f $_ }) -join ' / ')
+# 표본 입력 - 첫 표본 사유(분류 함수의 미정 사유 셋) · 재판독 State 목록(분류 함수의 State 다섯이 모두 한 번은 듦) · 고른 갈래(워커 고리의 값 셋: 던전 안 · 필드 · 결정 표본 없음)
+$mainRereadCases = @(
+  @{ Reason = 'fragment'; States = @('inside'); Choice = 'inside' },
+  @{ Reason = 'empty'; States = @('no-hud', 'field-candidate'); Choice = 'field' },
+  @{ Reason = 'timer'; States = @('hud-undecided', 'invalid'); Choice = '' }
+)
+# 표본 채움 이름 = 줄의 값 자리 이름 (남는 채움 = 줄에서 빠진 자리 · 모자란 채움은 아래 '표본 줄을 만들 수 없음' 행이 잡음)
+$MAIN_REREAD_FILL_NAMES = @('startFirstReason', 'startRereadStatesText', 'startRereadChoiceLabel')
+$mainRereadSlotNames = @(if ($mainRereadLogArgs.Count -eq 1) { Get-WorkerStringSlotNames $mainRereadLogArgs[0] | Sort-Object -Unique })
+Check-Equal '워커: 본류 시작 재판독 [진단] 줄의 값 자리 = 표본 채움 이름(첫 표본 사유 · 재판독 State 목록 글 · 고른 갈래 글)' `
+  ($mainRereadSlotNames -join ',') (@($MAIN_REREAD_FILL_NAMES | Sort-Object -Unique) -join ',')
+# 다른 시험이 세는 글 - 단계 2 미정 줄의 목록에 본류 시작 줄 셈(필드 갈래 '필드 상태 감지' · '재판독에서 던전 안')과 미정 줄 머리 · [완료] 를 더함
+$mainRereadForbidden = @('선택 화면 복귀 확인', '출처 없음', '복귀 대기 시간 안에 화면 복귀를 확인하지 못', '던전 밖(HUD)', '복귀 중 아는 창을 눌러', '입장 계측', '이어받기 시작 계측', '(start-unknown)', '(release)',
+  '필드 상태 감지', '재판독에서 던전 안', '위치 표본 미정 - ', '[완료]')
+$mainRereadReady = ($mainRereadLogArgs.Count -eq 1) -and (@($MAIN_REREAD_FORMAT_VARIABLES | Where-Object { @($mainRereadFormatAssigns[$_]).Count -ne 1 }).Count -eq 0)
+$mainRereadLabels = New-Object System.Collections.Generic.List[string]
+# 고른 갈래 → 줄 끝 갈래 글(설계 3절 줄 꼴의 마지막 '→ ' 뒤)의 뜻 - 워커 원문과 독립으로 고정합니다(구현 리뷰 2/2 P2: 아래 '갈래마다 다른 글' 행은 글이 셋인지만 봐서 'inside' ·
+#   'field' 의 표시 글을 서로 바꿔도 통과했습니다). Must = 들어 있어야 할 말 · MustNot = 들어 있으면 안 되는 말(설계 3절의 줄 끝은 '고른 갈래' 라 결정 표본 없음도 지금 결론인
+#   필드 갈래를 말함 - Must '필드' · '결정 표본 없음'. 반대 갈래를 가리키는 구('던전 안' · '던전 갈래' / '필드' · '밖')와 부정('아님')은 품지 않음 - 뜻을 뒤집은 '필드 아님 - 던전
+#   갈래' 를 잡고, 낱말 '던전' 하나를 막아 맞는 글까지 막지는 않음)
+$MAIN_REREAD_CHOICE_MEANINGS = @(
+  @{ Choice = 'inside'; Must = @('던전 안'); MustNot = @('필드', '결정 표본 없음', '아님', '밖') },
+  @{ Choice = 'field'; Must = @('필드'); MustNot = @('던전 안', '던전 갈래', '결정 표본 없음', '아님') },
+  @{ Choice = ''; Must = @('필드', '결정 표본 없음'); MustNot = @('던전 안', '던전 갈래', '아님') })
+function Get-MainRereadChoiceMeaningProblem {
+  # 줄 끝 갈래 글이 고른 갈래(-Choice - 'inside' · 'field' · '' = 결정 표본 없음)의 뜻과 맞으면 빈 글, 아니면 문제 글
+  param([string]$Line, [string]$Choice)
+  $meaning = @($MAIN_REREAD_CHOICE_MEANINGS | Where-Object { [string]$_.Choice -ceq $Choice })
+  if ($meaning.Count -ne 1) { return ("고른 갈래 '{0}' 의 뜻 표가 {1}개" -f $Choice, $meaning.Count) }
+  $arrowAt = $Line.LastIndexOf('→ ', [StringComparison]::Ordinal)
+  if ($arrowAt -lt 0) { return ("줄에 '→ ' 없음 - {0}" -f $Line) }
+  $tail = $Line.Substring($arrowAt + 2)
+  $missing = @($meaning[0].Must | Where-Object { -not $tail.Contains($_) })
+  $forbidden = @($meaning[0].MustNot | Where-Object { $tail.Contains($_) })
+  if (($missing.Count -eq 0) -and ($forbidden.Count -eq 0)) { return '' }
+  return ("끝 갈래 글 '{0}' - 빠진 말 [{1}] · 없어야 할 말 [{2}]" -f $tail, ($missing -join ','), ($forbidden -join ','))
+}
+function Get-MainRereadDiagShapeProblem {
+  # 줄의 짜임(설계 3절 '… - 첫 표본 미정(<사유>) · 재판독 <State 들> → <고른 갈래>')을 워커 원문과 독립으로 봅니다 - 화살표 '→' 하나 · State 자리('· 재판독 ' 뒤 ~ ' → ' 앞 =
+  #   표본 State 들을 ' · ' 로 이은 글) · 그 바로 앞이 '첫 표본 미정(<사유>) ' · 끝 갈래 글의 뜻. 맞으면 빈 글 (빈틈 찾기 2026-11-29: 화살표를 하나 더 끼우기 · State 목록을 마지막
+  #   하나로 줄이기는 원문 대입문을 실행해 만든 표본 줄과 함께 바뀌어 숨김 행이 통과했음. 사유는 위치까지 봄 - 독립 검토)
+  param([string]$Line, [string]$Reason, [string[]]$States, [string]$Choice)
+  $arrowCount = $Line.Length - $Line.Replace('→', '').Length
+  if ($arrowCount -ne 1) { return ("화살표 '→' {0}개(1개여야 함) - {1}" -f $arrowCount, $Line) }
+  $statesMark = '· 재판독 '
+  $statesAt = $Line.IndexOf($statesMark, [StringComparison]::Ordinal)
+  $arrowAt = $Line.IndexOf(' → ', [StringComparison]::Ordinal)
+  if (($statesAt -lt 0) -or ($arrowAt -lt ($statesAt + $statesMark.Length))) { return ("State 자리('{0}' ~ ' → ')를 찾지 못함 - {1}" -f $statesMark, $Line) }
+  $reasonPart = '첫 표본 미정(' + $Reason + ') '
+  if (-not $Line.Substring(0, $statesAt).EndsWith($reasonPart, [StringComparison]::Ordinal)) { return ("첫 표본 사유 자리 '{0}' 가 State 자리 바로 앞에 없음 - {1}" -f $reasonPart.TrimEnd(), $Line) }
+  $statesText = $Line.Substring($statesAt + $statesMark.Length, $arrowAt - ($statesAt + $statesMark.Length))
+  $statesWant = (@($States) -join ' · ')
+  if ($statesText -cne $statesWant) { return ("State 자리 '{0}' - 표본 State 들 '{1}' 와 다름" -f $statesText, $statesWant) }
+  return (Get-MainRereadChoiceMeaningProblem -Line $Line -Choice $Choice)
+}
+$mainRereadMeanings = New-Object System.Collections.Generic.List[string]
+foreach ($mainRereadCase in $mainRereadCases) {
+  $mainRereadLine = $null
+  if ($mainRereadReady) {
+    try {
+      # 워커 고리의 두 변수를 표본 입력으로 두고 두 대입문 원문을 이 범위에서 실행합니다(점소싱과 같은 범위 - 대입이 이 범위의 변수에 남음)
+      $startRereadStates = @($mainRereadCase.States)
+      $startRereadChoice = [string]$mainRereadCase.Choice
+      foreach ($mainRereadFormatName in $MAIN_REREAD_FORMAT_VARIABLES) { Invoke-Expression ([string]$mainRereadFormatAssigns[$mainRereadFormatName][0].Extent.Text) }
+      $mainRereadLabels.Add([string]$startRereadChoiceLabel)
+      $mainRereadLine = Expand-WorkerStringSample -Node $mainRereadLogArgs[0] -Values @{
+        startFirstReason = [string]$mainRereadCase.Reason; startRereadStatesText = [string]$startRereadStatesText; startRereadChoiceLabel = [string]$startRereadChoiceLabel }
+    } catch { $mainRereadLine = $null }
+  }
+  if ($null -eq $mainRereadLine) {
+    Check-Equal ("워커 [진단] 본류 시작 재판독 줄: 표본 줄을 만들 수 없음(고른 갈래 '{0}' - 줄 · 대입문이 없거나 채울 수 없는 자리)" -f $mainRereadCase.Choice) $false $true
+    continue
+  }
+  $mainRereadMeaningProblem = Get-MainRereadDiagShapeProblem -Line $mainRereadLine -Reason ([string]$mainRereadCase.Reason) -States @($mainRereadCase.States) -Choice ([string]$mainRereadCase.Choice)
+  $mainRereadMeanings.Add(('{0}: {1}' -f $(if ($mainRereadCase.Choice) { $mainRereadCase.Choice } else { '(빈 선택)' }), $(if ($mainRereadMeaningProblem) { $mainRereadMeaningProblem } else { '맞음' })))
+  $mainRereadHits = @($mainRereadForbidden | Where-Object { $mainRereadLine.Contains($_) })
+  Check-Equal ('GUI: 본류 시작 재판독 [진단] 줄 숨김(시각 접두 · 커스텀 창 · 접두 없음) · 다른 시험이 세는 글 0 - {0}' -f $mainRereadLine) `
+    ('{0} | {1} | {2} | {3} | {4}' -f $mainRereadLine.StartsWith('[진단] '), ($null -eq (Convert-WorkerLogLineForGui ('12:00:00 ' + $mainRereadLine) $false)),
+      ($null -eq (Convert-WorkerLogLineForGui ('12:00:00 ' + $mainRereadLine) $true)), ($null -eq (Convert-WorkerLogLineForGui $mainRereadLine $false)),
+      $(if ($mainRereadHits.Count -eq 0) { '없음' } else { $mainRereadHits -join ',' })) `
+    'True | True | True | True | 없음'
+}
+Check-Equal "워커: 본류 시작 재판독 고른 갈래 글 = 표본 갈래 셋('inside' · 'field' · '')마다 다른 글 (표본 입력이 워커 고리의 갈래 값과 맞음 - 안 맞으면 모두 같은 기본 글)" `
+  (@($mainRereadLabels | Sort-Object -Unique).Count) 3
+Check-Equal "워커: 본류 시작 재판독 [진단] 줄 짜임(화살표 하나 · 사유 · State 자리) · 끝 갈래 글의 뜻 - 'inside' → 던전 안 · 'field' → 필드(결정 표본 없음 아님) · 빈 선택 → 결정 표본 없음 (워커 원문과 독립)" `
+  (@($mainRereadMeanings) -join ' · ') 'inside: 맞음 · field: 맞음 · (빈 선택): 맞음'
 Check-Equal 'GUI: 진단 아닌 끝 괄호는 보존 (사용자 안내 문구)' `
   (Convert-WorkerLogLineForGui '15:00:00 [완료] 채집 1사이클 완료 - 나무 베기 / 굵은 나무 10개 (이번 사이클은 회차로 세지 않음)' $false) `
   '15:00:00 [완료] 채집 1사이클 완료 - 나무 베기 / 굵은 나무 10개 (이번 사이클은 회차로 세지 않음)'

@@ -10,7 +10,7 @@
 #   ③ 배선: Test-ExitButton 은 ①, 선택 화면 판정은 양성일 때 패널 배제, 클리어 감시는 패널 → 보상 → 오버레이(불명, 관측 지속) 순이고
 #      'selection' 을 돌려주지 않으며 마감 시 불명·필드 관측이 있으면 코드 4, 본류 마커는 clear/reward 문맥에서만, 복귀 루프는 던전 안
 #      (HUD+추적기, 2연속·20초) 이면 ESC 금지 + 코드 4 이고 필드를 직접 확인한 뒤에만 메뉴 '어비스' 클릭, 나가기 헬퍼 gone 은
-#      HUD+추적기 없음 2연속(ESC 메뉴 제외 - 선택 화면은 ⑥e 부터 'selection')이고 패널이면 'matching', 시작 디스패치는 패널이면 취소 없이 입장 대기,
+#      필드 후보(HUD + 추적기 위치 표본 field-candidate - 분류기 C 단계 3, ⑫) 2연속(ESC 메뉴 제외 - 선택 화면은 ⑥e 부터 'selection')이고 패널이면 'matching', 시작 디스패치는 패널이면 취소 없이 입장 대기,
 #      알려진 화면에 패널 포함
 #   ④ ⑥a (2026-09-26 설계 합의 4.2): 패널 판독은 Get-AbyssPanelKind 하나(준비 > 재매칭 순), 접힌 준비 패널('나가기'+'대기중')은 하단 판독으로
 #      따로 - 선택 화면 판정은 두 패널·접힌 패널을 배제, 클리어 감시·복귀 루프·시작 디스패치·나가기 헬퍼는 셋 다 클릭 없이 기다리고,
@@ -30,6 +30,12 @@
 #      own, 클리어 화면은 own·next(⑤d). 완료 기록 호출 개수 4(정의 + 본류 + 시작 분기 2). 시작 분기 조건은 test_abyss_handoff_start, 행동은 test_after_entry_at_most_once
 #   ⑩ 복귀 마감 연장 · 마감 뒤 안전 중지 (2026-11-04 구현 명세 복귀연장 3.4): 연장 호출 여섯 곳이 유효 전송 조건 안에서만 같은 마감 · 연장 예산을 넘기고, 5) 분기는 헬퍼 호출 앞에서 메타를 비우고 -Outcome 을 넘기며,
 #      while 뒤는 Test-Path → Remove-Item → [완료] 줄 → 두 스위치 진단 → exit, 그 뒤 throw 입니다 (모양이 아니라 연결을 봅니다 - 행동은 test_abyss_return_loop RLX)
+#   ⑪ 필드 표본 분류기 C 호출부 단계 2 (2026-11-28 - .claude\설계\필드표본분류기\설계_v1.2.md 2절 '복귀 루프' 행 · 1.3 · 3절 · 4.2): 복귀 루프 HUD 분기는 두 판독 사이 가드 바로
+#      뒤에 추적기 판독문을 지역값으로 떠 분류하고(던전 안은 그대로 $questNow), 미정 if 는 세 대입(던전 안 연속 · 알 수 없음 시계) 바로 뒤 · W 시작 if 바로 앞(본문 = 집계 걸음 →
+#      700ms → continue), W 확정 줄 바로 뒤 [진단] 미정 줄 → 집계 새로, while 뒤 첫 문장이 [진단] 미정 줄입니다(문장 2 → 3). 행동은 test_abyss_return_loop RLU
+#   ⑫ 필드 표본 분류기 C 호출부 단계 3 (2026-11-28 - 설계 v1.2 2절 '나가기 헬퍼' 행 · 1.3 · 구현 메모 구현_호출부3_나가기헬퍼.md 결정 1 · 2 · 5): 나가기 헬퍼 후속 화면 HUD 분기는
+#      추적기 판독 바로 다음 문장에서 판독문을 지역값으로 뜨고, 동결 아님 가드 안에서 분류해 필드 후보만 'field' 표본(던전 안 · 미정은 연속을 끊음)입니다 - 연속 갱신 줄 · 'gone' 라벨은
+#      그대로. [진단] 줄 · 미정 집계는 두지 않습니다(설계 3절 · 9절). 행동은 test_abyss_exit_button
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -99,9 +105,11 @@ Check-Equal '배선: 클리어 감시 어비스 분기 순서 = 패널(준비·�
 # 창 {0,900} → {0,2400} (⑥e 설계 3절 2): 패널 분기 첫머리에 파티원(-MemberMode) 즉시 반환 블록이 들어가 분기 길이가 약 1741자(주석 포함)가 됐습니다 -
 #   비파티원 경로(로그 1회 + 2초 + continue)는 그대로이고, 파티원 블록의 배선은 test_abyss_party_member §4 가 봅니다
 Check-Equal '배선(⑥a): 클리어 감시 - 접힌 패널은 같은 폴의 하단 판독문 재사용 + HUD 부재 요구, 판독 도중 캡처 실패 표본은 패널 판정에 안 씀(흘려 동결 처리로), 세 패널 모두 클릭 없이 2초 뒤 관측 지속' ([bool]($clearWait -match '\$panelSerial = \$script:captureFailSerial\s*\$panelKindNow = Get-AbyssPanelKind -Game \$Game\s*\$entryWaitingNow = \(\$panelKindNow -eq ''none''\) -and \(Test-AbyssEntryWaitingText -Text \$script:lastClearPromptText\) -and\s*\(-not \$script:screenCaptureFailing\) -and \(-not \(Test-HomeEndEscHud -Game \$Game\)\)\s*if \(\$script:screenCaptureFailing -or \$script:captureFailSerial -ne \$panelSerial\) \{\s*\$panelKindNow = ''none''; \$entryWaitingNow = \$false\s*\}\s*if \(\$panelKindNow -ne ''none'' -or \$entryWaitingNow\) \{[\s\S]{0,2400}Start-Sleep -Seconds 2\s*continue\s*\}')) 'True'
-Check-Equal '배선: 클리어 감시 마감 시 불명 오버레이·필드 관측이면 진단 + 코드 4' ([bool]($clearWait -match '\$ambiguousOverlaySeen -or \$fieldSeen\) \{[\s\S]{0,400}Write-LifeDiagnostics[\s\S]{0,600}exit 4')) 'True'
+# 2026-11-28 분류기 C 호출부 단계 1(설계 v1.2 2절 c1): 필드 절 조건이 래치 $fieldSeen 에서 필드 증명의 Confirmed 로 바뀌고, exit 4 앞에 계측 줄 한 문장이 들어갔습니다(창 600 → 700)
+Check-Equal '배선: 클리어 감시 마감 시 불명 오버레이 · 필드 증명이면 진단 + 코드 4' ([bool]($clearWait -match '\$ambiguousOverlaySeen -or \$clearFieldProof\.Confirmed\) \{[\s\S]{0,400}Write-LifeDiagnostics[\s\S]{0,700}exit 4')) 'True'
 Check-Equal '배선: 클리어 감시 최종 탐침에 선택 화면 조항 없음 (있으면 불명 오버레이가 마감을 영영 넘김)' ([regex]::Matches($clearWait, 'Test-AbyssSelectionScreen -Game \$Game\) -and -not \(Test-HomeEndEscHud').Count) 0
-Check-Equal '배선: 클리어 감시 필드 증거는 HUD + 추적기 던전명 없음 2연속' ([bool]($clearWait -match '\$questNow = Test-InDungeonQuest -Game \$Game[\s\S]{0,300}\$fieldStreak -ge 2')) 'True'
+# 2026-11-28 분류기 C 호출부 단계 1: 'HUD + 던전명 없음' 2개 누적 래치를 위치 표본 분류 → 필드 증명 걸음(필드 후보 2표본 그리고 W)으로 바꿨습니다 - 배선 전체는 test_abyss_clear_field_proof §3
+Check-Equal '배선: 클리어 감시 필드 증명은 추적기 판독 바로 뒤 지역값으로 분류한 뒤 걸음' ([bool]($clearWait -match '\$questNow = Test-InDungeonQuest -Game \$Game\s*\r?\n\s*\$clearTrackerText = \[string\]\$script:lastQuestTrackerText[\s\S]{0,400}Resolve-AbyssLocationSample [\s\S]{0,300}Step-AbyssClearFieldProof ')) 'True'
 # 2026-10-09 구현 명세 ① 2.10 W5: 마커 함수가 기록 성공 여부(bool)를 돌려주게 되어 결과를 쓰지 않는 호출은 [void] 로 버립니다(반환값 정의·4곳 단언은
 #   test_abyss_custom_worker). 2026-10-25 구현 명세 ⑤b5: 본류 호출은 결과를 받습니다('$markerOk = Write-CustomClearMarker' - 아래 기록 확인이 거짓이면
 #   '다시 하기' 금지). '클리어·보상 문맥에서만'(조건식)은 그대로입니다
@@ -191,7 +199,11 @@ Check-Equal '배선: 캡처 실패 일련번호 - Register-CaptureFailure 가 �
   ([bool]($src -match '\$script:captureFailSerial\+\+')) -and $helperRb.Success -and $hbOrdered) 'True'
 Check-Equal '배선: 나가기 헬퍼 gone 증거에 ESC 메뉴 없음' ([regex]::Matches($helper, 'Test-AbyssMenu').Count) 0
 Check-Equal "배선(⑥e 2.14 ④): 나가기 헬퍼 Result = 'gone' 은 선택 화면 조건 아래 0건 (선택 화면은 'selection' - 워커가 연 화면인지는 복귀 루프의 출처가 판정)" ([regex]::Matches($helper, "if \(\`$passed -eq '선택 화면'\) \{[^}]*Result = 'gone'").Count) 0
-Check-Equal '배선: 나가기 헬퍼 필드 증거 = HUD + 추적기 던전명 없음 2연속 - 표본은 판독에서, 연속 수 갱신은 일련번호·동결 검사 뒤 (2차 P2)' (([bool]($helper -match 'elseif \(Test-HomeEndEscHud -Game \$Game\) \{\s*\$questNow = Test-InDungeonQuest[^\r\n]*\s*if \(-not \$script:screenCaptureFailing\) \{ \$fieldSample = \$\(if \(\$questNow\) \{ ''inside'' \} else \{ ''field'' \}\) \}')) -and ([bool]($helper -match 'if \(\$fieldSample -eq ''field''\) \{ \$fieldStreak\+\+ \} else \{ \$fieldStreak = 0 \}\s*if \(\$fieldStreak -ge 2\) \{ \$passed = ''필드 HUD'' \}')) -and ($helper.IndexOf('if ($fieldSample -eq ''field'')') -gt $helper.IndexOf('$script:captureFailSerial -ne $turnSerial'))) 'True'
+# 2026-11-28 분류기 C 호출부 단계 3 (설계 v1.2 2절 '나가기 헬퍼' 행 · 1.3 · 구현 메모 결정 1 · 2 · 5): 첫 조각을 'HUD + 던전명 없음 = field' 한 줄에서 '추적기 판독 → 바로 다음 문장에서
+#   판독문 지역값 → 동결 아님 가드 안 분류(Valid · HudVisible 참 리터럴 · 이 회전 $questNow · 그 지역값) → field-candidate 만 field · inside · 나머지 hud-undecided → 가드 · 분기 닫힘' 으로
+#   바꿨습니다(대소문자까지 -cmatch). 복사를 판독 앞으로 옮기면 전역에 남은 옛 판독(앞 회전 · 다른 호출부)을 분류하고, 분류를 가드 밖으로 빼거나 두 문장 사이에 다른 문장이 끼면 이 조각이
+#   깨집니다(행동은 같아 행동 행이 못 가르는 배선). 둘째 · 셋째 조각(연속 갱신 줄 · 그 줄이 일련번호 검사 뒤)은 그대로
+Check-Equal '배선: 나가기 헬퍼 필드 증거 = 필드 후보(HUD + 추적기 위치 표본 field-candidate) 2연속 - 판독문은 추적기 판독 바로 뒤 지역값 · 분류는 동결 아님 가드 안 · 연속 수 갱신은 일련번호·동결 검사 뒤 (2차 P2 · 분류기 C 단계 3)' (([bool]($helper -cmatch 'elseif \(Test-HomeEndEscHud -Game \$Game\) \{\s*\$questNow = Test-InDungeonQuest -Game \$Game\s*\$exitTrackerText = \[string\]\$script:lastQuestTrackerText\s*if \(-not \$script:screenCaptureFailing\) \{\s*\$exitSample = Resolve-AbyssLocationSample -Valid \$true -HudVisible \$true -InDungeonQuest \$questNow -TrackerText \$exitTrackerText\s*\$fieldSample = \$\(if \(\$exitSample\.State -eq ''field-candidate''\) \{ ''field'' \} elseif \(\$exitSample\.State -eq ''inside''\) \{ ''inside'' \} else \{ ''hud-undecided'' \}\)\s*\}\s*\}')) -and ([bool]($helper -match 'if \(\$fieldSample -eq ''field''\) \{ \$fieldStreak\+\+ \} else \{ \$fieldStreak = 0 \}\s*if \(\$fieldStreak -ge 2\) \{ \$passed = ''필드 HUD'' \}')) -and ($helper.IndexOf('if ($fieldSample -eq ''field'')') -gt $helper.IndexOf('$script:captureFailSerial -ne $turnSerial'))) 'True'
 Check-Equal "배선(⑥a 구현 리뷰 1차 P3): 나가기 헬퍼 판독 순서 = 하단('나가기' 위치) → 패널 → 클릭 - 뒤에 읽는 패널 판독이 클릭 게이트" (($helper.IndexOf('Find-AbyssExitButtonPoint -Game $Game') -gt 0) -and ($helper.IndexOf('Find-AbyssExitButtonPoint -Game $Game') -lt $helper.IndexOf('Get-AbyssPanelKind -Game $Game')) -and ($helper.IndexOf('Get-AbyssPanelKind -Game $Game') -lt $helper.IndexOf('Click-GamePoint -Game $Game'))) 'True'
 Check-Equal "배선(2차 P2·⑥a): 나가기 헬퍼 - 위치 유무와 무관하게 회전마다 패널 판정 (준비 > 재매칭 > 접힌 패널=같은 회전 하단 판독문), 패널이면 후속 화면 판정 안 함" ([bool]($helper -match 'if \(-not \$script:screenCaptureFailing\) \{\s*\$panelKind = Get-AbyssPanelKind -Game \$Game\s*if \(\$panelKind -eq ''matching''\) \{ \$panelNow = ''matching'' \}\s*elseif \(\$panelKind -eq ''ready''\) \{ \$panelNow = ''ready-panel'' \}\s*elseif \(Test-AbyssEntryWaitingText -Text \$read\.Text\) \{ \$panelNow = ''entry-waiting'' \}\s*\}\s*if \(\(-not \$read\.Point\) -and \(-not \$panelNow\) -and \(-not \$script:screenCaptureFailing\)\) \{')) 'True'
 Check-Equal "배선: 나가기 헬퍼 - 패널(재매칭·준비·접힌)이면 그 결과를 반환, 클릭 없음" ([bool]($helper -match "if \(\`$panelNow\) \{[\s\S]{0,900}return @\{ Result = \`$panelNow; FrozenMs = \`$frozenMs \}")) 'True'
@@ -458,7 +470,11 @@ $extInputThenWait = @($extCalls | Where-Object {
   }).Count
 Check-Equal '배선(복귀연장 3.4 ①): 연장을 품은 블록 안 대기 0곳, 입력 → 전송 확인 if → 2초 대기가 붙은 자리 4곳 (공지 두 곳 · 스텔라 두 곳)' "$extBlocksWithWait/$extInputThenWait" '0/4'
 Check-Equal '배선(복귀연장 3.4 ①): 스텔라 전송 갈래의 첫 문장은 카운터 그대로 (자체 상한 5회 - test_yield_batch)' (@($extCalls | Where-Object { @(Get-EnclosingConditions -Node $_)[0] -eq $extSent -and $_.Parent.Parent.Statements[0].Extent.Text -eq '$stellaHandled++' }).Count) 2
-# 연장 예산: 함수 머리에서 한 번 정하고 전송 때 함수 안에서만 줄어듭니다 - 회전마다 되돌리면 상한이 사라집니다 (U-R-3). 기본 예산 · 남길 시간 · 연장 예산 셋 다 식과 자리를 봅니다
+# 연장 예산: 함수 머리에서 한 번 정하고 전송 때 함수 안에서만 줄어듭니다 - 회전마다 되돌리면 상한이 사라집니다 (U-R-3). 설정 합 · 기본 예산 · 남길 시간 · 연장 예산 넷 다 식과 자리를 봅니다
+# 2026-11-29 분류기 C ① 고침(설계 .claude\설계\필드표본분류기\고침_추적기깨짐\설계_v1.md v1.3 E6b): 기본 예산 = max(설정 합, min(설정 합 + W 재증명 몫, 전체 상한)) - 설정 합은 머리 지역값
+#   $returnConfiguredSeconds 한 곳에서 정하고 기본 예산 식이 그 값을 읽습니다. 그 지역값도 같은 계약(복귀 함수 안 대입 1곳 · while 앞 함수 머리 문장)이고, 읽는 대입이 정하는 대입보다 앞에 서면
+#   동적 범위로 부른 쪽의 같은 이름 값(없으면 $null)을 읽어 기본 예산이 몫만큼으로 줄므로 차례(설정 합 → 기본 예산 → 남길 시간 · 연장 예산)도 아래 행이 봅니다.
+#   설정 합에 따른 기본 예산 값(상한 경계 - 설계 3절)은 test_abyss_return_loop 가, 몫 · W 정확값은 test_abyss_clear_field_proof §0 이 봅니다
 $retWhileAt = -1
 for ($i = 0; $i -lt $retEnd.Count; $i++) { if ([object]::ReferenceEquals($retEnd[$i], $retWhile)) { $retWhileAt = $i } }
 function Get-ReturnHeadAssign { param([string]$Name)
@@ -468,7 +484,30 @@ function Get-ReturnHeadAssign { param([string]$Name)
   for ($i = 0; $i -lt $retWhileAt; $i++) { if ([object]::ReferenceEquals($retEnd[$i], $assigns[0])) { return [string]$assigns[0].Right.Extent.Text } }
   return 'while 앞 최상위 문장 아님'
 }
-Check-Equal '배선(복귀연장 3.4 ①): 기본 예산 · 남길 시간 · 연장 예산 대입은 복귀 루프 안에서 각 1곳 · while 앞 함수 머리 문장 · 식은 계약 그대로' ((@('$returnBaseSeconds', '$returnKeepMs', '$returnExtendLeftMs') | ForEach-Object { Get-ReturnHeadAssign -Name $_ }) -join ' || ') '$timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect || [double]$returnBaseSeconds * 1000 || [double]($abyssReturnTotalLimitSeconds - $returnBaseSeconds) * 1000'
+function Get-ReturnHeadIndex { param([string]$Name)
+  # 같은 조건(대입 1곳 · while 앞 최상위 문장)이면 그 문장의 함수 머리 차례(0 부터)를, 아니면 -1 을 돌려줍니다 - 차례 행이 위 행과 같은 대입을 봅니다
+  $assigns = @($retFn.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq $Name) }, $true))
+  if ($assigns.Count -ne 1) { return -1 }
+  for ($i = 0; $i -lt $retWhileAt; $i++) { if ([object]::ReferenceEquals($retEnd[$i], $assigns[0])) { return $i } }
+  return -1
+}
+$returnHeadNames = @('$returnConfiguredSeconds', '$returnBaseSeconds', '$returnKeepMs', '$returnExtendLeftMs')
+Check-Equal '배선(복귀연장 3.4 ① · 11-29 E6b): 설정 합 · 기본 예산 · 남길 시간 · 연장 예산 대입은 복귀 루프 안에서 각 1곳 · while 앞 함수 머리 문장 · 식은 계약 그대로 (기본 예산 = max(설정 합, min(설정 합 + W 재증명 몫, 전체 상한)))' (
+  (@($returnHeadNames | ForEach-Object { Get-ReturnHeadAssign -Name $_ })) -join ' || ') (@(
+    '$timeoutHud + $timeoutAbyssMenu + $timeoutAbyssSelect',
+    '[Math]::Max($returnConfiguredSeconds, [Math]::Min($returnConfiguredSeconds + $abyssReturnReproofAllowanceSeconds, $abyssReturnTotalLimitSeconds))',
+    '[double]$returnBaseSeconds * 1000',
+    '[double]($abyssReturnTotalLimitSeconds - $returnBaseSeconds) * 1000') -join ' || ')
+# 차례: 넷 다 위 조건의 머리 문장이어야 셉니다(하나라도 -1 이면 차례 칸이 모두 거짓 - 위 행이 FAIL 일 때 이 행이 헛통과하지 않음). 절대 차례 숫자는 박지 않습니다(머리 문장이 늘면 바뀜)
+$returnHeadAt = @{}
+foreach ($returnHeadName in $returnHeadNames) { $returnHeadAt[$returnHeadName] = [int](Get-ReturnHeadIndex -Name $returnHeadName) }
+$returnHeadAllFound = (@($returnHeadNames | Where-Object { $returnHeadAt[$_] -lt 0 }).Count -eq 0)
+Check-Equal '배선(복귀연장 3.4 ① · 11-29 E6b): 머리 대입 차례 = 설정 합 → 기본 예산 → 남길 시간 · 연장 예산 (읽는 대입이 정하는 대입 뒤 - 앞이면 동적 범위로 부른 쪽 값을 읽음)' (
+  '넷 다 머리 {0} · 설정 합 < 기본 예산 {1} · 기본 예산 < 남길 시간 {2} · 기본 예산 < 연장 예산 {3}' -f $returnHeadAllFound,
+    ($returnHeadAllFound -and ($returnHeadAt['$returnConfiguredSeconds'] -lt $returnHeadAt['$returnBaseSeconds'])),
+    ($returnHeadAllFound -and ($returnHeadAt['$returnBaseSeconds'] -lt $returnHeadAt['$returnKeepMs'])),
+    ($returnHeadAllFound -and ($returnHeadAt['$returnBaseSeconds'] -lt $returnHeadAt['$returnExtendLeftMs']))) (
+  '넷 다 머리 True · 설정 합 < 기본 예산 True · 기본 예산 < 남길 시간 True · 기본 예산 < 연장 예산 True')
 # ② 5) 분기: 헬퍼 호출 앞에서 메타를 비웁니다 - 이벤트 헬퍼의 Space · 캡처 실패 미룸은 메타를 쓰지 않아 앞 회전의 참이 남습니다. 비움은 보상 분기 뒤 · 헬퍼를 품은 if 앞의 회전 본문 문장입니다
 $whileStatements = @($retWhile.Body.Statements)
 $eventIfIndex = -1; $exitBranchIndex = -1; $metaClearIndex = -1
@@ -520,23 +559,26 @@ $branch5Head = @($branch5Texts | Select-Object -First 4) -join '; '
 Check-Equal '배선(공지 U-R-8): 소비 if 의 양보가 폐기 줄 없이 되는 전제 - 5) 분기 머리 네 문장이 토큰 · 연속 수 · 선택 화면 출처 폐기이고 5) 분기 안에 토큰 · 출처 발급 0' (
   "$branch5Head/$([regex]::Matches($whileStatements[$eventIfIndex].Extent.Text, '\$fieldProven = \$true|\$selectionExpected = \$true').Count)") '$fieldProven = $false; $insideStreak = 0; $insideSince = $null; $selectionExpected = $false/0'
 # ③ while 뒤: 안전 중지가 걸려 있으면 Remove-Item → [완료] 세 갈래 → 두 스위치 진단 → exit, 없으면 throw. 만료 break 다섯 곳이 모두 이 한 자리로 옵니다 (안쪽 foreach 의 break 는 세지 않음)
+# 2026-11-28 분류기 C 호출부 단계 2 (설계 v1.2 3절 · 4.2): 안전 중지 if 앞에 [진단] 미정 줄 한 문장이 섰습니다(문장 2 → 3 - 두 출구가 함께 가짐 · 소비 앞이라 본문에서 쌓은 집계만 씀).
+#   안전 중지 if 는 자리가 아니라 조건으로 찾습니다 - 모양이 어긋나도(옛 2문장 · 다른 차례) 아래 본문 단언이 null 로 시험을 멈추지 않고 FAIL 줄로 남게 (자리는 첫 행이 봄)
 $whileIndex = [array]::IndexOf($retEnd, $retWhile)
 $afterWhile = @($retEnd | Select-Object -Skip ($whileIndex + 1))
-$m1If = $afterWhile[0]
-$m1Body = @($m1If.Clauses[0].Item2.Statements)
-$m1Branches = $m1Body[1]
-$m1Lines = @($m1Branches.FindAll({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ([string]$node.Value).StartsWith('[완료] ') }, $true) | ForEach-Object { [string]$_.Value })
-$m1Conditions = @($m1Branches.Clauses | ForEach-Object { [string]$_.Item1.Extent.Text })
-Check-Equal '배선(복귀연장 3.4 ③): while 뒤 문장 = 안전 중지 if(else 없음) + throw 뿐, throw 문구 그대로' (
-  ($afterWhile.Count -eq 2) -and ($m1If -is [System.Management.Automation.Language.IfStatementAst]) -and ($m1If.Clauses.Count -eq 1) -and ($null -eq $m1If.ElseClause) -and
-  ($m1If.Clauses[0].Item1.Extent.Text -ceq 'Test-Path -LiteralPath $safeStopFlagPath') -and ($afterWhile[1] -is [System.Management.Automation.Language.ThrowStatementAst]) -and
-  ($afterWhile[1].Extent.Text -ceq "throw '어비스 선택 화면 복귀 대기 시간이 초과됐습니다.'")) 'True'
+$afterWhileTexts = @($afterWhile | ForEach-Object { [string]$_.Extent.Text })
+$m1If = @($afterWhile | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ([string]$_.Clauses[0].Item1.Extent.Text -ceq 'Test-Path -LiteralPath $safeStopFlagPath') }) | Select-Object -First 1
+$m1Body = @(if ($null -ne $m1If) { $m1If.Clauses[0].Item2.Statements })
+$m1Branches = $(if ($m1Body.Count -ge 2) { $m1Body[1] } else { $null })
+$m1Lines = @(if ($null -ne $m1Branches) { $m1Branches.FindAll({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ([string]$node.Value).StartsWith('[완료] ') }, $true) | ForEach-Object { [string]$_.Value } })
+$m1Conditions = @(if ($m1Branches -is [System.Management.Automation.Language.IfStatementAst]) { $m1Branches.Clauses | ForEach-Object { [string]$_.Item1.Extent.Text } })
+Check-Equal '배선(분류기 C 단계 2 · 복귀연장 3.4 ③): while 뒤 문장 = [진단] 미정 줄 한 문장(자리 ''복귀 루프 마감까지'' · 본문에서 쌓은 집계 $returnUndecided) + 안전 중지 if(else 없음) + throw 뿐, throw 문구 그대로' (
+  ($afterWhile.Count -eq 3) -and ($afterWhileTexts[0] -ceq "Write-AbyssLocationUndecidedLine -Site '복귀 루프 마감까지' -Tally `$returnUndecided") -and
+  ($null -ne $m1If) -and [object]::ReferenceEquals($afterWhile[1], $m1If) -and ($m1If.Clauses.Count -eq 1) -and ($null -eq $m1If.ElseClause) -and
+  ($afterWhile[2] -is [System.Management.Automation.Language.ThrowStatementAst]) -and ($afterWhileTexts[2] -ceq "throw '어비스 선택 화면 복귀 대기 시간이 초과됐습니다.'")) 'True'
 Check-Equal '배선(복귀연장 3.4 ③): 안전 중지 if 본문 순서 = Remove-Item → [완료] 세 갈래(코드 10 · 거점 퇴장 · 그 밖) → 두 스위치 진단 → exit $SafeStopExitCode 혼자 한 줄' (
   ($m1Body.Count -eq 4) -and ($m1Body[0].Extent.Text -ceq 'Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue') -and
   ($m1Branches -is [System.Management.Automation.Language.IfStatementAst]) -and (($m1Conditions -join ' / ') -ceq "`$SafeStopExitCode -eq 10 / `$LeaveEntryReason -eq 'abandoned-death-exit'") -and ($null -ne $m1Branches.ElseClause) -and ($m1Lines.Count -eq 3) -and
   ($m1Body[2].Extent.Text -ceq "Write-LifeDiagnostics -Game `$Game -Context '어비스 복귀 마감 안전 중지' -CaptureOnly -WithLogCopy") -and
   ($m1Body[3].Extent.Text -ceq 'exit $SafeStopExitCode')) 'True'
-Check-Equal '배선(복귀연장 3.4 ③): 그 if 안의 열쇠 닫기 0 (던전 밖 확정 출구 전용 - 만료는 화면을 모름), 복귀 루프 전체 닫기 2곳 그대로' "$(@(Get-CommandNodes -Root $m1If -Name 'Close-AbyssKeyEntryOnLeave').Count)/$(@(Get-CommandNodes -Root $retFn -Name 'Close-AbyssKeyEntryOnLeave').Count)" '0/2'
+Check-Equal '배선(복귀연장 3.4 ③): 그 if 안의 열쇠 닫기 0 (던전 밖 확정 출구 전용 - 만료는 화면을 모름), 복귀 루프 전체 닫기 2곳 그대로' "$(if ($null -ne $m1If) { @(Get-CommandNodes -Root $m1If -Name 'Close-AbyssKeyEntryOnLeave').Count } else { 'if 없음' })/$(@(Get-CommandNodes -Root $retFn -Name 'Close-AbyssKeyEntryOnLeave').Count)" '0/2'
 $retBreaks = @($retWhile.FindAll({ param($node) $node -is [System.Management.Automation.Language.BreakStatementAst] }, $true) | Where-Object {
     $breakLoop = $_.Parent
     while (($null -ne $breakLoop) -and -not ($breakLoop -is [System.Management.Automation.Language.LoopStatementAst])) { $breakLoop = $breakLoop.Parent }
@@ -564,6 +606,62 @@ Check-Equal '배선(복귀연장 2.4): 진단의 바깥 try 1곳 · finally 첫 
   ($diagTry.Count -eq 1) -and ($diagStampAt.Count -eq 1) -and ($diagFinallyIf.Count -eq 1) -and ($diagFinallyIf[0] -is [System.Management.Automation.Language.IfStatementAst]) -and
   ($diagFinallyIf[0].Clauses[0].Item1.Extent.Text -ceq '$WithLogCopy') -and (@(Get-CommandNodes -Root $diagFinallyIf[0] -Name 'Copy-Item').Count -eq 1) -and
   ($diagTry[0].CatchClauses.Count -eq 1) -and ([array]::IndexOf($diagEnd, $diagStampAt[0]) -lt [array]::IndexOf($diagEnd, $diagTry[0]))) 'True'
+
+# ── 3d. 분류기 C 호출부 단계 2 - 복귀 루프 HUD 분기의 위치 표본 (2026-11-28 · 설계 v1.2 2절 '복귀 루프' 행 · 1.3 · 3절 · 4.2): 주석 뺀 사본의 AST 로 자리 · 모양을 봅니다 ──
+# 행동은 test_abyss_return_loop RLU0~RLU8 입니다. 여기서는 행동 행이 갈라내기 어려운 배선을 고정합니다 - 판독문을 뜨는 자리(두 판독 사이 가드 바로 뒤 · 다른 추적기 판독 전 - 1.3),
+#   분류 인자(Valid · HudVisible 은 가드 · 분기 조건이 이미 세운 참 리터럴 - 거짓이나 다른 값이면 미정이 조용히 사라져 옛 동작), 미정 if 의 자리와 본문, [진단] 줄 자리, 집계 대입 수.
+#   위 3c 의 $whileStatements · Get-StatementIndex · $retWhileAt 를 씁니다. 모양이 어긋나도 null 로 멈추지 않게 자리 글은 Get-TextAt 으로 읽습니다
+function Get-TextAt { param([string[]]$Texts, [int]$Index) if (($Index -ge 0) -and ($Index -lt $Texts.Count)) { return $Texts[$Index] }; return '(없음)' }
+$hudIf = @($whileStatements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ([string]$_.Clauses[0].Item1.Extent.Text -ceq 'Test-HomeEndEscHud -Game $Game') }) | Select-Object -First 1
+$hudStatements = @(if ($null -ne $hudIf) { $hudIf.Clauses[0].Item2.Statements })
+$hudTexts = @($hudStatements | ForEach-Object { [string]$_.Extent.Text })
+# ① 판독문 지역값 · 분류 호출 (설계 1.3 · 구현 메모 결정 5 · 7): 두 판독 사이 가드 바로 뒤 두 문장, 그 다음이 던전 안 if(던전 안은 지금처럼 $questNow - 구현 메모 결정 6)
+$hudGuardIndex = Get-StatementIndex -Texts $hudTexts -Prefix 'if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }'
+$hudQuestIfNext = ([string](Get-TextAt $hudTexts ($hudGuardIndex + 3))).StartsWith('if ($questNow) {', [StringComparison]::Ordinal)
+Check-Equal '배선(분류기 C 단계 2 · 1.3): HUD 분기 - 추적기 판독 → 두 판독 사이 가드 → 판독문 지역값 → 분류(Valid · HudVisible 참 리터럴 · 이 회전 $questNow · 그 지역값) → 던전 안 if ($questNow 그대로) - 각각 바로 다음 문장' (
+  "$([int]($null -ne $hudIf))/$(Get-TextAt $hudTexts ($hudGuardIndex - 1)) / $(Get-TextAt $hudTexts ($hudGuardIndex + 1)) / $(Get-TextAt $hudTexts ($hudGuardIndex + 2)) / $([int]$hudQuestIfNext)") (
+  '1/$questNow = Test-InDungeonQuest -Game $Game / $returnTrackerText = [string]$script:lastQuestTrackerText / $returnSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $questNow -TrackerText $returnTrackerText / 1')
+$retCallCounts = @('Resolve-AbyssLocationSample', 'Step-AbyssLocationUndecidedTally', 'New-AbyssLocationUndecidedTally', 'Write-AbyssLocationUndecidedLine') | ForEach-Object { @(Get-CommandNodes -Root $retFn -Name $_).Count }
+Check-Equal '배선(분류기 C 단계 2): 복귀 루프 안 호출 수 = 분류 1(HUD 분기) · 집계 걸음 1(미정 if) · 집계 새로 2(머리 · W 확정 뒤) · [진단] 줄 2(W 확정 뒤 · while 뒤)' ($retCallCounts -join '/') '1/1/2/2'
+# ② 미정 if (2절 '복귀 루프' 행): 조건은 분류 결과의 State 비교 한 곳, else 없음, HUD 분기 본문의 문장
+$undecidedCondition = "`$returnSample.State -eq 'hud-undecided'"
+$undecidedIfs = @($retFn.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and (@($node.Clauses | Where-Object { [string]$_.Item1.Extent.Text -ceq $undecidedCondition }).Count -gt 0) }, $true))
+$undecidedIf = $(if ($undecidedIfs.Count -eq 1) { $undecidedIfs[0] } else { $null })
+$undecidedIndex = $(if ($null -ne $undecidedIf) { [array]::IndexOf($hudStatements, $undecidedIf) } else { -1 })
+Check-Equal '배선(분류기 C 단계 2 · 2절): 미정 if - 조건 글 1곳(주석 뺀 사본 전체) · 그 조건의 if 1개 · 절 1 · else 없음 · HUD 분기 본문의 문장' (
+  "$([regex]::Matches($ret, [regex]::Escape($undecidedCondition)).Count)/$($undecidedIfs.Count)/$(if ($null -ne $undecidedIf) { $undecidedIf.Clauses.Count } else { 0 })/$([int](($null -ne $undecidedIf) -and ($null -ne $undecidedIf.ElseClause)))/$([int]($undecidedIndex -ge 0))") '1/1/1/0/1'
+# 자리: 세 대입 바로 뒤 · W 시작 if 바로 앞 - 앞으로 옮기면 미정 회전이 던전 안 연속 · 알 수 없음 시계를 남겨 이른 코드 4 · X 후보(1229,67), 뒤로 옮기면 W 를 셈
+$undecidedNextW = ([string](Get-TextAt $hudTexts ($undecidedIndex + 1))).StartsWith('if (-not $fieldSettleAlive) {', [StringComparison]::Ordinal)
+Check-Equal '배선(분류기 C 단계 2 · 2절): 미정 if 자리 = 세 대입(던전 안 연속 · 첫 확인 시각 · 알 수 없음 시계 비움) 바로 뒤 · W 시작 if 바로 앞' (
+  "$(Get-TextAt $hudTexts ($undecidedIndex - 3)) | $(Get-TextAt $hudTexts ($undecidedIndex - 2)) | $(Get-TextAt $hudTexts ($undecidedIndex - 1)) | $([int]$undecidedNextW)") '$insideStreak = 0 | $insideSince = $null | $unknownSince = $null | 1'
+# 본문: 집계 걸음(반환을 같은 변수에 다시 대입 - 순수 함수라 버리면 0 에 머묾) → 700ms → continue. W 표식을 세우면 미정이 W 를 잇고, 토큰을 버리면 늦게 뜬 메뉴를 닫으며,
+#   안전 중지 · ESC 탐색 · 마감 · 연장이 들어오면 W 확정 없이 소비 · 누름 · 마감 사유가 생깁니다(규칙 4 · 15)
+$undecidedBodyTexts = @(if ($null -ne $undecidedIf) { $undecidedIf.Clauses[0].Item2.Statements | ForEach-Object { [string]$_.Extent.Text } })
+$undecidedForbidden = $(if ($null -ne $undecidedIf) { @($undecidedIf.FindAll({ param($node)
+        (($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and (@('fieldSettleNext', 'fieldProven') -contains [string]$node.VariablePath.UserPath)) -or
+        (($node -is [System.Management.Automation.Language.CommandAst]) -and (@('Test-Path', 'Find-AbyssEscButtonPoint', 'Get-FreezeAdjustedDeadline', 'Update-AbyssReturnDeadlineOnSend') -contains [string]$node.GetCommandName())) }, $true)).Count } else { -1 })
+Check-Equal '배선(분류기 C 단계 2 · 2절): 미정 if 본문 = 집계 걸음(같은 변수 · 이 회전 표본) → 700ms → continue 세 문장 · 본문에 W 표식 · 토큰 · 안전 중지 · ESC 탐색 · 마감 · 연장 0' (
+  "$($undecidedBodyTexts -join ' ; ')/$undecidedForbidden") '$returnUndecided = Step-AbyssLocationUndecidedTally -Tally $returnUndecided -Sample $returnSample ; Start-Sleep -Milliseconds 700 ; continue/0'
+# ③ W 확정 줄 바로 뒤 [진단] 미정 줄 → 집계 새로 (3절 - 확정마다, 확정 뒤 안전 중지 출구의 소비보다 앞)
+$hudLoggedIndex = Get-StatementIndex -Texts $hudTexts -Prefix 'if (-not $loggedHud) {'
+$hudConfirmThird = ([string](Get-TextAt $hudTexts ($hudLoggedIndex + 3))).StartsWith('if (Test-Path -LiteralPath $safeStopFlagPath) {', [StringComparison]::Ordinal)
+Check-Equal '배선(분류기 C 단계 2 · 3절): W 확정 줄(호출당 1회 if) 바로 다음 두 문장 = [진단] 미정 줄(자리 ''복귀 루프 필드 확정까지'') → 집계 새로, 그 다음이 확정 뒤 안전 중지 if' (
+  "$([int]($hudLoggedIndex -ge 0))/$(Get-TextAt $hudTexts ($hudLoggedIndex + 1)) / $(Get-TextAt $hudTexts ($hudLoggedIndex + 2)) / $([int]$hudConfirmThird)") (
+  "1/Write-AbyssLocationUndecidedLine -Site '복귀 루프 필드 확정까지' -Tally `$returnUndecided / `$returnUndecided = New-AbyssLocationUndecidedTally / 1")
+# ④ 집계 대입 수 (구현 메모 결정 4 · 설계 3절): while 앞 머리 초기화 1 · 미정 if 의 걸음 1 · W 확정 뒤 새로 1 - 머리 초기화가 없으면 이 함수를 부른 쪽의 같은 이름 값을 동적 범위로 읽고,
+#   다른 자리에서 비우거나 바꾸면 [진단] 수가 어긋납니다
+$undecidedAssigns = @($retFn.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ([string]$node.Left.Extent.Text -ceq '$returnUndecided') }, $true) | Sort-Object { $_.Extent.StartOffset })
+$undecidedAssignWhere = @($undecidedAssigns | ForEach-Object {
+    $assignNode = $_
+    $assignHead = [array]::IndexOf($retEnd, $assignNode)
+    $assignPlace = $(if (($assignHead -ge 0) -and ($assignHead -lt $retWhileAt)) { '머리' }
+      elseif (($null -ne $undecidedIf) -and ($assignNode.Extent.StartOffset -ge $undecidedIf.Extent.StartOffset) -and ($assignNode.Extent.EndOffset -le $undecidedIf.Extent.EndOffset)) { '미정 if' }
+      elseif ([array]::IndexOf($hudStatements, $assignNode) -ge 0) { 'HUD 분기' }
+      else { '그 밖' })
+    '{0}: {1}' -f $assignPlace, [string]$assignNode.Right.Extent.Text
+  })
+Check-Equal '배선(분류기 C 단계 2 · 3절): $returnUndecided 대입은 정확히 셋 - while 앞 머리 초기화 · 미정 if 의 걸음 · W 확정 뒤 새로' ($undecidedAssignWhere -join ' || ') (
+  '머리: New-AbyssLocationUndecidedTally || 미정 if: Step-AbyssLocationUndecidedTally -Tally $returnUndecided -Sample $returnSample || HUD 분기: New-AbyssLocationUndecidedTally')
 
 if ($fails -gt 0) { "FAIL: $fails 건"; exit 1 }
 "OK: 전부 통과"

@@ -241,9 +241,85 @@ $foundLogCalls = @(if ($foundBlocks.Count -eq 1) { $foundBlocks[0].Clauses[0].It
 $foundLogSnapshotRefs = @(if ($foundLogCalls.Count -eq 1) { $foundLogCalls[0].FindAll({ param($node) ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($node.VariablePath.UserPath -eq 'fieldProvenTrackerText') }, $true) })
 # 2026-11-16 재입장대기_클리어화면 A2: 재입장 대기(Wait-AbyssReentry)의 진단 요약 줄도 그 회전에 HUD 가 읽혔을 때만(⑧ 유효 회전 · Test-InDungeonQuest 가 방금 남긴 판독)
 #   전역을 지역 스냅숏으로 받습니다 - 읽기 1곳 · 판정식 밖(위 판정식 0회 단언이 함께 봄). 요약 시점에 전역을 바로 읽으면 대기 밖(직전 판 클리어 대기)의 옛 판독이 찍힙니다
-Check-Equal 'B11: 찾음 로그(found 블록의 Write-RunLog 1개)는 스냅숏 $fieldProvenTrackerText 를 1회 쓰고, 전역 $script:lastQuestTrackerText 는 최상위 초기화·Test-InDungeonQuest 대입·복귀 루프 스냅숏 읽기·재입장 대기 진단 스냅숏 읽기 4곳뿐 (설계 6.4 - W 를 확정한 표본, 변이 V18c · 재입장대기_클리어화면 A2)' `
+# 2026-11-28 분류기 C 호출부 단계 1(설계 v1.2 1.3 · 4.2): 클리어 감시가 전역 판독문을 Test-InDungeonQuest 바로 뒤 지역값으로 떠 분류 입력으로 씁니다 - 읽기 1곳이 늘어 5곳
+# 2026-11-28 분류기 C 호출부 단계 2(설계 v1.2 1.3 · 2절 · 구현 메모 결정 5 · 13): 복귀 루프 · 이어받기 선분기 · 재입장 대기도 분류 입력을 지역값으로 1곳씩 떠 8곳 - 진단 읽기
+#   둘(복귀 루프 표식 발급 줄 스냅숏 · 재입장 대기 요약용)은 그대로라 복귀 루프 · 재입장 대기는 읽기 2곳씩입니다
+# 2026-11-28 분류기 C 호출부 단계 3(설계 v1.2 1.3 · 2절 '나가기 헬퍼' 행 · 구현 메모 구현_호출부3_나가기헬퍼.md 결정 1 · 5): 나가기 헬퍼도 후속 화면 HUD 분기에서 추적기 판독 바로 뒤
+#   분류 입력을 지역값으로 1곳 떠 9곳 - 헬퍼에는 진단 읽기가 없어 읽기 1곳(분류 입력을 전역에서 두 번 읽거나 인자에 전역을 바로 넘기면 이 자리가 2곳이 됨). 서수 정렬에서
+#   'Invoke-AbyssExitClick' 은 '(최상위)' 바로 뒤입니다('Invoke-Abyss' 다음 글자 'E' 0x45 < 'H' 0x48)
+# 2026-11-28 분류기 C 호출부 단계 4(설계 v1.2 1.3 · 2절 '본류 시작' 행): 본류 시작(워커 최상위 try 안 - 함수 밖이라 소속 '(최상위)')의 Role none 첫 표본 · 미정 재판독이 한 고리에서
+#   추적기 판독 바로 뒤 분류 입력을 지역값으로 1곳 떠 10곳 - 최상위는 초기화 쓰기 1 · 분류 입력 읽기 1 입니다(재판독을 다른 변수로 따로 뜨거나 인자에 전역을 바로 넘기면 읽기가
+#   2곳). 서수 정렬에서 '(최상위):읽기' 는 '(최상위):쓰기' 바로 뒤('쓰' U+C4F0 < '읽' U+C77D)
+Check-Equal 'B11: 찾음 로그(found 블록의 Write-RunLog 1개)는 스냅숏 $fieldProvenTrackerText 를 1회 쓰고, 전역 $script:lastQuestTrackerText 는 최상위 초기화·Test-InDungeonQuest 대입·복귀 루프 스냅숏 읽기·재입장 대기 진단 스냅숏 읽기·분류 입력 읽기 여섯(클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위)) 10곳뿐 (설계 6.4 - W 를 확정한 표본, 변이 V18c · 재입장대기_클리어화면 A2 · 분류기 C 단계 2 · 3 · 4)' `
   ('찾음 로그 {0}개·스냅숏 참조 {1}회 / 전역 {2}' -f $foundLogCalls.Count, $foundLogSnapshotRefs.Count, ($globalTrackerSites -join ', ')) `
-  '찾음 로그 1개·스냅숏 참조 1회 / 전역 (최상위):쓰기, Return-ToAbyssSelection:읽기, Test-InDungeonQuest:쓰기, Wait-AbyssReentry:읽기'
+  '찾음 로그 1개·스냅숏 참조 1회 / 전역 (최상위):쓰기, (최상위):읽기, Invoke-AbyssExitClick:읽기, Invoke-AbyssHandoffStart:읽기, Return-ToAbyssSelection:읽기, Return-ToAbyssSelection:읽기, Test-InDungeonQuest:쓰기, Wait-AbyssReentry:읽기, Wait-AbyssReentry:읽기, Wait-ForDungeonClearScreen:읽기'
+# 위 '판정식 0회' 는 구문 검사라 분류 입력(대입 → 분류 함수 인자)의 뜻 변화를 잡지 못합니다 - 분류 입력 자리를 따로 셉니다: 전역을 읽는 함수 가운데 Resolve-AbyssLocationSample 을
+#   부르는 함수(분류기 C 호출부 단계마다 늘어남 - 2026-11-28 단계 1 은 클리어 감시 · 단계 2 는 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 은 나가기 헬퍼 · 단계 4 는
+#   본류 시작(최상위)을 더함)
+# 2026-11-28 단계 4: 함수 밖(최상위)은 함수 정의가 없어 이름으로 찾으면 $null 이라 옛 식은 이 자리를 조용히 뺐습니다(전역을 읽고 분류를 불러도 목록에 안 나옴) - 최상위는
+#   함수 밖의 분류 호출을 따로 셉니다
+$classifierInputSites = [string[]]@($globalTrackerSites | Where-Object { $_ -like '*:읽기' } | ForEach-Object { $_.Split(':')[0] } | Where-Object {
+    $siteName = $_
+    $siteCalls = @(if ($siteName -eq '(최상위)') {
+        $workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssLocationSample') -and -not (Test-InsideFunction -Node $node) }, $true)
+      } else {
+        $siteAst = $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $siteName) }, $true)
+        if ($null -ne $siteAst) { $siteAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssLocationSample') }, $true) }
+      })
+    $siteCalls.Count -gt 0
+  } | Sort-Object -Unique)
+Check-Equal 'B11: 전역 판독문을 분류 입력으로 쓰는 함수 = 전역을 읽고 Resolve-AbyssLocationSample 을 부르는 함수 (단계마다 늘어남 - 지금 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위 - 함수 밖 분류 호출))' `
+  ($classifierInputSites -join ', ') '(최상위), Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
+# 2026-11-28 분류기 C 호출부 단계 2 보강(설계 v1.2 1.3): 위 목록은 함수 단위라, 진단 읽기와 분류 입력 읽기가 한 함수에 함께 있는 곳(복귀 루프 · 재입장 대기)에서 진단 스냅숏을
+#   분류에 넘기는 바꿔치기를 가르지 못합니다 - 문장 단위로 봅니다. 분류 함수 밖의 Resolve-AbyssLocationSample 호출마다: -TrackerText 인자가 지역 변수 하나 · 그 변수의 대입이
+#   그 함수 안에 1곳 · 그 대입의 오른쪽이 전역 판독문을 1회 읽음 · 진단 변수 둘($fieldProvenTrackerText · $lastTrackerText)은 그 인자가 아니고 그 대입의 오른쪽에도 없음.
+#   (인자 식 안에서 전역을 바로 읽거나, 인자를 빠뜨리거나, 진단 변수를 넘기면 이 줄이 달라집니다 - 인자를 빠뜨리면 빈 글이라 조용히 미정이 됨)
+# 2026-11-28 분류기 C 호출부 단계 3: 나가기 헬퍼 호출이 한 줄 더해집니다 - 판독문 지역값($exitTrackerText)은 HUD 분기의 추적기 판독 바로 뒤에서 한 번만 대입하고 회전 머리에서
+#   비우지 않습니다(구현 메모 결정 5 - 머리에서 비우면 '대입2', 인자에 전역을 바로 넘기면 '범위 변수')
+# 2026-11-28 분류기 C 호출부 단계 4: 본류 시작(워커 최상위 try 안 - 함수 밖) 호출이 한 줄 더해집니다 - 소속 함수가 없으므로 그 변수의 대입은 워커 전체에서 함수 밖 대입만
+#   셉니다(옛 식은 소속 함수가 없으면 대입을 찾지 않아 '(최상위):…대입0·전역읽기0' 으로 찍혔음). 판독문 지역값($startLocationText)은 첫 표본 · 재판독이 한 고리에서 같은
+#   복사 한 줄을 쓰고 고리 머리에서 비우지 않습니다(머리에서 비우면 '대입2', 재판독을 다른 분류 호출로 따로 부르면 '(최상위)' 줄이 둘)
+$LOCATION_CLASSIFIER_FUNCTIONS = @('Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')
+$TRACKER_DIAGNOSTIC_VARIABLES = @('fieldProvenTrackerText', 'lastTrackerText')
+$classifierFlowRows = [string[]]@($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssLocationSample') }, $true) | ForEach-Object {
+    $classifierCall = $_
+    $flowOwner = $classifierCall.Parent
+    while ($flowOwner -and -not ($flowOwner -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $flowOwner = $flowOwner.Parent }
+    $flowOwnerName = $(if ($flowOwner) { $flowOwner.Name } else { '(최상위)' })
+    if ($LOCATION_CLASSIFIER_FUNCTIONS -notcontains $flowOwnerName) {
+      # -TrackerText 인자 - 이름 다음 원소('-TrackerText:$x' 꼴이면 그 인자)
+      $trackerArgument = $null
+      $callElements = @($classifierCall.CommandElements)
+      for ($elementIndex = 1; $elementIndex -lt $callElements.Count; $elementIndex++) {
+        $callElement = $callElements[$elementIndex]
+        if (($callElement -is [System.Management.Automation.Language.CommandParameterAst]) -and ($callElement.ParameterName -eq 'TrackerText')) {
+          $trackerArgument = $(if ($null -ne $callElement.Argument) { $callElement.Argument } elseif (($elementIndex + 1) -lt $callElements.Count) { $callElements[$elementIndex + 1] } else { $null })
+        }
+      }
+      $flowVariableName = ''
+      $flowArgumentKind = $(if ($null -eq $trackerArgument) { '인자 없음' } elseif ($trackerArgument -is [System.Management.Automation.Language.VariableExpressionAst]) {
+          $flowVariableName = [string]$trackerArgument.VariablePath.UserPath
+          $(if ($flowVariableName.Contains(':')) { '범위 변수' } else { '지역 변수' })
+        } else { '식' })
+      # 그 함수 안에서 그 변수를 왼쪽에 둔 대입문 · 그 오른쪽의 전역 판독문 읽기 · 진단 변수 (함수 밖 호출이면 워커 전체의 함수 밖 대입 - 분류기 C 단계 4)
+      $flowScope = $(if ($flowOwner) { $flowOwner } else { $workerAst })
+      $flowAssignments = @(if ($flowVariableName) {
+          $flowScope.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+              ($node.Left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ([string]$node.Left.VariablePath.UserPath -eq $flowVariableName) -and
+              (($null -ne $flowOwner) -or -not (Test-InsideFunction -Node $node)) }, $true)
+        })
+      $flowGlobalReads = @($flowAssignments | ForEach-Object { $_.Right.FindAll({ param($node)
+              ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and ([string]$node.VariablePath.UserPath -match '(^|:)lastQuestTrackerText$') }, $true) })
+      $flowDiagnosticRefs = @($flowAssignments | ForEach-Object { $_.Right.FindAll({ param($node)
+              ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($TRACKER_DIAGNOSTIC_VARIABLES -contains [string]$node.VariablePath.UserPath) }, $true) }).Count +
+        [int]($TRACKER_DIAGNOSTIC_VARIABLES -contains $flowVariableName)
+      '{0}:{1}·대입{2}·전역읽기{3}·진단{4}' -f $flowOwnerName, $flowArgumentKind, $flowAssignments.Count, $flowGlobalReads.Count, $flowDiagnosticRefs
+    }
+  })
+[Array]::Sort($classifierFlowRows, [StringComparer]::Ordinal)
+Check-Equal 'B11: 분류 입력 흐름 - 분류 호출마다 -TrackerText = 지역 변수 · 그 함수 안(최상위는 함수 밖) 대입 1곳 · 오른쪽이 전역 판독문 1회 · 진단 변수($fieldProvenTrackerText · $lastTrackerText) 0 (분류기 C 단계 2 · 3 · 4 - 문장 단위 · 서수 정렬에서 (최상위) 가 맨 앞)' `
+  ($classifierFlowRows -join ', ') `
+  ((@('(최상위)', 'Invoke-AbyssExitClick', 'Invoke-AbyssHandoffStart', 'Return-ToAbyssSelection', 'Wait-AbyssReentry', 'Wait-ForDungeonClearScreen') | ForEach-Object { '{0}:지역 변수·대입1·전역읽기1·진단0' -f $_ }) -join ', ')
 
 # ── 셋업 2: 시작 Add-Type 원문 그대로 컴파일(인자 추가 없음 - 운영과 같은 명령, 설계 3.6·B6) → 함수 추출 → 모의 ──
 Invoke-Expression $startAddTypeText

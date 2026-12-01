@@ -364,7 +364,7 @@ Check-Equal '⑨ stop 분기: 상한 진단 없음(폐기) + 예산 진단 1 + [
 Check-Equal '⑨ stop 분기에 throw 없음 (코드 1 은 죽은 화면에 재시작을 붙임)' ($stopRegion -match '\bthrow\b') $false
 Check-Equal '⑨ stop-max 분기·옛 상한 상수가 남아 있지 않다' (($workerCode -match "'stop-max'") -or ($workerCode -match '\$reviveMaxPerCycle')) $false
 # ⑩ 퇴장 배선
-Check-Equal '⑩ leave 분기: 퇴장 헬퍼가 left 면 클리어 대기가 left 를 반환, 아니면 재판정(continue)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,900}?if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ return 'left' \}[\s\S]{0,300}?continue") $true
+Check-Equal '⑩ leave 분기: 퇴장 헬퍼가 left 면 클리어 대기가 left 를 반환, 아니면 재판정(continue)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,900}?if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return 'left' \}[\s\S]{0,300}?continue") $true
 # 2026-10-13 구현 명세 ② 2.3 (3.4 · 설계 R2 3.3 ④): 'left' 의 복귀 호출 줄 끝에 코드 10 출구의 열쇠 닫기 사유 ` -LeaveEntryReason 'abandoned-death-exit'` 가
 #   붙었습니다 - 바로 아래 'left' 흐름 단언과 ⑬ 의 [완료] 문구 조합 단언은 그 꼬리를 정확히 그 글자로 받습니다(순서·나머지 그대로). 다른 사유·꼬리 없음은 둘 다 FAIL
 # 2026-10-25 구현 명세 ⑤b5 W3 (3.4): 'left' 의 복귀 호출 안전 중지 코드가 식 `$(if ($script:finishOnly) { 4 } else { 10 })` 가 되고(마무리 실행은 exit 10 을 내지
@@ -413,7 +413,7 @@ Check-Equal '⑬ 배선: 거점 경로는 대기 중이면 통째로 무입력(�
 Check-Equal '⑬ 배선: 옛 앵커 미탐 뒤 안내 분기(elseif $death.Blocked)는 남지 않음 (사전 확정 블록으로 이동)' ($clearCode -match 'elseif \(\$death\.Blocked\)') $false
 $blockedNoop = [regex]::Match($clearCode, '(?s)if \(\$blockedNow\) \{(.*?)\} else \{\s*\r?\n\s*Focus-Game -Game \$Game').Groups[1].Value
 Check-Equal '⑬ 배선: 대기 분기 본문에 클릭·키 전송·시도 표시가 없다 (시도 없는 회전)' (($blockedNoop -match 'Click-|Press-Key|dispatchAttempted = \$true')) $false
-Check-Equal '⑬ 배선: blocked-timeout 분기 - 어비스는 원인 조각 뒤 퇴장 헬퍼(left 반환), 던전류는 진단 캡처 + [완료] + exit 4' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'blocked-timeout'\) \{\s*\r?\n\s*if \(-not \`$DungeonMode\) \{[\s\S]{0,300}?\`$script:abyssLeaveCause = '부활 불가 화면 대기 초과로'\s*\r?\n\s*if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ return 'left' \}[\s\S]{0,400}?continue\s*\r?\n\s*\}\s*\r?\n\s*Write-LifeDiagnostics -Game \`$Game -Context '부활 불가 화면 대기 초과' -CaptureOnly\s*\r?\n\s*Write-RunLog `"\[완료\] 부활 불가 화면[^\r\n]*`"\s*\r?\n\s*exit 4") $true
+Check-Equal '⑬ 배선: blocked-timeout 분기 - 어비스는 원인 조각 뒤 퇴장 헬퍼(left 반환), 던전류는 진단 캡처 + [완료] + exit 4' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'blocked-timeout'\) \{\s*\r?\n\s*if \(-not \`$DungeonMode\) \{[\s\S]{0,300}?\`$script:abyssLeaveCause = '부활 불가 화면 대기 초과로'\s*\r?\n\s*if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return 'left' \}[\s\S]{0,400}?continue\s*\r?\n\s*\}\s*\r?\n\s*Write-LifeDiagnostics -Game \`$Game -Context '부활 불가 화면 대기 초과' -CaptureOnly\s*\r?\n\s*Write-RunLog `"\[완료\] 부활 불가 화면[^\r\n]*`"\s*\r?\n\s*exit 4") $true
 Check-Equal '⑬ 배선: leave 분기도 원인 조각을 둔다 (퇴장 헬퍼 호출 앞)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,600}?\`$script:abyssLeaveCause = '거점 부활 상한으로'[\s\S]{0,400}?Invoke-AbyssDeathExit -Game \`$Game") $true
 Check-Equal '⑬ 배선: 어비스 본류 [완료] 문구가 원인 조각으로 조합 (기본 거점 부활 상한으로 · 마무리 실행 갈래 블록도 같은 조각)' ($workerCode -match "(?s)Return-ToAbyssSelection -Game \`$game -SafeStopExitCode \`$\(if \(\`$script:finishOnly\) \{ 4 \} else \{ 10 \}\) -LeaveEntryReason 'abandoned-death-exit'\s*\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*\`$leaveCause = \`$\(if \(\`$script:abyssLeaveCause\) \{ \`$script:abyssLeaveCause \} else \{ '거점 부활 상한으로' \}\)\s*\r?\n\s*if \(\`$script:finishOnly\) \{\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 마무리 실행이라 다시 입장하지 않고 멈춥니다`"\s*\r?\n\s*exit 4\s*\r?\n\s*\}\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 선택 화면 복귀 완료[^\r\n]*`"\s*\r?\n\s*exit 10") $true
 Check-Equal "⑩ settling 은 사망 화면 - 아래 감시로 내려가지 않고 800ms 뒤 continue" ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'settling'\) \{\s*\r?\n\s*Start-Sleep -Milliseconds 800\s*\r?\n\s*continue") $true
@@ -626,17 +626,21 @@ $tailCondsExpected = @(
   '(Test-DungeonClearPrompt -Game $Game) -or ($FindResultButton -and (& $FindResultButton) -and -not (Test-HomeEndEscHud -Game $Game)) -or ((-not $DungeonMode) -and (Test-ExitButton -Game $Game) -and -not (Test-HomeEndEscHud -Game $Game))', $freezeCond,
   '$MemberMode -and (Test-AbyssMemberClearWaitProbe -Game $Game -BottomText $script:lastClearPromptText)', $freezeCond,
   'Close-QuestRewardScreen -Game $Game -LogPrefix "$($script:contentTag) "', $freezeCond,
-  '$ambiguousOverlaySeen -or $fieldSeen')
+  '$ambiguousOverlaySeen -or $clearFieldProof.Confirmed')   # 2026-11-28 분류기 C 호출부 단계 1 - 래치 → 필드 증명의 Confirmed
 Check-Equal '⑭ 마감 사슬 뒤 아홉 절(4 ~ 12)의 조건도 글자째 고정 - 연장 한도 · 탐침 · 동결 절에 조건을 덧붙이면 FAIL (바꾸면 이 행과 설계를 함께)' (($deadlineConds | Select-Object -Skip 3) -join ' || ') ($tailCondsExpected -join ' || ')
 $chainCommands = @(); if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) { $chainCommands = @($deadlineChain.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { "$($_.GetCommandName())" }) }
-Check-Equal '⑭ 마감 사슬 전체(AST · 조건 · 본문)의 명령 목록 고정 (빈 이름은 & $FindResultButton) - 사슬 안에서 명령으로 마감 · 연장 한도 · 상태를 바꾸면 FAIL' ($chainCommands -join ',') 'Test-DeathScreenValid,Write-RunLog,Get-Date,Test-CombatStillRunning,Write-RunLog,Get-Date,Test-DungeonClearPrompt,,Test-HomeEndEscHud,Test-ExitButton,Test-HomeEndEscHud,Test-AbyssMemberClearWaitProbe,Close-QuestRewardScreen,Write-LifeDiagnostics,Write-RunLog,Write-RunLog'
+Check-Equal '⑭ 마감 사슬 전체(AST · 조건 · 본문)의 명령 목록 고정 (빈 이름은 & $FindResultButton) - 사슬 안에서 명령으로 마감 · 연장 한도 · 상태를 바꾸면 FAIL' ($chainCommands -join ',') 'Test-DeathScreenValid,Write-RunLog,Get-Date,Test-CombatStillRunning,Write-RunLog,Get-Date,Test-DungeonClearPrompt,,Test-HomeEndEscHud,Test-ExitButton,Test-HomeEndEscHud,Test-AbyssMemberClearWaitProbe,Close-QuestRewardScreen,Write-LifeDiagnostics,Write-RunLog,Write-RunLog,Write-AbyssClearFieldMetrics,Write-AbyssClearFieldMetrics'
 $deferInvokes = @(); if ($null -ne $deferClause) { $deferInvokes = @($deferClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) }
 Check-Equal '⑭ 물러섬 절 본문(AST): 메서드 호출 식 0 (문자열 안 $() 포함 - 대입도 명령도 아닌 꼴로 상태를 바꾸면 FAIL)' $deferInvokes.Count 0
 # 2026-11-26 검토 tests-3(P2): 앞 세 절만으로는 else · 뒤쪽 절 · 탐침 본문에서 pending 을 읽어 D4 가 없앤 무한 물러섬을 되살리는 꼴을 못 잡음 - 사슬 전체를 구조로 고정
 $deadlineOuterOk = ($null -ne $deadlineIf) -and ($deadlineIf.Clauses.Count -eq 1) -and ($null -eq $deadlineIf.ElseClause) -and (@($deadlineIf.Clauses[0].Item2.Statements).Count -eq 1)
 Check-Equal '⑭ 마감 블록 바깥 if: 절 1개 · else 없음 · 본문 문장 1개(사슬) - 사슬 뒤에 문장을 더하면 FAIL' $deadlineOuterOk $true
 $chainElseStmts = @(); if (($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) -and ($null -ne $deadlineChain.ElseClause)) { $chainElseStmts = @($deadlineChain.ElseClause.Statements) }
-Check-Equal '⑭ 마감 사슬: 절 12개 + else 본문은 조건 없는 throw 한 문장 (바꾸면 이 행과 설계를 함께)' ('{0}/{1}/{2}' -f $deadlineConds.Count, $chainElseStmts.Count, (($chainElseStmts.Count -eq 1) -and ($chainElseStmts[0] -is [System.Management.Automation.Language.ThrowStatementAst]))) '12/1/True'
+# 2026-11-28 분류기 C 호출부 단계 1(설계 v1.2 3절): else 의 throw 앞에 어비스일 때만 계측 줄 한 문장(판정에 쓰지 않음 - 던전과 함께 쓰는 출구라 어비스 조건 안)
+$chainElseOk = ($chainElseStmts.Count -eq 2) -and ($chainElseStmts[1] -is [System.Management.Automation.Language.ThrowStatementAst]) -and ($chainElseStmts[0] -is [System.Management.Automation.Language.IfStatementAst]) -and
+  ($chainElseStmts[0].Clauses.Count -eq 1) -and ($null -eq $chainElseStmts[0].ElseClause) -and ($chainElseStmts[0].Clauses[0].Item1.Extent.Text -eq '-not $DungeonMode') -and
+  (((@($chainElseStmts[0].Clauses[0].Item2.Statements) | ForEach-Object { $_.Extent.Text }) -join ' ; ') -eq 'Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics')
+Check-Equal '⑭ 마감 사슬: 절 12개 + else 본문은 (어비스면 계측 줄 한 문장) + 조건 없는 throw (바꾸면 이 행과 설계를 함께)' ('{0}/{1}/{2}' -f $deadlineConds.Count, $chainElseStmts.Count, $chainElseOk) '12/2/True'
 # 2026-11-27 사후 리뷰 확인 라운드 P2: 물러섬 절 밖의 절 본문에 흐름문 · 문장을 끼우는 꼴(동결 절에 throw · continue · 빈 반복문 - 조건 · 명령 · 대입 목록은 그대로)을 못 봤습니다.
 #   캡처 실패 동결 절에 throw 가 들어가면 규칙 15 의 동결 대신 워커가 끝납니다 → 사슬 전체의 흐름문은 12절의 exit 와 else 의 throw 둘뿐 · 반복문 0 · 절마다 본문 문장 꼴 고정(동결 · 탐침 절은 빈 본문)
 $chainFlow = @(); $chainLoops = @(); $chainBodyKinds = @()
@@ -647,7 +651,7 @@ if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) {
   $chainBodyKinds = @($deadlineChain.Clauses | ForEach-Object { '[' + ((@($_.Item2.Statements) | ForEach-Object { $_.GetType().Name -replace 'Ast$', '' }) -join ',') + ']' })
 }
 Check-Equal '⑭ 마감 사슬 전체(AST)의 흐름문은 12절의 exit 와 else 의 throw 둘뿐 · 반복문 0 (동결 · 탐침 절에 throw · continue · return · 반복문을 끼우면 FAIL)' ('{0}/{1}' -f ($chainFlow -join ','), $chainLoops.Count) 'Exit,Throw/0'
-Check-Equal '⑭ 마감 사슬 절마다 본문 문장 꼴 고정: 동결 · 탐침 절(1 · 3 · 5 ~ 11)은 빈 본문 · 물러섬 1문장 · 전투 연장 2문장 · 불명 종료 3문장' ($chainBodyKinds -join ' ') '[] [IfStatement] [] [IfStatement,AssignmentStatement] [] [] [] [] [] [] [] [Pipeline,IfStatement,ExitStatement]'
+Check-Equal '⑭ 마감 사슬 절마다 본문 문장 꼴 고정: 동결 · 탐침 절(1 · 3 · 5 ~ 11)은 빈 본문 · 물러섬 1문장 · 전투 연장 2문장 · 불명 종료 4문장(진단 · 문구 · 계측 줄 · exit - 계측 줄은 2026-11-28 분류기 C 호출부 단계 1)' ($chainBodyKinds -join ' ') '[] [IfStatement] [] [IfStatement,AssignmentStatement] [] [] [] [] [] [] [] [Pipeline,IfStatement,Pipeline,ExitStatement]'
 $chainReviveRefs = @(); if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) { $chainReviveRefs = @($deadlineChain.FindAll({ param($n) ($n -is [System.Management.Automation.Language.VariableExpressionAst]) -and (($n.VariablePath.UserPath -replace '^.*:', '') -eq 'reviveState') }, $true)) }
 $deferCond = $(if (($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) -and $deadlineChain.Clauses.Count -ge 2) { $deadlineChain.Clauses[1].Item1 } else { $null })
 $refsInDeferCond = @($chainReviveRefs | Where-Object { ($null -ne $deferCond) -and ($_.Extent.StartOffset -ge $deferCond.Extent.StartOffset) -and ($_.Extent.EndOffset -le $deferCond.Extent.EndOffset) })
