@@ -1329,8 +1329,22 @@ foreach ($hideSpec in $hideSpecs) {
 if (($hideMemberMeasureFormats.Count -eq 1) -and $hideMemberFieldPartFormat) {
   $hideMemberFormat = [string]$hideMemberMeasureFormats[0].Left.Value
   $hideMemberFieldPart = $hideMemberFieldPartFormat -f '1.4'
-  $hideSamples += @{ Id = 'H10'; Label = '[파티원] 입장 계측(-f 형식)'
-    Lines = @(($hideMemberFormat -f '3', '0', '', '0', $hideSettleSeconds), ($hideMemberFormat -f '0', '2', $hideMemberFieldPart, '1', $hideSettleSeconds)) }
+  # H10 의 -f 는 위치 자리라 표본 값의 차례가 곧 계약입니다(2026-12-01 필드 표본 분류기 C 호출부 단계 5 - 미정 수 자리가 '필드 모양 N표본[, 첫 필드 모양 …]' 뒤 ·
+  #   ', 관측 끊김' 앞에 들어와 자리가 다섯 → 여섯). 오른쪽 값 원문 여섯을 먼저 고정하고(H13 꼴 - 미정 수가 다른 자리에 들어가도 표본 줄은 통과하므로), 표본은 try 로 채웁니다
+  #   (값이 모자라면 FormatException 이 이 파일 전체를 멈추던 꼴 - 실패를 단언 줄로 남김)
+  $hideMemberValueTexts = @()
+  if ($hideMemberMeasureFormats[0].Right -is [System.Management.Automation.Language.ArrayLiteralAst]) { $hideMemberValueTexts = @($hideMemberMeasureFormats[0].Right.Elements | ForEach-Object { $_.Extent.Text }) }
+  Check-Equal '워커 H10: -f 오른쪽 값 6개 원문 = 알 수 없음 수 · 필드 모양 수 · 필드 모양 구간 꼬리 · 미정 수 · 관측 끊김 수 · 필드 모양 확정 폭 W (분류기 C 단계 5)' `
+    ($hideMemberValueTexts -join ' | ') '$entryRunUnknown | $entryRunField | $entryFieldPart | $entryRunUndecided | $entryRunBreaks | $memberFieldSettleSeconds'
+  $hideMemberLines = @()
+  foreach ($hideMemberFill in @(@('3', '0', '', '0', '0', $hideSettleSeconds), @('0', '2', $hideMemberFieldPart, '2', '1', $hideSettleSeconds))) {
+    try {
+      $hideMemberLines += ($hideMemberFormat -f $hideMemberFill[0], $hideMemberFill[1], $hideMemberFill[2], $hideMemberFill[3], $hideMemberFill[4], $hideMemberFill[5])
+    } catch {
+      Check-Equal ('워커 H10: 형식 문자열을 표본 값 6개로 채움 ({0})' -f $_.Exception.Message) $false $true
+    }
+  }
+  $hideSamples += @{ Id = 'H10'; Label = '[파티원] 입장 계측(-f 형식)'; Lines = $hideMemberLines }
 }
 if ($hideLeaveFormat) {
   # H13 표본 값({0} 표본 수 · {1} 초 · {2} = 워커 상수 W): 0초 · 소수 · 두 자리 표본 수 · 음수(벽시계 차 - 시계가 뒤로 맞춰진 경우) 넷. PS 5.1 의 -f 는 Math.Round

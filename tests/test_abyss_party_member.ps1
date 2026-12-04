@@ -12,8 +12,12 @@
 #      스윕 연속 한도 3 범위 단언은 상수 변이를 잡는 유일한 자리다 (진리표·행동 케이스는 캡처값으로 기대를 다시 계산한다).
 #      시간 게이트 여유 상수·사이클 추정치 env 는 워커 전체(주석 뺀 사본) 0건이다 (시간 지정 '그 판까지' - ⑥e ㉰ 폐기).
 #   §1 순수 진리표 (항상 실행 - 판독문은 재생 실측 그대로): (a) 화면 분류 (a2) 보상 위 판별 (b) 재펼침 앵커 (c) 나가기 단어 (d) 정지 게이트 G
-#      (e) 시계 헬퍼 (f) 파티원 보상 게임 상태 (g) 클리어 감시 반환 (h) 클리어 감시 마감 탐침 (i) 퇴장 전이 표 36칸 + 사건 열 i1~i25
+#      (e) 시계 헬퍼 (f) 파티원 보상 게임 상태 (g) 클리어 감시 반환 (h) 클리어 감시 마감 탐침 (i) 퇴장 전이 표 40칸(화면별 48 적용) + 사건 열 i1~i30
 #      (j) 스윕 참 회전 생략 사유 (k) 화면 라벨
+#      필드 표본 분류기 C 호출부 단계 5 (2026-12-01 - .claude\설계\필드표본분류기\구현_호출부5_파티원PD.md): P · D 는 ④ 의 추적기 판독 바로 뒤 지역값으로
+#      원문 Resolve-AbyssLocationSample 을 돌려 HUD 보임 미정(빈 판독 · 던전 조각 · 던전 시계)이면 분류에 -LocationUndecided 를 넘겨 'hud-undecided' 가 됩니다 -
+#      필드 모양(field)으로 세지 않고(D 필드 2연속 · P 전이 표의 도착 표본) 떠남 표본으로도 세지 않습니다. 던전 안 오독 · 입장 과도 판독문은 대부분 이 키가 되고,
+#      키워드 · 조각 · 시계가 모두 없는 남은 오판(진리표 자료 T008 꼴)만 지금처럼 field 입니다(설계 9절 끝의 알려진 한계 - §1(a) · §2 X-M 의 '남은 오판' 행)
 #   §2 행동 하니스 - 운영 D·P 를 AST 로 추출해 가상 시계·화면 계획표·판독 모의 위에서 실행한다. exit N 은 센티널 throw 로 바꾸고(치환 뒤 다시
 #      파싱해 ExitStatementAst 0건 확인), 가상 20000초·판독 5만 회·스윕 5만 회를 넘으면 '__VTIMEOUT__' 으로 끝낸다(러너에는 자식 시간 제한이 없음).
 #      케이스 ID(A·B·C·K·R·X·X-M·S·RC·SP·SJ)는 설계 5.1 표 그대로다. 미관측 전이·조합은 케이스 이름에 그 사실을 적는다(규칙 8).
@@ -99,6 +103,14 @@ $allDungeonKeywords = @(Get-SourceAssignmentValue 'allDungeonKeywords')   # 첫 
 $timeoutClear = Get-SourceAssignmentValue 'timeoutClear'                  # 486 대입문 = Get-ConfigInteger 기본값 (M = 클리어 대기 설정)
 $timeoutPartyMatch = Get-SourceAssignmentValue 'timeoutPartyMatch'        # 시작 패널 입장 대기·시작 패널 판정 한도 (SP·SJ)
 $capturedTimeoutClear = $timeoutClear                                        # C3·C14 가 잠시 바꾼 뒤 케이스마다 되돌리는 원본
+# 위치 표본 분류기 상수 여섯 (분류기 C 호출부 단계 5): 원문 Resolve-AbyssLocationSample 과 조각 · 범위 함수가 읽는 최상위 대입문 - 못 올리면 토큰 목록이 비어
+#   '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로(분류기 머리 주석) 첫 대입을 그대로 평가하고, 목록이 비어 있지 않은지 아래 §0 에서 봅니다
+$abyssLocationMarkers = @(Get-SourceAssignmentValue 'abyssLocationMarkers')
+$abyssLocationNameFragments = @(Get-SourceAssignmentValue 'abyssLocationNameFragments')
+$abyssLocationClearTokens = @(Get-SourceAssignmentValue 'abyssLocationClearTokens')
+$abyssLocationClearSkipPrefixes = @(Get-SourceAssignmentValue 'abyssLocationClearSkipPrefixes')
+$abyssLocationClearProgressPattern = [string](Get-SourceAssignmentValue 'abyssLocationClearProgressPattern')
+$abyssLocationTimerPattern = [string](Get-SourceAssignmentValue 'abyssLocationTimerPattern')
 $ocrKoreanEngine = 'ko'
 "INFO 캡처: 준비 시계 $memberReadyLimitSeconds / P 한도 $memberLeaveLimitSeconds / 알 수 없음 $memberUnknownOverlaySeconds / W $memberFieldSettleSeconds / 스윕 한도 $memberSweepStreakLimit / 접기 $($ptMemberPanelCollapse -join ',') / 준비 $($ptPartyEnter -join ',') / 터치 $($ptClearCenter -join ',') / M $timeoutClear / 재매칭 $timeoutPartyMatch"
 # 시간 게이트에는 상수·추정치가 없습니다 (시간 지정 '그 판까지' 설계 4.1·4.2·8.1): G 의 'time' 은 '지금 >= 지정 시각' 하나이고, 지정 시각 전에
@@ -116,6 +128,11 @@ Check-True "§0 W 범위 4.2 < W < 30 (캡처 $memberFieldSettleSeconds)" (([dou
 Check-Equal '§0 스윕 연속 한도 = 3 (관측된 겹친 팝업 2개를 넘는 연속만 굶김)' $memberSweepStreakLimit 3
 Check-Equal '§0 M = 클리어 대기 설정 기본값 600 (486 대입문을 Get-ConfigInteger 모의로 평가)' $timeoutClear 600
 Check-Equal '§0 접기 좌표 = 보상 위 펼친 패널 밖 나가기 자리 (492,654) - 09-29 재생 4/8 프레임' ($ptMemberPanelCollapse -join ',') '492,654'
+# 원소 값은 tests\test_abyss_location_sample.ps1 §0 이 고정합니다 - 여기서는 이 하니스가 빈 목록 · 빈 식으로 분류기를 돌리지 않는지만 봅니다
+#   (J 는 §2 에서 정의되므로 여기서는 -join 으로 잇습니다 - 스크립트의 함수는 정의 문장이 실행된 뒤에만 부를 수 있음)
+Check-Equal '§0 위치 표본 분류기 상수 여섯 캡처 (표지 · 조각 · 토큰 · 앞말 목록 원소 1개 이상 · 진행 분수 · 시계 식 비어 있지 않음 - 분류기 C 단계 5)' (
+  @([int]($abyssLocationMarkers.Count -ge 1), [int]($abyssLocationNameFragments.Count -ge 1), [int]($abyssLocationClearTokens.Count -ge 1),
+    [int]($abyssLocationClearSkipPrefixes.Count -ge 1), [int]($abyssLocationClearProgressPattern -ne ''), [int]($abyssLocationTimerPattern -ne '')) -join '/') '1/1/1/1/1/1'
 
 # ── 운영 함수 추출 (사본 재구현 금지) ─────────────────────────────────────────
 # 순수 함수·시계·퇴장 전이·판정 보조는 그대로 올리고, D·P 와 클리어 감시 탐침은 §2 에서 exit 센티널로 바꿔 올립니다.
@@ -124,7 +141,9 @@ $pureNames = @('Resolve-AbyssMemberScreen', 'Test-AbyssPanelOverRewardText', 'Re
   'New-AbyssMemberClock', 'Update-AbyssMemberClockFreeze', 'Set-AbyssMemberClock', 'Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock',
   'Test-AbyssMemberClockExpired', 'New-AbyssMemberLeaveTransition', 'Update-AbyssMemberLeaveTransition', 'Test-AbyssMemberClearWaitProbe',
   'Get-FreezeAdjustedDeadline', 'Get-YieldAdjustedDeadline', 'Get-LifeUntilDeadline', 'Test-AbyssMemberReward', 'Test-AbyssMemberRewardText',
-  'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText', 'Get-AbyssReadyButtonState', 'Select-AbyssExitWord', 'Test-InDungeonQuest')
+  'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText', 'Get-AbyssReadyButtonState', 'Select-AbyssExitWord', 'Test-InDungeonQuest',
+  # 위치 표본 분류기 넷 (분류기 C 호출부 단계 5 - P · D 의 ⑦ 앞 분류 문장이 부르는 원문 · 그 조각 · 범위 함수)
+  'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')
 $sourceDefs = @{}
 foreach ($name in $pureNames) {
   $sourceDefs[$name] = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name))
@@ -152,18 +171,51 @@ $trk = [ordered]@{
   transient0929 = '0C11:000뮈스트十흠:상으]집드:•-고•뇨가E!6회0!-h르들리'        # cap_211242_966 (09-29 3판 입장 과도)
   matching0921 = '[주간목표]모험가길드의정기의뢰|口회길=이고난도심査곹럌'            # cap_184838_830 (재매칭 - HUD 참·추적기 거짓)
   arrival0929  = '추천뙨스트十!목표]모험가길드의정기의뢰'                            # cap_211009_900 (필드 도착 - HUD 글자 미표시)
+  misreadRemain = '꾸`따표0\l-\\로글己\'                                            # 진리표 자료 location_corpus T008 - 던전 안인데 키워드 · 조각 · 시계가 모두 없어 필드 후보로 남는 오독(분류기 C 의 알려진 한계)
 }
-Check-Equal '§1 추적기 전제: 던전 안 2종 참 / 필드·오독 2종·입장 과도 4종·재매칭 거짓 (운영 Test-InDungeonQuest)' (
-  (@('inside0929', 'inside0921', 'field0929', 'misreadA', 'misreadB', 'transient1', 'transient2', 'transient3', 'transient0929', 'matching0921') |
-    ForEach-Object { [int](Get-TrackerQuest $trk[$_]) }) -join '') '1100000000'
+Check-Equal '§1 추적기 전제: 던전 안 2종 참 / 필드·오독 2종·입장 과도 4종·재매칭·남은 오판 거짓 (운영 Test-InDungeonQuest)' (
+  (@('inside0929', 'inside0921', 'field0929', 'misreadA', 'misreadB', 'transient1', 'transient2', 'transient3', 'transient0929', 'matching0921', 'misreadRemain') |
+    ForEach-Object { [int](Get-TrackerQuest $trk[$_]) }) -join '') '11000000000'
+# 위치 표본 전제 (분류기 C 호출부 단계 5): 추적기 판독문마다 원문 Resolve-AbyssLocationSample 의 상태/사유 - 던전 안 = 던전명 · 필드 · 재매칭 · 필드 도착 · 남은 오판 =
+#   필드 후보 · 오독 둘과 입장 과도 둘(09-21 2 · 3) = 조각('허상' · '이내로') · 입장 과도 둘(09-21 1 · 09-29) = 던전 시계('11:00'). 이 전제가 깨지면 아래 (a) · §2 의 기대가
+#   다른 까닭으로 움직이므로 먼저 봅니다 (Test-InDungeonQuest 가 남긴 판독문을 복사 줄과 같은 꼴로 넘김)
+$locationPremise = @(foreach ($trackerKey in @($trk.Keys)) {
+    $premiseQuest = Get-TrackerQuest $trk[$trackerKey]
+    $premiseSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $true -InDungeonQuest $premiseQuest -TrackerText ([string]$script:lastQuestTrackerText)
+    '{0}={1}/{2}' -f $trackerKey, $premiseSample.State, $premiseSample.Reason
+  })
+Check-Equal '§1 위치 표본 전제: 추적기 판독문 → 원문 분류기 상태/사유 (분류기 C 단계 5)' ($locationPremise -join ' · ') (
+  'inside0929=inside/keyword · inside0921=inside/keyword · field0929=field-candidate/ · misreadA=hud-undecided/fragment · misreadB=hud-undecided/fragment · ' +
+  'transient1=hud-undecided/timer · transient2=hud-undecided/fragment · transient3=hud-undecided/fragment · transient0929=hud-undecided/timer · ' +
+  'matching0921=field-candidate/ · arrival0929=field-candidate/ · misreadRemain=field-candidate/')
+# 남은 오판 판독문의 출처: 진리표 자료 strings T008 과 글자 그대로 같음 (개발 PC 전용 자료 - 던전이미지 폴더가 없으면 SKIP, 폴더는 있는데 자료 · 항목이 없으면 FAIL)
+$corpusImageRoot = Join-Path $projectRoot '던전이미지'
+$corpusPath = [IO.Path]::Combine($corpusImageRoot, '어비스', '20261123_필드표본분류기_진리표', 'location_corpus.json')
+if (-not [IO.Directory]::Exists($corpusImageRoot)) {
+  "SKIP §1 남은 오판 판독문 출처: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $corpusImageRoot"
+} else {
+  $corpusProblem = ''
+  if (-not [IO.File]::Exists($corpusPath)) { $corpusProblem = "자료 없음 $corpusPath" }
+  else {
+    $corpusEntries = @(@(([IO.File]::ReadAllText($corpusPath, [Text.Encoding]::UTF8) | ConvertFrom-Json).strings) | Where-Object { [string]$_.id -ceq 'T008' })
+    if ($corpusEntries.Count -ne 1) { $corpusProblem = "T008 항목 $($corpusEntries.Count)개" }
+    elseif (-not ([string]$corpusEntries[0].text).Equals([string]$trk.misreadRemain, [StringComparison]::Ordinal)) { $corpusProblem = 'T008 다름' }
+  }
+  Check-Equal '§1 남은 오판 판독문 출처: $trk.misreadRemain = 진리표 자료 strings T008 글자 그대로' $corpusProblem ''
+}
 
 # (a) Resolve-AbyssMemberScreen + 보상 위 판별 ($overReward = 패널 'ready' AND Test-AbyssPanelOverRewardText)
 function Get-ScreenRow {
   # 한 행 = 판독 입력 → 운영 분류와 보상 위 판별 ("분류/보상위")
+  #   위치 표본 (분류기 C 호출부 단계 5): 워커 P · D 와 같은 꼴 - ④ 의 복사 줄(HUD 참이면 Test-InDungeonQuest 가 남긴 판독문, 아니면 빈 글)과 ⑦ 앞 분류 문장
+  #   (Resolve-AbyssLocationSample -Valid $true · 회전 가드 뒤)으로 HUD 보임 미정이면 -LocationUndecided 참. 워커 두 호출부의 글자는 §3 의 정적 행이 맞춥니다
   param([bool]$Prompt, [string]$Bottom, [string]$Panel, [bool]$Hud, [string]$Tracker = '', [string]$Button = '')
   $quest = $(if ($Hud) { Get-TrackerQuest $Tracker } else { $false })
+  $trackerText = $(if ($Hud) { [string]$script:lastQuestTrackerText } else { '' })
+  $location = Resolve-AbyssLocationSample -Valid $true -HudVisible $Hud -InDungeonQuest $quest -TrackerText $trackerText
   $state = $(if ($Panel -eq 'ready') { Get-AbyssReadyButtonState -Text ($Button -replace '\s', '') } else { 'none' })
-  $screen = Resolve-AbyssMemberScreen -PromptVisible $Prompt -BottomText $Bottom -PanelKind $Panel -HudVisible $Hud -InDungeonQuest $quest -ButtonState $state
+  $screen = Resolve-AbyssMemberScreen -PromptVisible $Prompt -BottomText $Bottom -PanelKind $Panel -HudVisible $Hud -InDungeonQuest $quest -ButtonState $state `
+    -LocationUndecided ($location.State -eq 'hud-undecided')
   $over = ($Panel -eq 'ready') -and (Test-AbyssPanelOverRewardText -Text $Bottom)
   return "$screen/$over"
 }
@@ -207,11 +259,15 @@ $aRows = @(
   @("09-29 퇴장 로딩(cap_210521_682 등 - 하단 ''·패널 none·HUD 거짓·추적기 '') → unknown (떠남 표본)", (Get-ScreenRow $false '' 'none' $false ''), 'unknown/False'),
   @('09-29 필드 도착 cap_211009_900 / cap_213316_932 (HUD 글자 미표시) → unknown', (Get-ScreenRow $false '' 'none' $false $trk.arrival0929), 'unknown/False'),
   @("09-29 클릭 프레임 cap_210520_595('나가기' 가 커서에 가림) → unknown", (Get-ScreenRow $false $b.click210520 'none' $false), 'unknown/False'),
-  @("09-29 오독 error_h21m06s37 (HUD 참·추적기 '…허상의정-지클리어…') → field (던전 안인데 필드 모양 - 관측 5 재현)", (Get-ScreenRow $false '' 'none' $true $trk.misreadA), 'field/False'),
-  @("09-29 오독 error_h21m17s34 (추적기 '…허상의。박지클리어…') → field", (Get-ScreenRow $false '' 'none' $true $trk.misreadB), 'field/False'),
-  @('입장 과도 09-21 cap_185241_363 → field', (Get-ScreenRow $false '' 'none' $true $trk.transient1), 'field/False'),
-  @('입장 과도 09-21 cap_185242_423 → field', (Get-ScreenRow $false '' 'none' $true $trk.transient2), 'field/False'),
-  @('입장 과도 09-29 cap_211242_966 → field', (Get-ScreenRow $false '' 'none' $true $trk.transient0929), 'field/False'),
+  # 던전 안 오독 · 입장 과도 (관측 5 · 입장 과도 - 분류기 C 전에는 모두 field): 위치 표본이 미정(조각 · 시계)이라 hud-undecided - 필드 모양으로 세지 않음 (분류기 C 단계 5)
+  @("09-29 오독 error_h21m06s37 (HUD 참·추적기 '…허상의정-지클리어…') → hud-undecided (던전 안인데 필드 모양이던 관측 5 - 조각 '허상')", (Get-ScreenRow $false '' 'none' $true $trk.misreadA), 'hud-undecided/False'),
+  @("09-29 오독 error_h21m17s34 (추적기 '…허상의。박지클리어…') → hud-undecided (조각 '허상')", (Get-ScreenRow $false '' 'none' $true $trk.misreadB), 'hud-undecided/False'),
+  @("입장 과도 09-21 cap_185241_363 ('11:00뮈스트十') → hud-undecided (던전 시계)", (Get-ScreenRow $false '' 'none' $true $trk.transient1), 'hud-undecided/False'),
+  @("입장 과도 09-21 cap_185242_423 → hud-undecided (조각 '이내로')", (Get-ScreenRow $false '' 'none' $true $trk.transient2), 'hud-undecided/False'),
+  @("입장 과도 09-21 cap_185243_493 → hud-undecided (조각 '이내로')", (Get-ScreenRow $false '' 'none' $true $trk.transient3), 'hud-undecided/False'),
+  @('입장 과도 09-29 cap_211242_966 → hud-undecided (던전 시계)', (Get-ScreenRow $false '' 'none' $true $trk.transient0929), 'hud-undecided/False'),
+  @('남은 오판 T008 (던전 안 · 키워드 · 조각 · 시계 모두 없음) → field (분류기 C 의 알려진 한계 - 설계 9절 끝 · 그대로 고정)', (Get-ScreenRow $false '' 'none' $true $trk.misreadRemain), 'field/False'),
+  @("빈 판독 + HUD 참 → hud-undecided (빈 판독 - 던전 안 빈 판독 관측 11-23)", (Get-ScreenRow $false '' 'none' $true ''), 'hud-undecided/False'),
   @("입장 로딩 09-21 cap_185237_205 / 09-29 cap_211239_838 (하단 ''·HUD 거짓) → unknown", (Get-ScreenRow $false '' 'none' $false ''), 'unknown/False'),
   @("던전 도착 cap_211608_902 (하단 잡음 조각·HUD 거짓) → unknown", (Get-ScreenRow $false $b.arrivalNoise 'none' $false), 'unknown/False'),
   @("컷신 cap_210853_776 (전부 '') → unknown", (Get-ScreenRow $false '' 'none' $false ''), 'unknown/False'),
@@ -220,9 +276,31 @@ $aRows = @(
   @('경합: ready + prompt → ready-*', (Get-ScreenRow $true $b.ready211944 'ready' $false '' '준비완료'), 'ready-available/True'),
   @('경합: matching + prompt → matching', (Get-ScreenRow $true '' 'matching' $false), 'matching/False'),
   @('경합: 접힌 패널 텍스트 + HUD → field', (Get-ScreenRow $false $b.entry 'none' $true $trk.field0929), 'field/False'),
-  @('경합: prompt + inside → prompt', (Get-ScreenRow $true $b.prompt 'none' $true $trk.inside0929), 'prompt/False')
+  @('경합: prompt + inside → prompt', (Get-ScreenRow $true $b.prompt 'none' $true $trk.inside0929), 'prompt/False'),
+  # 미정 키의 순위 (분류기 C 단계 5 - 'field' 바로 앞): 준비 패널 · 재매칭 · S · 던전 안이 먼저 이기고, HUD 없음 조건의 접힌 패널 · 파티원 보상 · 3버튼 보상과는 겹치지 않음
+  @('경합: 준비 패널 + HUD 참 + 미정 판독 → ready-* (패널 순위가 먼저)', (Get-ScreenRow $false $b.ready211944 'ready' $true $trk.misreadA '준비완료'), 'ready-available/True'),
+  @('경합: 재매칭 + HUD 참 + 미정 판독 → matching', (Get-ScreenRow $false '사제' 'matching' $true $trk.misreadA), 'matching/False'),
+  @('경합: S + HUD 참 + 미정 판독 → prompt', (Get-ScreenRow $true $b.prompt 'none' $true $trk.misreadA), 'prompt/False'),
+  @('경합: 접힌 패널 텍스트 + HUD 참 + 미정 판독 → hud-undecided (접힌 패널은 HUD 없음 조건)', (Get-ScreenRow $false $b.entry 'none' $true $trk.misreadA), 'hud-undecided/False'),
+  @('경합: 파티원 보상 하단 + HUD 참 + 미정 판독 → hud-undecided (파티원 보상은 HUD 없음 조건)', (Get-ScreenRow $false $b.member 'none' $true $trk.misreadA), 'hud-undecided/False'),
+  @('경합: 3버튼 보상 하단 + HUD 참 + 미정 판독 → hud-undecided (3버튼은 HUD 없음 조건)', (Get-ScreenRow $false $b.reward3 'none' $true $trk.misreadA), 'hud-undecided/False')
 )
 foreach ($row in $aRows) { Check-Equal "§1(a) $($row[0])" $row[1] $row[2] }
+# 새 인자를 직접 넣는 행 (분류기가 내지 않는 조합 포함 - 순서 · 조건 · 기본값을 고정): HUD 거짓이면 미정 인자가 참이어도 미정이 아님(선분기 분류와 같은 HUD 조건) /
+#   던전 안이 미정보다 먼저 / 인자를 생략하면 기본값 거짓이라 지금처럼 field (P · D 밖의 다른 부름이 생겨도 그대로)
+function Get-DirectMemberScreen {
+  param([bool]$Hud, [bool]$Quest, [bool]$Undecided, [switch]$OmitUndecided)
+  if ($OmitUndecided) { return (Resolve-AbyssMemberScreen -PromptVisible $false -BottomText '' -PanelKind 'none' -HudVisible $Hud -InDungeonQuest $Quest -ButtonState 'none') }
+  return (Resolve-AbyssMemberScreen -PromptVisible $false -BottomText '' -PanelKind 'none' -HudVisible $Hud -InDungeonQuest $Quest -ButtonState 'none' -LocationUndecided $Undecided)
+}
+Check-Equal '§1(a) 새 인자 직접: HUD 거짓+미정 참 → unknown · HUD 참+던전 안+미정 참 → inside · HUD 참+미정 참 → hud-undecided · HUD 참+미정 거짓 → field · HUD 참+인자 생략 → field' (
+  @((Get-DirectMemberScreen -Hud $false -Quest $false -Undecided $true), (Get-DirectMemberScreen -Hud $true -Quest $true -Undecided $true),
+    (Get-DirectMemberScreen -Hud $true -Quest $false -Undecided $true), (Get-DirectMemberScreen -Hud $true -Quest $false -Undecided $false),
+    (Get-DirectMemberScreen -Hud $true -Quest $false -Undecided $false -OmitUndecided)) -join '/') 'unknown/inside/hud-undecided/field/field'
+# 분류 함수의 param 에 새 인자가 [bool] 기본값 거짓으로 있음 - 단순 함수는 모르는 이름을 오류 없이 버리므로(PS 5.1), 인자가 없는 워커에서 위 행들이 조용히 옛 field 를 낼 수 있어 선언을 직접 봅니다
+$memberScreenParams = @($workerAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-AbyssMemberScreen' }, $true).Body.ParamBlock.Parameters |
+    Where-Object { $_.Name.VariablePath.UserPath -eq 'LocationUndecided' } | ForEach-Object { '{0}={1}' -f $_.StaticType.Name, $(if ($null -ne $_.DefaultValue) { $_.DefaultValue.Extent.Text } else { '(없음)' }) })
+Check-Equal '§1(a) 분류 함수 param: [bool]$LocationUndecided = $false 1개 (분류기 C 단계 5)' ($memberScreenParams -join ',') 'Boolean=$false'
 
 # (a2) Test-AbyssPanelOverRewardText - 보상 위 준비 패널 하단 19종 참 / 필드·상세 위 6종 거짓 (재생: 보상 위 19/19, 필드·상세 위 0/6)
 $overRewardTexts = @(
@@ -464,29 +542,36 @@ $script:screenCaptureFailing = $false
 $W = [int]$memberFieldSettleSeconds
 $tNow = [datetime]'2026-10-01 12:00:00'
 $tOld = $tNow.AddSeconds(-30)
-# (i-1) 표 직접 단언: 사건 9행 × Stage 4열 = 36칸. 칸마다 시작 상태(Stage·FieldCount 1·FieldSince = Now − W·DepartSamples·LastSendAt)를 직접
-# 만들어 사건 1개를 넣고 다음 Stage·FieldCount·DepartSamples·LastSendAt·판정을 단언합니다 (두 화면 행은 화면마다 따로 - 44 적용)
+# (i-1) 표 직접 단언: 사건 10행 × Stage 4열 = 40칸. 칸마다 시작 상태(Stage·FieldCount 1·FieldSince = Now − W·DepartSamples·LastSendAt)를 직접
+# 만들어 사건 1개를 넣고 다음 Stage·FieldCount·DepartSamples·LastSendAt·판정·FieldSince 를 단언합니다 (두 화면 행은 화면마다 따로 - 48 적용).
+# FieldSince 표식(12-01 구현 리뷰 2/2 P3 - 옛 칸 글에는 없어 미정에서 FieldSince 를 비우지 않는 결함이 48칸을 통과했음): null = 비움 · start = 칸의 시작 값 그대로 ·
+#   now = 이 표본 시각으로 새로 둠. 필드 연속을 이어 가는 칸(none · departed × field)만 start, 나머지는 모두 null 입니다
+# 10번째 사건 'sample hud-undecided'(분류기 C 단계 5)는 필드 연속만 비우고 Stage · DepartSamples · LastSendAt 을 그대로 둡니다 - 떠남 표본도 도착 표본도 아니고
+# 무장도 풀지 않음(안쪽 else 로 새면 무장 해제 → 'left' 불가 → 마감 'unconfirmed' - 설계 2절 P 행)
 function Invoke-TransitionCell {
   param([string]$Stage, [string]$Event, [string]$Screen = '', [int]$FieldCount = 1, [double]$FieldAgo = $W, [int]$Depart = -1)
-  $tr = @{ Stage = $Stage; FieldCount = $FieldCount; FieldSince = $(if ($FieldCount -gt 0) { $tNow.AddSeconds(-$FieldAgo) } else { $null })
+  $fieldStart = $(if ($FieldCount -gt 0) { $tNow.AddSeconds(-$FieldAgo) } else { $null })
+  $tr = @{ Stage = $Stage; FieldCount = $FieldCount; FieldSince = $fieldStart
     DepartSamples = $(if ($Depart -ge 0) { $Depart } elseif ($Stage -eq 'departed') { 1 } else { 0 }); LastSendAt = $tOld }
   $verdict = Update-AbyssMemberLeaveTransition -Transition $tr -Event $Event -Screen $Screen -Now $tNow -SettleSeconds $W
   $send = $(if ($tr.LastSendAt -eq $tNow) { 'now' } elseif ($tr.LastSendAt -eq $tOld) { 'old' } else { "$($tr.LastSendAt)" })
-  return "$($tr.Stage)|$($tr.FieldCount)|$($tr.DepartSamples)|$send|$verdict"
+  $since = $(if ($null -eq $tr.FieldSince) { 'null' } elseif (($null -ne $fieldStart) -and ($tr.FieldSince -eq $fieldStart)) { 'start' } elseif ($tr.FieldSince -eq $tNow) { 'now' } else { "$($tr.FieldSince)" })
+  return "$($tr.Stage)|$($tr.FieldCount)|$($tr.DepartSamples)|$send|$verdict|$since"
 }
 $stages = @('none', 'collapse-sent', 'sent', 'departed')
 $cellExpect = [ordered]@{
-  'leave-sent'             = @('sent|0|0|now|', 'sent|0|0|now|', 'sent|0|0|now|', 'sent|0|0|now|')
-  'collapse-sent'          = @('collapse-sent|0|0|now|', 'collapse-sent|0|0|now|', 'collapse-sent|0|0|now|', 'collapse-sent|0|0|now|')
-  'interrupt'              = @('none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|')
-  'sweep'                  = @('none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|')
-  'probe-sent'             = @('none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|')
-  'sample:member-reward'   = @('none|0|0|old|', 'sent|0|0|old|', 'sent|0|0|old|', 'none|0|0|old|')
-  'sample:entry-waiting'   = @('none|0|0|old|', 'sent|0|0|old|', 'sent|0|0|old|', 'none|0|0|old|')
-  'sample:ready-available' = @('none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|')
-  'sample:ready-other'     = @('none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|', 'none|0|0|old|')
-  'sample:unknown'         = @('none|0|0|old|', 'departed|0|1|old|', 'departed|0|1|old|', 'departed|0|2|old|')
-  'sample:field'           = @('none|2|0|old|stayed-field', 'collapse-sent|0|0|old|', 'sent|0|0|old|', 'departed|2|1|old|left')
+  'leave-sent'             = @('sent|0|0|now||null', 'sent|0|0|now||null', 'sent|0|0|now||null', 'sent|0|0|now||null')
+  'collapse-sent'          = @('collapse-sent|0|0|now||null', 'collapse-sent|0|0|now||null', 'collapse-sent|0|0|now||null', 'collapse-sent|0|0|now||null')
+  'interrupt'              = @('none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null')
+  'sweep'                  = @('none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null')
+  'probe-sent'             = @('none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null')
+  'sample:member-reward'   = @('none|0|0|old||null', 'sent|0|0|old||null', 'sent|0|0|old||null', 'none|0|0|old||null')
+  'sample:entry-waiting'   = @('none|0|0|old||null', 'sent|0|0|old||null', 'sent|0|0|old||null', 'none|0|0|old||null')
+  'sample:ready-available' = @('none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null')
+  'sample:ready-other'     = @('none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null', 'none|0|0|old||null')
+  'sample:unknown'         = @('none|0|0|old||null', 'departed|0|1|old||null', 'departed|0|1|old||null', 'departed|0|2|old||null')
+  'sample:field'           = @('none|2|0|old|stayed-field|start', 'collapse-sent|0|0|old||null', 'sent|0|0|old||null', 'departed|2|1|old|left|start')
+  'sample:hud-undecided'   = @('none|0|0|old||null', 'collapse-sent|0|0|old||null', 'sent|0|0|old||null', 'departed|0|1|old||null')
 }
 $cellActual = @{}
 foreach ($key in $cellExpect.Keys) {
@@ -494,7 +579,7 @@ foreach ($key in $cellExpect.Keys) {
   if ($key -like 'sample:*') { $cellEvent = 'sample'; $cellScreen = $key.Substring(7) }
   $row = @(foreach ($stage in $stages) { Invoke-TransitionCell -Stage $stage -Event $cellEvent -Screen $cellScreen })
   $cellActual[$key] = $row
-  for ($i = 0; $i -lt 4; $i++) { Check-Equal "§1(i-1) $key × $($stages[$i]) → Stage|FieldCount|DepartSamples|LastSendAt|판정" $row[$i] $cellExpect[$key][$i] }
+  for ($i = 0; $i -lt 4; $i++) { Check-Equal "§1(i-1) $key × $($stages[$i]) → Stage|FieldCount|DepartSamples|LastSendAt|판정|FieldSince" $row[$i] $cellExpect[$key][$i] }
 }
 # 판정이 나오는 두 칸의 짝 단언 - none × field: W 미달(Now − (W − 1))이면 '' / departed × field: 시작 FieldCount 0 이면 ''
 Check-Equal "§1(i-1) 짝: none × field, FieldSince = Now − (W−1) → '' (W 미달)" ((Invoke-TransitionCell -Stage 'none' -Event 'sample' -Screen 'field' -FieldAgo ($W - 1)).Split('|')[4]) ''
@@ -557,7 +642,13 @@ $seqCases = @(
   @("i22 leave-sent → unknown → sweep → unknown → field → field → '' (스윕 참 회전이 무장을 풂 - v4 left)", @('leave-sent', 's:unknown', 'sweep', 's:unknown', 's:field', 's:field'), '/none/중간없음', $null, ''),
   @("i23 leave-sent → unknown → sweep × 5 → unknown(입장 로딩) → field → field(입장 과도) → '' (리뷰 3차 P1-1 경로 - v4 left)", @('leave-sent', 's:unknown', 'sweep', 'sweep', 'sweep', 'sweep', 'sweep', 's:unknown', 's:field', 's:field'), '/none/중간없음', $null, ''),
   @("i24 leave-sent → entry-waiting → probe-sent → unknown(입장 로딩) → field → field(입장 과도) → '' (무장 중 탐침 - v5 left)", @('leave-sent', 's:entry-waiting', 'probe-sent', 's:unknown', 's:field', 's:field'), '/none/중간없음', $null, ''),
-  @('i25 leave-sent → entry-waiting → probe-sent → ready-available → collapse-sent → entry-waiting → leave-sent → unknown → field → field → left (관측된 퇴장 흐름은 막지 않음)', @('leave-sent', 's:entry-waiting', 'probe-sent', 's:ready-available', 'collapse-sent', 's:entry-waiting', 'leave-sent', 's:unknown', 's:field', 's:field'), 'left/departed/중간없음', $null, '')
+  @('i25 leave-sent → entry-waiting → probe-sent → ready-available → collapse-sent → entry-waiting → leave-sent → unknown → field → field → left (관측된 퇴장 흐름은 막지 않음)', @('leave-sent', 's:entry-waiting', 'probe-sent', 's:ready-available', 'collapse-sent', 's:entry-waiting', 'leave-sent', 's:unknown', 's:field', 's:field'), 'left/departed/중간없음', $null, ''),
+  # i26 ~ i30 - 위치 표본 미정(hud-undecided, 분류기 C 단계 5): 도착 연속만 끊고 무장 · 떠남은 그대로 (W 는 처음부터)
+  @('i26 leave-sent → unknown → field → hud-undecided → field → field → left (미정은 도착 연속만 끊음 - DepartSamples 1 그대로)', @('leave-sent', 's:unknown', 's:field', 's:hud-undecided', 's:field', 's:field'), 'left/departed/중간없음', { param($r) "$($r.Depart)" }, '1'),
+  @('i27 leave-sent → hud-undecided → unknown → field → field → left (무장 뒤 미정은 무장을 풀지 않음)', @('leave-sent', 's:hud-undecided', 's:unknown', 's:field', 's:field'), 'left/departed/중간없음', $null, ''),
+  @('i28 leave-sent → unknown → hud-undecided × 3 → field → field → left (미정은 떠남 표본이 아님 - DepartSamples 1)', @('leave-sent', 's:unknown', 's:hud-undecided', 's:hud-undecided', 's:hud-undecided', 's:field', 's:field'), 'left/departed/중간없음', { param($r) "$($r.Depart)" }, '1'),
+  @("i29 field@0 → field@1 → hud-undecided@2 → field@3…@$($W + 2) '' → @$($W + 3) stayed-field (미정이 W 를 처음부터 - 전송 없음)", @(@('s:field@0', 's:field@1', 's:hud-undecided@2') + @(Get-FieldSampleEvents 3 ($W + 3))), 'stayed-field/none/중간없음', $null, ''),
+  @("i30 collapse-sent → hud-undecided → field → field → '' (접기 무장 유지 - 떠남 없는 필드 모양은 세지 않음)", @('collapse-sent', 's:hud-undecided', 's:field', 's:field'), '/collapse-sent/중간없음', $null, '')
 )
 foreach ($case in $seqCases) {
   $seqResult = Invoke-TransitionSequence -Events $case[1]
@@ -594,6 +685,7 @@ Check-Equal '§1(j) 캡처값 한도로 다시 계산한 경계 (연속 2 → st
 
 # (k) Get-AbyssMemberScreenLabel - 행동 케이스의 라벨 단언은 모두 이 함수를 거칩니다 (S2·RC6 변이는 추출한 이 함수로 드러남)
 $fieldLabel = '필드로 보이는 화면(HUD, 던전 목표 없음)'
+$undecidedLabel = '던전 안 · 밖을 가리지 못한 화면(HUD 보임)'   # 위치 표본 미정 (분류기 C 단계 5 - 설계 2절 '라벨' 행의 문구 그대로)
 $kRows = @(
   @('field · Stage none · 전송 없음 → 꼬리 없음', (Get-AbyssMemberScreenLabel -Screen 'field' -OverReward $false -Stage 'none' -ExitSent $false), $fieldLabel),
   @("field · Stage sent → ' - 나가기 뒤 로딩 화면 미관측'", (Get-AbyssMemberScreenLabel -Screen 'field' -OverReward $false -Stage 'sent' -ExitSent $true), "$fieldLabel - 나가기 뒤 로딩 화면 미관측"),
@@ -603,7 +695,14 @@ $kRows = @(
   @("capture(복구 마감) → '판독 도중 캡처가 끊기는 화면'", (Get-AbyssMemberScreenLabel -Screen 'capture' -OverReward $true -Stage 'none' -ExitSent $false), '판독 도중 캡처가 끊기는 화면'),
   @('ready-available · 보상 위 / 필드 위', "$(Get-AbyssMemberScreenLabel -Screen 'ready-available' -OverReward $true)|$(Get-AbyssMemberScreenLabel -Screen 'ready-available' -OverReward $false)", '보상 위 준비 패널(준비 전)|필드 위 준비 패널(준비 전)'),
   @('ready-done · 보상 위 / 필드 위', "$(Get-AbyssMemberScreenLabel -Screen 'ready-done' -OverReward $true)|$(Get-AbyssMemberScreenLabel -Screen 'ready-done' -OverReward $false)", '보상 위 준비 패널(준비 완료 상태)|필드 위 준비 패널(준비 완료 상태)'),
-  @('member-reward · entry-waiting · unknown (X3·A7·S2 변이의 기대값)', "$(Get-AbyssMemberScreenLabel -Screen 'member-reward' -OverReward $false)|$(Get-AbyssMemberScreenLabel -Screen 'entry-waiting' -OverReward $false)|$(Get-AbyssMemberScreenLabel -Screen 'unknown' -OverReward $false)", '파티원 보상 화면|접힌 준비 패널|알 수 없는 화면')
+  @('member-reward · entry-waiting · unknown (X3·A7·S2 변이의 기대값)', "$(Get-AbyssMemberScreenLabel -Screen 'member-reward' -OverReward $false)|$(Get-AbyssMemberScreenLabel -Screen 'entry-waiting' -OverReward $false)|$(Get-AbyssMemberScreenLabel -Screen 'unknown' -OverReward $false)", '파티원 보상 화면|접힌 준비 패널|알 수 없는 화면'),
+  # 위치 표본 미정 (분류기 C 단계 5 - 설계 2절 '라벨' 행): 제 라벨(알 수 없는 화면으로 떨어지지 않음)과 'field' 와 같은 꼬리 둘 - P 가 마감에서 이 키로 끝나면 [경고] 줄 · [완료] 문구의 라벨
+  @("hud-undecided · Stage none · 전송 없음 → '$undecidedLabel' (꼬리 없음)", (Get-AbyssMemberScreenLabel -Screen 'hud-undecided' -OverReward $false -Stage 'none' -ExitSent $false), $undecidedLabel),
+  @("hud-undecided · Stage sent → ' - 나가기 뒤 로딩 화면 미관측'", (Get-AbyssMemberScreenLabel -Screen 'hud-undecided' -OverReward $false -Stage 'sent' -ExitSent $true), "$undecidedLabel - 나가기 뒤 로딩 화면 미관측"),
+  @("hud-undecided · Stage collapse-sent → ' - 나가기 뒤 로딩 화면 미관측'", (Get-AbyssMemberScreenLabel -Screen 'hud-undecided' -OverReward $false -Stage 'collapse-sent' -ExitSent $true), "$undecidedLabel - 나가기 뒤 로딩 화면 미관측"),
+  @("hud-undecided · Stage none · 전송 있음(무장 해제) → ' - 나가기 뒤 화면 전이를 끊김 없이 보지 못함'", (Get-AbyssMemberScreenLabel -Screen 'hud-undecided' -OverReward $false -Stage 'none' -ExitSent $true), "$undecidedLabel - 나가기 뒤 화면 전이를 끊김 없이 보지 못함"),
+  @('hud-undecided · field 의 Stage departed · 전송 있음 → 꼬리 없음 (떠남 뒤 미정 · 필드 모양이 마감까지 - 같은 처리)',
+    "$(Get-AbyssMemberScreenLabel -Screen 'hud-undecided' -OverReward $false -Stage 'departed' -ExitSent $true)|$(Get-AbyssMemberScreenLabel -Screen 'field' -OverReward $false -Stage 'departed' -ExitSent $true)", "$undecidedLabel|$fieldLabel")
 )
 foreach ($row in $kRows) { Check-Equal "§1(k) $($row[0])" $row[1] $row[2] }
 # 설계 표에 없는 키(ready-other·matching·prompt·inside·reward3)는 구현이 정한 라벨입니다 - 문구 자체가 아니라 '키마다 제 라벨이 있고 알 수 없음으로
@@ -679,7 +778,9 @@ $scr = @{
   matching       = @{ Bottom = '사제'; Panel = 'matching'; Hud = $false; Tracker = ''; Button = ''; Words = @() }                 # cap_184830_364
   inside         = @{ Bottom = '&쇨죠돈출'; Panel = 'none'; Hud = $true; Tracker = $trk.inside0929; Button = ''; Words = @() }    # cap_211244_025
   field          = @{ Bottom = ''; Panel = 'none'; Hud = $true; Tracker = $trk.field0929; Button = ''; Words = @() }               # cap_210525_840
-  fieldMisread   = @{ Bottom = ''; Panel = 'none'; Hud = $true; Tracker = $trk.misreadA; Button = ''; Words = @() }                # error h21m06s37 (던전 안 오독)
+  fieldMisread   = @{ Bottom = ''; Panel = 'none'; Hud = $true; Tracker = $trk.misreadA; Button = ''; Words = @() }                # error h21m06s37 (던전 안 오독 - 분류기 C 단계 5 부터 hud-undecided)
+  fieldMisreadRemain = @{ Bottom = ''; Panel = 'none'; Hud = $true; Tracker = $trk.misreadRemain; Button = ''; Words = @() }     # 진리표 자료 T008 (남은 오판 - 분류기 C 뒤에도 field)
+  # 입장 과도 넷 - 분류기 C 단계 5 부터 hud-undecided (시계 · 조각 - §1 위치 표본 전제)
   transient      = @{ Bottom = '시(쯔3'; Panel = 'none'; Hud = $true; Tracker = $trk.transient0929; Button = ''; Words = @() }     # cap_211242_966 (입장 과도)
   transient1     = @{ Bottom = '〔삶월i월특'; Panel = 'none'; Hud = $true; Tracker = $trk.transient1; Button = ''; Words = @() }  # cap_185241_363
   transient2     = @{ Bottom = ''; Panel = 'none'; Hud = $true; Tracker = $trk.transient2; Button = ''; Words = @() }              # cap_185242_423
@@ -1507,29 +1608,36 @@ Check-Equal "B19 이월 중 파티장 취소(보상) → START 열 P(G) → 나�
   J @((Count-Log '\(이월\)$'), (Count-Click $leavePoint), (Get-LeaveResults), $script:exitCode, (Test-LastDone $leftHandoff), $script:keys, (Count-Click $readyPoint))) '1/1/left/0/1/1/0'
 
 # B20 (미관측 조합) F9 + CLEAR 경계 보상 위 readyAvail → P 접기 전송(소비 1) → 양보 중 사용자가 재펼침·준비(모의: 양보 종료 → 입장 로딩 1~2표본
-#     → 입장 과도 field 2표본 → inside) → interrupt 가 무장을 풂 → 로딩은 떠남 아님 → 과도 field 는 W 미달 → P committed(inside) → 래치 → 이월 →
+#     → 입장 과도 2표본 → inside) → interrupt 가 무장을 풂 → 로딩은 떠남 아님 → 과도는 W 미달 · 도착 표본 아님 → P committed(inside) → 래치 → 이월 →
 #     INSIDE → 키 합 2 → -MemberMode 2 → 보상 → 다음 경계 P(G — 파일 없음·래치, 소비 로그 0) → 나가기 1 → left → exit 0, 소비 합 1. 'left' 는 첫 P 에서 0
-Reset-Member -Plan @((P 0 'inside'))
-$script:safeStopFlag = $true
-$script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyAvail'))), (Clear-Spec 'member-reward'))
-$script:clickHook = {
-  param($Point, $Screen)
-  if ($Point -eq $collapsePoint -and $Screen -eq 'readyAvail' -and -not $script:b20Done) {
-    $script:b20Done = $true
-    $script:activeWindow = @(((Elapsed) + 0.2), ((Elapsed) + 6))
-    Set-ScreenAfter 0 @((Step 0.3 'entryWaiting'), (Step 6 'entryLoading'), (Step 7.2 'transientRun'))
-    return $true
+#   두 변형 (분류기 C 단계 5 - 2026-12-01): '관측 과도' 는 관측 판독문이라 미정(hud-undecided) - 무장 해제를 지워도 떠남 뒤 필드 2연속이 없어 left 가 나지 않으므로
+#   무장 해제 배선을 재지 못함. '남은 오판 과도'(T008 - 필드 모양으로 남는 꼴)가 그 미끼를 되살립니다(무장 해제가 없으면 접기 → 로딩(떠남) → T008 2 = left).
+#   P 계측 줄('필드 모양 N표본 뒤 던전 안 표본')은 P 가 W 미달 필드 모양을 본 뒤 inside 일 때만 - 남은 오판 1 · 미정 0 (어느 길을 탔는지의 전제)
+foreach ($b20Variant in @(@{ Name = '관측 과도 - 미정'; Seq = $null; Measure = 0 }, @{ Name = '남은 오판 과도 - T008'; Seq = @('fieldMisreadRemain', 'fieldMisreadRemain'); Measure = 1 })) {
+  Reset-Member -Plan @((P 0 'inside'))
+  if ($null -ne $b20Variant.Seq) { $script:transientSeq = $b20Variant.Seq }
+  $script:safeStopFlag = $true
+  $script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyAvail'))), (Clear-Spec 'member-reward'))
+  $script:clickHook = {
+    param($Point, $Screen)
+    if ($Point -eq $collapsePoint -and $Screen -eq 'readyAvail' -and -not $script:b20Done) {
+      $script:b20Done = $true
+      $script:activeWindow = @(((Elapsed) + 0.2), ((Elapsed) + 6))
+      Set-ScreenAfter 0 @((Step 0.3 'entryWaiting'), (Step 6 'entryLoading'), (Step 7.2 'transientRun'))
+      return $true
+    }
+    return $false
   }
-  return $false
+  $script:b20Done = $false
+  Run-Member
+  $firstLeave = Get-FirstLeave
+  Check-Equal "B20 ($($b20Variant.Name)) (미관측 조합) 첫 P: committed(inside)·소비 1 → 'left' 0, 무장 해제 로그 1('조작·캡처 실패')" (
+    J @($firstLeave.Result, $firstLeave.Screen, [bool]$firstLeave.Consumed, (Count-Log '나가기 뒤 화면 전이가 끊겼습니다\(조작·캡처 실패\)'))) 'committed/inside/True/1'
+  Check-Equal "B20 ($($b20Variant.Name)) 래치 → 이월 → INSIDE(키 합 2, -MemberMode 2) → 다음 경계 P(래치 - 파일 없음, 소비 로그 0) → left → exit 0, Remove-Item 합 1" (
+    J @((Count-Log '\(이월\)$'), $script:keys, $script:memberModeCalls, (Get-LeaveResults), $script:removes, (Count-Log '안전 중지 예약 확인 - 예약을 소비합니다'), $script:exitCode,
+      (Test-LastDone '마지막 회차\(안전 중지 예약\)라 나가기로 필드에 나와 마칩니다$'), @(Get-LeaveLog).Count)) '1/2/2/committed,left/1/1/0/1/1'
+  Check-Equal "B20 ($($b20Variant.Name)) P 계측 줄 수 = $($b20Variant.Measure) (남은 오판은 W 미달 필드 모양 2 뒤 inside · 미정은 필드 모양 0 - 분류기 C 단계 5)" (Count-Log '필드 모양 \d+표본 뒤 던전 안 표본\(퇴장 절차\)') $b20Variant.Measure
 }
-$script:b20Done = $false
-Run-Member
-$firstLeave = Get-FirstLeave
-Check-Equal "B20 (미관측 조합) 첫 P: committed(inside)·소비 1 → 'left' 0, 무장 해제 로그 1('조작·캡처 실패')" (
-  J @($firstLeave.Result, $firstLeave.Screen, [bool]$firstLeave.Consumed, (Count-Log '나가기 뒤 화면 전이가 끊겼습니다\(조작·캡처 실패\)'))) 'committed/inside/True/1'
-Check-Equal 'B20 래치 → 이월 → INSIDE(키 합 2, -MemberMode 2) → 다음 경계 P(래치 - 파일 없음, 소비 로그 0) → left → exit 0, Remove-Item 합 1' (
-  J @((Count-Log '\(이월\)$'), $script:keys, $script:memberModeCalls, (Get-LeaveResults), $script:removes, (Count-Log '안전 중지 예약 확인 - 예약을 소비합니다'), $script:exitCode,
-    (Test-LastDone '마지막 회차\(안전 중지 예약\)라 나가기로 필드에 나와 마칩니다$'), @(Get-LeaveLog).Count)) '1/2/2/committed,left/1/1/0/1/1'
 
 # ── §2-C. 시계 (M = 클리어 대기 설정, 준비 시계 300초 - 설계 2.6) ─────────────────
 function Get-LogTimes { param([string]$Pattern) @($script:logs | Where-Object { $_ -match $Pattern } | ForEach-Object { [double](($_.Trim() -split '\s+')[0]) }) }
@@ -1584,6 +1692,18 @@ Run-Member
 Check-Equal "C7 파티장 취소(M5) → 준비 시계 폐기 → 재요청 새 에피소드 → 준비 2, M5 로그 1, 에피소드 로그 2, 준비 시계 P 는 재요청 + $memberReadyLimitSeconds 초" (
   J @((Count-Click $readyPoint), (Count-Log '준비 패널이 사라졌습니다\(입장 시작 또는 파티장 취소\)'), (Count-Log '준비 패널 감지 - '), $script:pCalls[0].Reason,
     [int]([Math]::Abs($script:pCalls[0].At - (40 + $memberReadyLimitSeconds)) -le 1.5))) '2/1/2/ready-timeout/1'
+
+# C7″ 준비 패널 에피소드 전이(M5)의 자리 문구 = 판독한 화면대로 (2026-10-01 2인 실기 관측 정정 · 분류기 C 단계 5): 이미 준비된 패널 → 패널이 사라진 화면 →
+#   던전 안. 필드 모양 '필드' / 파티원 보상 '보상 화면' / 위치 표본 미정(입장 과도 판독문) 'HUD 가 보이는 화면' - 미정은 필드 모양과 같은 갈래(패널이 사라진 화면 - 준비 시계
+#   폐기 · M 재개)이지만 문구는 단정하지 않음(설계 2절 D 행 ①). 세 변형 모두 M5 줄 1 · 그 뒤 INSIDE → 키 1 → 보상 인계 exit 0
+foreach ($m5Variant in @(@{ Screen = 'field'; Place = '필드' }, @{ Screen = 'memberReward'; Place = '보상 화면' }, @{ Screen = 'transient2'; Place = 'HUD 가 보이는 화면' })) {
+  Reset-Member -Plan @((P 0 'readyDone'), (P 5 $m5Variant.Screen), (P 8 'inside'))
+  $script:keepPlan = $true
+  Run-Member
+  Check-Equal "C7″ 준비 패널이 사라진 화면 $($m5Variant.Screen) → M5 줄의 자리 '$($m5Variant.Place)' 1 · 준비 클릭 0 · 키 1 · exit 0 (분류기 C 단계 5 - 미정은 'HUD 가 보이는 화면')" (
+    J @((Count-Log ('준비 패널이 사라졌습니다\(입장 시작 또는 파티장 취소\) - ' + [regex]::Escape($m5Variant.Place) + '에서 다음 화면을 지켜봅니다')),
+      (Count-Log '준비 패널이 사라졌습니다'), (Count-Click $readyPoint), $script:keys, $script:exitCode)) '1/1/0/1/0'
+}
 
 # C9 동결·양보 → 캡처 실패 30초 → +30, 양보 20초 → +20, 같은 회전 실패→복구 → +차분 (M 만료 = 600 + 누적 실패 + 누적 양보)
 Reset-Member -Plan @((P 0 'memberReward'))
@@ -1688,12 +1808,14 @@ function Invoke-WorkerChain {
   return , $results
 }
 function Get-EntryMeasure {
-  # 입장 계측 줄 '[파티원] 입장 계측 - 던전 안 2연속 앞 로딩(알 수 없음) u표본, 필드 모양 n표본[, 첫 필드 모양 표본부터 던전 안 s초], 관측 끊김 k회' 를 풉니다
+  # 입장 계측 줄 '[파티원] 입장 계측 - 던전 안 2연속 앞 로딩(알 수 없음) u표본, 필드 모양 n표본[, 첫 필드 모양 표본부터 던전 안 s초], 미정 d표본, 관측 끊김 k회' 를 풉니다
+  #   (미정 d = 위치 표본 미정(hud-undecided) 표본 수 - 분류기 C 단계 5 부터 구간을 이어 가며 따로 셈. 단계 2 의 어비스 계측 줄과 같은 자리: 필드 모양 뒤 · 관측 끊김 앞)
   param([string[]]$Logs)
-  $lines = @($Logs | Where-Object { $_ -match '입장 계측 - 던전 안 2연속 앞 로딩\(알 수 없음\) (\d+)표본, 필드 모양 (\d+)표본(?:, 첫 필드 모양 표본부터 던전 안 ([\d.]+)초)?, 관측 끊김 (\d+)회' })
-  if ($lines.Count -ne 1) { return @{ Count = $lines.Count; U = -1; N = -1; S = -1; K = -1 } }
-  [void]($lines[0] -match '입장 계측 - 던전 안 2연속 앞 로딩\(알 수 없음\) (\d+)표본, 필드 모양 (\d+)표본(?:, 첫 필드 모양 표본부터 던전 안 ([\d.]+)초)?, 관측 끊김 (\d+)회')
-  return @{ Count = 1; U = [int]$Matches[1]; N = [int]$Matches[2]; S = $(if ($Matches[3]) { [double]$Matches[3] } else { -1 }); K = [int]$Matches[4] }
+  $entryPattern = '입장 계측 - 던전 안 2연속 앞 로딩\(알 수 없음\) (\d+)표본, 필드 모양 (\d+)표본(?:, 첫 필드 모양 표본부터 던전 안 ([\d.]+)초)?, 미정 (\d+)표본, 관측 끊김 (\d+)회'
+  $lines = @($Logs | Where-Object { $_ -match $entryPattern })
+  if ($lines.Count -ne 1) { return @{ Count = $lines.Count; U = -1; N = -1; S = -1; D = -1; K = -1 } }
+  [void]($lines[0] -match $entryPattern)
+  return @{ Count = 1; U = [int]$Matches[1]; N = [int]$Matches[2]; S = $(if ($Matches[3]) { [double]$Matches[3] } else { -1 }); D = [int]$Matches[4]; K = [int]$Matches[5] }
 }
 
 # K1 정상 흐름 → 키 1/판 (클리어 뒤 보상 인계 - B1 과 같은 흐름)
@@ -1722,43 +1844,55 @@ Check-Equal "K4 (3인 이상) 워커 1 경계 준비 1 → exit 0 → 워커 2 �
     @($chain[1].Clicks | Where-Object { $_ -eq $readyPoint }).Count, $chain[1].Keys, $chain[1].Exit)) '0/1/1/0/1/0'
 
 # K4′ K4 의 2인 변형(준비 전송 1.8초 뒤 로딩, 7초 뒤 던전 안) - 워커 2 는 로딩 → inside 2연속 → INSIDE → 키 1, 준비 0. 입장 계측 줄 정확히 1 (2.3 ⑦):
-#   기본 변형 u ≥ 1 · n 0 · 끊김 0 (계측된 입장, 과도 없음) / 과도 변형 u ≥ 1 · n 2 · s = 2 × 0.7 = 1.4(± 0.1) · 끊김 0 / 기동 지연 > 로딩 → u 0 · n 0 (계측된 입장 아님)
+#   기본 변형 u ≥ 1 · n 0 · 미정 0 · 끊김 0 (계측된 입장, 과도 없음) / 과도 변형(관측 판독문 - 분류기 C 단계 5 부터 미정) u ≥ 1 · n 0 · 미정 2 · s 없음 · 끊김 0 /
+#   남은 오판 과도 변형(T008 2표본 - 필드 모양으로 남는 꼴) u ≥ 1 · n 2 · 미정 0 · s = 2 × 0.7 = 1.4(± 0.1) · 끊김 0 / 기동 지연 > 로딩 → u 0 · n 0 · 미정 0 (계측된 입장 아님)
 $k4Variants = @(
-  @{ Name = '기본'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'inside')); Delay = 2 },
-  @{ Name = '입장 과도'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'transientRun')); Delay = 2 },
-  @{ Name = '기동 지연이 로딩보다 김'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'inside')); Delay = 9 })
+  @{ Name = '기본'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'inside')); Delay = 2; Seq = $null },
+  @{ Name = '입장 과도'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'transientRun')); Delay = 2; Seq = $null },
+  @{ Name = '남은 오판 과도'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'transientRun')); Delay = 2; Seq = @('fieldMisreadRemain', 'fieldMisreadRemain') },
+  @{ Name = '기동 지연이 로딩보다 김'; Steps = @((Step 1.8 'entryLoading'), (Step 8.8 'inside')); Delay = 9; Seq = $null })
 foreach ($variant in $k4Variants) {
   Reset-Member -Plan @((P 0 'inside'))
   $script:clearPlan = @((Clear-Spec 'ready'), (Clear-Spec 'member-reward'))
   $script:afterReady = $variant.Steps
+  if ($null -ne $variant.Seq) { $script:transientSeq = $variant.Seq }
   $chain = Invoke-WorkerChain -Workers 2 -StartupDelay $variant.Delay
   $measure = Get-EntryMeasure -Logs $chain[1].Logs
   $w2Field = @($chain[1].Logs | Where-Object { $_ -match '시작 화면: ' })
   Check-Equal "K4′ ($($variant.Name)) 워커 1 준비 1 → exit 0 → 워커 2 준비 0·클릭 0 → INSIDE → 키 1" (
     J @($chain[0].Exit, @($chain[0].Clicks | Where-Object { $_ -eq $readyPoint }).Count, @($chain[1].Clicks | Where-Object { $_ -eq $readyPoint }).Count, $chain[1].Keys, $chain[1].Exit)) '0/1/0/1/0'
   if ($variant.Name -eq '기본') {
-    Check-Equal 'K4′ (기본) 워커 2 입장 계측 줄 1: u ≥ 1 · n 0 · 끊김 0 (계측된 입장 - 과도 없음의 증거)' (J @($measure.Count, [int]($measure.U -ge 1), $measure.N, $measure.K)) '1/1/0/0'
+    Check-Equal 'K4′ (기본) 워커 2 입장 계측 줄 1: u ≥ 1 · n 0 · 미정 0 · 끊김 0 (계측된 입장 - 과도 없음의 증거)' (J @($measure.Count, [int]($measure.U -ge 1), $measure.N, $measure.D, $measure.K)) '1/1/0/0/0'
   } elseif ($variant.Name -eq '입장 과도') {
-    Check-Equal 'K4′ (입장 과도) 워커 2 입장 계측 줄 1: u ≥ 1 · n 2 · s = 2 × 회전 0.7 = 1.4(± 0.1) · 끊김 0, 과도 동안 클릭 0' (
-      J @($measure.Count, [int]($measure.U -ge 1), $measure.N, [int]([Math]::Abs($measure.S - 1.4) -le 0.1), $measure.K, $chain[1].Clicks.Count)) '1/1/2/1/0/0'
+    Check-Equal 'K4′ (입장 과도 - 관측 판독문) 워커 2 입장 계측 줄 1: u ≥ 1 · n 0 · 미정 2(구간을 이어 감) · s 없음 · 끊김 0, 과도 동안 클릭 0 (분류기 C 단계 5)' (
+      J @($measure.Count, [int]($measure.U -ge 1), $measure.N, $measure.D, $measure.S, $measure.K, $chain[1].Clicks.Count)) '1/1/0/2/-1/0/0'
+  } elseif ($variant.Name -eq '남은 오판 과도') {
+    Check-Equal 'K4′ (남은 오판 과도 - T008) 워커 2 입장 계측 줄 1: u ≥ 1 · n 2 · 미정 0 · s = 2 × 회전 0.7 = 1.4(± 0.1) · 끊김 0, 과도 동안 클릭 0' (
+      J @($measure.Count, [int]($measure.U -ge 1), $measure.N, $measure.D, [int]([Math]::Abs($measure.S - 1.4) -le 0.1), $measure.K, $chain[1].Clicks.Count)) '1/1/2/0/1/0/0'
   } else {
-    Check-Equal 'K4′ (기동 지연 > 로딩) 워커 2 입장 계측 줄 1: u 0 · n 0 (워커가 로딩 뒤에 관측 시작 - 계측된 입장 아님)' (J @($measure.Count, $measure.U, $measure.N)) '1/0/0'
+    Check-Equal 'K4′ (기동 지연 > 로딩) 워커 2 입장 계측 줄 1: u 0 · n 0 · 미정 0 (워커가 로딩 뒤에 관측 시작 - 계측된 입장 아님)' (J @($measure.Count, $measure.U, $measure.N, $measure.D)) '1/0/0/0'
   }
 }
 
-# K5 LAST_RUN, 경계 신호 ready-other → P(G) 클릭 0 대기 중 (양보 중) 준비·입장(모의: 양보 종료 → 입장 로딩 → 입장 과도 field 2표본 → inside) → P committed(inside)
+# K5 LAST_RUN, 경계 신호 ready-other → P(G) 클릭 0 대기 중 (양보 중) 준비·입장(모의: 양보 종료 → 입장 로딩 → 입장 과도 2표본 → inside) → P committed(inside)
 #    → 이월 전이(키 플래그 리셋) → INSIDE → 키 1(합 2) → -MemberMode 2 → 보상 → P(G) → 나가기 → 로딩 → left → exit 0 (W 가 없으면 'stayed' 코드 4 - 던전 안에 남음)
-Reset-Member -Plan @((P 0 'inside'))
-$script:dgLastRun = $true
-$script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyOther'))), (Clear-Spec 'member-reward'))
-Add-LogHook '마지막 회차\(횟수 지정\) - 준비하지 않고 나가기로 필드에 나옵니다' {
-  $script:activeWindow = @(((Elapsed) + 5), ((Elapsed) + 15))
-  Set-ScreenAfter 0 @((Step 0 'readyOther'), (Step 15 'entryLoading'), (Step 16 'transientRun'))
+#   두 변형 (분류기 C 단계 5 - 2026-12-01): '관측 과도' 는 미정이라 P 가 필드 모양을 보지 않아 'W 미달 필드 모양 → inside → committed(stayed-field 없음)' 를 재지 못함.
+#   '남은 오판 과도'(T008)가 그 길(P 의 W 비교 - 무장 없는 Stage none 의 필드 모양 2 뒤 inside)을 지킵니다. P 계측 줄 수가 길의 전제 - 남은 오판 1 · 미정 0
+foreach ($k5Variant in @(@{ Name = '관측 과도 - 미정'; Seq = $null; Measure = 0 }, @{ Name = '남은 오판 과도 - T008'; Seq = @('fieldMisreadRemain', 'fieldMisreadRemain'); Measure = 1 })) {
+  Reset-Member -Plan @((P 0 'inside'))
+  if ($null -ne $k5Variant.Seq) { $script:transientSeq = $k5Variant.Seq }
+  $script:dgLastRun = $true
+  $script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyOther'))), (Clear-Spec 'member-reward'))
+  Add-LogHook '마지막 회차\(횟수 지정\) - 준비하지 않고 나가기로 필드에 나옵니다' {
+    $script:activeWindow = @(((Elapsed) + 5), ((Elapsed) + 15))
+    Set-ScreenAfter 0 @((Step 0 'readyOther'), (Step 15 'entryLoading'), (Step 16 'transientRun'))
+  }
+  Run-Member
+  Check-Equal "K5 ($($k5Variant.Name)) 경계 ready-other → P(G) 대기 중 양보·입장 → 과도 2 는 W 미달 → committed(inside) → 이월 → 키 합 2·-MemberMode 2 → 다음 경계 P left → exit 0" (
+    J @((Get-LeaveResults), (Get-FirstLeave).Screen, (Count-Log '\(이월\)$'), $script:keys, $script:memberModeCalls, $script:exitCode, (Test-LastDone $leftHandoff), @(Get-LeaveLog).Count)) 'committed,left/inside/1/2/2/0/1/1'
+  Check-Equal "K5 ($($k5Variant.Name)) 첫 P 는 클릭 0 (필드 위 준비 패널 - 누르지 않음), stayed-field 판정 0, P 계측 줄 수 = $($k5Variant.Measure) (분류기 C 단계 5)" (
+    J @(@($script:clicks | Where-Object { $_ -ne $leavePoint }).Count, (Count-Log '필드로 보이는 화면입니다 \(나가기로 나온 전환'), (Count-Log '필드 모양 \d+표본 뒤 던전 안 표본\(퇴장 절차\)'))) "0/0/$($k5Variant.Measure)"
 }
-Run-Member
-Check-Equal "K5 경계 ready-other → P(G) 대기 중 양보·입장 → 과도 field 2 는 W 미달 → committed(inside) → 이월 → 키 합 2·-MemberMode 2 → 다음 경계 P left → exit 0" (
-  J @((Get-LeaveResults), (Get-FirstLeave).Screen, (Count-Log '\(이월\)$'), $script:keys, $script:memberModeCalls, $script:exitCode, (Test-LastDone $leftHandoff), @(Get-LeaveLog).Count)) 'committed,left/inside/1/2/2/0/1/1'
-Check-Equal 'K5 첫 P 는 클릭 0 (필드 위 준비 패널 - 누르지 않음), stayed-field 판정 0' (J @(@($script:clicks | Where-Object { $_ -ne $leavePoint }).Count, (Count-Log '필드로 보이는 화면입니다 \(나가기로 나온 전환'))) '0/0'
 
 # K6 (미관측 — 2인 파티로 관측 불가) START 접힘 재펼침 무반응 2회(숨은 준비됨) → 입장 → 클리어 → 경계 접힘 → INSIDE 전이의 카운터 리셋으로 경계 재펼침 1 → readyAvail → 준비 1 →
 #    exit 0 '준비 완료를 누르고'('다시 펼쳐지지 않아' 인계 0)
@@ -2344,39 +2478,92 @@ function Set-LeaveHook {
 function Set-GClearReward { Reset-Member -Plan @((P 0 'inside')); $script:dgLastRun = $true; $script:clearPlan = @((Clear-Spec 'member-reward'), (Clear-Spec 'member-reward')) }
 
 # X-M1 관측 5 회귀 (START): F9 + 던전 안(워커가 던전 안에서 시작), 추적기 오독 모의(HUD 참·추적기 거짓 - error png 판독문)
-#   (a) 관측 모양 — 오독 2표본으로 D field 2연속 → P(G) → P 첫 표본 inside → committed(전송 0 — 소비 0, 파일 유지) → 계속 → INSIDE → 키 1 → 완주 → CLEAR 경계 P(G) → 나가기 → 로딩 → left → exit 0
-#   (b) 미관측 최악 — 오독이 W 이상 연속 → 'stayed'(필드 모양) → 반환 직전 소비 1 → 진단 + exit 4 '…필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미완료)'
-#   두 변형 모두 첫 P 에서 'left' 0 · 나가기 0 · '나가기로 필드에 나와' 문구 0 (09-30 리뷰1 P1-1)
+#   필드 표본 분류기 C 호출부 단계 5 (2026-12-01): 관측 판독문(조각 '허상')은 위치 표본 미정 → 'hud-undecided' 라 D 필드 2연속이 서지 않습니다. 옛 길(필드 2연속 + G →
+#   P(G) → committed)은 키워드 · 조각 · 시계가 모두 없는 남은 오판(T008)에서 아직 열려 있어 (a′) · (b) 가 남은 오판 화면으로 지킵니다(설계 9절 끝의 알려진 한계)
+#   (a)  관측 판독문 — 오독 2표본(미정) → D 필드 2연속 없음 → 오독 동안 P 0 · 나가기 0 → INSIDE → 키 1 → 완주 → CLEAR 경계 P(G) → 나가기(그때 소비) → 로딩 → left → exit 0
+#   (a′) 남은 오판 — 오독 2표본으로 D field 2연속 → P(G) → P 첫 표본 inside → committed(전송 0 — 소비 0, 파일 유지) → 계속 → INSIDE → 키 1 → 완주 → CLEAR 경계 P(G) → left → exit 0
+#   (b)  남은 오판 · 미관측 최악 — 오독이 W 이상 연속 → 'stayed'(필드 모양) → 반환 직전 소비 1 → 진단 + exit 4 '…필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미완료)'
+#   (c)  관측 판독문 · 미관측 최악 — 미정이 대기 한도 M 이상 이어짐 → G 게이트 닫힘(필드 2연속 없음) → M 만료 P('member-timeout' · 중단 허용 · 소비 인자 없음) → stayed(미정) →
+#        exit 4 '파티장의 다음 입장이 …초 … 나갈 수 없는 화면이라(미정 라벨) 누르지 않음', 예약 파일 남음 (분류기 C 의 새 끝 - 설계 9절 파티원 D 항목)
+#   (a′) · (b) · (c) 는 첫 P 에서 'left' 0 · 나가기 0 · '나가기로 필드에 나와' 문구 0 (09-30 리뷰1 P1-1)
 Reset-Member -Plan @((P 0 'transientRun'))
 $script:transientSeq = @('fieldMisread', 'fieldMisread')
 $script:safeStopFlag = $true
 $script:clearPlan = @((Clear-Spec 'member-reward'))
 Run-Member
-Check-Equal "X-M1(a) 던전 안 오독 2표본 → D field 2연속 → P(G) 첫 표본 inside → committed(소비 0·파일 유지) → INSIDE → 키 1 → 경계 P(G) left → exit 0" (
+Check-Equal "X-M1(a) 던전 안 오독(관측 판독문 - 미정) 2표본 → D 필드 2연속 없음 → INSIDE → 키 1 → 경계 P(G) 나가기(소비) → left → exit 0 (분류기 C 단계 5)" (
+  J @((Get-LeaveResults), [bool](Get-FirstLeave).Consumed, (Get-FirstLeave).ExitSends, $script:keys, $script:removes, $script:exitCode, (Test-LastDone '마지막 회차\(안전 중지 예약\)라 나가기로 필드에 나와 마칩니다$'))) 'left/True/1/1/1/0/1'
+# 첫 키 시각 - 키가 없으면(입장 못 함) 끝없는 시각으로 두어 아래 수가 모두 세어지고 단언이 FAIL 로 드러나게 합니다(빈 목록 색인은 파일 전체를 멈춤)
+$xm1aKeyAt = $(if ($script:keyTimes.Count -ge 1) { [double]$script:keyTimes[0] } else { [double]::MaxValue })
+Check-Equal "X-M1(a) 오독 표본 동안(첫 키 전) P 호출 0 · 나가기 0 · 미정 화면 표본 2 (모의 전제)" (
+  J @(@($script:pCalls | Where-Object { $_.At -lt $xm1aKeyAt }).Count, @($script:leaveSendTimes | Where-Object { $_ -lt $xm1aKeyAt }).Count,
+    @($script:samples | Where-Object { $_.S -eq 'fieldMisread' }).Count)) '0/0/2'
+Reset-Member -Plan @((P 0 'transientRun'))
+$script:transientSeq = @('fieldMisreadRemain', 'fieldMisreadRemain')
+$script:safeStopFlag = $true
+$script:clearPlan = @((Clear-Spec 'member-reward'))
+Run-Member
+Check-Equal "X-M1(a′) 남은 오판(T008) 2표본 → D field 2연속 → P(G) 첫 표본 inside → committed(소비 0·파일 유지) → INSIDE → 키 1 → 경계 P(G) left → exit 0" (
   J @((Get-LeaveResults), [bool](Get-FirstLeave).Consumed, (Get-FirstLeave).ExitSends, $script:keys, $script:removes, $script:exitCode, (Test-LastDone '마지막 회차\(안전 중지 예약\)라 나가기로 필드에 나와 마칩니다$'))) 'committed,left/False/0/1/1/0/1'
-Check-Equal "X-M1(a) 첫 P 에서 'left' 0 · 나가기 0" (J @((Get-FirstPLeft), @($script:leaveSendTimes | Where-Object { $_ -le $script:pCalls[0].EndAt }).Count)) '0/0'
+Check-Equal "X-M1(a′) 첫 P 에서 'left' 0 · 나가기 0" (J @((Get-FirstPLeft), @($script:leaveSendTimes | Where-Object { $_ -le $script:pCalls[0].EndAt }).Count)) '0/0'
+Reset-Member -Plan @((P 0 'fieldMisreadRemain'))
+$script:safeStopFlag = $true
+Run-Member
+Check-Equal "X-M1(b) (남은 오판 · 미관측 최악) 오독이 W 이상 → stayed(field) → 반환 직전 소비 1 → exit 4 '안전 중지 예약 - 필드로 보이는 화면이라 … (필드 미확정, 회차 미완료)', left 0·나가기 0·'나가기로 필드에 나와' 0" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $script:removes, $script:exitCode, (Test-LastDone '안전 중지 예약 - 필드로 보이는 화면이라 누르지 않고 마칩니다 \(필드 미확정, 회차 미완료\)$'),
+    (Get-FirstPLeft), $script:clicks.Count, (Count-Log '나가기로 필드에 나와'))) 'stayed/field/1/4/1/0/0/0'
 Reset-Member -Plan @((P 0 'fieldMisread'))
 $script:safeStopFlag = $true
 Run-Member
-Check-Equal "X-M1(b) (미관측 최악) 오독이 W 이상 → stayed(field) → 반환 직전 소비 1 → exit 4 '안전 중지 예약 - 필드로 보이는 화면이라 … (필드 미확정, 회차 미완료)', left 0·나가기 0·'나가기로 필드에 나와' 0" (
-  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $script:removes, $script:exitCode, (Test-LastDone '안전 중지 예약 - 필드로 보이는 화면이라 누르지 않고 마칩니다 \(필드 미확정, 회차 미완료\)$'),
-    (Get-FirstPLeft), $script:clicks.Count, (Count-Log '나가기로 필드에 나와'))) 'stayed/field/1/4/1/0/0/0'
+$xm1cLabel = Get-Label 'hud-undecided' $false 'none' $false
+$xm1cP = $(if ($script:pCalls.Count -ge 1) { $script:pCalls[0] } else { @{ Reason = '(P 없음)'; AllowAbort = ''; Consume = ''; At = -1 } })   # P 가 없으면 FAIL 로 (빈 목록 색인 대신)
+Check-Equal "X-M1(c) (관측 판독문 · 미관측 최악) 미정이 M 이상 → G 게이트 닫힘 → M 만료 P(member-timeout · 중단 허용 · 소비 인자 없음 · M 뒤 5초 안) → stayed(hud-undecided) → exit 4 '…나갈 수 없는 화면이라($xm1cLabel) 누르지 않음', 소비 0 · 클릭 0 · '나가기로 필드에 나와' 0 (분류기 C 단계 5 - 설계 9절)" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $xm1cP.Reason, $xm1cP.AllowAbort, $xm1cP.Consume,
+    [int](($xm1cP.At -ge $timeoutClear) -and ($xm1cP.At -lt ($timeoutClear + 5))), $script:removes, $script:exitCode,
+    (Test-LastDone ("파티장의 다음 입장이 ${timeoutClear}초\(클리어 대기 설정\) 안에 없어 파티원 대기를 마칩니다 - 나갈 수 없는 화면이라\(" + [regex]::Escape($xm1cLabel) + '\) 누르지 않음$')),
+    (Get-FirstPLeft), $script:clicks.Count, (Count-Log '나가기로 필드에 나와'))) 'stayed/hud-undecided/member-timeout/True/False/1/0/4/1/0/0/0'
+# 미정은 알 수 없음 시계를 돌리지 않습니다(D ⑦ 의 else 가 비움 - 설계 2절 D 행 '코드 그대로 넷') - 미정이 M 동안 이어져도 이벤트 정리 0 · '알 수 없는 화면이 30초' 줄 0
+#   (미정을 알 수 없음 시계에 넣는 변이면 30초마다 이벤트 정리의 중앙 · X 후보 클릭이 열림 - 검증 준비 워크플로 변이 빈틈 S5-M20)
+Check-Equal 'X-M1(c) 미정 M 동안 이벤트 정리 0 · 알 수 없음 30초 줄 0 (분류기 C 단계 5)' (J @($script:overlays, (Count-Log '알 수 없는 화면이 30초 이어져'))) '0/0'
 
 # X-M2 관측 5·입장 과도 회귀 (이월 + G): LAST_RUN, 경계 신호 ready-done → 이월 → 다음 판 입장 로딩 뒤 오독(모의)
-#   (a) 입장 과도 2표본(관측) → D field 2연속 + G('clear' 의미) → P(G) → 과도 field 는 W 미달 → inside → committed(inside) → 이월 유지 → INSIDE → 키 1 → … → 다음 경계 P → left → exit 0(두 판에 1)
-#   (b) 오독이 W 이상 연속(미관측 최악) → 'stayed'(필드 모양) → 진단 + exit 4 '…(필드 미확정, 회차 미계상)'. 두 변형 모두 오독 구간에서 exit 0 0
+#   분류기 C 단계 5: 관측 입장 과도 판독문(시계 · 조각)은 미정이라 (a) 의 D 필드 2연속이 서지 않습니다 - 옛 길은 남은 오판(T008)의 (a′) · (b) 가 지킵니다
+#   (a)  입장 과도 2표본(관측 판독문 - 미정) → D 필드 2연속 없음 → 과도 동안 P 0 → INSIDE(키 합 2) → … → 다음 경계 P → left → exit 0(두 판에 1)
+#   (a′) 남은 오판 과도 2표본 → D field 2연속 + G('clear' 의미) → P(G) → P 첫 표본이 이미 inside(D 가 과도 두 표본을 소비한 회전에 P 를 부름 - P 는 필드 모양을 보지 않음)
+#        → committed(inside) → 이월 유지 → INSIDE → 키 1 → … → 다음 경계 P → left → exit 0
+#   (b)  남은 오판이 W 이상 연속(미관측 최악) → 'stayed'(필드 모양) → 진단 + exit 4 '…(필드 미확정, 회차 미계상)'
+#   (c)  관측 판독문의 미정이 M 이상 연속(미관측 최악) → G 게이트 닫힘 → M 만료 P(G)('pending-g' · 사유 last-run) → stayed(미정) → exit 4 '…나갈 수 없는 화면이라(미정 라벨) … (회차 미계상)'
+#   네 변형 모두 오독 구간에서 exit 0 0
 Reset-Member -Plan @((P 0 'inside'))
 $script:dgLastRun = $true
 $script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyDone'), (Step 10 'entryLoading'), (Step 14 'transientRun'))), (Clear-Spec 'member-reward'))
 Run-Member
-Check-Equal 'X-M2(a) 이월 뒤 입장 과도 2표본 → D field 2연속 + G → P(G) committed(inside) → 이월 유지 → INSIDE(키 합 2) → 경계 P left → exit 0' (
+$xm2aKeyAt = $(if ($script:keyTimes.Count -ge 2) { [double]$script:keyTimes[1] } else { [double]::MaxValue })   # 이월한 판의 키 시각 (없으면 끝없는 시각 - 빈 목록 색인 대신 FAIL)
+Check-Equal 'X-M2(a) 이월 뒤 입장 과도 2표본(관측 판독문 - 미정) → D 필드 2연속 없음 → 과도 동안 P 0 → INSIDE(키 합 2) → 경계 P left → exit 0 (분류기 C 단계 5)' (
+  J @((Count-Log '\(이월\)$'), @($script:pCalls | Where-Object { $_.At -lt $xm2aKeyAt }).Count, (Get-LeaveResults), $script:keys, $script:exitCode, (Test-LastDone $leftHandoff))) '1/0/left/2/0/1'
+Reset-Member -Plan @((P 0 'inside'))
+$script:dgLastRun = $true
+$script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyDone'), (Step 10 'entryLoading'), (Step 14 'transientRun'))), (Clear-Spec 'member-reward'))
+$script:transientSeq = @('fieldMisreadRemain', 'fieldMisreadRemain')
+Run-Member
+Check-Equal 'X-M2(a′) 이월 뒤 남은 오판 과도 2표본 → D field 2연속 + G → P(G) committed(inside) → 이월 유지 → INSIDE(키 합 2) → 경계 P left → exit 0' (
   J @((Count-Log '\(이월\)$'), (Get-LeaveResults), (Get-FirstLeave).Screen, $script:keys, $script:exitCode, (Get-FirstPLeft), (Test-LastDone $leftHandoff))) '1/committed,left/inside/2/0/0/1'
+Reset-Member -Plan @((P 0 'inside'))
+$script:dgLastRun = $true
+$script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyDone'), (Step 10 'entryLoading'), (Step 14 'fieldMisreadRemain'))))
+Run-Member
+Check-Equal "X-M2(b) (남은 오판 · 미관측 최악) 이월 뒤 오독 W 이상 → P(G) stayed(field) → exit 4 '…필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미계상)', exit 0 0" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $script:exitCode, (Test-LastDone '마지막 회차\(횟수 지정\)지만 필드로 보이는 화면이라 누르지 않고 마칩니다 \(필드 미확정, 회차 미계상\)$'))) 'stayed/field/4/1'
 Reset-Member -Plan @((P 0 'inside'))
 $script:dgLastRun = $true
 $script:clearPlan = @((Clear-Spec 'ready' @((Step 0 'readyDone'), (Step 10 'entryLoading'), (Step 14 'fieldMisread'))))
 Run-Member
-Check-Equal "X-M2(b) (미관측 최악) 이월 뒤 오독 W 이상 → P(G) stayed(field) → exit 4 '…필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미계상)', exit 0 0" (
-  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $script:exitCode, (Test-LastDone '마지막 회차\(횟수 지정\)지만 필드로 보이는 화면이라 누르지 않고 마칩니다 \(필드 미확정, 회차 미계상\)$'))) 'stayed/field/4/1'
+$xm2cLabel = Get-Label 'hud-undecided' $false 'none' $false
+$xm2cP = $(if ($script:pCalls.Count -ge 1) { $script:pCalls[0] } else { @{ Reason = '(P 없음)'; AllowAbort = ''; Consume = '' } })   # P 가 없으면 FAIL 로 (빈 목록 색인 대신)
+Check-Equal "X-M2(c) (관측 판독문 · 미관측 최악) 이월 뒤 미정이 M 이상 → G 게이트 닫힘 → M 만료 P(G)(사유 last-run · 중단 없음 · 소비 인자 없음) → stayed(hud-undecided) → exit 4 '…나갈 수 없는 화면이라($xm2cLabel) 누르지 않고 마칩니다 (회차 미계상)', exit 0 0 (분류기 C 단계 5 - 설계 9절)" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $xm2cP.Reason, $xm2cP.AllowAbort, $xm2cP.Consume, $script:pCalls.Count, $script:exitCode,
+    (Test-LastDone ('마지막 회차\(횟수 지정\)지만 나갈 수 없는 화면이라\(' + [regex]::Escape($xm2cLabel) + '\) 누르지 않고 마칩니다 \(회차 미계상\)$')))) 'stayed/hud-undecided/last-run/False/False/1/4/1'
+Check-Equal 'X-M2(c) 이월 뒤 미정 M 동안 이벤트 정리 0 · 알 수 없음 30초 줄 0 (분류기 C 단계 5 - 미정은 알 수 없음 시계를 비움)' (J @($script:overlays, (Count-Log '알 수 없는 화면이 30초 이어져'))) '0/0'
 
 # X-M3 (빠른 PC 가정 — 미관측) G@CLEAR(LAST_RUN) + 보상, 나가기 뒤 로딩 0초로 곧바로 field → 나가기 1 → '로딩 화면 없이 필드로 보입니다' 로그 1 → 떠남 없음 → P 60초 →
 #      unconfirmed(Stage 'sent', 라벨 '… - 나가기 뒤 로딩 화면 미관측') → [경고] + 진단 + exit 4 '(회차 미계상)'. exit 0 0 (09-30 리뷰1)
@@ -2388,17 +2575,35 @@ Check-Equal "X-M3 (빠른 PC 가정 — 미관측) 나가기 뒤 로딩 없이 �
   J @((Count-Click $leavePoint), (Count-Log '퇴장 방향 클릭 뒤 로딩 화면 없이 필드로 보입니다'), (Get-FirstLeave).Result, (Get-FirstLeave).Stage, [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm3Label)") }).Count -eq 1),
     $script:exitCode, (Test-LastDone $pendingNoCount))) '1/1/unconfirmed/sent/1/4/1'
 
-# X-M4 양보 중 입장 (관측 타이밍): G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본(떠남) → 사용자 조작(양보) — 그 사이 파티원이 필드에 닿고 사용자가 필드 위 패널에서 준비 →
-#      양보 종료 → 입장 로딩 1~2표본 → 입장 과도 field 2표본 → inside → interrupt 무장 해제 → 입장 로딩은 떠남 아님 → 과도 field 는 W 미달 → committed(inside) → 이월 → … → left → exit 0(두 판에 1)
+# X-M3′ (미관측 조합 — 모의로만, 분류기 C 단계 5) 무장 중 미정: G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 없이 곧바로 관측 오독(미정)이 이어짐 →
+#      미정은 '로딩 화면 없이 필드' 로그를 내지 않고(그 로그는 field 만) 무장(Stage sent)도 풀지 않음(전이 표의 미정 행 - 무장 해제 로그 0) → 떠남 없음 → P 60초 →
+#      unconfirmed(Stage sent · Screen hud-undecided · 전송 1) → [경고] 라벨 '미정 - 나가기 뒤 로딩 화면 미관측' + exit 4 '(회차 미계상)'. 재클릭 0(보상이 아님)
+#      (미정을 그 로그 조건에 더하거나 미정 행을 무장 해제로 보내는 변이를 행동으로 잡음 - 검증 준비 워크플로 변이 빈틈 S5-M19 · S5-M08 · S5-M10)
 Set-GClearReward
-Set-LeaveHook {
-  Set-ScreenAfter 0 @((Step 1 'loading'), (Step 10 'entryLoading'), (Step 11.2 'transientRun'))
-  $script:activeWindow = @(((Elapsed) + 1.8), ((Elapsed) + 10))
-}
+$script:afterLeave = @((Step 0 'fieldMisread'))
 Run-Member
-Check-Equal "X-M4 퇴장 로딩 뒤 양보 중 입장 → 무장 해제 1('조작·캡처 실패') → 첫 P committed(inside)·left 0 → 이월 → 다음 경계 P left → exit 0 (키 합 2)" (
-  J @((Get-UnarmCount '조작·캡처 실패'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), (Count-Log '\(이월\)$'), $script:keys, $script:exitCode, @(Get-LeaveLog).Count)) '1/committed,left/inside/0/1/2/0/1'
-Check-Equal 'X-M4 떠남 표본을 본 뒤에 양보가 끼었음 (첫 P 의 로딩 표본 ≥ 1 - 모의 전제 확인)' ([int](@($script:samples | Where-Object { $_.S -eq 'loading' -and $_.T -le $script:pCalls[0].EndAt }).Count -ge 1)) 1
+$xm3pLabel = Get-Label 'hud-undecided' $false 'sent' $true
+Check-Equal "X-M3′ (분류기 C 단계 5) 나가기 뒤 곧바로 미정 지속 → '로딩 화면 없이 필드' 로그 0 · 무장 해제 로그 0 → P 60초 unconfirmed(Stage sent · Screen hud-undecided) → [경고] 라벨 '$xm3pLabel' + exit 4 '(회차 미계상)'" (
+  J @((Count-Click $leavePoint), (Count-Log '퇴장 방향 클릭 뒤 로딩 화면 없이 필드로 보입니다'), (Count-Log '나가기 뒤 화면 전이가 끊겼습니다'), (Get-FirstLeave).Result, (Get-FirstLeave).Stage,
+    (Get-FirstLeave).Screen, (Get-FirstLeave).ExitSends, [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm3pLabel)") }).Count -eq 1), $script:exitCode, (Test-LastDone $pendingNoCount))) '1/0/0/unconfirmed/sent/hud-undecided/1/1/4/1'
+
+# X-M4 양보 중 입장 (관측 타이밍): G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본(떠남) → 사용자 조작(양보) — 그 사이 파티원이 필드에 닿고 사용자가 필드 위 패널에서 준비 →
+#      양보 종료 → 입장 로딩 1~2표본 → 입장 과도 2표본 → inside → interrupt 무장 해제 → 입장 로딩은 떠남 아님 → 과도는 W 미달 · 도착 표본 아님 → committed(inside) → 이월 → … → left → exit 0(두 판에 1)
+#   두 변형 (분류기 C 단계 5 - 2026-12-01): '관측 과도'(미정)는 무장 해제(interrupt)를 지워도 left 가 나지 않아 그 배선을 재지 못함 - '남은 오판 과도'(T008)가 미끼를
+#   되살립니다(무장 해제가 없으면 떠남 뒤 T008 2 = left). P 계측 줄 수가 길의 전제 - 남은 오판 1 · 미정 0
+foreach ($xm4Variant in @(@{ Name = '관측 과도 - 미정'; Seq = $null; Measure = 0 }, @{ Name = '남은 오판 과도 - T008'; Seq = @('fieldMisreadRemain', 'fieldMisreadRemain'); Measure = 1 })) {
+  Set-GClearReward
+  if ($null -ne $xm4Variant.Seq) { $script:transientSeq = $xm4Variant.Seq }
+  Set-LeaveHook {
+    Set-ScreenAfter 0 @((Step 1 'loading'), (Step 10 'entryLoading'), (Step 11.2 'transientRun'))
+    $script:activeWindow = @(((Elapsed) + 1.8), ((Elapsed) + 10))
+  }
+  Run-Member
+  Check-Equal "X-M4 ($($xm4Variant.Name)) 퇴장 로딩 뒤 양보 중 입장 → 무장 해제 1('조작·캡처 실패') → 첫 P committed(inside)·left 0 → 이월 → 다음 경계 P left → exit 0 (키 합 2), P 계측 줄 수 = $($xm4Variant.Measure)" (
+    J @((Get-UnarmCount '조작·캡처 실패'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), (Count-Log '\(이월\)$'), $script:keys, $script:exitCode, @(Get-LeaveLog).Count,
+      (Count-Log '필드 모양 \d+표본 뒤 던전 안 표본\(퇴장 절차\)'))) "1/committed,left/inside/0/1/2/0/1/$($xm4Variant.Measure)"
+  Check-Equal "X-M4 ($($xm4Variant.Name)) 떠남 표본을 본 뒤에 양보가 끼었음 (첫 P 의 로딩 표본 ≥ 1 - 모의 전제 확인)" ([int](@($script:samples | Where-Object { $_.S -eq 'loading' -and $_.T -le $script:pCalls[0].EndAt }).Count -ge 1)) 1
+}
 
 # X-M5 G@CLEAR + 접힘(readyKnown) → 나가기 1 → (모의) unknown 1(떠남) → 2초 뒤 접힘 재출현 → (모의) field 지속 → 떠남 뒤 접힘이 무장을 풂(Stage none, 재클릭은 3초 규칙 전이라 없음)
 #      → 필드 모양 W 이상 → unconfirmed(Stage none·전송 있음 - 라벨 '… 나가기 뒤 화면 전이를 끊김 없이 보지 못함') → [경고] + exit 4. left 0 (09-30 리뷰1)
@@ -2423,14 +2628,16 @@ Check-Equal "X-M5 떠남 뒤 접힘 재출현 → 무장 해제 1('나가기 전
     [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm5Label)") }).Count -eq 1), $script:exitCode, (Get-FirstPLeft))) '1/1/unconfirmed/none/1/1/4/0'
 
 # X-M6 동결 중 자동 입장: G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본(떠남) → 캡처 실패 180초(그 사이 모의 재매칭 자동 입장 — 관측 4) →
-#      복구 뒤 185241·185242·185243 판독문(입장 과도 field) → inside → interrupt(captureFailSerial 차분) → 무장 해제 → 과도 3표본 W 미달 → committed(inside) → 이월 → …
-#      변형(미관측 최악): 복구 뒤 오독이 W 이상 → unconfirmed(Stage none·전송 1) → [경고] + exit 4 '(회차 미계상)'
-foreach ($variant in @('관측', '최악')) {
+#      복구 뒤 185241·185242·185243 판독문(입장 과도 - 분류기 C 단계 5 부터 미정) → inside → interrupt(captureFailSerial 차분) → 무장 해제 → 과도 3표본 → committed(inside) → 이월 → …
+#      변형(남은 오판 · 미관측 최악): 복구 뒤 남은 오판(T008)이 W 이상 → 'stayed-field' 판정 → unconfirmed(Stage none·전송 1·Screen field) → [경고] + exit 4 '(회차 미계상)'
+#      변형(미정 지속 · 미관측 최악 - 분류기 C 단계 5): 복구 뒤 관측 오독(미정)이 이어짐 → 판정 없음 → P 마감(실패 시간 제외 60초) → unconfirmed(Screen hud-undecided) →
+#        [경고] 라벨 '미정 - 나가기 뒤 화면 전이를 끊김 없이 보지 못함' + exit 4 '(회차 미계상)'. 남은 오판 변형과 달리 판정 길이 아니라 마감 길을 잽니다(Screen 으로 가름)
+foreach ($variant in @('관측', '최악', '미정 지속')) {
   Set-GClearReward
   $script:transientSeq = @('transient1', 'transient2', 'transient3')
   $script:xm6Variant = $variant
   Set-LeaveHook {
-    $afterRecovery = $(if ($script:xm6Variant -eq '관측') { 'transientRun' } else { 'fieldMisread' })
+    $afterRecovery = $(if ($script:xm6Variant -eq '관측') { 'transientRun' } elseif ($script:xm6Variant -eq '최악') { 'fieldMisreadRemain' } else { 'fieldMisread' })
     Set-ScreenAfter 0 @((Step 1 'loading'), (Step 2 'matching'), (Step 175 'entryLoading'), (Step 181.4 $afterRecovery))
     $script:capWindow = @(((Elapsed) + 1.8), ((Elapsed) + 181.8))
   }
@@ -2438,15 +2645,23 @@ foreach ($variant in @('관측', '최악')) {
   if ($variant -eq '관측') {
     Check-Equal "X-M6 (관측) 퇴장 로딩 뒤 캡처 실패 180초 중 자동 입장 → 복구 뒤 무장 해제 1('조작·캡처 실패') → 과도 3표본 → 첫 P committed(inside)·left 0 → 이월 → exit 0" (
       J @((Get-UnarmCount '조작·캡처 실패'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), [int]($script:safeStopCalls -ge 1), $script:exitCode)) '1/committed,left/inside/0/1/0'
+  } elseif ($variant -eq '최악') {
+    $xm6Label = Get-Label 'field' $false 'none' $true
+    Check-Equal "X-M6 (변형 - 남은 오판 · 미관측 최악) 복구 뒤 오독 W 이상 → unconfirmed(Stage none·전송 1·Screen field) → [경고] 라벨 '$xm6Label' + exit 4 '(회차 미계상)', left 0·exit 0 0" (
+      J @((Get-FirstLeave).Result, (Get-FirstLeave).Stage, (Get-FirstLeave).ExitSends, (Get-FirstLeave).Screen, [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm6Label)") }).Count -eq 1),
+        $script:exitCode, (Test-LastDone $pendingNoCount), (Get-FirstPLeft))) 'unconfirmed/none/1/field/1/4/1/0'
   } else {
-    Check-Equal "X-M6 (변형 - 미관측 최악) 복구 뒤 오독 W 이상 → unconfirmed(Stage none·전송 1) → [경고] + exit 4 '(회차 미계상)', left 0·exit 0 0" (
-      J @((Get-FirstLeave).Result, (Get-FirstLeave).Stage, (Get-FirstLeave).ExitSends, @(Get-WarningLines).Count, $script:exitCode, (Test-LastDone $pendingNoCount), (Get-FirstPLeft))) 'unconfirmed/none/1/1/4/1/0'
+    $xm6Label = Get-Label 'hud-undecided' $false 'none' $true
+    Check-Equal "X-M6 (변형 - 미정 지속 · 미관측 최악) 복구 뒤 미정이 이어짐 → P 마감 → unconfirmed(Stage none·전송 1·Screen hud-undecided) → [경고] 라벨 '$xm6Label' + exit 4 '(회차 미계상)', left 0·exit 0 0 (분류기 C 단계 5)" (
+      J @((Get-FirstLeave).Result, (Get-FirstLeave).Stage, (Get-FirstLeave).ExitSends, (Get-FirstLeave).Screen, [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm6Label)") }).Count -eq 1),
+        $script:exitCode, (Test-LastDone $pendingNoCount), (Get-FirstPLeft))) 'unconfirmed/none/1/hud-undecided/1/4/1/0'
   }
 }
 
 # X-M7 퇴장 중 양보: G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본 → 양보 20초
 #   (a) 파티원은 필드 도착 → 양보 뒤 field 지속 → 'interrupt' 무장 해제 → 필드 모양 W 이상 → unconfirmed(Stage none·전송 1) → [경고] + exit 4 '(회차 미계상)' (퇴장 중 조작의 계상 손실 - 수용, D2)
-#   (b) 양보 중 재매칭 자동 입장 → 양보 뒤 185237_205(입장 로딩) → 185241·185242(과도 field) → inside → left 0 → committed → 이월
+#   (b) 양보 중 재매칭 자동 입장 → 양보 뒤 185237_205(입장 로딩) → 185241·185242(입장 과도 - 분류기 C 단계 5 부터 미정) → inside → left 0 → committed → 이월
+#       (무장 해제는 과도 앞의 interrupt 라 결과는 같음 - 무장 해제 배선의 미끼는 X-M4 · B20 의 남은 오판 변형이 지킴)
 Set-GClearReward
 Set-LeaveHook { Set-ScreenAfter 0 @((Step 1 'loading'), (Step 5 'arrival'), (Step 6 'field')); $script:activeWindow = @(((Elapsed) + 1.8), ((Elapsed) + 21.8)) }
 Run-Member
@@ -2460,7 +2675,7 @@ Check-Equal 'X-M7(b) 퇴장 로딩 뒤 양보 중 재매칭 자동 입장 → �
   J @((Get-UnarmCount '조작·캡처 실패'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), $script:exitCode)) '1/committed,left/inside/0/0'
 
 # X-M8 스윕 안 양보: G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본 → 스윕이 '닫기' 팝업에서 user-active 로 양보 20초 뒤 참(③ continue — 그 사이 모의 재매칭 자동 입장)
-#      → 입장 로딩 → 과도 field 2 → inside → ③ 스윕 참 회전이 곧바로 무장을 풂(무장 해제 로그 1 — '팝업 정리', 생략 사유 'yield' 라 연속 수 그대로) → left 0 → committed → 이월
+#      → 입장 로딩 → 과도 2(분류기 C 단계 5 부터 미정) → inside → ③ 스윕 참 회전이 곧바로 무장을 풂(무장 해제 로그 1 — '팝업 정리', 생략 사유 'yield' 라 연속 수 그대로) → left 0 → committed → 이월
 Set-GClearReward
 Set-LeaveHook {
   Set-ScreenAfter 0 @((Step 1 'loading'))
@@ -2493,12 +2708,16 @@ Check-Equal "X-M9 나가기 생략(커서 미확인) 뒤 파티장 나가기 이
 
 # X-M10 스윕 반복 중 자동 입장 (리뷰 3차 P1-1 경로): G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본(떠남) → 스윕 참 회전이 이어짐(생략 사유 '전송') —
 #   (a) 3회 × 공백 4초 (b) 12회 × 1초 (c) P 마감까지 영구(미관측 — 종료 보장 확인). 한도 3 이라 (a)(b) 모두 3회째부터 굶김 회전.
-#   그 사이 재매칭 11.5초(첫 스윕 회전과 함께 시작해 스윕 공백 안에 끝남 - 케이스 조건: 11.5 ≤ 0.7 + 12) → 스윕 끝 → 입장 로딩(185237_205) → 과도 field 2(185241·185242) → inside
+#   그 사이 재매칭 11.5초(첫 스윕 회전과 함께 시작해 스윕 공백 안에 끝남 - 케이스 조건: 11.5 ≤ 0.7 + 12) → 스윕 끝 → 입장 로딩(185237_205) → 과도 2(185241·185242) → inside
 #   (a)(b) 첫 스윕 참 회전이 무장을 풂('팝업 정리') → committed(inside) → 이월 → … → left → exit 0 / (c) 굶김 → P 마감 60초 → unconfirmed(Screen 'popup', 전송 1) → [경고] + exit 4 '(회차 미계상)'
-$xm10 = @(@{ Name = '(a) 3회 × 4초'; Count = 3; Gap = 4 }, @{ Name = '(b) 12회 × 1초'; Count = 12; Gap = 1 }, @{ Name = '(c) 영구 (미관측 — 종료 보장 확인)'; Count = -1; Gap = 1 })
+#   (a′) 분류기 C 단계 5 (2026-12-01): 관측 과도 판독문(185241·185242)은 미정이라 스윕의 무장 해제를 지워도 left 가 나지 않음 - 남은 오판 과도(T008 2)로 (a) 를 다시 돌려
+#   스윕 단독 무장 해제(생략 사유 '전송' - 양보 · 캡처 실패 차분 없음)의 미끼를 되살립니다(X-M8 은 스윕 안 양보라 interrupt 가 따로 풀어 스윕만 가르지 못함)
+$xm10 = @(@{ Name = '(a) 3회 × 4초'; Count = 3; Gap = 4; Seq = @('transient1', 'transient2') }, @{ Name = '(b) 12회 × 1초'; Count = 12; Gap = 1; Seq = @('transient1', 'transient2') },
+  @{ Name = '(c) 영구 (미관측 — 종료 보장 확인)'; Count = -1; Gap = 1; Seq = @('transient1', 'transient2') },
+  @{ Name = '(a′) 3회 × 4초 · 남은 오판 과도 T008'; Count = 3; Gap = 4; Seq = @('fieldMisreadRemain', 'fieldMisreadRemain') })
 foreach ($variant in $xm10) {
   Set-GClearReward
-  $script:transientSeq = @('transient1', 'transient2')
+  $script:transientSeq = $variant.Seq
   $script:xm10 = $variant
   Set-LeaveHook {
     Set-ScreenAfter 0 @((Step 1 'loading'))
@@ -2515,8 +2734,11 @@ foreach ($variant in $xm10) {
   }
   Run-Member
   if ($variant.Count -gt 0) {
-    Check-Equal "X-M10$($variant.Name) 스윕 참 반복(굶김 포함) 중 자동 입장 → 무장 해제 1('팝업 정리') → 첫 P committed(inside)·left 0 → 이월 → exit 0" (
-      J @((Get-UnarmCount '팝업 정리'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), $script:exitCode, [int]($script:sweepTrue -eq $variant.Count))) '1/committed,left/inside/0/0/1'
+    # P 계측 줄 수 = 길의 전제 (분류기 C 단계 5): 남은 오판 과도는 W 미달 필드 모양 2 뒤 inside 라 1 · 관측 과도는 미정이라 0
+    $xm10Measure = $(if ($variant.Seq -contains 'fieldMisreadRemain') { 1 } else { 0 })
+    Check-Equal "X-M10$($variant.Name) 스윕 참 반복(굶김 포함) 중 자동 입장 → 무장 해제 1('팝업 정리') → 첫 P committed(inside)·left 0 → 이월 → exit 0, P 계측 줄 수 = $xm10Measure" (
+      J @((Get-UnarmCount '팝업 정리'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), $script:exitCode, [int]($script:sweepTrue -eq $variant.Count),
+        (Count-Log '필드 모양 \d+표본 뒤 던전 안 표본\(퇴장 절차\)'))) "1/committed,left/inside/0/0/1/$xm10Measure"
   } else {
     $xm10Popup = Get-Label 'popup'
     Check-Equal "X-M10$($variant.Name) 굶김 → P 마감 60초 → unconfirmed(Screen popup·전송 1) → [경고] 라벨 '$xm10Popup' + exit 4 '(회차 미계상)', left 0·exit 0 0" (
@@ -2527,7 +2749,7 @@ foreach ($variant in $xm10) {
 
 # X-M8′ 판독 도중 캡처 실패 반복 중 자동 입장 (09-30 리뷰2): G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩 1표본(떠남) → 반복 느린 실패 1초 × 8회전(회전마다 첫 판독이 실패를
 #       등록하며 가상 1초, 같은 회전 뒤 판독은 성공 — 일련번호만 늘고 ① 동결 없음, ⑤ 에서 복구 회전(⑫ 마감만 + 700ms), 약 13.6초. 그 사이 재매칭 11.5초 → 입장 로딩 4초)
-#       → 입장 과도 field 2 → inside. 케이스 조건: 재매칭 끝(11.5) < 복구 구간 끝(약 13.6) < 입장 로딩 끝(15.5) → 다음 유효 표본의 ⑥ 이 일련번호 차분으로 무장 해제
+#       → 입장 과도 2(분류기 C 단계 5 부터 미정) → inside. 케이스 조건: 재매칭 끝(11.5) < 복구 구간 끝(약 13.6) < 입장 로딩 끝(15.5) → 다음 유효 표본의 ⑥ 이 일련번호 차분으로 무장 해제
 #       ('조작·캡처 실패') → left 0 → committed → 이월 (시간창 실패로 주입하면 다음 회전이 ① 로 가 변이가 생존 - 반복 느린 실패 모의가 필요)
 Set-GClearReward
 $script:transientSeq = @('transient1', 'transient2')
@@ -2553,12 +2775,15 @@ Check-Equal "X-M8′ 반복 느린 실패 8회전(동결 0) 중 자동 입장 �
 
 # X-M11 (미관측 조합 — 모의로만) 무장 중 재펼침 탐침의 경합 (리뷰 4차 P1-1 경로): G@CLEAR(LAST_RUN) + 보상 → P(G) 첫 회전 보상 판독(패널 none) → 나가기 판독 뒤 전송 전
 #        파티장 요청 도착('나가기'@515 가 패널 밖 클릭 = 접힘) → 전송 확인(leave-sent - Stage sent) → 다음 표본 접힘(readyKnown 거짓 - 무장 유지) → 탐침 전송 확인 →
-#   (a) 탐침 자동 펼침(앵커가 '준비 완료', 준비됨 표본 없이 0.5초 뒤 입장 로딩 → 과도 field 2 → inside) → 'probe-sent' 무장 해제 1('접힌 패널 다시 펼침') → committed(inside)
+#   (a) 탐침 자동 펼침(앵커가 '준비 완료', 준비됨 표본 없이 0.5초 뒤 입장 로딩 → 과도 2 → inside) → 'probe-sent' 무장 해제 1('접힌 패널 다시 펼침') → committed(inside)
 #       → 이월 → INSIDE → 키 합 2 → -MemberMode 2 → 다음 경계 P(G) → left → exit 0. 첫 P 에서 left 0 · exit 0 0
+#   (a′) 분류기 C 단계 5 (2026-12-01): (a) 의 과도는 관측 판독문이라 미정 - 탐침 무장 해제를 지워도 left 가 나지 않음. 남은 오판 과도(T008 2)로 (a) 를 다시 돌려 미끼를 되살림
+#       (무장 해제가 없으면 Stage sent → 입장 로딩(떠남) → T008 2 = left). P 계측 줄 수가 길의 전제 - (a′) 1 · (a) 0
 #   (b) 자동 펼침 없음 — 탐침이 패널을 펼침(보상 위 readyAvail) → 무장 해제 1 → readyKnown → 접기 1 → 접힘 → 나가기 1(단어 492) → 로딩 → field 2 → left → exit 0
 #       (탐침 1·접기 1·나가기 2(첫째는 접힘이 됨)·준비 0)
-foreach ($variant in @('a', 'b')) {
+foreach ($variant in @('a', 'a′', 'b')) {
   Set-GClearReward
+  if ($variant -eq 'a′') { $script:transientSeq = @('fieldMisreadRemain', 'fieldMisreadRemain') }
   $script:xm11Variant = $variant
   $script:clickHook = {
     param($Point, $Screen)
@@ -2569,7 +2794,7 @@ foreach ($variant in @('a', 'b')) {
     }
     if ($Point -eq $anchorPoint -and $Screen -eq 'entryWaiting' -and -not $script:xm11Probe) {
       $script:xm11Probe = $true
-      if ($script:xm11Variant -eq 'a') { Set-ScreenAfter 0.5 @((Step 0 'entryLoading'), (Step 2.2 'transientRun')) }   # 자동 펼침 → 앵커가 '준비 완료' → 2인 이동 (가장 나쁜 박자)
+      if ($script:xm11Variant -ne 'b') { Set-ScreenAfter 0.5 @((Step 0 'entryLoading'), (Step 2.2 'transientRun')) }   # 자동 펼침 → 앵커가 '준비 완료' → 2인 이동 (가장 나쁜 박자 - (a) · (a′))
       else { Set-ScreenAfter 0.3 @((Step 0 'readyAvail')) }
       return $true
     }
@@ -2577,14 +2802,83 @@ foreach ($variant in @('a', 'b')) {
   }
   $script:xm11Leave = $false; $script:xm11Probe = $false
   Run-Member
-  if ($variant -eq 'a') {
-    Check-Equal "X-M11(a) (미관측 조합 — 모의로만) 무장 중 탐침 자동 펼침 → 무장 해제 1('접힌 패널 다시 펼침') → 첫 P committed(inside)·left 0 → 이월 → 키 합 2·-MemberMode 2 → left → exit 0" (
-      J @((Get-UnarmCount '접힌 패널 다시 펼침'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), $script:keys, $script:memberModeCalls, $script:exitCode)) '1/committed,left/inside/0/2/2/0'
+  if ($variant -ne 'b') {
+    $xm11Measure = $(if ($variant -eq 'a′') { 1 } else { 0 })   # P 계측 줄 수 = 길의 전제 (분류기 C 단계 5 - 남은 오판 과도 1 · 관측 과도 미정 0)
+    Check-Equal "X-M11($variant) (미관측 조합 — 모의로만) 무장 중 탐침 자동 펼침 → 무장 해제 1('접힌 패널 다시 펼침') → 첫 P committed(inside)·left 0 → 이월 → 키 합 2·-MemberMode 2 → left → exit 0, P 계측 줄 수 = $xm11Measure" (
+      J @((Get-UnarmCount '접힌 패널 다시 펼침'), (Get-LeaveResults), (Get-FirstLeave).Screen, (Get-FirstPLeft), $script:keys, $script:memberModeCalls, $script:exitCode,
+        (Count-Log '필드 모양 \d+표본 뒤 던전 안 표본\(퇴장 절차\)'))) "1/committed,left/inside/0/2/2/0/$xm11Measure"
   } else {
     Check-Equal 'X-M11(b) (미관측 조합 — 모의로만) 탐침이 패널을 펼침 → 무장 해제 1 → 접기 1 → 나가기(단어 492) 1 → left → exit 0 (탐침 1·@515 1·(492,654) 2·준비 0)' (
       J @((Get-UnarmCount '접힌 패널 다시 펼침'), (Count-Click $anchorPoint), (Count-Click $leavePoint), (Count-Click $collapsePoint), (Count-Click $readyPoint), (Get-LeaveResults), $script:exitCode)) '1/1/1/2/0/left/0'
   }
 }
+
+# X-M12 (미관측 조합 — 모의로만, 분류기 C 단계 5) 떠남 뒤 도착 사이의 미정 한 표본: G@CLEAR(LAST_RUN) + 보상 → 나가기 1 → 로딩(떠남) → 필드 1 → 미정 1 → 필드 2 → left.
+#      P ⑪ 이 미정 표본도 전이 함수에 넘겨 도착 연속(FieldCount)을 끊어야 'left' 가 미정 뒤 둘째 필드 표본에서 납니다 - 미정 표본을 건너뛰면(전이 함수에 안 넘김) 앞 필드 1 과
+#      뒤 필드 1 이 이어져 미정 뒤 첫 필드 표본에서 'left' (검증 준비 워크플로 시험 점검 F3). 떠남 표본 수는 로딩만(미정은 떠남이 아님)
+Set-GClearReward
+$script:transientSeq = @('field', 'fieldMisread')
+$script:transientThen = 'field'
+$script:afterLeave = @((Step 1 'loading'), (Step 3 'transientRun'))
+Run-Member
+# 'left' 시각 = P 기록 래퍼의 끝 시각(EndAt - 'left' 를 판정한 회전에서 곧바로 반환하므로 그 회전의 표본 시각 이상). 로그 머리 시각은 0.1초로 반올림돼
+#   소수 Tick 이 끼면 left 표본 자신이 빠질 수 있어 쓰지 않습니다(새 행 검증 워크플로 지적)
+$xm12LeftAt = $(if ($script:pCalls.Count -ge 1) { [double]$script:pCalls[0].EndAt } else { -1 })
+Check-Equal "X-M12 (분류기 C 단계 5) 떠남 뒤 필드 1 → 미정 1 → 필드 2 → left 는 미정 뒤 둘째 필드에서 (left 까지 필드 표본 3 · 미정 표본 1) → exit 0, 떠남 표본 ≥ 1" (
+  J @((Get-LeaveResults), @($script:samples | Where-Object { $_.S -eq 'field' -and $_.T -le $xm12LeftAt }).Count, @($script:samples | Where-Object { $_.S -eq 'fieldMisread' -and $_.T -le $xm12LeftAt }).Count,
+    [int]((Get-LeftDepartSamples) -ge 1), $script:exitCode, (Test-LastDone $leftHandoff))) 'left/3/1/1/0/1'
+
+# X-M13 (미관측 조합 — 모의로만, 분류기 C 단계 5) P 결과 매핑 - P 가 Screen 'hud-undecided' 로 끝나는 네 갈래는 'field' 문구('필드로 보이는 화면이라')로 가지 않음
+#      (설계 2절 D 행 - P 결과 매핑 네 줄에 새 키를 더하지 않음 · 검증 준비 워크플로 시험 점검 F4). X-M1(c)(member-timeout stayed) · X-M2(c)(pending-g stayed) · X-M3′(pending-g unconfirmed)
+#      밖의 갈래입니다. 라벨: 떠남(departed)이면 꼬리 없음 · 전송 0 이면 꼬리 없음
+#   (a) start-g unconfirmed - START + F9 + 보상 → P(G) 나가기(소비 1) → 로딩(떠남) → 미정 지속 → P 마감 → unconfirmed(Stage departed) → [경고] + '안전 중지 예약 - 나가기 뒤 필드를 확인하지 못해'
+#   (b) start-g stayed - START + F9 + 필드 위 준비 전 패널 → P(G)(누르지 않음) → 미정 지속 → P 마감 → stayed(소비 1) → '안전 중지 예약 - 나갈 수 없는 화면이라(미정 라벨)'
+#   (c) 준비 시계 stayed - START(G 없음) + 필드 위 준비 패널(버튼 미확인) → 준비 시계 만료 P('ready-timeout') → 미정 → P 마감 → stayed → '…(준비 상태는 그대로 둡니다)'
+#   (d) member-timeout unconfirmed - START(G 없음) + 보상 → M 만료 P('member-timeout') 나가기 → 로딩(떠남) → 미정 지속 → P 마감 → unconfirmed → [경고] + '…나가기 뒤 필드를 확인하지 못함'
+$xm13DepartLabel = Get-Label 'hud-undecided' $false 'departed' $true
+$xm13QuietLabel = Get-Label 'hud-undecided' $false 'none' $false
+Reset-Member -Plan @((P 0 'memberReward'))
+$script:safeStopFlag = $true
+$script:afterLeave = @((Step 1 'loading'), (Step 3 'fieldMisread'))
+Run-Member
+Check-Equal "X-M13(a) start-g + 미정 지속 → unconfirmed(Stage departed · Screen hud-undecided · 전송 1 · 소비 1) → [경고] 라벨 '$xm13DepartLabel' + '안전 중지 예약 - 나가기 뒤 필드를 확인하지 못해 마칩니다 (회차 미완료)' · exit 4" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Stage, (Get-FirstLeave).Screen, (Get-FirstLeave).ExitSends, $script:removes,
+    [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm13DepartLabel)") }).Count -eq 1), (Test-LastDone '안전 중지 예약 - 나가기 뒤 필드를 확인하지 못해 마칩니다 \(회차 미완료\)$'),
+    (Count-Log '필드로 보이는 화면이라'), $script:exitCode)) 'unconfirmed/departed/hud-undecided/1/1/1/1/0/4'
+Reset-Member -Plan @((P 0 'readyField'), (P 5 'transient2'))
+$script:keepPlan = $true
+$script:safeStopFlag = $true
+Run-Member
+Check-Equal "X-M13(b) start-g + 필드 위 준비 전 패널(누르지 않음) → 미정 지속 → stayed(Screen hud-undecided · 전송 0 · 소비 1) → '안전 중지 예약 - 나갈 수 없는 화면이라($xm13QuietLabel) 누르지 않고 마칩니다 (회차 미완료)' · 클릭 0 · exit 4" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, (Get-FirstLeave).ExitSends, $script:removes,
+    (Test-LastDone ('안전 중지 예약 - 나갈 수 없는 화면이라\(' + [regex]::Escape($xm13QuietLabel) + '\) 누르지 않고 마칩니다 \(회차 미완료\)$')), $script:clicks.Count, $script:exitCode)) 'stayed/hud-undecided/0/1/1/0/4'
+Reset-Member -Plan @((P 0 'readyOther'), (P ($memberReadyLimitSeconds + 5) 'transient2'))
+$script:keepPlan = $true
+Run-Member
+$xm13cP = $(if ($script:pCalls.Count -ge 1) { $script:pCalls[0] } else { @{ Reason = '(P 없음)' } })
+Check-Equal "X-M13(c) 준비 시계 만료 P('ready-timeout') → 미정 → stayed(Screen hud-undecided) → '준비 패널 뒤 ${memberReadyLimitSeconds}초 안에 입장이 없어 파티원 대기를 마칩니다 (준비 상태는 그대로 둡니다)' · '필드로 보이는 화면이라' 0 · exit 4" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Screen, $xm13cP.Reason,
+    (Test-LastDone ("준비 패널 뒤 ${memberReadyLimitSeconds}초 안에 입장이 없어 파티원 대기를 마칩니다 \(준비 상태는 그대로 둡니다\)$")), (Count-Log '필드로 보이는 화면이라'), $script:exitCode)) 'stayed/hud-undecided/ready-timeout/1/0/4'
+Reset-Member -Plan @((P 0 'memberReward'))
+$script:afterLeave = @((Step 1 'loading'), (Step 3 'fieldMisread'))
+Run-Member
+$xm13dP = $(if ($script:pCalls.Count -ge 1) { $script:pCalls[0] } else { @{ Reason = '(P 없음)' } })
+Check-Equal "X-M13(d) M 만료 P('member-timeout') 나가기 → 로딩(떠남) → 미정 지속 → unconfirmed(Stage departed · Screen hud-undecided) → [경고] 라벨 '$xm13DepartLabel' + '…나가기 뒤 필드를 확인하지 못함' · exit 4" (
+  J @((Get-FirstLeave).Result, (Get-FirstLeave).Stage, (Get-FirstLeave).Screen, $xm13dP.Reason, [int](@(Get-WarningLines | Where-Object { $_.Contains("($xm13DepartLabel)") }).Count -eq 1),
+    (Test-LastDone ("파티장의 다음 입장이 ${timeoutClear}초\(클리어 대기 설정\) 안에 없어 파티원 대기를 마칩니다 - 나가기 뒤 필드를 확인하지 못함$")), $script:exitCode)) 'unconfirmed/departed/hud-undecided/member-timeout/1/1/4'
+
+# X-M14 (미관측 조합 — 모의로만, 분류기 C 단계 5 · 12-01 구현 리뷰 2/2 P2) D 의 던전 안 2연속 사이의 미정 한 표본: START(G 없음) → 던전 안 1 → 관측 오독(미정) 1 → 던전 안 2 →
+#      INSIDE · 입장 키는 미정 뒤 둘째 던전 안 표본에서만 (미정은 던전 안 연속도 끊음 - D ⑦ 연속 수의 else). 미정을 던전 안 연속에서 빼면(끊지 않으면) 던전 안 1 · 미정 · 던전 안 1 이
+#      2연속으로 잡혀 셋째 표본에서 키가 일찍 나감. 입장 계측 줄은 그 구간을 이어 가며 미정 1 을 셈(로딩 · 필드 모양 0 · 끊김 0)
+Reset-Member -Plan @((P 0 'transientRun'))
+$script:transientSeq = @('inside', 'fieldMisread')
+$script:transientThen = 'inside'
+Run-Member
+$xm14KeyAt = $(if ($script:keyTimes.Count -ge 1) { [double]$script:keyTimes[0] } else { [double]::MaxValue })   # 첫 입장 키 시각 (없으면 끝없는 시각 - 빈 목록 색인 대신 FAIL)
+$xm14Measure = Get-EntryMeasure -Logs @($script:logs)
+Check-Equal "X-M14 (분류기 C 단계 5) 던전 안 1 → 미정 1 → 던전 안 2 → 입장 키는 미정 뒤 둘째 던전 안에서 (키까지 던전 안 표본 3 · 미정 1) · 키 1 · exit 0 · 입장 계측 줄 1(미정 1 · 로딩 0 · 필드 모양 0 · 끊김 0)" (
+  J @($script:keys, @($script:samples | Where-Object { $_.S -eq 'inside' -and $_.T -le $xm14KeyAt }).Count, @($script:samples | Where-Object { $_.S -eq 'fieldMisread' -and $_.T -le $xm14KeyAt }).Count,
+    $script:exitCode, $xm14Measure.Count, $xm14Measure.U, $xm14Measure.N, $xm14Measure.D, $xm14Measure.K)) '1/3/1/0/1/0/0/1/0'
 
 # ── §2-S. 스윕 참 회전의 생략 사유·굶김·재무장 예산 (㉺ - 09-30 리뷰2) ────────────
 # '닫히지 않는 팝업'·'교대하는 팝업' 은 미관측이라 케이스 이름에 '(미관측 — 종료 보장 확인)' 을 붙입니다
@@ -3262,6 +3556,85 @@ Check-Equal '§3 계측 로그: D 입장 계측 1곳(던전 안 2연속 자리) 
     [int](($entryRunLines -join "`n") -match 'Click-|\bexit\b|\breturn\b|\$boundaryClick'), [int]($entryRunLines.Count -ge 5),
     @($conditionTexts | Where-Object { $_ -match '\$entryRun|\$insideStreakSince' }).Count,
     $pMeasureNodes.Count, [int]$pMeasureChain[0].Cond.Contains('$screen -eq ''inside'''), [int]($pMeasureChain[0].Body -match 'Click-|\bexit\b|\breturn\b'))) '1/$insideStreak -eq 2/0/0/1/0/1/1/0'
+
+# 위치 표본 배선 (필드 표본 분류기 C 호출부 단계 5 - 설계 v1.2 2절 P · D 행 · 1.3 · 구현 메모 결정 3 ~ 5): 판독문 복사 = ④ 의 `$questNow` 대입 바로 다음 문장(다른 추적기
+#   판독 전) · 전역 판독문 읽기는 그 한 곳 / 위치 표본 분류 = 유효 표본 else 안에서 ⑦ 분류 문장 바로 앞 문장(Valid 참 리터럴 · 지역 판독문) / ⑦ 분류의 -LocationUndecided =
+#   그 표본의 미정 비교. 분류 함수는 CmdletBinding 없는 단순 함수라 모르는 인자를 오류 없이 버리고 새 인자는 기본값 거짓이라, 두 호출부 가운데 하나라도 인자를 빠뜨리면
+#   아무 표시 없이 옛 'field' 로 돕니다(조사 - 설계에 없던 틈) - 그래서 두 호출부의 글자를 고정합니다. 이름은 함수마다 접두(D 가 P · 클리어 감시를 부름 - 동적 범위)
+function Get-NextStatementText {
+  # 같은 문장 블록에서 $Node 바로 다음 문장의 글 (없으면 '(없음)')
+  param($Node)
+  $siblings = @($Node.Parent.Statements)
+  for ($i = 0; $i -lt $siblings.Count - 1; $i++) { if ([object]::ReferenceEquals($siblings[$i], $Node)) { return [string]$siblings[$i + 1].Extent.Text } }
+  return '(없음)'
+}
+function Get-LocationWiringFacts {
+  param($Ast, [string]$TrackerVar, [string]$SampleVar)
+  $globalReads = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Extent.Text -eq '$script:lastQuestTrackerText' }, $true)).Count
+  $copyNodes = @(Get-AssignNodes $Ast ('$' + $TrackerVar))
+  $questNodes = @(Get-AssignNodes $Ast '$questNow')
+  $sampleNodes = @(Get-AssignNodes $Ast ('$' + $SampleVar))
+  $classifyNodes = @(Get-CommandNodes $Ast 'Resolve-AbyssMemberScreen')
+  if (($copyNodes.Count -ne 1) -or ($questNodes.Count -ne 1) -or ($sampleNodes.Count -ne 1) -or ($classifyNodes.Count -ne 1)) {
+    return "(복사 $($copyNodes.Count) · questNow $($questNodes.Count) · 표본 $($sampleNodes.Count) · 분류 $($classifyNodes.Count))"
+  }
+  $copyAfterQuest = [int]((Get-NextStatementText $questNodes[0]) -ceq [string]$copyNodes[0].Extent.Text)
+  $classifyAfterSample = [int]((Get-NextStatementText $sampleNodes[0]).StartsWith('$screen = Resolve-AbyssMemberScreen -PromptVisible'))
+  $classifyElements = @($classifyNodes[0].CommandElements)
+  $undecidedText = '(없음)'
+  for ($i = 1; $i -lt $classifyElements.Count; $i++) {
+    if (($classifyElements[$i] -is [System.Management.Automation.Language.CommandParameterAst]) -and ($classifyElements[$i].ParameterName -eq 'LocationUndecided')) {
+      $undecidedText = $(if ($null -ne $classifyElements[$i].Argument) { [string]$classifyElements[$i].Argument.Extent.Text } elseif ($i + 1 -lt $classifyElements.Count) { [string]$classifyElements[$i + 1].Extent.Text } else { '(값 없음)' })
+    }
+  }
+  $sampleChain = @(Get-ClauseChain $sampleNodes[0])
+  $inValidElse = [int](($sampleChain.Count -ge 1) -and $sampleChain[0].IsElse -and $sampleChain[0].Cond.Contains('$script:captureFailSerial -ne $turnSerial'))
+  return (J @($globalReads, [string]$copyNodes[0].Extent.Text, $copyAfterQuest, [string]$sampleNodes[0].Extent.Text, $classifyAfterSample, $undecidedText, $inValidElse))
+}
+Check-Equal '§3 위치 표본 배선(D): 전역 판독문 읽기 1 · 복사 = ④ $questNow 바로 다음 문장 · 표본 = 유효 else 안 ⑦ 분류 바로 앞 문장 · -LocationUndecided = 표본 미정 비교 (분류기 C 단계 5)' (
+  Get-LocationWiringFacts $dAst 'memberTrackerText' 'memberLocationSample') (
+  '1/$memberTrackerText = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '''' })/1/' +
+  '$memberLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $memberTrackerText/1/' +
+  '($memberLocationSample.State -eq ''hud-undecided'')/1')
+Check-Equal '§3 위치 표본 배선(P): 전역 판독문 읽기 1 · 복사 = ④ $questNow 바로 다음 문장 · 표본 = 유효 else 안 ⑦ 분류 바로 앞 문장 · -LocationUndecided = 표본 미정 비교 (분류기 C 단계 5)' (
+  Get-LocationWiringFacts $pAst 'leaveTrackerText' 'leaveLocationSample') (
+  '1/$leaveTrackerText = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '''' })/1/' +
+  '$leaveLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $leaveTrackerText/1/' +
+  '($leaveLocationSample.State -eq ''hud-undecided'')/1')
+# D 의 필드 2연속은 'field' 만 셉니다(미정은 0 으로 - G 게이트 두 줄이 닫힘, 설계 2절 D 행 '코드 그대로 넷') · 입장 계측은 미정을 구간에 넣고 따로 셉니다(조건식에는 쓰지 않음 - 위 계측 행)
+Check-Equal '§3 D 필드 2연속 줄 = field 만 +1 · 그 밖 0 (미정 표본이 G 게이트를 열지 않음) · 입장 계측 미정 수 줄 1 (분류기 C 단계 5)' (
+  J @((Get-TextCount $dCode 'if ($screen -eq ''field'') { $fieldStreak++ } else { $fieldStreak = 0 }'), (Get-TextCount $dCode '$entryRunUndecided += [int]($screen -eq ''hud-undecided'')'))) '1/1'
+# 입장 계측 미정 수의 0 대입 자리 = 루프 앞 초기화 · 구간 if 의 else(구간이 끊김) · 계측 줄을 낸 '$insideStreak -eq 2' 블록 셋 - 다른 세 계수와 같은 자리
+#   (구간이 끊길 때 미정 수를 안 비우면 끊김 앞 미정이 다음 입장 계측 줄로 넘어감 - 판정 무관 로그 결함 · 검증 준비 워크플로 변이 빈틈 S5-M18)
+$undecidedZeroPlaces = @(Get-AssignNodes $dAst '$entryRunUndecided' | Where-Object { $_.Right.Extent.Text -eq '0' } | Sort-Object { $_.Extent.StartOffset } | ForEach-Object {
+    $zeroNode = $_
+    if ($zeroNode.Extent.StartOffset -lt $dLoopStart) { '루프 앞' }
+    else {
+      $zeroChain = @(Get-ClauseChain $zeroNode)
+      if ($zeroChain.Count -eq 0) { '(절 밖)' }
+      elseif ($zeroChain[0].IsElse -and $zeroChain[0].Cond.Contains('$screen -eq ''hud-undecided''')) { '구간 else' }
+      elseif ((-not $zeroChain[0].IsElse) -and $zeroChain[0].Cond -eq '$insideStreak -eq 2') { '계측 줄 뒤' }
+      else { '(다른 절: ' + $zeroChain[0].Cond + ')' }
+    }
+  })
+Check-Equal '§3 D 입장 계측 미정 수 0 대입 자리 = 루프 앞 · 구간 else · 계측 줄 뒤 셋 (분류기 C 단계 5)' ($undecidedZeroPlaces -join ',') '루프 앞,구간 else,계측 줄 뒤'
+# 분류 함수의 반환 차례 = 순위 계약 (분류기 C 단계 5): 미정은 파티원 보상 뒤 · 필드 앞. 파티원 보상(HUD 없음 조건)과 미정(HUD 조건)은 입력이 겹치지 않아 둘의 자리를 바꿔도
+#   행동은 같으므로(등가 변이 - 검증 준비 워크플로 S5-M03) 차례는 원문으로 고정합니다. 미정 줄의 조건은 HUD 와 새 인자 둘 다
+$memberScreenFunction = $workerAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-AbyssMemberScreen' }, $true)
+$memberScreenReturns = @(if ($null -ne $memberScreenFunction) { $memberScreenFunction.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $true) |
+    Sort-Object { $_.Extent.StartOffset } | ForEach-Object { [string]$_.Pipeline.Extent.Text } })
+$undecidedReturnIf = @(if ($null -ne $memberScreenFunction) { $memberScreenFunction.Body.FindAll({ param($n) ($n -is [System.Management.Automation.Language.IfStatementAst]) -and
+        ($n.Clauses[0].Item2.Extent.Text -match "return 'hud-undecided'") }, $true) | ForEach-Object { [string]$_.Clauses[0].Item1.Extent.Text } })
+Check-Equal '§3 분류 함수 반환 차례(순위 계약) · 미정 줄 조건 = $HudVisible -and $LocationUndecided (분류기 C 단계 5)' (
+  ($memberScreenReturns -join ' · ') + ' / ' + ($undecidedReturnIf -join ',')) (
+  '$ButtonState · ''ready-other'' · ''entry-waiting'' · ''matching'' · ''prompt'' · ''inside'' · ''member-reward'' · ''hud-undecided'' · ''field'' · ''reward3'' · ''unknown'' / $HudVisible -and $LocationUndecided')
+# P ⑪ 의 'sample' 전이 호출을 감싼 절 = 유효 표본 else(⑤) < 판독 블록 - 미정 표본도 전이 함수에 넘어가 도착 연속을 끊습니다. 미정에서 넘김을 건너뛰는 조건을 사이에 두면
+#   앞 · 뒤 필드 표본이 이어져 'left' 가 한 표본 일찍 납니다(X-M12 가 행동으로 · 이 행이 배선으로 - 검증 준비 워크플로 시험 점검 F3)
+$pSampleCalls = @((Get-EventNodes $pAst)["'sample'"])
+$pSampleChain = @(if ($pSampleCalls.Count -eq 1) { Get-ClauseChain $pSampleCalls[0] })
+Check-Equal "§3 P ⑪ 'sample' 전이 호출 1 · 감싼 절 = 유효 표본 else(조건에 -ne `$turnSerial) < 판독 블록(굶김 · 복구 아님) (분류기 C 단계 5)" (
+  J @($pSampleCalls.Count, $(if ($pSampleChain.Count -ge 2) { '{0}|{1}|{2}' -f $pSampleChain[0].IsElse, [int]$pSampleChain[0].Cond.Contains('$script:captureFailSerial -ne $turnSerial'), $pSampleChain[1].Cond } else { '(절 없음)' }))) (
+  '1/True|1|(-not $sweepStarved) -and (-not $turnRecovered)')
 
 # 재무장 예산 (㉺): 증가 1곳 = ⑨ P 결과의 committed(inside)·비이월 분기, 그 안에서 증가 < -ge 2 검사(진단 + exit 4) < M Set < continue. 0 대입은 초기화·INSIDE 전이·이월 전이 셋
 $commitIncrement = @($dAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.UnaryExpressionAst] -and $n.Extent.Text -eq '$expiryInsideCommits++' }, $true))

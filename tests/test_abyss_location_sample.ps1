@@ -128,13 +128,15 @@ $outsideCalls = @($classifierCalls | Where-Object {
 # 2026-11-28 단계 4: 본류 시작(워커 최상위 try 안 - 함수 밖이라 소속 이름 '(최상위)')의 Role none 첫 표본 · 미정 재판독이 한 고리의 분류 호출 1곳을 함께 써 여섯(설계 v1.2
 #   2절 '본류 시작' 행 - 첫 표본과 재판독이 같은 판독 · 복사 · 분류 문장). 함수당 1호출은 최상위에도 그대로라 재판독을 따로 부르면 '(최상위)' 가 두 번 찍혀 이 행이 FAIL 합니다.
 #   문화권 정렬에서 '(최상위)' 는 영문 이름 앞입니다
+# 2026-12-01 단계 5: 퇴장 절차 P(Invoke-AbyssMemberLeave) · 관측 루프 D(Invoke-AbyssPartyMemberCycle)가 유효 표본 else 안 ⑦ 분류 바로 앞에서 1호출씩 더해 여덟(구현 메모
+#   구현_호출부5_파티원PD.md 결정 4). 정렬에서 둘은 'Invoke-AbyssHandoffStart' 뒤('H' < 'M' < 'P')
 $outsideOwners = @($outsideCalls | ForEach-Object {
     $owner = $_.Parent
     while (($null -ne $owner) -and ($owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst])) { $owner = $owner.Parent }
     $(if ($null -ne $owner) { $owner.Name } else { '(최상위)' })
   } | Sort-Object)
-Check-Equal '§0 호출부: 분류 함수를 분류 함수 밖에서 부르는 함수 목록 (단계마다 갱신 - 단계 1 클리어 감시 · 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(최상위) · 함수당 1호출)' `
-  ($outsideOwners -join ', ') '(최상위), Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
+Check-Equal '§0 호출부: 분류 함수를 분류 함수 밖에서 부르는 함수 목록 (단계마다 갱신 - 단계 1 클리어 감시 · 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(최상위) · 단계 5 퇴장 절차 P · 관측 루프 D · 함수당 1호출)' `
+  ($outsideOwners -join ', ') '(최상위), Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Invoke-AbyssMemberLeave, Invoke-AbyssPartyMemberCycle, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
 # 던전명 키워드는 §1 앞에 올립니다 - 비어 있으면 '분류 함수가 판독문에서 던전명을 다시 판정' 하는 변화가 §1 에서 한 번도 돌지 않아 그 행이 빈 목록을 잽니다
 $allDungeonKeywordsStatement = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq '$allDungeonKeywords') }) | Select-Object -First 1
 if ($allDungeonKeywordsStatement) { Invoke-Expression ([string]$allDungeonKeywordsStatement.Extent.Text) }

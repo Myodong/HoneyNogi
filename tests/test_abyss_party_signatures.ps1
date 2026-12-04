@@ -14,7 +14,8 @@
 #      권장 인원 팝업 5프레임 → 알려진 화면 참 (등록 전 판정은 거짓 = 이벤트 정리 헛클릭 재현) / 기존 화면(3버튼·재매칭·선택 오버레이·
 #      던전 안·필드·클리어 S) 판정 불변
 #   ③ ⑥e (2026-09-30 설계 5.3): 파티원 분류(Resolve-AbyssMemberScreen)·보상 위 판별·재펼침 앵커·나가기 단어·퇴장 전이 표를 09-29 실기 1 프레임과
-#      09-21 프레임으로 재생 - 퇴장 로딩·필드 도착·입장 로딩·던전 도착·컷신은 unknown, 던전 안 추적기 오독·입장 과도는 field(필드의 증거가 아님),
+#      09-21 프레임으로 재생 - 퇴장 로딩·필드 도착·입장 로딩·던전 도착·컷신은 unknown, 던전 안 추적기 오독·입장 과도는 field(필드의 증거가 아님 - 2026-12-01
+#      필드 표본 분류기 C 호출부 단계 5 부터 D · P 와 같은 꼴로 위치 표본을 넣어 미정이면 hud-undecided, 남은 오판만 field - 범주 기대는 2절의 프레임별 표),
 #      재매칭은 HUD 가 보여도 matching. 전이 열 재생(가~자)은 '끊김 없이 관측된 퇴장 전이' 로만 'left' 가 나옴을 실제 판독문으로 확인하고,
 #      선택 화면 오버레이 두 장에서 나가기 헬퍼는 'selection'(누르지 않음 - 워커가 연 화면인지는 복귀 루프의 출처가 판정)
 #   ④ ③ 짝 찾기(2026-10 구현 단위 ③): 전 프레임에서 Find-AbyssRewardButtonPair 의 짝 판독문 = 하단 판독문(같은 영역·배율·엔진), 짝은 라벨 표
@@ -26,6 +27,8 @@
 #      3-2 보관 프레임 → 원문 판독 → 표 값으로 대조 (하단 판독문 · 두 점 · S · 패널 종류 · HUD · 추적기 · 스윕 참 · 재입장 대기 ⑧ 분류 - 보관 프레임 · OCR 엔진이 없을 때만 SKIP)
 #      ⑧ 분류는 2026-11-28 필드 표본 분류기 C 호출부 단계 2 부터 위치 표본(추적기 판독 바로 뒤 지역값 → Resolve-AbyssLocationSample)이 HUD 보임 미정이면 새 인자
 #      -LocationUndecided 를 넘기는 꼴입니다. 3-1b 가 그 거울의 인자를 워커 재입장 대기 ⑧ 원문과 대조합니다(OCR · 보관 프레임 없이 늘 - 2절의 SKIP 앞)
+#      파티원 분류의 거울(2절 Get-MemberSample)도 2026-12-01 분류기 C 호출부 단계 5 부터 같은 꼴(D 의 ④ 복사 줄 · ⑦ 앞 위치 표본 · -LocationUndecided)이고 3-1c 가 워커 D 원문과
+#      대조합니다. 3-1b 는 그때부터 시험 파일의 3-2 블록 안만 셉니다(파일 전체를 세면 두 거울이 부딪침)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
@@ -230,19 +233,53 @@ function Get-MirrorSiteTexts {
 }
 $mirrorWaiterAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Wait-AbyssReentry') }, $true)
 $mirrorWorkerSites = @(Get-MirrorSiteTexts -Root $mirrorWaiterAst -FullCallNeedsSelection)
-$mirrorSelfSites = @(Get-MirrorSiteTexts -Root $mirrorSelfAst)
+# 시험 쪽 범위 = 3-2 블록(조건이 표 행 · 머리 검사인 최상위 if) - 2026-12-01 분류기 C 단계 5 부터 2절 거울(Get-MemberSample)도 Resolve-AbyssLocationSample 을 불러, 파일 전체를 세면
+#   '(호출 2개)' 로 갈림. 블록을 못 찾으면 '(함수 없음)' 셋이 되어 아래 세 행이 FAIL 합니다
+$mirrorReplayBlock = $mirrorSelfAst.Find({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and
+    ($node.Clauses[0].Item1.Extent.Text -eq '($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableColumns)') }, $true)
+$mirrorSelfSites = @(Get-MirrorSiteTexts -Root $mirrorReplayBlock)
 Check-Equal '3-1b ① 분류 입력 판독문 대입 원문 = 워커 재입장 대기 ⑤ (추적기 판독 바로 뒤 지역값 · HUD 거짓이면 빈 글 - 분류기 C 단계 2)' $mirrorSelfSites[0] $mirrorWorkerSites[0]
 Check-Equal '3-1b ② 위치 표본 호출 인자 이름 · 무효 · HUD · 판독문 값 = 워커 재입장 대기 ⑧ (분류기 C 단계 2)' $mirrorSelfSites[1] $mirrorWorkerSites[1]
 Check-Equal '3-1b ③ 전체 분류 호출 인자 이름(선택 화면 · 메뉴 뺌) · 미정 인자 값 = 워커 재입장 대기 ⑧ (새 인자 -LocationUndecided 를 넘김 - 분류기 C 단계 2)' $mirrorSelfSites[2] $mirrorWorkerSites[2]
-$mirrorParamGaps = foreach ($mirrorFunctionName in @('Resolve-AbyssLocationSample', 'Resolve-AbyssHandoffStartScreen')) {
-  $mirrorFunctionAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $mirrorFunctionName) }, $true)
-  $declaredNames = @(if (($null -ne $mirrorFunctionAst) -and ($null -ne $mirrorFunctionAst.Body.ParamBlock)) { $mirrorFunctionAst.Body.ParamBlock.Parameters | ForEach-Object { [string]$_.Name.VariablePath.UserPath } })
-  $passedNames = @($mirrorSelfAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq $mirrorFunctionName) }, $true) |
-      ForEach-Object { $_.CommandElements } | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { [string]$_.ParameterName })
-  '{0}: 넘김 {1} · param 에 없음 [{2}]' -f $mirrorFunctionName, $passedNames.Count, ((@($passedNames | Where-Object { $declaredNames -notcontains $_ }) | Sort-Object -CaseSensitive) -join ',')
+function Get-MirrorParamGaps {
+  # 거울 범위($Root)에서 분류 함수마다 넘기는 인자 이름 가운데 워커 그 함수의 param 에 없는 것 (넘김 수를 함께 적어 호출을 못 찾은 빈 목록이 통과하지 않게)
+  param($Root, [string[]]$FunctionNames)
+  foreach ($mirrorFunctionName in $FunctionNames) {
+    $mirrorFunctionAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $mirrorFunctionName) }, $true)
+    $declaredNames = @(if (($null -ne $mirrorFunctionAst) -and ($null -ne $mirrorFunctionAst.Body.ParamBlock)) { $mirrorFunctionAst.Body.ParamBlock.Parameters | ForEach-Object { [string]$_.Name.VariablePath.UserPath } })
+    $passedNames = @(if ($null -ne $Root) { $Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq $mirrorFunctionName) }, $true) |
+        ForEach-Object { $_.CommandElements } | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { [string]$_.ParameterName } })
+    '{0}: 넘김 {1} · param 에 없음 [{2}]' -f $mirrorFunctionName, $passedNames.Count, ((@($passedNames | Where-Object { $declaredNames -notcontains $_ }) | Sort-Object -CaseSensitive) -join ',')
+  }
 }
+$mirrorParamGaps = @(Get-MirrorParamGaps -Root $mirrorReplayBlock -FunctionNames @('Resolve-AbyssLocationSample', 'Resolve-AbyssHandoffStartScreen'))
 Check-Equal '3-1b ④ 거울이 넘기는 인자 이름이 워커 두 분류 함수의 param 에 모두 있음 (단순 함수는 모르는 이름을 오류 없이 버림 - 위치 표본 넷 · 전체 분류 여섯)' ($mirrorParamGaps -join ' / ') `
   'Resolve-AbyssLocationSample: 넘김 4 · param 에 없음 [] / Resolve-AbyssHandoffStartScreen: 넘김 6 · param 에 없음 []'
+
+# ── 3-1c. 2절 파티원 분류 거울 = 워커 D 원문 (필드 표본 분류기 C 호출부 단계 5 - 2026-12-01 · 설계 v1.2 2절 P · D 행 · 1.3 - OCR · 보관 프레임 없이 늘 돎) ─────────
+# 2절 Get-MemberSample 은 D(Invoke-AbyssPartyMemberCycle) ④ ~ ⑦ 의 판독 · 분류와 같은 꼴입니다(P 는 이름 접두만 다른 같은 꼴 - test_abyss_party_member §3 이 두 호출부 글자를
+# 고정). 거울이 워커와 어긋나면(새 인자를 빠뜨림 · 판독문을 다른 자리에서 뜸) 오독 · 입장 과도 프레임의 범주 기대가 옛 'field' 로 조용히 통과하므로 3-1b 와 같은 세 자리와
+# param 을 봅니다 - ① 판독문 복사 대입 원문 ② 위치 표본 호출 인자 이름 · 무효 · HUD · 판독문 값 ③ 파티원 분류 호출 인자 이름 · 미정 인자 값 ④ 넘기는 이름이 param 에 있음
+function Get-MemberMirrorSiteTexts {
+  param($Root)
+  if ($null -eq $Root) { return @('(함수 없음)', '(함수 없음)', '(함수 없음)') }
+  $memberTrackerAssigns = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$memberTrackerText') }, $true))
+  $memberLocationCalls = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssLocationSample') }, $true))
+  $memberScreenCalls = @($Root.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Resolve-AbyssMemberScreen') }, $true))
+  $memberTrackerTextSite = $(if ($memberTrackerAssigns.Count -eq 1) { [string]$memberTrackerAssigns[0].Extent.Text } else { '(대입 {0}개)' -f $memberTrackerAssigns.Count })
+  return @($memberTrackerTextSite, (Get-MirrorCallText -Calls $memberLocationCalls -ValueNames @('Valid', 'HudVisible', 'TrackerText')),
+    (Get-MirrorCallText -Calls $memberScreenCalls -ValueNames @('LocationUndecided')))
+}
+$mirrorMemberWorkerAst = $mirrorWorkerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-AbyssPartyMemberCycle') }, $true)
+$mirrorMemberSelfAst = $mirrorSelfAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Get-MemberSample') }, $true)
+$mirrorMemberWorkerSites = @(Get-MemberMirrorSiteTexts -Root $mirrorMemberWorkerAst)
+$mirrorMemberSelfSites = @(Get-MemberMirrorSiteTexts -Root $mirrorMemberSelfAst)
+Check-Equal '3-1c ① 파티원 분류 입력 판독문 대입 원문 = 워커 D ④ (추적기 판독 바로 뒤 지역값 · HUD 거짓이면 빈 글 - 분류기 C 단계 5)' $mirrorMemberSelfSites[0] $mirrorMemberWorkerSites[0]
+Check-Equal '3-1c ② 위치 표본 호출 인자 이름 · 무효 · HUD · 판독문 값 = 워커 D ⑦ 앞 (분류기 C 단계 5)' $mirrorMemberSelfSites[1] $mirrorMemberWorkerSites[1]
+Check-Equal '3-1c ③ 파티원 분류 호출 인자 이름 · 미정 인자 값 = 워커 D ⑦ (새 인자 -LocationUndecided 를 넘김 - 분류기 C 단계 5)' $mirrorMemberSelfSites[2] $mirrorMemberWorkerSites[2]
+$mirrorMemberParamGaps = @(Get-MirrorParamGaps -Root $mirrorMemberSelfAst -FunctionNames @('Resolve-AbyssLocationSample', 'Resolve-AbyssMemberScreen'))
+Check-Equal '3-1c ④ 파티원 거울이 넘기는 인자 이름이 워커 두 분류 함수의 param 에 모두 있음 (위치 표본 넷 · 파티원 분류 일곱)' ($mirrorMemberParamGaps -join ' / ') `
+  'Resolve-AbyssLocationSample: 넘김 4 · param 에 없음 [] / Resolve-AbyssMemberScreen: 넘김 7 · param 에 없음 []'
 
 # ── 2. 캡처 재생 (운영 판독 함수 그대로 - 오프라인) ─────────────────────────────
 $abyssDir = Join-Path $projectRoot '던전이미지\어비스'
@@ -326,17 +363,21 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @
 # 구현 단위 ⑤b1 - '다른 던전 가기' 대기 분류(설계 v11 R6 2.6) - 운영 함수 그대로
 Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Resolve-AbyssOtherWaitScreen')))
 # ⑥e 파티원 순수 판정 (분류·보상 위 판별·재펼침 앵커·나가기 단어·퇴장 전이 표 - 설계 2.1) - 운영 함수 그대로
+# + 위치 표본 분류기 넷(필드 표본 분류기 C 호출부 단계 5 - 2절 Get-MemberSample 이 D 와 같은 꼴로 부름 · 3-2 의 재입장 대기 ⑧ 거울도 이 적재를 씀. 상수 여섯은 아래 대입 캡처)
 foreach ($name in @('Resolve-AbyssMemberScreen', 'Test-AbyssPanelOverRewardText', 'Select-AbyssEntryWaitingAnchor', 'Select-AbyssMemberLeaveWord',
-    'New-AbyssMemberLeaveTransition', 'Update-AbyssMemberLeaveTransition')) {
+    'New-AbyssMemberLeaveTransition', 'Update-AbyssMemberLeaveTransition',
+    'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
   Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
 }
-# 영역·키워드·좌표·상수는 소스 대입식에서 캡처 (config 미정의 → 기본값)
+# 영역·키워드·좌표·상수는 소스 대입식에서 캡처 (config 미정의 → 기본값). 위치 표본 분류기 상수 여섯(표지 · 추적기 조각 · '클리' · '들리어' 토큰 · 앞말 제외 · 진행 분수 · 던전 시계)도
+# 여기서 - 못 찾으면 FAIL 로 멈춥니다(토큰 목록이 비면 고리가 0회 돌아 조각이 예외 없이 조용히 꺼지므로 캡처 실패가 안전망 - 2026-12-01 3-2 블록에서 옮김)
 $config = $null
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
 foreach ($sourceVar in @('rgClearExit', 'rgAbyssMenu', 'rgPartyEnterBtn', 'rgHomeEndEsc', 'rgQuestTracker', 'rgAbyssCards', 'rgAbyssSelect',
     'rgClearScore', 'rgDgEnterBtn', 'allDungeonKeywords', 'ptMemberPanelCollapse', 'memberFieldSettleSeconds',
-    'abyssRetryPairBandX', 'abyssOtherPairBandX', 'abyssPairMaxDy')) {
+    'abyssRetryPairBandX', 'abyssOtherPairBandX', 'abyssPairMaxDy',
+    'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
   $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
   if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
   Invoke-Expression $assign.Extent.Text
@@ -417,19 +458,25 @@ Invoke-Expression $selectionBefore
 Invoke-Expression $knownBefore
 
 # 한 프레임의 파티원 분류 입력 (D·P 의 ④ 판독 순서 그대로: S → 하단(스태시) → 패널 → HUD → 추적기(HUD 참일 때만) → 버튼(준비 패널일 때만)) → Resolve-AbyssMemberScreen
+#   필드 표본 분류기 C 호출부 단계 5 (2026-12-01): D 와 같은 꼴 - 추적기 판독 바로 뒤 판독문 복사(HUD 거짓이면 빈 글) · 분류 바로 앞 위치 표본(원문 Resolve-AbyssLocationSample,
+#   회전 가드 뒤라 Valid 참) · 미정이면 -LocationUndecided 참. 세 자리의 글자는 3-1c 가 워커 D 원문과 맞춥니다. 위치 표본(상태/사유)과 판독문은 범주 불일치 꼬리에 씁니다
 function Get-MemberSample {
   $promptNow = Test-DungeonClearPrompt -Game $null
   $bottomText = ([string]$script:lastClearPromptText) -replace '\s', ''
   $panelNow = Get-AbyssPanelKind -Game $null
   $hudNow = Test-HomeEndEscHud -Game $null
   $questNow = $(if ($hudNow) { Test-InDungeonQuest -Game $null } else { $false })
+  $memberTrackerText = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '' })
   $buttonNow = 'none'
   if ($panelNow -eq 'ready') {
     $buttonText = (Get-GameRegionOcrText -Game $null -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
     $buttonNow = Get-AbyssReadyButtonState -Text $buttonText
   }
-  $screenNow = Resolve-AbyssMemberScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelNow -HudVisible $hudNow -InDungeonQuest $questNow -ButtonState $buttonNow
-  return @{ Prompt = $promptNow; Bottom = $bottomText; Panel = $panelNow; Hud = $hudNow; Quest = $questNow; Button = $buttonNow; Screen = $screenNow }
+  $memberLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hudNow -InDungeonQuest $questNow -TrackerText $memberTrackerText
+  $screenNow = Resolve-AbyssMemberScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelNow -HudVisible $hudNow -InDungeonQuest $questNow -ButtonState $buttonNow `
+    -LocationUndecided ($memberLocationSample.State -eq 'hud-undecided')
+  return @{ Prompt = $promptNow; Bottom = $bottomText; Panel = $panelNow; Hud = $hudNow; Quest = $questNow; Button = $buttonNow; Screen = $screenNow
+    Location = ('{0}/{1}' -f $memberLocationSample.State, $memberLocationSample.Reason); Tracker = $memberTrackerText }
 }
 function Load-Frame { param([string]$RelPath)
   if ($script:sourceBitmap) { $script:sourceBitmap.Dispose() }
@@ -462,6 +509,13 @@ $pairNetKey = '③ 네트워크 불안정 팝업 → 3버튼 서명 거짓 (짝 
 $pairRenderKey = '③ 1908 렌더 3버튼 보상 → 3버튼 서명 참, 패널 none (짝은 짝 키의 표)'
 function Format-PairPoint { param($Point) if ($null -eq $Point) { 'null' } else { "$($Point.X),$($Point.Y)" } }
 $pairMismatchNotes = @()
+# 필드 표본 분류기 C 호출부 단계 5 (2026-12-01): 던전 안 오독 · 입장 과도 프레임 가운데 위치 표본이 필드 후보로 남는 남은 오판(키워드 · 조각 · 시계가 모두 없음 - 분류 field)의
+#   라벨. 그 밖의 오독 · 과도 프레임은 미정(hud-undecided)이 기대입니다. 값은 재생으로 잰 것입니다(규칙 9 - 2026-12-01 17:1x 첫 재생 실행의 '참고 위치 표본' 줄):
+#   오독 5장 모두 미정/조각('허상' - 자료 S068 · S069 와 자료에 없는 210634 · 210637 · 211732), 과도 4장 모두 미정(185241 · 211242 시계 / 185242 · 185243 조각 - 자료 S062 ~ S064 · S066),
+#   필드 6장 모두 필드 후보(L1' '추천쾸스트十<회皐八예#00000081일남음' · L6+1 · M6 '71스트十81일…' · 210525 · 211010 · 213317 '추천…목표]모험가…') - 남은 오판 0장이라 빈 목록.
+#   재생 판독이 바뀌면(엔진 · 프레임) 아래 '참고 위치 표본' 줄이 오독 · 과도 · 필드 프레임마다 분류 · 위치 표본 상태/사유 · 판독문을 남기니 그 줄로 목록을 다시 채웁니다
+$memberRemainField = @()
+$memberLocationNotes = @()
 foreach ($entryLine in $frames) {
   $parts = $entryLine.Split('|'); $script:frameLabel = $parts[0]; $kind = $parts[1]
   $kindCounts[$kind] = [int]$kindCounts[$kind] + 1
@@ -589,23 +643,31 @@ foreach ($entryLine in $frames) {
     }
     'inside' { Add-Stat '던전 안(실사고 X1·X2) → HUD 참 + 추적기 참, 패널·보상 서명 거짓' ((Test-HomeEndEscHud -Game $null) -and (Test-InDungeonQuest -Game $null) -and $panelKind -eq 'none' -and (-not ($memberNow -or $entryNow))) }
     'inside-misread' {
-      # 던전 안인데 추적기가 '정박' 을 놓친 오독(09-29 - 보스 이펙트): HUD 참·추적기 거짓 → 분류 field (관측 5 재현 - 'left' 근거가 되면 안 되는 입력).
+      # 던전 안인데 추적기가 '정박' 을 놓친 오독(09-29 - 보스 이펙트): HUD 참·추적기 거짓 (관측 5 재현 - 'left' 근거가 되면 안 되는 입력). 분류는 위치 표본대로 -
+      # 미정(조각 · 시계 · 빈 판독)이면 hud-undecided, 남은 오판이면 field (분류기 C 단계 5 - 프레임별 기대 $memberRemainField · 재생으로 잰 값).
       # 이 단언이 깨지면(엔진이 '정박' 을 읽게 됨) 재현이 사라진 것이므로 기록만 고칩니다 - 퇴장 전이의 방어는 모의 판독문으로 계속 지킵니다
-      Add-Stat '던전 안 추적기 오독 → HUD 참, 추적기 거짓, 분류 field (오독 재현)' ($sample.Hud -and (-not $sample.Quest) -and $sample.Screen -eq 'field')
+      $misreadExpect = $(if ($memberRemainField -contains $script:frameLabel) { 'field' } else { 'hud-undecided' })
+      Add-Stat '던전 안 추적기 오독 → HUD 참, 추적기 거짓, 분류 = 위치 표본대로(미정 hud-undecided · 남은 오판 field - 분류기 C 단계 5)' ($sample.Hud -and (-not $sample.Quest) -and $sample.Screen -eq $misreadExpect)
+      $memberLocationNotes += ('{0}={1} ({2} · [{3}])' -f $script:frameLabel, $sample.Screen, $sample.Location, $sample.Tracker)
     }
     'inside-cutscene' { Add-Stat '던전 안 컷신 → 하단 ""·패널 none·HUD 거짓, 분류 unknown' (($bottomNow -eq '') -and $panelKind -eq 'none' -and (-not $sample.Hud) -and $sample.Screen -eq 'unknown') }
     'field' {
       Add-Stat '필드 → HUD 참 + 추적기 거짓, 패널·보상 서명·파티원 보상 게임 상태 거짓' ((Test-HomeEndEscHud -Game $null) -and (-not (Test-InDungeonQuest -Game $null)) -and $panelKind -eq 'none' -and (-not ($memberNow -or $memberScreenNow -or $entryNow -or $popupNow)))
-      Add-Stat '필드 → 분류 field' ($sample.Screen -eq 'field')
+      # 필드 프레임은 위치 표본이 필드 후보여야 분류 field 입니다 - 미정이 되면(빈 판독 등) P 의 도착 2연속 · 'stayed-field' 가 늦어짐 (분류기 C 단계 5)
+      Add-Stat '필드 → 분류 field (위치 표본 필드 후보 - 분류기 C 단계 5)' ($sample.Screen -eq 'field')
+      $memberLocationNotes += ('{0}={1} ({2} · [{3}])' -f $script:frameLabel, $sample.Screen, $sample.Location, $sample.Tracker)
     }
     'field-arrival' { Add-Stat '필드 도착 직후(HUD 글자 미표시) → HUD 거짓, 분류 unknown (도착 프레임은 떠남 쪽)' ((-not $sample.Hud) -and $sample.Screen -eq 'unknown') }
     'leave-loading' { Add-Stat '퇴장 로딩 → HUD 거짓, 하단 "", 패널 none, 서명 넷 거짓, 분류 unknown (떠남 표본)' ((-not $sample.Hud) -and ($bottomNow -eq '') -and $panelKind -eq 'none' -and $sigNone -and $sample.Screen -eq 'unknown') }
     'entry-loading' { Add-Stat '입장 로딩 → HUD 거짓, 패널 none, 분류 unknown (무장 없이는 떠남이 아님)' ((-not $sample.Hud) -and $panelKind -eq 'none' -and $sample.Screen -eq 'unknown') }
     'dungeon-arrival' { Add-Stat '던전 도착 → HUD 거짓, 분류 unknown' ((-not $sample.Hud) -and $sample.Screen -eq 'unknown') }
     'entry-misread' {
-      # 입장 직후 추적기 제목 반짝임(09-21 3프레임·09-29 1프레임): HUD 참·추적기 거짓 → 분류 field (입장 과도 - W 안에 'stayed-field' 가 나오면 안 되는 입력.
-      # 복귀 루프 필드 확정(W)의 판독 근거이기도 함 - test_abyss_return_loop RLP8 의 'fieldMisread')
-      Add-Stat '입장 과도 추적기 오독 → HUD 참, 추적기 거짓, 분류 field' ($sample.Hud -and (-not $sample.Quest) -and $sample.Screen -eq 'field')
+      # 입장 직후 추적기 제목 반짝임(09-21 3프레임·09-29 1프레임): HUD 참·추적기 거짓 (입장 과도 - W 안에 'stayed-field' 가 나오면 안 되는 입력.
+      # 복귀 루프 필드 확정(W)의 판독 근거이기도 함 - test_abyss_return_loop RLP8 의 'fieldMisread'). 분류는 위치 표본대로 - 미정이면 hud-undecided, 남은 오판이면 field
+      # (분류기 C 단계 5 - 프레임별 기대 $memberRemainField · 재생으로 잰 값)
+      $misreadExpect = $(if ($memberRemainField -contains $script:frameLabel) { 'field' } else { 'hud-undecided' })
+      Add-Stat '입장 과도 추적기 오독 → HUD 참, 추적기 거짓, 분류 = 위치 표본대로(미정 hud-undecided · 남은 오판 field - 분류기 C 단계 5)' ($sample.Hud -and (-not $sample.Quest) -and $sample.Screen -eq $misreadExpect)
+      $memberLocationNotes += ('{0}={1} ({2} · [{3}])' -f $script:frameLabel, $sample.Screen, $sample.Location, $sample.Tracker)
     }
     'prompt' { Add-Stat "클리어 S → 클리어 판정 참, HUD·추적기 '' (거짓), 알려진 화면 참" ((Test-DungeonClearPrompt -Game $null) -and (-not (Test-HomeEndEscHud -Game $null)) -and (-not (Test-InDungeonQuest -Game $null)) -and $knownNow) }
     'net-popup' {
@@ -670,7 +732,10 @@ Check-Equal "전이 재생(다) 나가기 → 오독 2장(로딩 없음): 판정
 $rD = Invoke-TransitionReplay @('event:leave-sent', (F29 '213312_745'), (F29 '213313_806'), (F29 '213316_932'), (F29 '213317_997'), (F29 '213319_058'))
 Check-Equal "전이 재생(라) 6판: 나가기 → 로딩 2 → 도착 → 필드 2 = left, 떠남 표본 3" ("$($rD.Result)/$($rD.DepartSamples)") 'left/3'
 # (마)(아)(자) 무장·떠남 뒤 끊김(양보·동결 'interrupt' / 스윕 참 회전 'sweep' / 재펼침 탐침 전송 'probe-sent')이 무장을 풀어, 그 사이의 입장(로딩 → 입장 과도 →
-# 던전 안)은 'left' 가 되지 않고 committed (리뷰1 P1-1 반례 · 리뷰2 P1-1 · 리뷰3 P1-1 - 과도 3프레임이라 옛 계약이면 185242_423 에서 left)
+# 던전 안)은 'left' 가 되지 않고 committed (리뷰1 P1-1 반례 · 리뷰2 P1-1 · 리뷰3 P1-1 - 과도 3프레임이라 옛 계약이면 185242_423 에서 left).
+# 분류기 C 단계 5 (2026-12-01) 부터 09-21 과도 3프레임은 위치 표본이 미정(자료 S062 시계 · S063 · S064 조각)이라 무장 해제가 없어도 떠남 뒤 필드 2연속이 없어 left 가 나지 않습니다 -
+# 이 세 재생은 '끊김 뒤 입장이 committed' 결과는 그대로 재지만 무장 해제의 미끼는 잃었고, 그 미끼는 행동 하니스(test_abyss_party_member X-M4 · B20 · X-M10(a′) · X-M11(a′))의
+# 남은 오판(T008) 과도 변형이 지킵니다
 $rE = Invoke-TransitionReplay (@('event:leave-sent', (F29 '210521_682'), 'event:interrupt') + $entry0921)
 $rH = Invoke-TransitionReplay (@('event:leave-sent', (F29 '210521_682'), 'event:sweep') + $entry0921)
 $rI = Invoke-TransitionReplay (@('event:leave-sent', (F29 '212409_212'), 'event:probe-sent') + $entry0921)
@@ -690,6 +755,8 @@ foreach ($key in ($stats.Keys | Sort-Object)) {
 }
 # 구현 단위 ③: 짝이 기대와 다른 프레임의 실제 값 (불일치가 있을 때만 - 위 FAIL 줄의 라벨에 값을 붙여 보여 줌)
 if ($pairMismatchNotes.Count -gt 0) { '참고 ③ 짝 불일치: ' + ($pairMismatchNotes -join ' | ') }
+# 분류기 C 단계 5: 오독 · 입장 과도 · 필드 프레임의 분류 · 위치 표본 · 판독문 (늘 - 남은 오판 목록 $memberRemainField 의 근거)
+'참고 위치 표본(분류기 C 단계 5): ' + ($memberLocationNotes -join ' | ')
 $coverage = @('준비 패널 → 패널 종류 ready', '접힌 패널 → 판정 참, 패널 종류 none', '파티원 보상 → 판정 참, 3버튼 거짓, 패널 none, 접힌 패널 거짓', '권장 인원 팝업 → 판정 참, 3버튼 거짓') |
   ForEach-Object { if ($stats.ContainsKey($_)) { $stats[$_].All } else { 0 } }
 # ⑥e 설계 5.3: 준비 패널 15+8 · 접힌 패널 3+7 · 파티원 보상 5+3 · 팝업 5
@@ -723,10 +790,9 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
     "SKIP 보존 캡처가 없어 ⑤b4 관측 0 전이 표 대조를 건너뜁니다: $(Join-Path $abyssDir $replayMissing[0]) (없는 파일 $($replayMissing.Count)/$($replayTableFiles.Count))"
   } else {
     # 스윕 · 재입장 대기 분류 운영 함수 (스윕이 부르는 팝업 닫기 넷 · 재시작 안내 판정 · 협동 미션 보드 · 네트워크 재시도 단어 - 나머지 판독 함수는 2절에서 올림)
-    # + 위치 표본 분류기 넷(분류기 C 호출부 단계 2 - 재입장 대기 ⑧ 이 부르는 Resolve-AbyssLocationSample 과 그 조각 · 범위 함수, 상수 여섯은 아래 대입 캡처)
+    # 위치 표본 분류기 넷과 상수 여섯(재입장 대기 ⑧ 이 부르는 Resolve-AbyssLocationSample 과 그 조각 · 범위 함수)은 2절 앞에서 올립니다(분류기 C 단계 5 - 2절 거울도 씀)
     foreach ($name in @('Resolve-AbyssHandoffStartScreen', 'Test-GameRestartPopup', 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen', 'Close-WeeklyCoopResetPopup',
-        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord',
-        'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
+        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord')) {
       Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
     }
     # 스윕의 exit(게임 재시작 안내 = 코드 4)는 센티널 throw 로 - 줄 단독 exit 수 = exit 토큰 수 · 바꾼 뒤 exit 토큰 0 (안 바뀌면 테스트 프로세스가 끝남)
@@ -740,9 +806,8 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
       Invoke-Expression $sweepSentinel
       function Move-CursorOutsideGame { param($Game) }
       function Wait-UserYieldEnd { param($Game, [string]$Context) }
-      # 영역 둘 + 위치 표본 분류기 상수 여섯(표지 · 추적기 조각 · '클리' · '들리어' 토큰 · 앞말 제외 · 진행 분수 · 던전 시계 - 못 찾으면 아래에서 FAIL: 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음))
-      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup', 'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes',
-          'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
+      # 영역 둘 (위치 표본 분류기 상수 여섯은 2절 앞 캡처로 옮김 - 분류기 C 단계 5 · 못 찾으면 거기서 FAIL: 토큰 목록이 비면 '클리' · '들리어' 조각이 조용히 꺼지므로)
+      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup')) {
         $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
         if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
         Invoke-Expression $assign.Extent.Text
