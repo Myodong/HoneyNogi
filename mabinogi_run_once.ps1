@@ -5843,7 +5843,7 @@ function Invoke-AbyssDeathExit {
   # 사망·전멸 화면에서 던전을 나갑니다 (2026-09-25 사용자 확정: 거점 부활 상한 뒤엔 부활 대신 퇴장 → 새 파티로 재입장).
   # 흐름(09-25 19:18 수동 조작 실측, 던전이미지\어비스\20260925_사망화면_던전퇴장_수동조작_흐름): 미니맵 옆 문 아이콘($ptAbyssDeathExit) 클릭
   # → 팝업 '던전에서 퇴장하시겠습니까? / 완료하지 못한 도전이 있습니다.' ([ESC] 취소 · [Space] 나가기) → '나가기' 클릭 → 로딩('이멘마하')
-  # → 필드(HUD + 추적기에 던전명 없음). Space 는 위험 화면 오입력 금지 정책상 이 함수가 직접 쓰지 않고 팝업 버튼 영역에서 '나가기' 글자 위치를 클릭합니다.
+  # → 필드(HUD + 추적기 위치 표본이 필드 후보 - 분류기 C 단계 6). Space 는 위험 화면 오입력 금지 정책상 이 함수가 직접 쓰지 않고 팝업 버튼 영역에서 '나가기' 글자 위치를 클릭합니다.
   #   예외 하나 - 아래 '나가기' 뒤 알 수 없는 화면 게이트에서 부르는 Clear-EventOverlay 는 지원품 영역에서 '지원' 낱말을 읽으면 Space 를 보냅니다
   #   (낱말 하나 - 화면 확정 없음. 필드였다면 나침반 자동 이동 - 2026-11-22 사용자 결정 ③ 이 받아들인 대가. 시작부 · 복귀 루프와 같은 판정 · 같은 키).
   # 상태 기반(규칙 4): 아이콘은 '사망 화면이 보이고 팝업이 없을 때' 만, '나가기' 는 팝업 제목이 확인될 때만 - 생략·미수신이면 다음 회전이
@@ -5855,14 +5855,17 @@ function Invoke-AbyssDeathExit {
   # '나가기' 뒤 알 수 없는 화면(퇴장 팝업 · 사망/전멸 · HUD 아님)이 끊김 없이 $memberUnknownOverlaySeconds 초 이어지면 이벤트 정리를 부릅니다 (2026-11-22 -
   # 11-17 07:04 06시 리셋 뒤 첫 마을 도착의 전체 화면 NPC 인사에서 아무것도 누르지 않고 90초 코드 1. 파티원 D · 이어받기 선분기와 같은 '알 수 없음 연속마다 1회'
   # 꼴이고, 정리하는 동안 90초 마감은 멈춥니다 - 설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md).
-  # 반환 'left' = 필드 확인(HUD + 던전명 없음 2연속) / 'stay' = '나가기' 를 누르기 전에 사망 화면이 사라지고 던전 안(HUD + 던전명 2연속 -
-  # 사용자가 직접 부활 등). 마감 초과는 throw(오류 세트 - 원인 확인용).
+  # 반환 'left' = '나가기' 를 보낸 뒤 필드 확인 - 필드 모양(HUD + 던전명 없음) 2연속이면서 그 두 표본이 위치 표본 필드 후보(분류기 C 단계 6 · 2026-12-04 -
+  # 설계 .claude\설계\필드표본분류기\설계_v1.2.md 2절 '사망 퇴장') / 'stay' = '나가기' 를 누르기 전에 사망 화면이 사라지고 필드 모양 2연속 또는 던전 안(HUD + 던전명
+  # 2연속) - 사용자가 직접 부활 · 보스 이펙트의 던전 안 오판 등(바깥 루프가 재판정 - 필드 결론이 아니라 표본 정의를 바꾸지 않음). 마감 초과는 throw(오류 세트 - 원인 확인용).
+  # 전송 뒤 필드 모양 2연속인데 필드 후보가 모자라면(미정 - 조각 · 시계 · 빈 판독) 결론 없이 관측을 이어 가고, 미정이 끝까지 이어지면 90초 throw 입니다(설계 9절 - 관측 0 · 방어 없음).
   $exitClock = New-AbyssMemberClock -LimitSeconds $TimeoutSeconds
   $fieldStreak = 0; $insideStreak = 0
   $iconClicks = 0; $exitClicks = 0; $popupMisses = 0; $insideAfterExitLogged = $false; $lastExitClickAt = $null
   # 아래 상태는 함수 첫머리에서 반드시 초기화합니다 - 파티원 경로(관측 루프 D → 클리어 감시 → 이 함수)에서는 D 의 같은 이름 지역 변수가 동적 범위로 보입니다
   $freezeRecovered = $false
   $unknownClock = $null; $overlayTried = $false; $overlayStarted = $false; $overlayAttemptsUsed = 0
+  $deathExitCandidateStreak = 0   # 위치 표본 필드 후보 연속(분류기 C 단계 6) - 판독 갈래에서만 갱신하고 'left' 가 함께 봅니다
   while ($true) {
     $turnSerial = $script:captureFailSerial
     $script:lastClickSkipReason = ''   # 직전 회전의 생략 메타가 남아 오발동하지 않게 (규칙 4)
@@ -5927,10 +5930,17 @@ function Invoke-AbyssDeathExit {
         Start-Sleep -Milliseconds 1500
         continue
       }
-      # 3) 사망 화면도 팝업도 없음: 로딩(HUD 없음) → 필드(HUD + 던전명 없음 2연속) = 퇴장 확인 / 던전 안(HUD + 던전명 2연속) = 직접 부활 등
+      # 3) 사망 화면도 팝업도 없음: 로딩(HUD 없음) → 필드(필드 모양 2연속 + 그 두 표본이 필드 후보) = 퇴장 확인 / 던전 안(HUD + 던전명 2연속) = 직접 부활 등
       $hud = Test-HomeEndEscHud -Game $Game
       $quest = $(if ($hud) { Test-InDungeonQuest -Game $Game } else { $false })
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
+      # 위치 표본 분류(분류기 C 단계 6 - 설계 v1.2 2절 '사망 퇴장' · 1.3): 추적기 판독 바로 뒤의 판독문을 지역값으로 떠(HUD 거짓 회전은 빈 글) 분류하고
+      #   필드 후보 연속을 갱신합니다 - 필드 후보면 +1, 그 밖의 판독 표본(던전 안 · 미정 · HUD 없음)은 0. 판독 가드 뒤라 분류 전에 가드나 catch 로 끝난 회전(동결 · 표식 ·
+      #   판독 도중 실패 · 판독 중 창 좌표 throw)에서는 연속이 그대로입니다(-Valid $true 의 근거가 이 가드). 아래 이벤트 정리 도중의 창 좌표 throw 로 catch 에 가는 회전은
+      #   분류 뒤라 그 회전의 HUD 없음 표본으로 이미 0 입니다. 아래 두 연속(필드 모양 · 던전 안)과 그것을 0 으로 돌리는 줄들은 그대로 - 'left' 만 이 연속을 함께 봅니다
+      $deathExitTrackerText = $(if ($hud) { [string]$script:lastQuestTrackerText } else { '' })
+      $deathExitLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hud -InDungeonQuest $quest -TrackerText $deathExitTrackerText
+      if ($deathExitLocationSample.State -eq 'field-candidate') { $deathExitCandidateStreak++ } else { $deathExitCandidateStreak = 0 }
       if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 }
       elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 }
       else { $fieldStreak = 0; $insideStreak = 0 }
@@ -5967,13 +5977,17 @@ function Invoke-AbyssDeathExit {
         }
       }
       if ($fieldStreak -ge 2) {
-        # 퇴장 확정은 이 헬퍼가 '나가기' 를 실제로 보낸 뒤에만 - 보내기 전에 사망 화면이 사라지고 필드 증거가 보이면(사용자 직접 조작, 또는 보스
-        # 이펙트가 추적기를 덮어 던전 안을 필드로 읽는 오판 - 목록 1절 1번 ③, 관측 6건) 'stay' 로 돌려 바깥 루프가 재판정합니다 (자체 리뷰 P2)
-        if ($exitClicks -gt 0) {
+        # 퇴장 확정은 이 헬퍼가 '나가기' 를 실제로 보낸 뒤에만 - 보내기 전에 사망 화면이 사라지고 필드 모양이 보이면(사용자 직접 조작, 또는 보스
+        # 이펙트가 추적기를 덮어 던전 안을 필드로 읽는 오판 - 목록 1절 1번 ③, 관측 6건) 'stay' 로 돌려 바깥 루프가 재판정합니다 (자체 리뷰 P2).
+        # 'stay' 는 필드 결론이 아니라 필드 모양 그대로 봅니다 - 미정을 빼면 미정이 이어지는 화면에서 던전 안 2연속에만 기대 90초 throw 로 갈 수 있음(설계 v1.2 2절)
+        if ($exitClicks -eq 0) { return 'stay' }
+        # 전송 뒤 'left' 는 그 두 표본이 필드 후보일 때만(분류기 C 단계 6 - 필드 후보 ⊂ 필드 모양이라 '끊김 없는 마지막 두 판독 표본이 모두 필드 후보' 와 같음).
+        #   모자라면(미정) 결론 없이 아래 던전 안 if 를 지나 회전 끝 대기로 관측을 이어 갑니다 - 새 대기 0. 꼬리 'stay' 는 두지 않습니다(전송 뒤 'stay' 는 호출부가
+        #   '던전 퇴장 전에 사망 화면이 사라졌습니다' 로 읽고 필드에서 클리어 감시를 다시 돎)
+        if ($deathExitCandidateStreak -ge 2) {
           Write-RunLog "$($script:contentTag) 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)"
           return 'left'
         }
-        return 'stay'
       }
       if ($insideStreak -ge 2) {
         if ($exitClicks -eq 0) { return 'stay' }
@@ -7147,14 +7161,14 @@ function Test-InDungeonQuest {
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
     -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine
   $normalized = $ocrText -replace '\s', ''
-  $script:lastQuestTrackerText = $normalized   # 진단 · 분류 입력 - 키워드 판정에는 쓰지 않음(복귀 루프 아이콘 클릭 로그 꼬리 · 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(Role none 첫 표본 · 미정 재판독) · 파티원 퇴장 절차 P · 관측 루프 D 는 이 판독 뒤 지역값으로 떠 Resolve-AbyssLocationSample 에 넘김)
+  $script:lastQuestTrackerText = $normalized   # 진단 · 분류 입력 - 키워드 판정에는 쓰지 않음(복귀 루프 아이콘 클릭 로그 꼬리 · 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(Role none 첫 표본 · 미정 재판독) · 파티원 퇴장 절차 P · 관측 루프 D · 사망 퇴장은 이 판독 뒤 지역값으로 떠 Resolve-AbyssLocationSample 에 넘김)
   foreach ($titleKeyword in $allDungeonKeywords) {
     if ($normalized.Contains($titleKeyword)) { return $true }
   }
   return $false
 }
 
-# ── 어비스 위치 표본 분류 (필드 표본 분류기 C - .claude\설계\필드표본분류기\설계_v1.2.md 1.1, 2026-11-23 1단계 · 호출부는 2026-11-28 클리어 감시 필드 블록부터 단계별 - 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(Role none 첫 표본 · 미정 재판독) · 단계 5 파티원 퇴장 절차 P · 관측 루프 D(2026-12-01)) ──
+# ── 어비스 위치 표본 분류 (필드 표본 분류기 C - .claude\설계\필드표본분류기\설계_v1.2.md 1.1, 2026-11-23 1단계 · 호출부는 2026-11-28 클리어 감시 필드 블록부터 단계별 - 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(Role none 첫 표본 · 미정 재판독) · 단계 5 파티원 퇴장 절차 P · 관측 루프 D(2026-12-01) · 단계 6 사망 퇴장(2026-12-04)) ──
 # 'HUD 보임 + 추적기에 던전명 없음' 을 곧바로 필드로 세던 판정(던전 안 오판 - 보스 이펙트 · 입장 과도 · '정박' 이 깨진 판독)을
 # 필드 후보 / 던전 안 / 미정으로 나눕니다. 판독은 하지 않고, 호출부가 같은 회전에 이미 읽은 값만 받습니다(회전마다 판독을 늘리지 않음).
 function Get-AbyssLocationFragmentScope {

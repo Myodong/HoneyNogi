@@ -17,7 +17,7 @@
 #   ⑨ 호출부 배선: 마감 판정이 사망 화면·pending 에서 물러섬, 표본·앵커·재확인 전부 일련번호 게이트, 개인 예비 좌표는 개인 사망에서만,
 #      팝업 검사는 에피소드 중 매 폴, 마감 초기화는 confirmed 에서만, stop 은 진단 + [완료] + exit 4, 시도 없는 회전은 연속 끊기
 #   ⑩ 퇴장 배선: 'leave' → Invoke-AbyssDeathExit(문 아이콘은 사망 화면일 때만, '나가기' 는 팝업 제목 확인 뒤 글자 위치 클릭, 캡처 동결(마감 시계 · 탐침 복구 표식)·양보,
-#      필드 2연속 = 'left') → 어비스 본류·파티원이 'left' 를 코드 10 으로 마침 (회차 미계상). config 는 schema 10 (maxPerCycle 제거)
+#      필드 2연속 + 그 두 표본이 필드 후보(분류기 C 단계 6 - 2026-12-04) = 'left') → 어비스 본류는 'left' 를 코드 10(마무리 실행은 4) · 파티원은 코드 4 로 마침 (회차 미계상). config 는 schema 10 (maxPerCycle 제거)
 #   ⑬ 2026-11-22 사망 퇴장 '나가기' 뒤 알 수 없는 화면 → 이벤트 정리(연속마다 1회 · 정리 동안 90초 마감 정지 · 전용 진단) · 창 좌표 제한 catch 배선
 #      (설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 5.1 · 14.2 · 14.3 - 행동은 tests\test_abyss_death_exit.ps1)
 #   ⑭ 2026-11-26 실사고(물약 0 이면 R 로 살아난 순간 물약 구매 팝업 → 가루 부족으로 오판 → 상한 0 에서 불필요한 퇴장): 팝업은 표시만, 판단은 다음 유효 표본 ·
@@ -441,7 +441,9 @@ Check-Equal '⑩ 퇴장 헬퍼: 조작 중이면 양보(Wait-UserYieldEnd) + 연
 Check-Equal "⑩ 퇴장 헬퍼: '나가기' 는 팝업 제목(Test-AbyssExitPopupText)이 확인된 뒤 버튼 영역에서 글자 위치 클릭, 전송 여부로 계수" ($exitBody -match "(?s)if \(Test-AbyssExitPopupText -Text \`$popupTitle\) \{[\s\S]{0,400}?Find-GameTextPoint -Game \`$Game -ReferenceX \`$rgAbyssExitPopupButtons\[0\][\s\S]{0,300}?-SearchText '나가기'[\s\S]{0,400}?Click-ScreenPoint -X \`$exitWord\.X -Y \`$exitWord\.Y\s*\r?\n\s*if \(\`$script:lastClickPerformed\) \{ \`$exitClicks\+\+") $true
 Check-Equal '⑩ 퇴장 헬퍼: 문 아이콘은 사망·전멸 화면이 유효하게 확인될 때만 (팝업 분기 뒤)' ($exitBody -match '(?s)\$death = Get-DeathScreenInfo -Game \$Game\s*\r?\n\s*if \(\$script:screenCaptureFailing -or \$script:captureFailSerial -ne \$deathSerial\) \{ continue \}\s*\r?\n\s*if \(\$death\.Dead -or \$death\.Wiped\) \{[\s\S]{0,300}?Click-GamePoint -Game \$Game -ReferenceX \$ptAbyssDeathExit\[0\] -ReferenceY \$ptAbyssDeathExit\[1\]') $true
 Check-Equal '⑩ 퇴장 헬퍼: 본문의 직접 키 입력 0 (출석 완료 Space 는 게이트 뒤 이벤트 정리 안에서만 - 2026-11-22 결정 ③ · 키를 보낼 수 있는 호출은 ⑬ 명령 허용 목록이 지킴)' ($exitBody -match 'Press-Key|keybd_event|SendKeys') $false
-Check-Equal "⑩ 퇴장 헬퍼: 필드 2연속은 '나가기' 를 보낸 뒤에만 left, 안 보냈으면 stay (던전 안 필드 오판 방어) / 던전 안 2연속(나가기 전) → stay, 나가기 뒤면 관측 경고 1회 + 재시도(규칙 8)" ($exitBody -match "(?s)if \(\`$fieldStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -gt 0\) \{[\s\S]{0,200}?return 'left'\s*\r?\n\s*\}\s*\r?\n\s*return 'stay'[\s\S]{0,200}?if \(\`$insideStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -eq 0\) \{ return 'stay' \}\s*\r?\n\s*if \(-not \`$insideAfterExitLogged\) \{[\s\S]{0,600}?\`$insideAfterExitLogged = \`$true") $true
+# 2026-12-04 분류기 C 호출부 단계 6(설계 v1.2 2절 '사망 퇴장' 행 · 구현 메모 구현_호출부6_사망퇴장.md 결정 5): 필드 2연속 if 는 평평한 두 if - 전송 0 이면 stay, 그 두 표본이
+#   필드 후보(후보 연속 2 이상)일 때만 left, 모자라면 결론 없이 관측을 이어 감(꼬리 return 'stay' 가 남으면 전송 뒤에도 stay 가 나 호출부가 클리어 감시를 다시 돎)
+Check-Equal "⑩ 퇴장 헬퍼: 필드 2연속은 '나가기' 를 보낸 뒤에만 그리고 그 두 표본이 필드 후보일 때만 left(후보가 모자라면 결론 없이 관측 계속 - 분류기 C 단계 6), 안 보냈으면 stay (던전 안 필드 오판 방어) / 던전 안 2연속(나가기 전) → stay, 나가기 뒤면 관측 경고 1회 + 재시도(규칙 8)" ($exitBody -match "(?s)if \(\`$fieldStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -eq 0\) \{ return 'stay' \}\s*\r?\n\s*if \(\`$deathExitCandidateStreak -ge 2\) \{[\s\S]{0,200}?return 'left'\s*\r?\n\s*\}\s*\r?\n\s*\}\s*\r?\n\s*if \(\`$insideStreak -ge 2\) \{\s*\r?\n\s*if \(\`$exitClicks -eq 0\) \{ return 'stay' \}\s*\r?\n\s*if \(-not \`$insideAfterExitLogged\) \{[\s\S]{0,600}?\`$insideAfterExitLogged = \`$true") $true
 # ⑫ 구현 리뷰 2차 반영 배선 (2026-09-25 밤)
 Check-Equal '⑫ 마감 블록: 진입 전 일련번호 기록' ($clearCode -match '(?s)\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\) \{') $true
 Check-Equal '⑫ 마감 블록: 사망 표본 탐침 뒤(전투 연장 앞)에 플래그∨일련번호 동결 분기' ($clearCode -match '(?s)\} elseif \(\$reviveEnabled -and \(\(\$reviveState\.Pending -and -not \$reviveState\.PowderPopupSeen\) -or \(Test-DeathScreenValid -Game \$Game\)\)\) \{[\s\S]{0,600}?\} elseif \(\$script:screenCaptureFailing -or \(\$script:captureFailSerial -ne \$deadlineSerial\)\) \{\s*\r?\n\s*\} elseif \(\(Get-Date\) -lt \$extendLimit') $true
@@ -540,21 +542,77 @@ Check-Equal '⑬ 연속별 정리 시도 수: 묶음 뒤 0 네 곳 · while 앞 
 # 초기화 자리(설계 5.1): 탐침 복구 표식 · 알 수 없음 상태 · 연속별 시도 수의 초기화 문장이 모두 최상위 while 앞 (11-23 사전 리뷰: 위 단언은 개수만 봐서 자리를 못 지킴)
 $exitEndStatements = @($exitFunctionAst.Body.EndBlock.Statements)
 $exitWhileIndex = $(if ($exitLoops.Count -eq 1) { [array]::IndexOf($exitEndStatements, $exitLoops[0]) } else { -1 })
-$exitInitChecks = foreach ($initCode in @('$freezeRecovered = $false', '$unknownClock = $null', '$overlayAttemptsUsed = 0')) {
+# 2026-12-04 분류기 C 단계 6: 필드 후보 연속도 while 앞 단독 문장으로 초기화(파티원 경로 D → 클리어 감시 → 이 함수의 동적 범위 - 구현 메모 결정 2)
+$exitInitChecks = foreach ($initCode in @('$freezeRecovered = $false', '$unknownClock = $null', '$overlayAttemptsUsed = 0', '$deathExitCandidateStreak = 0')) {
   $initIndex = -1
   for ($statementIndex = 0; $statementIndex -lt $exitEndStatements.Count; $statementIndex++) { if ((Get-ExitNodeCode $exitEndStatements[$statementIndex]) -eq $initCode) { $initIndex = $statementIndex } }
   (($initIndex -ge 0) -and ($exitWhileIndex -gt $initIndex))
 }
-Check-Equal '⑬ 초기화 자리: 표식 · 알 수 없음 상태 · 연속별 시도 수 초기화 문장이 모두 while 앞' ((@($exitInitChecks) | ForEach-Object { [string]$_ }) -join ' · ') 'True · True · True'
+Check-Equal '⑬ 초기화 자리: 표식 · 알 수 없음 상태 · 연속별 시도 수 · 필드 후보 연속(단계 6) 초기화 문장이 모두 while 앞' ((@($exitInitChecks) | ForEach-Object { [string]$_ }) -join ' · ') 'True · True · True · True'
+# 2026-12-04 분류기 C 단계 6 정적 배선(구현 메모 결정 2 ~ 6 · 설계와 다른 점 - 행동이 같아지는 바꿈은 진리표가 못 가르므로 글자로 지킴: -HudVisible $true · -InDungeonQuest $false ·
+#   "-ne 'hud-undecided'" · 0 대입 자리마다 후보 0 · 분류를 게이트 뒤로 · 복사를 가드 앞으로). 'left' = 끊김 없는 마지막 두 판독 표본이 모두 필드 후보(필드 후보 ⊂ HUD + 던전명 없음)라
+#   그 바꿈들은 결과가 같습니다 - 단계 3 메모와 같은 처리
+$deathExitAfterGuard = $(if (($hudGuardIndex -ge 0) -and (($hudGuardIndex + 4) -lt $exitTryStatements.Count)) {
+    '{0} ; {1} ; {2} ; {3}' -f (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 1]), (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 2]), (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 3]),
+      (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 4]) } else { '(가드 뒤 문장 넷 없음)' })
+Check-Equal '⑬ 단계 6 가드 뒤 문장 차례: 판독문 복사(HUD 거짓이면 빈 글) → 분류(네 인자 글자 그대로 · Valid = 회전 가드) → 후보 연속 갱신(필드 후보면 +1 · 그 밖 0) → 옛 세 갈래 그대로 · 함수 안 분류 호출 1' `
+  ('{0} · {1}' -f $deathExitAfterGuard, [regex]::Matches($exitBody, 'Resolve-AbyssLocationSample').Count) `
+  ('$deathExitTrackerText = $(if ($hud) { [string]$script:lastQuestTrackerText } else { '''' }) ; $deathExitLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hud -InDungeonQuest $quest -TrackerText $deathExitTrackerText ; if ($deathExitLocationSample.State -eq ''field-candidate'') { $deathExitCandidateStreak++ } else { $deathExitCandidateStreak = 0 } ; if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 } elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 } else { $fieldStreak = 0; $insideStreak = 0 } · 1')
+# 후보 연속을 쓰는 자리: 대입 2(while 앞 '= 0' · 갱신 if 의 else '= 0') · ++ 1(갱신 if 본문 - ++ 는 대입문이 아니라 따로 셈) · 비교 1('-ge 2' - 필드 2연속 if 안).
+#   지금의 0 대입 자리(양보 둘 · 팝업 · 사망 · HUD 없음 · 정리 뒤)에서 후보도 0 으로 돌리면 대입이 늘어 이 행이 FAIL 합니다(그 바꿈은 행동이 같음 - 설계 '그대로')
+$deathExitUpdateIf = $(if (($hudGuardIndex -ge 0) -and (($hudGuardIndex + 3) -lt $exitTryStatements.Count)) { $exitTryStatements[$hudGuardIndex + 3] } else { $null })
+$deathExitFieldIfs = @($exitTryStatements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ((($_.Clauses[0].Item1.Extent.Text) -replace '\s+', ' ').Trim() -eq '$fieldStreak -ge 2') })
+function Test-DeathExitInside { param($Node, $Container) if ($null -eq $Container) { return $false }; for ($ancestor = $Node.Parent; $null -ne $ancestor; $ancestor = $ancestor.Parent) { if ([object]::ReferenceEquals($ancestor, $Container)) { return $true } }; return $false }
+$deathExitCandidateAssignments = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$deathExitCandidateStreak') }, $true))
+$deathExitCandidatePlus = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.UnaryExpressionAst]) -and ($node.TokenKind -eq [System.Management.Automation.Language.TokenKind]::PostfixPlusPlus) -and ($node.Child.Extent.Text -eq '$deathExitCandidateStreak') }, $true))
+$deathExitCandidateCompares = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.BinaryExpressionAst]) -and ($node.Left.Extent.Text -eq '$deathExitCandidateStreak') }, $true))
+Check-Equal '⑬ 단계 6 후보 연속 쓰기 자리: 대입 2(while 앞 1 · 갱신 if 1 · 모두 = 0) · ++ 1(갱신 if) · 비교 1(-ge 2 · 필드 2연속 if 안)' `
+  ('대입 {0}(while 앞 {1} · 갱신 if {2} · 오른쪽 {3}) · ++ {4}(갱신 if {5}) · 비교 {6}({7} · 필드 if {8})' -f $deathExitCandidateAssignments.Count,
+    @($deathExitCandidateAssignments | Where-Object { [array]::IndexOf($exitEndStatements, $_) -ge 0 }).Count,
+    @($deathExitCandidateAssignments | Where-Object { Test-DeathExitInside -Node $_ -Container $deathExitUpdateIf }).Count,
+    ((@($deathExitCandidateAssignments | ForEach-Object { $_.Right.Extent.Text }) | Sort-Object -Unique) -join '/'),
+    $deathExitCandidatePlus.Count, @($deathExitCandidatePlus | Where-Object { Test-DeathExitInside -Node $_ -Container $deathExitUpdateIf }).Count,
+    $deathExitCandidateCompares.Count, ((@($deathExitCandidateCompares | ForEach-Object { $_.Extent.Text })) -join '/'),
+    @($deathExitCandidateCompares | Where-Object { ($deathExitFieldIfs.Count -eq 1) -and (Test-DeathExitInside -Node $_ -Container $deathExitFieldIfs[0]) }).Count) `
+  '대입 2(while 앞 1 · 갱신 if 1 · 오른쪽 0) · ++ 1(갱신 if 1) · 비교 1($deathExitCandidateStreak -ge 2 · 필드 if 1)'
+# 후보 연속의 언급 전부(AST): 위 행은 대입 왼쪽 글자 · 후위 ++ · 비교 왼쪽 글자만 세어 '${deathExitCandidateStreak} = 0' · '$local:deathExitCandidateStreak = 0' ·
+#   '$deathExitCandidateStreak--' 를 놓침(12-04 시험 검증 변이 제안 P-02 ~ P-04 - 팝업 제목 판독 가드에 넣으면 이 행 전에는 행동 행도 없었음 → D78a 도 더함).
+#   이름 꼴 · 범위 · 드라이브 접두와 상관없이(VariablePath.UserPath 에서 'local:' · 'script:' · 'variable:' 같은 접두를 뗀 이름 · 대소문자 무시 - PS 5.1 의
+#   UnqualifiedPath 는 비공개 속성이라 읽으면 빈 값: 12-04 첫 실행에서 언급 0 으로 FAIL) 그 변수의 언급을 모두 모아 부모 꼴로 고정합니다 - 다른 연산(-- · 앞 ++ · 복합 대입)이나
+#   다른 자리의 읽기 · 쓰기를 더하면 개수나 꼴이 달라져 FAIL
+$deathExitCandidateMentions = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and (($node.VariablePath.UserPath -replace '^[A-Za-z]+:', '') -eq 'deathExitCandidateStreak') }, $true))
+$deathExitCandidateMentionKinds = @($deathExitCandidateMentions | ForEach-Object {
+    $mentionParent = $_.Parent
+    if (($mentionParent -is [System.Management.Automation.Language.AssignmentStatementAst]) -and [object]::ReferenceEquals($mentionParent.Left, $_)) { '대입 왼쪽({0} {1})' -f $mentionParent.Operator, $mentionParent.Right.Extent.Text }
+    elseif ($mentionParent -is [System.Management.Automation.Language.UnaryExpressionAst]) { '단항({0})' -f $mentionParent.TokenKind }
+    elseif (($mentionParent -is [System.Management.Automation.Language.BinaryExpressionAst]) -and [object]::ReferenceEquals($mentionParent.Left, $_)) { '비교 왼쪽({0} {1})' -f $mentionParent.Operator, $mentionParent.Right.Extent.Text }
+    else { '그 밖({0})' -f $mentionParent.GetType().Name }
+  } | Sort-Object)
+Check-Equal '⑬ 단계 6 후보 연속 언급 전부(이름 꼴 무관 - $ · ${} · local: · 대소문자): 넷 = 후위 ++ 1 · 대입 왼쪽 = 0 둘 · 비교 왼쪽 -ge 2 하나' ($deathExitCandidateMentionKinds -join ' · ') `
+  '단항(PostfixPlusPlus) · 대입 왼쪽(Equals 0) · 대입 왼쪽(Equals 0) · 비교 왼쪽(Ige 2)'
+# 필드 2연속 if 의 꼴(AST): 판독 try 안 1개 · 절 1 · else 없음 · 본문 두 문장(전송 0 이면 stay · 후보 2 이상이면 지금 줄 + left) · 바로 다음 형제가 던전 안 2연속 if
+$deathExitFieldIfShape = $(if ($deathExitFieldIfs.Count -eq 1) {
+    $fieldIf = $deathExitFieldIfs[0]
+    $fieldIfIndex = [array]::IndexOf($exitTryStatements, $fieldIf)
+    $nextSibling = $(if (($fieldIfIndex -ge 0) -and (($fieldIfIndex + 1) -lt $exitTryStatements.Count)) { Get-ExitNodeCode $exitTryStatements[$fieldIfIndex + 1] } else { '' })
+    '{0} · {1} · {2} · {3}' -f $fieldIf.Clauses.Count, [bool]$fieldIf.ElseClause, ((@($fieldIf.Clauses[0].Item2.Statements) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; '),
+      $nextSibling.StartsWith('if ($insideStreak -ge 2) {', [StringComparison]::Ordinal) } else { '(필드 2연속 if {0}개)' -f $deathExitFieldIfs.Count })
+Check-Equal '⑬ 단계 6 필드 2연속 if 꼴: 절 1 · else 없음 · 본문 두 문장 · 다음 형제 = 던전 안 2연속 if' $deathExitFieldIfShape `
+  ('1 · False · if ($exitClicks -eq 0) { return ''stay'' } ; if ($deathExitCandidateStreak -ge 2) { Write-RunLog "$($script:contentTag) 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)" return ''left'' } · True')
+# 사망 퇴장 마감에는 [진단] 미정 줄을 두지 않음(구현 메모 결정 6 · 설계 9절 끝 - 규칙 8): 주석 뺀 본문에 글자 '[진단]' 0 - Write-RunLog 를 따옴표 · 괄호 · -f
+#   어느 꼴로 써도 걸림(12-04 검증 지적: 첫 인자 머리만 보던 옛 정규식은 괄호 꼴을 놓침). [진단] 줄을 쓰는 다른 함수 호출은 아래 ⑬ 명령 허용 목록이 막고, 진단 저장 줄은
+#   허용 목록의 Write-LifeDiagnostics · Save-AbyssDeathExitDiagnostics 안(본문 밖). 마감 경로를 실제로 돌린 확인은 test_abyss_death_exit D73c ~ e 의 '[진단] 줄' 열
+Check-Equal '⑬ 단계 6: 주석 뺀 본문의 글자 [진단] 0 (사망 퇴장 마감 [진단] 미정 줄 없음 - 쓰는 꼴 무관)' ([regex]::Matches($exitBody, [regex]::Escape('[진단]')).Count) 0
 # 게이트 안내 줄의 초는 상수 변수(설계 3.8 '선분기 모양 - 초는 변수' · 11-23 사전 리뷰: D2 는 캡처한 값 30 과 비교해 글자 '30초' 를 박아도 통과)
 Check-Equal '⑬ 게이트 안내 줄: 초는 ${memberUnknownOverlaySeconds} 변수 1곳 · 글자 숫자 초 0' `
   ('{0} · {1}' -f [regex]::Matches($exitBody, [regex]::Escape('알 수 없는 화면이 ${memberUnknownOverlaySeconds}초 이어져')).Count, [regex]::Matches($exitBody, '알 수 없는 화면이 \d+초').Count) '1 · 0'
 $exitCommandNames = ((@($exitFunctionAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { ([string]$_.GetCommandName()).ToLowerInvariant() }) | Sort-Object -Unique) -join ',')
 # 명령 허용 목록 = 설계 계약(설계안_v1.6.md 5.1) - 구현 결과에서 역산하지 않습니다. 바꾸려면 리뷰 사유를 적고 설계 문서를 먼저 고칩니다(키를 보낼 수 있는 호출은 정리 1곳)
+# 2026-12-04 분류기 C 단계 6: 'Resolve-AbyssLocationSample'(분류 - 순수 · 판독 · 클릭 · 키 · 대기 · 시계 없음)을 더함 - 설계안_v1.6.md 5.1 · 17절을 먼저 고침(구현 메모 결정 10)
 Check-Equal '⑬ 명령 허용 목록(설계 계약 - 본문 명령 이름 집합 정확 일치)' $exitCommandNames ((@('Get-GameRegionOcrText', 'Test-AbyssExitPopupText', 'Find-GameTextPoint', 'Get-DeathScreenInfo', 'Test-HomeEndEscHud', 'Test-InDungeonQuest',
     'Focus-Game', 'Click-ScreenPoint', 'Click-GamePoint', 'Test-UserRecentlyActive', 'Wait-UserYieldEnd', 'Test-SafeStopDuringCaptureFail', 'Test-CaptureRecovered',
     'New-AbyssMemberClock', 'Test-AbyssMemberClockExpired', 'Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock', 'Get-Date', 'Write-RunLog', 'Write-LifeDiagnostics',
-    'Save-AbyssDeathExitDiagnostics', 'Start-Sleep', 'Clear-EventOverlay') | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique) -join ',')
+    'Save-AbyssDeathExitDiagnostics', 'Start-Sleep', 'Clear-EventOverlay', 'Resolve-AbyssLocationSample') | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique) -join ',')
 $exitDiagBody = try { Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Save-AbyssDeathExitDiagnostics'))) } catch { '' }
 $exitDiagAst = [System.Management.Automation.Language.Parser]::ParseInput($exitDiagBody, [ref]$null, [ref]$null)
 Check-Equal '⑬ 전용 진단 함수: deathexit_ 이름 · deathexit_*.png 보관 · keepScreenshots · error_ 글자 0 · 캡처 계층 호출 0 · try 의 catch 1 · [진단] 줄 · 실패 줄' `

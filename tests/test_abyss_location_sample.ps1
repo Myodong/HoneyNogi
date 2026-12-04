@@ -3,7 +3,8 @@
 # 여기서 고정하는 것:
 #   §0 소스 - 표지 · 조각 · 시계 상수 여섯(워커 최상위 대입 1곳씩 · 값) · 분류 함수 넷(있음 · 함수 안 exit 0건 - 같은 프로세스에서 부르기 전에 단언:
 #      exit 는 행이 아니라 시험을 끝내 FAIL 줄 없이 통과로 보일 수 있음) · 호출부 목록(단계마다 이 행을 갱신 - 2026-11-28 단계 1: 클리어 감시 · 같은 날 단계 2:
-#      복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3: 나가기 헬퍼 · 단계 4: 본류 시작(워커 최상위 - 함수 밖)) · 위치 표본 미정 집계 함수 넷(단계 2 - 정의 1개씩 · 함수 안 exit 0건)
+#      복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3: 나가기 헬퍼 · 단계 4: 본류 시작(워커 최상위 - 함수 밖) · 12-01 단계 5: 퇴장 절차 P · 관측 루프 D ·
+#      12-04 단계 6: 사망 퇴장) · 위치 표본 미정 집계 함수 넷(단계 2 - 정의 1개씩 · 함수 안 exit 0건)
 #   §1 순수 분류 행 - 다섯 상태 차례(무효 > HUD 없음 > 던전명 > 빈 판독 · 조각 · 시계 > 필드 후보) · 표지 앞부분만 · '클리' · '들리어' 토큰 제외(앞말 '…전' · '냥터' ·
 #      진행 분수 '클리어N/' · '들리어N/') · 토큰마다 처음부터 찾음 · 던전 시계 · 조각 '이내로'('이내' 만 · 낱말 경계로 붙은 '이내' 는 조각 아님) · 객체 반환
 #   §2 기록 판독문 107개 · §3 그림 재생 268장(개발 PC - 던전이미지\어비스\20261123_필드표본분류기_진리표\location_corpus.json · 던전이미지 가 없으면
@@ -130,13 +131,15 @@ $outsideCalls = @($classifierCalls | Where-Object {
 #   문화권 정렬에서 '(최상위)' 는 영문 이름 앞입니다
 # 2026-12-01 단계 5: 퇴장 절차 P(Invoke-AbyssMemberLeave) · 관측 루프 D(Invoke-AbyssPartyMemberCycle)가 유효 표본 else 안 ⑦ 분류 바로 앞에서 1호출씩 더해 여덟(구현 메모
 #   구현_호출부5_파티원PD.md 결정 4). 정렬에서 둘은 'Invoke-AbyssHandoffStart' 뒤('H' < 'M' < 'P')
+# 2026-12-04 단계 6: 사망 퇴장(Invoke-AbyssDeathExit)이 판독 가드 바로 뒤에서 1호출을 더해 아홉(구현 메모 구현_호출부6_사망퇴장.md 결정 2). 정렬에서 '(최상위)' 바로 뒤
+#   ('Invoke-AbyssDeathExit' 의 'D' < 'Invoke-AbyssExitClick' 의 'E')
 $outsideOwners = @($outsideCalls | ForEach-Object {
     $owner = $_.Parent
     while (($null -ne $owner) -and ($owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst])) { $owner = $owner.Parent }
     $(if ($null -ne $owner) { $owner.Name } else { '(최상위)' })
   } | Sort-Object)
-Check-Equal '§0 호출부: 분류 함수를 분류 함수 밖에서 부르는 함수 목록 (단계마다 갱신 - 단계 1 클리어 감시 · 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(최상위) · 단계 5 퇴장 절차 P · 관측 루프 D · 함수당 1호출)' `
-  ($outsideOwners -join ', ') '(최상위), Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Invoke-AbyssMemberLeave, Invoke-AbyssPartyMemberCycle, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
+Check-Equal '§0 호출부: 분류 함수를 분류 함수 밖에서 부르는 함수 목록 (단계마다 갱신 - 단계 1 클리어 감시 · 단계 2 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 나가기 헬퍼 · 단계 4 본류 시작(최상위) · 단계 5 퇴장 절차 P · 관측 루프 D · 단계 6 사망 퇴장 · 함수당 1호출)' `
+  ($outsideOwners -join ', ') '(최상위), Invoke-AbyssDeathExit, Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Invoke-AbyssMemberLeave, Invoke-AbyssPartyMemberCycle, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
 # 던전명 키워드는 §1 앞에 올립니다 - 비어 있으면 '분류 함수가 판독문에서 던전명을 다시 판정' 하는 변화가 §1 에서 한 번도 돌지 않아 그 행이 빈 목록을 잽니다
 $allDungeonKeywordsStatement = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq '$allDungeonKeywords') }) | Select-Object -First 1
 if ($allDungeonKeywordsStatement) { Invoke-Expression ([string]$allDungeonKeywordsStatement.Extent.Text) }

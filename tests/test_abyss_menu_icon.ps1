@@ -253,12 +253,15 @@ $foundLogSnapshotRefs = @(if ($foundLogCalls.Count -eq 1) { $foundLogCalls[0].Fi
 # 2026-12-01 분류기 C 호출부 단계 5(설계 v1.2 1.3 · 2절 파티원 P · D 행 · 구현 메모 구현_호출부5_파티원PD.md 결정 3 ~ 5): 퇴장 절차 P · 관측 루프 D 가 ④ 의 추적기 판독 바로 뒤
 #   분류 입력을 지역값으로 1곳씩 떠 12곳 - 두 함수에는 진단 읽기가 없어 읽기 1곳씩(분류 입력을 전역에서 두 번 읽거나 인자에 전역을 바로 넘기면 2곳 · '범위 변수').
 #   서수 정렬에서 'Invoke-AbyssMemberLeave' · 'Invoke-AbyssPartyMemberCycle' 은 'Invoke-AbyssHandoffStart' 뒤('Invoke-Abyss' 다음 글자 'H' 0x48 < 'M' 0x4D < 'P' 0x50)
-Check-Equal 'B11: 찾음 로그(found 블록의 Write-RunLog 1개)는 스냅숏 $fieldProvenTrackerText 를 1회 쓰고, 전역 $script:lastQuestTrackerText 는 최상위 초기화·Test-InDungeonQuest 대입·복귀 루프 스냅숏 읽기·재입장 대기 진단 스냅숏 읽기·분류 입력 읽기 여덟(클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위) · 퇴장 절차 P · 관측 루프 D) 12곳뿐 (설계 6.4 - W 를 확정한 표본, 변이 V18c · 재입장대기_클리어화면 A2 · 분류기 C 단계 2 · 3 · 4 · 5)' `
+# 2026-12-04 분류기 C 호출부 단계 6(설계 v1.2 1.3 · 2절 '사망 퇴장' 행 · 구현 메모 구현_호출부6_사망퇴장.md 결정 2 · 3): 사망 퇴장이 판독 가드 바로 뒤에서 분류 입력을 지역값으로
+#   1곳 떠 13곳 - 진단 읽기가 없어 읽기 1곳(머리에서 비우면 '대입2', 인자에 전역을 바로 넘기면 '범위 변수'). 서수 정렬에서 'Invoke-AbyssDeathExit' 은 '(최상위)' 바로 뒤
+#   ('Invoke-Abyss' 다음 글자 'D' 0x44 < 'E' 0x45)
+Check-Equal 'B11: 찾음 로그(found 블록의 Write-RunLog 1개)는 스냅숏 $fieldProvenTrackerText 를 1회 쓰고, 전역 $script:lastQuestTrackerText 는 최상위 초기화·Test-InDungeonQuest 대입·복귀 루프 스냅숏 읽기·재입장 대기 진단 스냅숏 읽기·분류 입력 읽기 아홉(클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위) · 퇴장 절차 P · 관측 루프 D · 사망 퇴장) 13곳뿐 (설계 6.4 - W 를 확정한 표본, 변이 V18c · 재입장대기_클리어화면 A2 · 분류기 C 단계 2 · 3 · 4 · 5 · 6)' `
   ('찾음 로그 {0}개·스냅숏 참조 {1}회 / 전역 {2}' -f $foundLogCalls.Count, $foundLogSnapshotRefs.Count, ($globalTrackerSites -join ', ')) `
-  '찾음 로그 1개·스냅숏 참조 1회 / 전역 (최상위):쓰기, (최상위):읽기, Invoke-AbyssExitClick:읽기, Invoke-AbyssHandoffStart:읽기, Invoke-AbyssMemberLeave:읽기, Invoke-AbyssPartyMemberCycle:읽기, Return-ToAbyssSelection:읽기, Return-ToAbyssSelection:읽기, Test-InDungeonQuest:쓰기, Wait-AbyssReentry:읽기, Wait-AbyssReentry:읽기, Wait-ForDungeonClearScreen:읽기'
+  '찾음 로그 1개·스냅숏 참조 1회 / 전역 (최상위):쓰기, (최상위):읽기, Invoke-AbyssDeathExit:읽기, Invoke-AbyssExitClick:읽기, Invoke-AbyssHandoffStart:읽기, Invoke-AbyssMemberLeave:읽기, Invoke-AbyssPartyMemberCycle:읽기, Return-ToAbyssSelection:읽기, Return-ToAbyssSelection:읽기, Test-InDungeonQuest:쓰기, Wait-AbyssReentry:읽기, Wait-AbyssReentry:읽기, Wait-ForDungeonClearScreen:읽기'
 # 위 '판정식 0회' 는 구문 검사라 분류 입력(대입 → 분류 함수 인자)의 뜻 변화를 잡지 못합니다 - 분류 입력 자리를 따로 셉니다: 전역을 읽는 함수 가운데 Resolve-AbyssLocationSample 을
 #   부르는 함수(분류기 C 호출부 단계마다 늘어남 - 2026-11-28 단계 1 은 클리어 감시 · 단계 2 는 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 단계 3 은 나가기 헬퍼 · 단계 4 는
-#   본류 시작(최상위)을 더함)
+#   본류 시작(최상위) · 12-01 단계 5 는 퇴장 절차 P · 관측 루프 D · 12-04 단계 6 은 사망 퇴장을 더함)
 # 2026-11-28 단계 4: 함수 밖(최상위)은 함수 정의가 없어 이름으로 찾으면 $null 이라 옛 식은 이 자리를 조용히 뺐습니다(전역을 읽고 분류를 불러도 목록에 안 나옴) - 최상위는
 #   함수 밖의 분류 호출을 따로 셉니다
 $classifierInputSites = [string[]]@($globalTrackerSites | Where-Object { $_ -like '*:읽기' } | ForEach-Object { $_.Split(':')[0] } | Where-Object {
@@ -271,8 +274,8 @@ $classifierInputSites = [string[]]@($globalTrackerSites | Where-Object { $_ -lik
       })
     $siteCalls.Count -gt 0
   } | Sort-Object -Unique)
-Check-Equal 'B11: 전역 판독문을 분류 입력으로 쓰는 함수 = 전역을 읽고 Resolve-AbyssLocationSample 을 부르는 함수 (단계마다 늘어남 - 지금 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위 - 함수 밖 분류 호출) · 퇴장 절차 P · 관측 루프 D(단계 5))' `
-  ($classifierInputSites -join ', ') '(최상위), Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Invoke-AbyssMemberLeave, Invoke-AbyssPartyMemberCycle, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
+Check-Equal 'B11: 전역 판독문을 분류 입력으로 쓰는 함수 = 전역을 읽고 Resolve-AbyssLocationSample 을 부르는 함수 (단계마다 늘어남 - 지금 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(최상위 - 함수 밖 분류 호출) · 퇴장 절차 P · 관측 루프 D(단계 5) · 사망 퇴장(단계 6))' `
+  ($classifierInputSites -join ', ') '(최상위), Invoke-AbyssDeathExit, Invoke-AbyssExitClick, Invoke-AbyssHandoffStart, Invoke-AbyssMemberLeave, Invoke-AbyssPartyMemberCycle, Return-ToAbyssSelection, Wait-AbyssReentry, Wait-ForDungeonClearScreen'
 # 2026-11-28 분류기 C 호출부 단계 2 보강(설계 v1.2 1.3): 위 목록은 함수 단위라, 진단 읽기와 분류 입력 읽기가 한 함수에 함께 있는 곳(복귀 루프 · 재입장 대기)에서 진단 스냅숏을
 #   분류에 넘기는 바꿔치기를 가르지 못합니다 - 문장 단위로 봅니다. 분류 함수 밖의 Resolve-AbyssLocationSample 호출마다: -TrackerText 인자가 지역 변수 하나 · 그 변수의 대입이
 #   그 함수 안에 1곳 · 그 대입의 오른쪽이 전역 판독문을 1회 읽음 · 진단 변수 둘($fieldProvenTrackerText · $lastTrackerText)은 그 인자가 아니고 그 대입의 오른쪽에도 없음.
@@ -320,9 +323,9 @@ $classifierFlowRows = [string[]]@($workerAst.FindAll({ param($node) ($node -is [
     }
   })
 [Array]::Sort($classifierFlowRows, [StringComparer]::Ordinal)
-Check-Equal 'B11: 분류 입력 흐름 - 분류 호출마다 -TrackerText = 지역 변수 · 그 함수 안(최상위는 함수 밖) 대입 1곳 · 오른쪽이 전역 판독문 1회 · 진단 변수($fieldProvenTrackerText · $lastTrackerText) 0 (분류기 C 단계 2 · 3 · 4 · 5 - 문장 단위 · 서수 정렬에서 (최상위) 가 맨 앞)' `
+Check-Equal 'B11: 분류 입력 흐름 - 분류 호출마다 -TrackerText = 지역 변수 · 그 함수 안(최상위는 함수 밖) 대입 1곳 · 오른쪽이 전역 판독문 1회 · 진단 변수($fieldProvenTrackerText · $lastTrackerText) 0 (분류기 C 단계 2 · 3 · 4 · 5 · 6 - 문장 단위 · 서수 정렬에서 (최상위) 가 맨 앞)' `
   ($classifierFlowRows -join ', ') `
-  ((@('(최상위)', 'Invoke-AbyssExitClick', 'Invoke-AbyssHandoffStart', 'Invoke-AbyssMemberLeave', 'Invoke-AbyssPartyMemberCycle', 'Return-ToAbyssSelection', 'Wait-AbyssReentry', 'Wait-ForDungeonClearScreen') | ForEach-Object { '{0}:지역 변수·대입1·전역읽기1·진단0' -f $_ }) -join ', ')
+  ((@('(최상위)', 'Invoke-AbyssDeathExit', 'Invoke-AbyssExitClick', 'Invoke-AbyssHandoffStart', 'Invoke-AbyssMemberLeave', 'Invoke-AbyssPartyMemberCycle', 'Return-ToAbyssSelection', 'Wait-AbyssReentry', 'Wait-ForDungeonClearScreen') | ForEach-Object { '{0}:지역 변수·대입1·전역읽기1·진단0' -f $_ }) -join ', ')
 
 # ── 셋업 2: 시작 Add-Type 원문 그대로 컴파일(인자 추가 없음 - 운영과 같은 명령, 설계 3.6·B6) → 함수 추출 → 모의 ──
 Invoke-Expression $startAddTypeText
