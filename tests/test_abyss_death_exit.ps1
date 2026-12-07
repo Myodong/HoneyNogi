@@ -11,20 +11,29 @@
 #   §2 그림 재생(개발 PC) - 사망 퇴장 판독 순서의 분류와 이벤트 정리의 첫 입력 · 갈래 · 20시도 전체(전제 재현 - 정리 함수는 이번에 바뀌었지만 §2 는 기본 인자
 #      (-StartAttempt 0) · 캡처 실패 없는 재생이라 시작 값 · 셋째 되돌림이 닿지 않아 옛 함수와 같은 동작 → 고치기 전에도 통과)
 #      12-04 분류기 C 단계 6: 각 그림에 워커와 같은 위치 표본 분류(팝업 · 사망 회전은 워커가 분류하지 않아 '-') 열 + 11-28 'left' 의 두 표본 창 필드 프레임 R15 · R16 (설계 6절 ⓒ)
-#   §3 가상 시각 모의 D1 ~ D78(81 + 단계 6 열아홉 = 100행) + 행 공통 불변식 ①~⑭ + 정적 2행(조작 확인 호출 1곳 · 오염 ⊇ while 앞 대입) + D16 전제 1행(팝업 회전 격자) +
-#      판독문 전제 · 출처 2행(단계 6):
+#      12-05 사망퇴장_파티클리어(설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 6.1): 알 수 없음 그림 R1 ~ R6 · 퇴장 팝업 그림 R7 · R8 의 하단 새 판정 none 열
+#   §1b 퇴장 대기 하단 판정 Get-AbyssDeathExitClearKind (12-05 - 설계 2.1): 실측 판독문 무리별 진리표 + 기대값 = 기존 두 판정(종류 · 단계)의 합성 전제 1행 (12-05 실로그 대조 실측 6행 포함 - 보관 오류 세트의 하단 진단 줄 5 · 재입장 대기 분류 집계의 마지막 하단 1)
+#   §2b 하단 판정 그림 재생 (12-05): 사고 그림(11-26 09:28 · 17:02) · 클리어 화면 S · 3버튼 보상 W · 경계 B 를 워커 하단 판독 그대로 읽어 종류/단계 → 새 판정
+#   §3 가상 시각 모의 D1 ~ D93 · POI(81 + 단계 6 열아홉 + 12-05 파티 클리어 스물여덟 = 128행) + 행 공통 불변식 ①~⑯ + 정적 2행(조작 확인 호출 1곳 · 오염 ⊇ while 앞 대입) +
+#      D16 전제 1행(팝업 회전 격자) + 판독문 전제 · 출처 2행(단계 6) + 하단 판독문 전제 · 정리 모의 일관성 전제 2행(12-05 P1 · P2) + 하니스 자기 점검 3행(H1a ~ c):
 #      D1 ~ D26b 게이트 · 다시 무장 · 마감 멈춤 · 동결 · 창 좌표 catch (설계 5.3 표) /
 #      D27 ~ D50 (11-22 변이 검증 1차 보강) 옛 갈래(첫 표본 HUD · 글자 못 찾음 · 아이콘 반복 · 연속 수 교차 · X → Y → X) · 생략된 클릭 · 전멸 · 실패 회전 · 정리 뒤 실패 /
 #      D51 ~ D68 · 불변식 ⑪ ⑫ (구조적 변이 2차) / D69 · D70 (설계 v1.4 · v1.5 - 끊긴 정리를 쓴 시도 수부터 다시) /
 #      D71 · 불변식 ⑬ ⑭ · ⑤ 키 모의 (11-23 사전 리뷰 - 사망 판독 가드 실행 · throw 문구 · 기대하지 않은 결과 · 본문 키 입력) /
 #      D72 ~ D77 (12-04 분류기 C 호출부 단계 6 - 'left' 는 그 두 표본이 필드 후보일 때만: 전송 전 미정 stay 그대로 · 전송 뒤 미정 끼임 · 미정 지속 90초 throw ·
 #      양보 · 팝업 · 사망 화면을 사이에 둔 1 + 1 · 음수 오염 · 추적기 판독 실패 · 남은 오판 T008 - 설계 v1.2 2절 · 4.2 · 구현 메모 구현_호출부6_사망퇴장.md) /
-#      D78a ~ d (12-04 시험 검증 변이 제안 - 팝업 제목 · 사망 판독 가드 실패 회전 · 판독 중 창 좌표 catch 를 사이에 둔 1 + 1 · '나가기' 2회 뒤 미정 지속 90초 throw)
+#      D78a ~ d (12-04 시험 검증 변이 제안 - 팝업 제목 · 사망 판독 가드 실패 회전 · 판독 중 창 좌표 catch 를 사이에 둔 1 + 1 · '나가기' 2회 뒤 미정 지속 90초 throw) /
+#      D79a ~ D93 · POI (12-05 퇴장 대기 중 파티 클리어 - HUD 없는 회전의 하단 판독이 클리어 문구 엄격이면 'clear' · 3버튼 보상이면 'reward': '나가기' 전송 전후 · 게이트 앞 ·
+#      정리 뒤 · 판독 가드 · 창 좌표 catch · 마감 회전 · 판독 사이 마감 · 오염 · 약한 문구 · 파티원 두 버튼 보상) + 불변식 ⑮(하단 판독은 HUD 판독 바로 뒤 · 추적기 판독 회전엔 없음 ·
+#      HUD 없는 유효 회전마다 정확히 한 번) ⑯(감지 줄은 'clear' · 'reward' 반환 바로 앞 한 줄 · 횟수 = 실제 전송) + H1a ~ c(하니스 자기 점검 - 실물 정리가 아는 화면
+#      (클리어 문구 · 보상)에 시간 · 반환 참 · 화면 전환을 계획한 정리 모의는 하니스 오류 · ⑭ 집계 밖)
 #      모의 추적기 판독은 운영처럼 판독마다 판독문을 $script:lastQuestTrackerText 에 남김(화면 키별 실측 판독문 · 캡처 실패 회전은 빈 글 · throw 는 옛 값 · 행 시작에 비움 ·
 #      표에 없는 키(사망 화면 셋 포함)는 하니스 오류)
 #      (변이 검증 자료: .claude\설계\사망퇴장NPC\변이검증_20261122\README.md - 이름 37 · 훑기 250 · 구조적 변이 차수별 · v1.4 ~ v1.6 이름 17)
 # 그 밖의 정적 배선(동결 블록 모양 · 정리 호출 꼴 · 명령 허용 목록 등)은 tests\test_revive_state_machine.ps1 ⑩ ⑫ ⑬ 이 맡습니다.
 # 고치기 전 재현(설계 5.5): -WorkerPath 로 옛 워커 사본을 넘기면 같은 §3 을 옛 함수로 돌립니다(D2 · D10 · D23a 등이 FAIL 해야 함).
+#   12-05 사망퇴장_파티클리어(설계 6.4): 하단 판정이 없는 워커로는 D79a ~ D92 의 새 동작 열(결과 · 시각 등 - D86c · D89 · D89b 는 결과가 같아 시각 · 하단 판독 실패 열만, D81b · D82 · D84 · D87a · D87b 는 하단 판독 집계 열만) ·
+#   §1b · §2 · §2b 새 판정 열 · P1 · exit 0건 목록 · 불변식 ⑮ · ⑬(D86c 한 건 - 다시 던질 문구 대신 90초 마감 throw)이 FAIL 하고, POI · D93 · H1a ~ c · P2 · 그 밖의 기존 행은 통과합니다
 # 말풍선 · 사망 · 팝업 영역 판독문에는 캐릭터 이름이 들 수 있어 출력하지 않습니다(불리언 · 갈래 · 개수만).
 param([string]$WorkerPath = '', [switch]$SkipReplay)   # -SkipReplay: 변이 검증처럼 같은 그림을 되풀이할 필요가 없을 때 §2 를 건너뜀(러너는 넘기지 않음)
 $fails = 0
@@ -88,8 +97,10 @@ $ErrorActionPreference = 'Continue'
 # 이 시험이 쓰는 상수: 워커 최상위 대입문이 정확히 1곳이고(설계 5.3 §0 - test_abyss_esc_point_offline 꼴. 조건문 · 함수 안의 재대입은 기본 경로가 아님) 실행 뒤 값이 있어야 함
 #   (11-23 사전 리뷰: 'null 아님' 만 보던 틈 - 같은 이름의 둘째 최상위 대입이 생기면 위 일괄 실행이 마지막 값을 남겨 행이 엉뚱한 값으로 돎)
 # 12-04 분류기 C 단계 6: 분류기 상수 여섯과 던전명 키워드 목록(판독문 전제 행)도 - 위 일괄 실행의 catch 가 대입 실패를 조용히 넘기지 않게(구현 메모 '설계와 다른 점')
+# 12-05 사망퇴장_파티클리어: 하단 영역(rgClearExit - 퇴장 대기 하단 판독 · §2b) · 점수 영역(rgClearScore - 정리 모의 일관성 전제 P2 의 클리어 판정)도
 $REQUIRED_CONSTANTS = @('referenceWidth', 'referenceHeight', 'memberUnknownOverlaySeconds', 'ptAbyssDeathExit', 'rgAbyssExitPopupTitle', 'rgAbyssExitPopupButtons', 'rgNpcDialogue', 'ptClearCenter',
-  'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern', 'allDungeonKeywords')
+  'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern', 'allDungeonKeywords',
+  'rgClearExit', 'rgClearScore')
 foreach ($requiredName in $REQUIRED_CONSTANTS) {
   $sourceAssignments = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq ('$' + $requiredName)) })
   if ($sourceAssignments.Count -ne 1) { "FAIL 준비: 워커 최상위의 `$$requiredName 대입문이 1곳이 아닙니다 ($($sourceAssignments.Count)곳)"; exit 1 }
@@ -143,11 +154,15 @@ $W_TURN = $(if ($null -ne $capturedWaits.Turn) { [double]$capturedWaits.Turn } e
 # 정적: 이번에 바뀐 세 함수 안 exit 0건 (설계 5.3 '모든 행: exit 0건' - §1 · §2 · §3 은 실물을 이 프로세스에서 부르므로 exit 는 catch 로 못 받고 시험을 그 코드로 끝냄.
 #   FAIL 줄 없이 코드 0 으로 끝나면 러너가 통과로 칩니다 → 실물을 부르기 전인 여기서 먼저 단언. 11-23 사전 리뷰)
 #   12-04 분류기 C 단계 6: 사망 퇴장이 부르는 분류 함수 넷도(같은 프로세스에서 실물을 부름)
+#   12-05 사망퇴장_파티클리어: 하단 판독 · 판정 함수와 정리 모의 일관성 전제(P2)가 부르는 판정 열 - §1b · §2b · §3 이 같은 프로세스에서 실물을 부름(없으면 '없음')
 $exitStatementCounts = foreach ($exitCheckName in @('Invoke-AbyssDeathExit', 'Save-AbyssDeathExitDiagnostics', 'Clear-EventOverlay',
-    'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
+    'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample',
+    'Get-GameOcrText', 'Get-AbyssDeathExitClearKind', 'Get-AbyssClearRetouchBottomKind', 'Get-AbyssClearPromptTextLevel', 'Test-AbyssRewardText',
+    'Test-AbyssPanelOverRewardText', 'Test-AbyssMemberRewardText', 'Test-AbyssEntryWaitingText', 'Test-AbyssFewMembersPopupText', 'Test-DungeonClearPrompt')) {
   if ($functionAsts.ContainsKey($exitCheckName)) { @($functionAsts[$exitCheckName].FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count } else { '없음' }
 }
-Check-Equal '§0 정적: 사망 퇴장 · 전용 진단 · 이벤트 정리 · 분류 함수 넷 안 exit 0건 (같은 프로세스 실행 - exit 는 행이 아니라 시험을 끝냄)' (@($exitStatementCounts) -join ' · ') '0 · 0 · 0 · 0 · 0 · 0 · 0'
+Check-Equal '§0 정적: 사망 퇴장 · 전용 진단 · 이벤트 정리 · 분류 함수 넷 · 하단 판독 · 판정 함수 열 안 exit 0건 (같은 프로세스 실행 - exit 는 행이 아니라 시험을 끝냄)' (@($exitStatementCounts) -join ' · ') `
+  '0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0'
 $script:contentTag = '[어비스]'
 
 # 창 좌표를 읽는 함수들을 돌리는 가짜 형 - 시작 Add-Type 은 user32 를 부르므로 같은 이름 · 같은 멤버의 형을 씁니다(test_abyss_esc_point_offline 꼴)
@@ -376,6 +391,95 @@ if (-not $functionAsts.ContainsKey('Save-AbyssDeathExitDiagnostics')) {
   }
 }
 
+# ── §1b 퇴장 대기 하단 판정 (사망퇴장_파티클리어 설계 v1 2.1 · 6.1 - 2026-12-05) ──
+# 퇴장 대기(Invoke-AbyssDeathExit)가 HUD 없는 회전마다 하단(clearAndExitText · 배율 3 · 한국어)을 한 번 더 읽어 가르는 순수 판정입니다:
+#   'reward' = 보상 서명(재터치 하단 종류 reward - 어비스 3버튼 보상 · '나가기 · 다시 하기' 2버튼 결과 화면) / 'clear' = 클리어 문구 엄격(종류 prompt + 단계 strong) / 그 밖 'none'(약한 문구 · 문구 아님 · 파티원 두 버튼 보상(나가기 · 파티장 선택 대기) · 취소 · 안내 · 빈 글).
+# 판독문은 실측(그림 재생 12-04 · 클리어 문구 진리표 자료 · test_abyss_clear_retouch · 12-05 실로그 대조 - 보관 오류 세트의 하단 진단 줄 · 재입장 대기 분류 집계의 마지막 하단) 그대로이고 무리별로 어긋난 이름만 출력합니다(판독문은 출력하지 않음).
+# 전제 행은 기대값이 기존 두 판정(Get-AbyssClearRetouchBottomKind · Get-AbyssClearPromptTextLevel)의 합성과 같은지 봅니다 - 새 함수 없이 돌아 고치기 전에도 통과합니다
+$deathExitBottomJudgeRows = @(
+  # 클리어 문구 엄격 → clear (11-26 17:04 사고 그림 I5 · 클리어 화면 재생 S2 · S5 ~ S10 · 클리어 문구 진리표 07-16 ~ 08-13 · 띄어 쓴 문구 · 12-04 진단 줄(던전 · 창 848x478) · 11-30 재입장 대기 집계 줄)
+  @{ G = 'clear'; N = 'I5'; T = '화면을터치희뵈주I요'; E = 'clear' }
+  @{ G = 'clear'; N = 'S2·S10'; T = '화면을터치해주세요'; E = 'clear' }
+  @{ G = 'clear'; N = 'S5'; T = '4화면을터치해주세요'; E = 'clear' }
+  @{ G = 'clear'; N = 'S6'; T = '화면을터치*까주세요'; E = 'clear' }
+  @{ G = 'clear'; N = 'S7'; T = '화면을터치6테16'; E = 'clear' }
+  @{ G = 'clear'; N = 'S8'; T = '화면을터치행주세요'; E = 'clear' }
+  @{ G = 'clear'; N = 'S9'; T = '화면을터치6H주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '07-16'; T = '화면을터夫6주'; E = 'clear' }
+  @{ G = 'clear'; N = '07-18'; T = '화면을치해주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '08-13 s3'; T = '화D을1치ö주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '08-13 s2'; T = '호을4치6주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '08-13 s4'; T = '호十D을터치ö주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '07-17'; T = '화n을터치해주l요'; E = 'clear' }
+  @{ G = 'clear'; N = '띄어 씀'; T = '화면을 터치해 주세요'; E = 'clear' }
+  @{ G = 'clear'; N = '12-04 진단'; T = '화면을 터치6H주 요'; E = 'clear' }
+  @{ G = 'clear'; N = '11-30 재입장 대기'; T = '화면을터치해주서II요'; E = 'clear' }
+  # 보상 서명 → reward (어비스 3버튼 보상 - 11-26 09:29 사고 그림 I2 · I3 · 보상 재생 W1 ~ W4 / '나가기 · 다시 하기' 2버튼 결과 화면 - 09-11 심층 진단 줄: 어비스 퇴장 대기에는 없는 화면이지만 서명이 다시 하기 짝만으로 참)
+  @{ G = 'reward'; N = 'I2·I3·W4'; T = '아이템을누르면상세정보를볼수있습니다SC나가기Space다셔하기다른던전가기'; E = 'reward' }
+  @{ G = 'reward'; N = 'W1'; T = '아이템을누르면상세정보를수있습니다나가기Space다세하기다른던전가기'; E = 'reward' }
+  @{ G = 'reward'; N = 'W2'; T = '아이템을누르면상세정보테볼수있습니다나가기Space다세하기다른던전가기'; E = 'reward' }
+  @{ G = 'reward'; N = 'W3'; T = '아이템을누르면상세정보를볼수있습니다iC나가기Space다시하기다른던전가기'; E = 'reward' }
+  @{ G = 'reward'; N = '심층 2버튼 다세'; T = '아이템을 누르면 상세 정보를 目 수 있습니다 나가기 다세 하기'; E = 'reward' }
+  @{ G = 'reward'; N = '심층 2버튼 다셔'; T = '아이템을 누르면 상세 정보를 目 수 있습니다 나가기 다셔 하기'; E = 'reward' }
+  # 섞인 글(합성 - 하단 종류 판정의 차례 고정: 보상 서명이 정지 낱말 '나가기'(exit)보다 먼저 · 클리어는 종류 prompt 일 때만 - '나가기' · 취소 · 안내 낱말이 섞인 클리어 문구는 none. 보상 서명이 든 글은 '나가기' 가 있어 클리어 문구 단계가 늘 none 이라, 래퍼의 reward · clear 두 if 차례는 결과를 바꾸지 않음 - 설계 6.5 행동 등가)
+  @{ G = 'mixed'; N = 'mixR'; T = '화면을터치해주세요나가기Space다시하기'; E = 'reward' }
+  @{ G = 'mixed'; N = 'mixX'; T = '화면을터치해주세요나가기'; E = 'none' }
+  @{ G = 'mixed'; N = 'mixC'; T = '화면을터치해주세요취소'; E = 'none' }
+  @{ G = 'mixed'; N = 'mixG'; T = '화면을터치해주세요아이템을누르면'; E = 'none' }
+  # none - 약한 문구(I1 11-26 09:28:42 · S4 · 클리어 문구 진리표 07-19 · 재터치 약한 행)
+  @{ G = 'none'; N = 'I1'; T = '화면百터치6까주세요'; E = 'none' }
+  @{ G = 'none'; N = 'S4'; T = '화면으터치해주세요'; E = 'none' }
+  @{ G = 'none'; N = '07-19a'; T = '면百치해'; E = 'none' }
+  @{ G = 'none'; N = '07-19b'; T = '화면치6H天서j“'; E = 'none' }
+  @{ G = 'none'; N = '재터치 약함 1'; T = '화면 터치6H 주세요'; E = 'none' }
+  @{ G = 'none'; N = '재터치 약함 2'; T = '화면을 E!:치oH 주세°'; E = 'none' }
+  @{ G = 'none'; N = '재터치 약함 3'; T = '화면으 터치해 주세요'; E = 'none' }
+  # none - 문구 아님(깨진 클리어 화면 I6 · S1 · S3 · 11-26 17:04 판독 · 12-02 진단 줄(던전 · 창 852x480)) · 경계(버튼 전 보상 프레임 B2) · 빈 글
+  @{ G = 'none'; N = 'I6'; T = '아면을터치뻐주ÅI요'; E = 'none' }
+  @{ G = 'none'; N = 'S1'; T = '十면을터치咽八lO'; E = 'none' }
+  @{ G = 'none'; N = 'S3'; T = '화면을X해주'; E = 'none' }
+  @{ G = 'none'; N = '17:04 판독'; T = '아면들 터치회주 l요'; E = 'none' }
+  @{ G = 'none'; N = '12-02 진단'; T = '화면 터자6H 주세요'; E = 'none' }
+  @{ G = 'none'; N = 'B2'; T = '0℃I념:그누르련상)`세점보그수있습니다十르디저'; E = 'none' }
+  @{ G = 'none'; N = '빈 글'; T = ''; E = 'none' }
+  # none - 파티원 두 버튼 보상 · 입장 대기 · 재매칭(종류 exit) · '사제' 단독 · 취소 · 안내(test_abyss_clear_retouch 실측 판독) · 퇴장 팝업(09-25 실기2 · 3 진단 줄 - 팝업 제목을 못 읽은 회전은 퇴장 대기가 그 하단을 읽음 · 그때는 제목 영역이 좁아 퇴장 대기 내내 못 읽음)
+  @{ G = 'none'; N = '파티원 보상'; T = '아이템을누르면상세정보를수있습니다나가기파티장선택대기'; E = 'none' }
+  @{ G = 'none'; N = '입장 대기'; T = '아이템을누르면상세정보를수있습니다나가기입장대기중'; E = 'none' }
+  @{ G = 'none'; N = '재매칭'; T = '사제아이템을누르면상세정보를7나가기'; E = 'none' }
+  @{ G = 'none'; N = '퇴장 팝업'; T = '㉬ 취소 Space 나가기'; E = 'none' }
+  @{ G = 'none'; N = '사제'; T = '사제'; E = 'none' }
+  @{ G = 'none'; N = '취소 1'; T = '㉬취소Space도전하기'; E = 'none' }
+  @{ G = 'none'; N = '취소 2'; T = '㉬취소Space전하기'; E = 'none' }
+  @{ G = 'none'; N = '취소 3'; T = 'Space취소확인'; E = 'none' }
+  @{ G = 'none'; N = '안내 아이템'; T = '아이템을누르면상)`引정보를수있습니다Space확인'; E = 'none' }
+  @{ G = 'none'; N = '안내 퀘스트'; T = '아이템을누르면상세정보테볼수있습니다확인'; E = 'none' }
+)
+# 전제: 기대값 = 기존 두 판정의 합성(종류 reward → reward / 종류 prompt + 단계 strong → clear / 그 밖 none) - 고치기 전에도 통과
+$bottomJudgePremiseBad = @(foreach ($judgeRow in $deathExitBottomJudgeRows) {
+    $premiseKind = [string](Get-AbyssClearRetouchBottomKind -Text $judgeRow.T)
+    $premiseLevel = [string](Get-AbyssClearPromptTextLevel -Text $judgeRow.T)
+    $premiseNew = $(if ($premiseKind -eq 'reward') { 'reward' } elseif (($premiseKind -eq 'prompt') -and ($premiseLevel -eq 'strong')) { 'clear' } else { 'none' })
+    if ($premiseNew -cne [string]$judgeRow.E) { '{0}({1}/{2})' -f $judgeRow.N, $premiseKind, $premiseLevel }
+  })
+Check-Equal ('§1b 전제: 기대값 = 기존 두 판정(종류 · 단계)의 합성 - {0}행 어긋난 이름' -f $deathExitBottomJudgeRows.Count) ($bottomJudgePremiseBad -join ', ') ''
+if (-not $functionAsts.ContainsKey('Get-AbyssDeathExitClearKind')) {
+  'FAIL §1b 하단 판정: 워커에 Get-AbyssDeathExitClearKind 가 없습니다 (사망퇴장_파티클리어 설계 v1 2.1)'; $fails++
+} else {
+  foreach ($judgeGroup in @('clear', 'reward', 'mixed', 'none')) {
+    $judgeGroupRows = @($deathExitBottomJudgeRows | Where-Object { $_.G -eq $judgeGroup })
+    $judgeGroupBad = @(foreach ($judgeRow in $judgeGroupRows) {
+        $judged = 'threw'
+        try { $judged = [string](Get-AbyssDeathExitClearKind -Text $judgeRow.T) } catch { $judged = 'threw' }
+        if ($judged -cne [string]$judgeRow.E) { '{0}={1}' -f $judgeRow.N, $judged }
+      })
+    Check-Equal ('§1b 하단 판정 {0} 무리 {1}행: 어긋난 이름' -f $judgeGroup, $judgeGroupRows.Count) ($judgeGroupBad -join ', ') ''
+  }
+  # $null(판독 실패 회전은 가드가 먼저 끊지만 판정 자체도 none)
+  $nullJudged = 'threw'
+  try { $nullJudged = [string](Get-AbyssDeathExitClearKind -Text $null) } catch { $nullJudged = 'threw' }
+  Check-Equal '§1b 하단 판정 $null: none' $nullJudged 'none'
+}
+
 # ── §2 그림 재생 (개발 PC - 워커 판독 경로 그대로, 캡처의 화면 취득 한 줄만 그림 복사) ──
 # 사망 퇴장의 판독 순서(팝업 제목 → 사망 → HUD → 추적기)로 분류하고, 이벤트 정리 실물을 첫 입력에서 멈추거나(첫 입력 모드) 20시도 끝까지(전체 모드) 돌립니다.
 # 이 행들은 '이 화면 = 알 수 없음 / 정리가 이렇게 반응' 이라는 전제 재현입니다(고치기 전에도 통과) - 행동 근거는 §3 D2 를 옛 함수로 돌린 결과(설계 5.5)
@@ -402,6 +506,36 @@ $replayRows = @(
   @{ Id = 'R15'; Rel = '사망부활\20261128_v2113_사망퇴장NPC_실기\frames\cap_060305_581_1272x717.png'; Class = 'field'; Hud = $true; Loc = 'field-candidate'; First = 'none'; Bubble = $null; Note = '11-28 left 첫 표본 창 필드 1272 (06:03:05.6)' }
   @{ Id = 'R16'; Rel = '사망부활\20261128_v2113_사망퇴장NPC_실기\frames\cap_060306_393_1272x717.png'; Class = 'field'; Hud = $true; Loc = 'field-candidate'; First = 'none'; Bubble = $null; Note = '11-28 left 둘째 표본 창 필드 1272 (06:03:06.4)' }
 )
+# 12-05 사망퇴장_파티클리어 §2b: 퇴장 대기 하단 판정 그림 - 사고 그림 I(11-26 09:28 · 17:02 - 1914 150%) · 클리어 화면 S(재터치 시험 P7 · P1) · 3버튼 보상 W(재터치 시험 P4) ·
+#   경계 B(버튼 전 보상 프레임 - 재터치 시험 P6). Premise = 기존 두 판정의 종류/단계(고치기 전에도 같음), New = 새 판정
+#   (재생 자료 .claude\설계\사망퇴장_파티클리어\그림재생_20261204\ - 판독문은 그 재생결과에 있고 여기서는 출력하지 않음)
+$bottomIncidentDir = '사망부활\20261126_v2113_물약구매팝업_가루부족오판_사망퇴장_파티클리어겹침'
+$bottomRetouchFrames = '어비스\20261121_v2113_클리어화면재터치_실기\frames'
+$bottomReplayRows = @(
+  @{ Id = 'I1'; Rel = "$bottomIncidentDir\deathexit_20261126_h09m28s42.png"; Premise = 'prompt/weak'; New = 'none'; Note = '11-26 09:28:42 정리 직전 클리어 화면(약한 판독) 1914' }
+  @{ Id = 'I2'; Rel = "$bottomIncidentDir\error_20261126_h09m29s45.png"; Premise = 'reward/none'; New = 'reward'; Note = '11-26 09:29:45 마감 진단 3버튼 보상 1914' }
+  @{ Id = 'I3'; Rel = "$bottomIncidentDir\error_20261126_h09m29s46.png"; Premise = 'reward/none'; New = 'reward'; Note = '11-26 09:29:46 마감 오류 세트 3버튼 보상 1914' }
+  @{ Id = 'I5'; Rel = "$bottomIncidentDir\error_20261126_h17m04s21.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-26 17:04:21 마감 오류 세트 클리어 화면 1914' }
+  @{ Id = 'I6'; Rel = "$bottomIncidentDir\clear_still_20261126_h17m12s24.png"; Premise = 'none/none'; New = 'none'; Note = '11-26 17:12:24 클리어 화면 그대로(문구 깨짐) 1914' }
+  @{ Id = 'S1'; Rel = '어비스\20261118_v2112_클리어화면터치_재터치판정실패_35초초과_코드1\Log_사본\error_20261118_h05m27s23.png'; Premise = 'none/none'; New = 'none'; Note = '11-18 클리어 화면(문구 깨짐) 1272' }
+  @{ Id = 'S2'; Rel = '어비스\20261116_v2112_재입장대기300초_새판클리어화면_정지\error_20261116_h14m19s04_정지순간_새판클리어화면.png'; Premise = 'prompt/strong'; New = 'clear'; Note = '11-16 새 판 클리어 화면 1276' }
+  @{ Id = 'S3'; Rel = '어비스\20260920_어비스_던전안_선택화면오판_회차오종료_다음회차오류\error_20260920_h23m25s38_클리어S화면_화면을터치.png'; Premise = 'none/none'; New = 'none'; Note = '09-20 클리어 화면(문구 깨짐) 1272' }
+  @{ Id = 'S4'; Rel = '어비스\20261001_⑥e_실기\frames\cap_105817_679_1908x1076.png'; Premise = 'prompt/weak'; New = 'none'; Note = '10-01 클리어 화면(약한 판독) 1908' }
+  @{ Id = 'S5'; Rel = "$bottomRetouchFrames\cap_184509_337_1272x717.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1272 (18:45)' }
+  @{ Id = 'S6'; Rel = "$bottomRetouchFrames\cap_190646_836_1272x717.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1272 (19:06)' }
+  @{ Id = 'S7'; Rel = "$bottomRetouchFrames\cap_193603_992_1272x717.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1272 (19:36)' }
+  @{ Id = 'S8'; Rel = "$bottomRetouchFrames\cap_195513_400_1272x717.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1272 (19:55)' }
+  @{ Id = 'S9'; Rel = "$bottomRetouchFrames\cap_235634_680_1272x717.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1272 (23:56)' }
+  @{ Id = 'S10'; Rel = "$bottomRetouchFrames\cap_013133_626_1908x1076.png"; Premise = 'prompt/strong'; New = 'clear'; Note = '11-21 실기 클리어 화면 1908 (01:31)' }
+  @{ Id = 'W1'; Rel = '어비스\20260918_다시하기_00_보상화면_3버튼_1272x717.png'; Premise = 'reward/none'; New = 'reward'; Note = '09-18 3버튼 보상 1272' }
+  @{ Id = 'W2'; Rel = '어비스\20260918_보상화면_3버튼_나가기_다시하기_다른던전가기_1270x702.png'; Premise = 'reward/none'; New = 'reward'; Note = '09-18 3버튼 보상 1270' }
+  @{ Id = 'W3'; Rel = '어비스\20261008_메뉴아이콘_실기3_콘솔전환\frames\cap_090150_009_1908x1076.png'; Premise = 'reward/none'; New = 'reward'; Note = '10-08 3버튼 보상 1908' }
+  @{ Id = 'W4'; Rel = '어비스\20261001_⑥e_실기\frames2\cap_132837_833_1908x1076.png'; Premise = 'reward/none'; New = 'reward'; Note = '10-01 3버튼 보상 1908' }
+  @{ Id = 'B1'; Rel = '어비스\20261024_관측0_다시하기\frames\cap_131831_922_1272x717.png'; Premise = 'none/none'; New = 'none'; Note = '10-24 버튼 전 보상 프레임 1272' }
+  @{ Id = 'B2'; Rel = '어비스\20261024_관측0_다시하기\frames\cap_131834_327_1272x717.png'; Premise = 'none/none'; New = 'none'; Note = '10-24 버튼 전 보상 프레임(깨진 안내 글) 1272' }
+  @{ Id = 'B3'; Rel = '어비스\20261001_⑥e_실기\frames\cap_110235_740_1908x1076.png'; Premise = 'none/none'; New = 'none'; Note = '10-01 버튼 전 보상 프레임 1908' }
+  @{ Id = 'B4'; Rel = "$bottomRetouchFrames\cap_013136_062_1908x1076.png"; Premise = 'none/none'; New = 'none'; Note = '11-21 실기 버튼 전 보상 프레임 1908 (01:31)' }
+)
 if ($SkipReplay) {
   'SKIP §2 그림 재생: -SkipReplay'
 } elseif (-not (Test-Path -LiteralPath $imageRoot)) {
@@ -410,6 +544,9 @@ if ($SkipReplay) {
   # 루트가 있는데 목록 그림이 없으면 SKIP 이 아니라 FAIL - 파일 이동이 핵심 재현을 조용히 끄지 않게(러너 머리 2026-10-07 SKIP 규칙)
   foreach ($listedRow in $replayRows) {
     if (-not (Test-Path -LiteralPath (Join-Path $imageRoot $listedRow.Rel))) { "FAIL §2 목록 그림 없음 ($($listedRow.Id)): 던전이미지\$($listedRow.Rel)"; $fails++ }
+  }
+  foreach ($listedRow in $bottomReplayRows) {
+    if (-not (Test-Path -LiteralPath (Join-Path $imageRoot $listedRow.Rel))) { "FAIL §2b 목록 그림 없음 ($($listedRow.Id)): 던전이미지\$($listedRow.Rel)"; $fails++ }
   }
   $ocrUnavailable = ''
   try {
@@ -495,6 +632,15 @@ if ($SkipReplay) {
       $expectedBranch = $(if ($null -eq $replayRow.Bubble) { '' } elseif ($replayRow.Bubble) { ' · 말풍선 2자 이상(NPC 대화 갈래)' } else { ' · 말풍선 2자 미만(알 수 없는 화면 갈래)' })
       Check-Equal ('§2 {0} {1}: 분류 · HUD · 위치 표본 · 정리 첫 입력 · 갈래' -f $replayRow.Id, $replayRow.Note) ('{0} · HUD {1} · {2} · {3}{4}' -f $replayClass, $hudVisible, $replayLocation, $firstInput, $bubbleBranch) `
         ('{0} · HUD {1} · {2} · {3}{4}' -f $replayRow.Class, $replayRow.Hud, $replayRow.Loc, $replayRow.First, $expectedBranch)
+      # 12-05 사망퇴장_파티클리어: 알 수 없음 그림(퇴장 대기가 HUD 없는 회전으로 읽는 화면 - NPC 인사 · 출석 완료 · 로딩 · 서버 끊김 모달)의 하단 새 판정은 none -
+      #   퇴장 대기가 이 화면들을 클리어 · 보상으로 끝내지 않음(재생 12-04: 하단 빈 글, 출석 완료는 안내 종류)
+      #   퇴장 팝업 그림(R7 · R8)도 같음 - 팝업 제목을 못 읽은 회전은 HUD 없는 회전이라 퇴장 대기가 팝업 하단을 읽음(09-25 실기2 · 3 관측 - 제목 영역이 좁아 퇴장 대기 내내 못 읽음 · 마감 진단 HUD '' · 하단 '㉬ 취소 Space 나가기' / 재생 12-04: 종류 exit)
+      if (($replayRow.Class -eq 'unknown') -or ($replayRow.Class -eq 'popup')) {
+        $script:screenCaptureFailing = $false
+        $replayBottomText = Get-GameOcrText -Game $fakeGame
+        $replayBottomNew = $(if (-not $functionAsts.ContainsKey('Get-AbyssDeathExitClearKind')) { '없음' } else { try { [string](Get-AbyssDeathExitClearKind -Text $replayBottomText) } catch { 'threw' } })
+        Check-Equal ('§2 {0} 하단 새 판정 (HUD 없는 그림 - 퇴장 대기가 읽음)' -f $replayRow.Id) $replayBottomNew 'none'
+      }
       if ($replayRow.Full) {
         # 전체 모드 - 정지 그림이라 화면이 그대로인 채 20시도를 다 씁니다(중앙 · X 후보 · 키 개수)
         $script:replayInputs.Clear(); $script:replayStopAtFirst = $false
@@ -505,6 +651,21 @@ if ($SkipReplay) {
         Check-Equal ('§2 {0} 20시도 전체: 중앙/X 후보/키' -f $replayRow.Id) ('{0}/{1}/{2}' -f $centerCount, $xCount, $keyCount) $replayRow.Full
         $script:replayStopAtFirst = $true
       }
+    }
+    # ── §2b 퇴장 대기 하단 판정 그림 재생 (사망퇴장_파티클리어 설계 v1 6.1 - 2026-12-05) ──
+    # 워커 하단 판독(Get-GameOcrText - clearAndExitText · 배율 3 · 한국어) 그대로 읽어 기존 두 판정의 종류/단계(전제)와 새 판정을 단언합니다(판독문은 출력하지 않음)
+    foreach ($bottomRow in $bottomReplayRows) {
+      $bottomPath = Join-Path $imageRoot $bottomRow.Rel
+      if (-not (Test-Path -LiteralPath $bottomPath)) { continue }
+      if ($script:replayWindow) { $script:replayWindow.Dispose() }
+      $script:replayWindow = New-Object System.Drawing.Bitmap($bottomPath)
+      Set-FakeWindow -Width $script:replayWindow.Width -Height $script:replayWindow.Height
+      $script:screenCaptureFailing = $false
+      $bottomText = Get-GameOcrText -Game $fakeGame
+      $bottomKind = [string](Get-AbyssClearRetouchBottomKind -Text $bottomText)
+      $bottomLevel = [string](Get-AbyssClearPromptTextLevel -Text $bottomText)
+      $bottomNew = $(if (-not $functionAsts.ContainsKey('Get-AbyssDeathExitClearKind')) { '없음' } else { try { [string](Get-AbyssDeathExitClearKind -Text $bottomText) } catch { 'threw' } })
+      Check-Equal ('§2b {0} {1}: 하단 종류/단계 → 새 판정' -f $bottomRow.Id, $bottomRow.Note) ('{0}/{1} → {2}' -f $bottomKind, $bottomLevel, $bottomNew) ('{0} → {1}' -f $bottomRow.Premise, $bottomRow.New)
     }
     if ($script:replayWindow) { $script:replayWindow.Dispose(); $script:replayWindow = $null }
   }
@@ -549,6 +710,23 @@ $DEATH_TRACKER_MISREAD = '꾸`따표0\l-\\로글己\'                           
 $DEATH_TRACKER_TEXTS = [ordered]@{
   'field' = $DEATH_TRACKER_FIELD; 'inside' = $DEATH_TRACKER_INSIDE; 'hud-fragment' = $DEATH_TRACKER_FRAGMENT; 'hud-timer' = $DEATH_TRACKER_TIMER; 'hud-empty' = ''
   'hud-misread' = $DEATH_TRACKER_MISREAD }
+# ── 12-05 사망퇴장_파티클리어: 모의 하단 판독문 (설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 6.1) ──
+#   퇴장 대기가 HUD 없는 회전마다 하단(clearAndExitText · 배율 3 · 한국어)을 읽는 화면 키의 판독문입니다. 기존 네 키(loading · npc · unread · inside-nohud)는 그림 재생의
+#   하단이 0자라 빈 글, 새 키 다섯은 실측 판독문 그대로 - s-strong · s-weak · s-none = 11-26 사고 그림 I5 · I1 · I6(클리어 화면의 엄격 · 약한 · 문구 아님 판독),
+#   reward3 = I2(3버튼 보상), reward2-member = test_abyss_clear_retouch 의 파티원 두 버튼 보상 판독. 새 키는 팝업 · '나가기' 탐색 · 사망 · HUD · 추적기 표에 넣지 않습니다
+#   (unread 처럼 '팝업 아님 · 사망 아님 · HUD 없음'). 표 밖 키의 하단 판독은 하니스 오류 - HUD 회전에서 하단을 읽는 바꿈이 드러납니다
+$DEATH_BOTTOM_STRONG = '화면을터치희뵈주I요'      # I5 (11-26 17:04:21 마감 오류 세트)
+$DEATH_BOTTOM_WEAK = '화면百터치6까주세요'        # I1 (11-26 09:28:42 정리 직전)
+$DEATH_BOTTOM_NONE = '아면을터치뻐주ÅI요'         # I6 (11-26 17:12:24 - 문구 깨짐)
+$DEATH_BOTTOM_REWARD3 = '아이템을누르면상세정보를볼수있습니다SC나가기Space다셔하기다른던전가기'   # I2 (11-26 09:29:45 3버튼 보상)
+$DEATH_BOTTOM_MEMBER = '아이템을누르면상세정보를수있습니다나가기파티장선택대기'                  # test_abyss_clear_retouch 파티원 두 버튼 보상
+$DEATH_BOTTOM_TEXTS = [ordered]@{
+  'loading' = ''; 'npc' = ''; 'unread' = ''; 'inside-nohud' = ''
+  's-strong' = $DEATH_BOTTOM_STRONG; 's-weak' = $DEATH_BOTTOM_WEAK; 's-none' = $DEATH_BOTTOM_NONE; 'reward3' = $DEATH_BOTTOM_REWARD3; 'reward2-member' = $DEATH_BOTTOM_MEMBER }
+# 정리 모의 일관성(설계 6.1): 실물 이벤트 정리는 첫 판정(Test-KnownScreen)이 아는 화면이면 입력 없이 곧바로 거짓입니다. 아래 키(하단만으로 아는 화면 - 전제 P2 가 실물 판정으로
+#   고정)에서 정리를 부를 때 계획 칸이 시간 · 반환 참 · 화면 전환을 두면 하니스 오류 - 실물에 없는 'S 약한 문구 → 정리 → 보상' 길이 헛통과하지 않게(H1a ~ c 가 검사 자체를 고정)
+$OVERLAY_KNOWN_KEYS = @('s-strong', 's-weak', 'reward3', 'reward2-member')
+$OVERLAY_CONSISTENCY_MSG = '__UNEXPECTED_OVERLAY__ 정리가 아는 화면({0})에 실물에 없는 정리 계획 - 실물 정리는 첫 판정에서 입력 없이 곧바로 거짓'
 # 판독문 전제: 키마다 던전명 유무(소스 키워드 목록 - 운영 Test-InDungeonQuest 의 포함 검사) / 분류 상태 / 사유(운영 Resolve-AbyssLocationSample - 던전명은 모의처럼 inside 만 참).
 #   판독문과 던전명 판정이 어긋나면(던전명이 든 오독을 필드로 넣는 등) 아래 행들이 다른 길을 잽니다. 시험 입력의 전제라 바꾸기 전 워커에서도 통과합니다(분류기는 1단계부터 있음)
 $deathPremiseRows = @(foreach ($premiseKey in @('field', 'inside', 'hud-fragment', 'hud-timer', 'hud-empty', 'hud-misread')) {
@@ -579,6 +757,29 @@ if (-not [IO.Directory]::Exists($deathCorpusRoot)) {
   }
   Check-Equal '§3 판독문 출처(단계 6): 모의 판독문 다섯 = 진리표 자료 strings T100 · T004 · T003 · T045 · T008 글자 그대로' ($deathCorpusBad -join ', ') ''
 }
+# 하단 판독문 전제 P1(12-05): 키마다 재터치 하단 종류 / 클리어 문구 단계 / 새 판정(함수가 없으면 '없음') - 엄격 문구만 clear · 3버튼 보상만 reward.
+#   앞 두 열은 기존 판정이라 고치기 전에도 같고, 새 판정 열만 고치기 전에 어긋납니다
+$deathBottomPremiseRows = @(foreach ($bottomKey in @($DEATH_BOTTOM_TEXTS.Keys)) {
+    $bottomPremiseText = [string]$DEATH_BOTTOM_TEXTS[$bottomKey]
+    $bottomPremiseNew = $(if (-not $functionAsts.ContainsKey('Get-AbyssDeathExitClearKind')) { '없음' } else { try { [string](Get-AbyssDeathExitClearKind -Text $bottomPremiseText) } catch { 'threw' } })
+    '{0}={1}/{2}/{3}' -f $bottomKey, [string](Get-AbyssClearRetouchBottomKind -Text $bottomPremiseText), [string](Get-AbyssClearPromptTextLevel -Text $bottomPremiseText), $bottomPremiseNew
+  })
+Check-Equal '§3 하단 판독문 전제(12-05 P1): 키 = 재터치 하단 종류 / 클리어 문구 단계 / 새 판정' ($deathBottomPremiseRows -join ' · ') `
+  'loading=none/none/none · npc=none/none/none · unread=none/none/none · inside-nohud=none/none/none · s-strong=prompt/strong/clear · s-weak=prompt/weak/none · s-none=none/none/none · reward3=reward/none/reward · reward2-member=exit/none/none'
+# 정리 모의 일관성 전제 P2(12-05): 키마다 실물 이벤트 정리의 첫 판정(Test-KnownScreen)이 하단 판독문만으로 아는 화면으로 보는지 - 그 하단 판정(3버튼 보상 · 파티원 보상 ·
+#   접힌 준비 패널 · 권장 인원 팝업 서명)과 넓은 클리어 문구 식(Test-DungeonClearPrompt - 점수표 영역은 빈 글)을 실물로 부릅니다. 참인 키 = $OVERLAY_KNOWN_KEYS.
+#   시험 입력의 전제라 고치기 전에도 통과합니다
+$overlayKnownBad = @(foreach ($knownKey in @($DEATH_BOTTOM_TEXTS.Keys)) {
+    $knownText = [string]$DEATH_BOTTOM_TEXTS[$knownKey]
+    $knownByOverlay = & {
+      function Get-GameOcrText { param([System.Diagnostics.Process]$Game) return $knownText }
+      function Get-GameRegionOcrText { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine, [switch]$BinaryWhiteText) return '' }
+      [bool]((Test-AbyssRewardText -Text $knownText) -or (Test-AbyssMemberRewardText -Text $knownText) -or (Test-AbyssEntryWaitingText -Text $knownText) -or
+        (Test-AbyssFewMembersPopupText -Text $knownText) -or (Test-DungeonClearPrompt -Game $null))
+    }
+    if ($knownByOverlay -ne ($OVERLAY_KNOWN_KEYS -contains $knownKey)) { '{0}={1}' -f $knownKey, $knownByOverlay }
+  })
+Check-Equal ('§3 정리 모의 일관성 전제(12-05 P2): 실물 정리의 첫 판정이 아는 하단 = 아는 화면 키 [{0}] - 어긋난 키' -f ($OVERLAY_KNOWN_KEYS -join ' · ')) ($overlayKnownBad -join ', ') ''
 # 시계 정지 · 재개 감시 - 원문을 다른 이름으로 올리고 같은 매개변수의 감시가 사건을 남긴 뒤 원문을 부릅니다
 foreach ($clockName in @('Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock')) {
   $realName = 'Invoke-Real' + ($clockName -replace '-', '')
@@ -669,6 +870,9 @@ function Test-StubCaptureFails {
     if (-not (($null -ne $failWindow) -and $failWindow.NoRegister)) { Register-StubFail -Cause $failCause }
     Add-Ev ($Name + '-fail')
     if (($null -ne $failWindow) -and $failWindow.Throw) { throw ([string]$failWindow.Throw) }
+    # 12-05 사망퇴장_파티클리어(D92 - 합성): RecoverInRead = 실패를 등록한 뒤 같은 판독 안에서 성공으로 되돌려(일련번호는 바뀌고 플래그는 거짓) 판독문을 그대로 돌려줌.
+    #   실물 하단 판독은 캡처 한 번이라 이 꼴이 없고(HUD 판독의 일반 → 이진화 두 캡처에는 있음), 가드의 일련번호 몫(팝업 · HUD 가드와 같은 꼴 - 설계 2.2)을 행동으로 고정하는 합성입니다
+    if (($null -ne $failWindow) -and $failWindow.RecoverInRead) { Register-StubSuccess; return $false }
     return $true
   }
   Register-StubSuccess
@@ -712,6 +916,18 @@ function Set-StubClickMeta {
 Invoke-Expression ("function Get-GameRegionOcrText {`r`n" + (Get-WorkerParamBlock 'Get-GameRegionOcrText' '') + @'
 
   Assert-NoMockArgs 'Get-GameRegionOcrText' $args; Assert-MockGame 'Get-GameRegionOcrText' $PSBoundParameters
+  # 12-05 사망퇴장_파티클리어: 하단 문구 영역(clearAndExitText - 퇴장 대기 3b 의 Get-GameOcrText) - 기준점 · 크기 · 배율 3 · 한국어 표지 · 이진화 없음이 호출부 그대로인지 본 뒤
+  #   사건 'read-bottom' → 캡처 한 번(실패 창 · 판독 비용 · Throw · Cause 를 그대로 받음) → 하단 판독문 표(표 밖 화면 키면 하니스 오류)
+  if (($ReferenceX -eq $rgClearExit[0]) -and ($ReferenceY -eq $rgClearExit[1])) {
+    if (($RegionWidth -ne $rgClearExit[2]) -or ($RegionHeight -ne $rgClearExit[3]) -or ($Scale -ne 3)) { throw ('__UNEXPECTED_READ__ 하단 문구 영역 크기 · 배율 {0}x{1} · {2}' -f $RegionWidth, $RegionHeight, $Scale) }
+    if (-not [object]::ReferenceEquals($Engine, $ocrKoreanEngine)) { throw '__UNEXPECTED_READ__ 하단 문구를 한국어 엔진이 아닌 엔진으로 판독' }
+    if ($BinaryWhiteText) { throw '__UNEXPECTED_READ__ 하단 문구를 이진화로 판독' }
+    Add-Ev 'read-bottom'
+    if (Test-StubCaptureFails -Name 'bottom') { return '' }
+    $bottomScreen = Get-StubScreen
+    if (-not $DEATH_BOTTOM_TEXTS.Contains($bottomScreen)) { throw ('__UNEXPECTED_READ__ 하단 판독문 표에 없는 화면의 하단 판독: {0}' -f $bottomScreen) }
+    return [string]$DEATH_BOTTOM_TEXTS[$bottomScreen]
+  }
   if (($ReferenceX -ne $rgAbyssExitPopupTitle[0]) -or ($ReferenceY -ne $rgAbyssExitPopupTitle[1])) { throw '__UNEXPECTED_READ__ 팝업 제목 밖 영역 판독' }
   # 영역 크기 · 배율도 호출부 그대로인지 (11-22 변이 훑기 보강 - 기준점만 보던 틈: 영역 인덱스 · 배율 리터럴을 바꿔도 통과). 배율 3 은 09-25 실측 판독 때부터의 호출부 값
   if (($RegionWidth -ne $rgAbyssExitPopupTitle[2]) -or ($RegionHeight -ne $rgAbyssExitPopupTitle[3]) -or ($Scale -ne 3)) {
@@ -902,6 +1118,9 @@ Invoke-Expression ("function Clear-EventOverlay {`r`n" + (Get-WorkerParamBlock '
   Assert-NoMockArgs 'Clear-EventOverlay' $args; Assert-MockGame 'Clear-EventOverlay' $PSBoundParameters
   $overlayItem = $(if ($script:overlayPlan.Count -gt 0) { $script:overlayPlan[0] } else { @{ C = 0; Return = $false } })
   if ($script:overlayPlan.Count -gt 0) { $script:overlayPlan.RemoveAt(0) }
+  # 12-05 정리 모의 일관성(설계 6.1): 부른 시점 화면이 실물 정리가 아는 화면($OVERLAY_KNOWN_KEYS - 전제 P2)이면 계획 칸은 시간 0 · 반환 거짓 · 화면 전환 없음만 - 그 밖은 하니스 오류
+  $overlayScreenKey = Get-StubScreen
+  if (($OVERLAY_KNOWN_KEYS -contains $overlayScreenKey) -and (([double]$overlayItem.C -ne 0) -or [bool]$overlayItem.Return -or $overlayItem.After)) { throw ($OVERLAY_CONSISTENCY_MSG -f $overlayScreenKey) }
   # 시작 시도 수(-StartAttempt - 설계 v1.4/1.5)를 사건에 남기고, 실물처럼 첫 판독 앞에서 시작 값을 공개 · 끝날 때(반환이든 throw 든) 계획 칸 Attempts(이 호출이
   #   입력과 함께 쓴 시도 수)만큼 더해 공개합니다(옛 워커처럼 매개변수가 없으면 0)
   $overlayStart = [int]$StartAttempt
@@ -939,6 +1158,9 @@ $DEATH_SCOPE_POISON = {
   # 12-04 분류기 C 단계 6: 필드 후보 연속은 반드시 음수 - 'left' 가 함수 안에서 초기화되는 $fieldStreak ≥ 2 를 함께 요구해 0 이상 누출은 결과가 같습니다(D75 가 드러냄)
   $deathExitCandidateStreak = -7; $deathExitTrackerText = $DEATH_TRACKER_FIELD; $deathExitLocationSample = [pscustomobject]@{ State = 'field-candidate'; Reason = '' }
   $deadline = $VIRTUAL_BASE.AddSeconds(-100); $seenYieldMs = [double]-999999; $turnSerial = -7; $deathSerial = -7; $popupTitle = $POPUP_TITLE_TEXT; $hud = $true; $quest = $true
+  # 12-05 사망퇴장_파티클리어: 3b 의 지역 변수 둘(하단 판독문 · 판정). 판정 값은 행 명세 PoisonClearKind(비면 'clear') - 판정 if 를 '-not $hud' 밖으로 옮겨 HUD 회전에서
+  #   대입 없이 읽으면 이 값이 새어 첫 HUD 표본에서 clear · reward 로 끝납니다(POI 네 행). while 앞 초기화가 아니라서 아래 정적 행의 '14개' 는 그대로
+  $deathExitBottomText = $DEATH_BOTTOM_REWARD3; $deathExitClearKind = $(if ($Spec.PoisonClearKind) { [string]$Spec.PoisonClearKind } else { 'clear' })
 }
 # 정적(12-04 분류기 C 단계 6): 오염 블록의 대입 이름 ⊇ 사망 퇴장 while 앞 대입 이름 - 새 지역 상태가 생겼는데 오염에 없으면 위 오염이 그 누출을 재지 못하고 헛통과합니다
 $poisonAssignedNames = @($DEATH_SCOPE_POISON.Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true) | ForEach-Object { $_.Left.Extent.Text }) | Sort-Object -Unique
@@ -960,6 +1182,7 @@ function New-RowSpec {
     GameExitOnFreeze = $false
     Limit = ($EXIT_LIMIT + 210)   # 가상 시각 상한(기본 300) - 마감 뒤 가장 늦게 끝나는 행(약 마감 + 25초)보다 넉넉히
     ExpectedThrow = ''   # 마감 아닌 문구를 다시 던지길 기대하는 행만(불변식 ⑬ - 비면 마감 문구를 사건으로 계산)
+    PoisonClearKind = ''   # 오염 블록의 하단 판정 값(12-05 POI - 비면 'clear')
   }
 }
 function Invoke-DeathExitRow {
@@ -1022,6 +1245,13 @@ function Get-RowLogTimes {
 }
 $ICON_FIRST_LOG = $script:contentTag + ' 던전 나가기(미니맵 옆 문 아이콘) 클릭'
 $LEFT_LOG = $script:contentTag + ' 던전 퇴장 확인 - 필드 (HUD, 던전 목표 없음 2연속)'
+# 12-05 사망퇴장_파티클리어: 퇴장 대기 중 파티 클리어 감지 줄 머리 · 서식(꼬리 = 실제로 보낸 문 아이콘 · '나가기' 수 - 불변식 ⑯ · 행 단언)
+$CLEAR_DETECT_LOG_HEAD = $script:contentTag + ' 던전 퇴장 대기 중 클리어 화면 감지'
+$REWARD_DETECT_LOG_HEAD = $script:contentTag + ' 던전 퇴장 대기 중 보상 화면 감지'
+$CLEAR_DETECT_LOG_FORMAT = $CLEAR_DETECT_LOG_HEAD + " - 파티가 클리어해 퇴장하지 않고 클리어 화면부터 마무리합니다 (문 아이콘 {0}회, '나가기' {1}회)"
+$REWARD_DETECT_LOG_FORMAT = $REWARD_DETECT_LOG_HEAD + " - 파티가 클리어해 퇴장하지 않고 보상 화면부터 마무리합니다 (문 아이콘 {0}회, '나가기' {1}회)"
+# 하단 판독 앞 판독 가드의 실패 사건(팝업 제목 · '나가기' 탐색 · 사망 · HUD 일반 · 이진화 · 추적기) - 이 가운데 하나라도 있는 회전은 하단 판독에 닿지 않습니다(불변식 ⑮ · 집계 도우미)
+$BOTTOM_GUARD_FAIL_KINDS = @('popup-fail', 'exitword-fail', 'death-fail', 'hud-fail', 'hudbin-fail', 'quest-fail')
 
 # 행 공통 불변식 - 행 실행 뒤 모아 §3 끝에서 한 번에 단언합니다(설계 5.3 '행 공통 불변식'):
 #   ① 동결 회전(머리 freeze) · 탐침 복구 다음 회전(양보 없는 첫 turn)에 판독 · 클릭 · 정리 0
@@ -1040,13 +1270,17 @@ $LEFT_LOG = $script:contentTag + ' 던전 퇴장 확인 - 필드 (HUD, 던전 �
 #     (11-23 사전 리뷰 - 설계 5.3 'throw 행: 기대한 예외 정확히 1개(문구 단언)'. 마감 throw 13행이 문구를 보지 않았고, 문구를 보던 행은 모두 '나가기' 0회라 횟수 칸이 비어 있었음)
 #   ⑭ 기대하지 않은 결과 0: 하니스 오류(harness - 모의 인자 · 엉뚱한 판독 · 클릭) · 가상 시각 상한(limit)은 어느 행도 기대하지 않고, 코드 4 센티널(exit4)은 게임 종료를 켠
 #     행만 (11-23 사전 리뷰 - 결과를 직접 단언하지 않는 행(D5a · D5b · D7 등)에서 이런 결과가 조용히 지나갔음. 설계 5.3 '모든 행')
+#   ⑮ 하단 판독(12-05 사망퇴장_파티클리어 설계 6.1): 'read-bottom' 바로 앞 사건은 'read-hud' 이고 그 회전에 추적기 판독이 없음 · HUD 판독이 있고 추적기 판독이 없으며
+#     판독 가드 실패(하단 판독 자신의 실패는 뺌)가 없는 회전은 'read-bottom' 정확히 1
+#   ⑯ 감지 줄(12-05): 결과가 clear · reward 인 행은 마지막 사건이 그 감지 줄(꼬리 두 횟수 = 실제로 보낸 문 아이콘 · '나가기' 수)이고 바로 앞 사건이 'read-bottom' · 감지 줄 1개,
+#     그 밖의 행은 감지 줄 0
 $script:invariantProblems = New-Object System.Collections.Generic.List[string]
 $script:invariantRowCount = 0
 function Add-RowInvariantProblems {
   param($Row)
   $script:invariantRowCount++
   $label = $Row.Id
-  $READ_KINDS = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest')
+  $READ_KINDS = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest', 'read-bottom')
   $ACTION_KINDS = @('click-exit', 'click-icon', 'focus', 'overlay-call')
   $groups = @(Get-RowTurnGroups $Row)
   $awaitRecovered = $false
@@ -1114,8 +1348,8 @@ function Add-RowInvariantProblems {
       }
     }
   }
-  # ⑫ 한 회전의 판독은 팝업 제목 → '나가기' 탐색 → 사망 → HUD → 추적기 차례로 많아야 한 번씩 (11-22 구조적 변이 2차 - HUD 판독을 팝업 가드 뒤에 한 번 더 두는 복제 변이)
-  $READ_ORDER = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest')
+  # ⑫ 한 회전의 판독은 팝업 제목 → '나가기' 탐색 → 사망 → HUD → 추적기 → 하단(12-05) 차례로 많아야 한 번씩 (11-22 구조적 변이 2차 - HUD 판독을 팝업 가드 뒤에 한 번 더 두는 복제 변이)
+  $READ_ORDER = @('read-popup', 'find-exit', 'read-death', 'read-hud', 'read-quest', 'read-bottom')
   foreach ($group in $groups) {
     $lastReadRank = -1
     foreach ($groupEvent in @($group.ToArray())) {
@@ -1158,6 +1392,39 @@ function Add-RowInvariantProblems {
   # ⑭ 기대하지 않은 결과
   if (@('harness', 'limit') -contains $Row.Result) { $script:invariantProblems.Add(('{0} · 기대하지 않은 결과 {1} ({2})' -f $label, $Row.Result, $Row.Message)) }
   if (($Row.Result -eq 'exit4') -and (-not $Row.GameExitOnFreeze)) { $script:invariantProblems.Add(('{0} · 게임 종료를 켜지 않은 행의 코드 4 센티널' -f $label)) }
+  # ⑮ 하단 판독 자리(12-05): 바로 앞 사건 = HUD 판독 · 추적기 판독 회전에는 없음 · HUD 없는 유효 회전마다 정확히 1
+  for ($bottomIndex = 0; $bottomIndex -lt $allEvents.Count; $bottomIndex++) {
+    if ($allEvents[$bottomIndex].K -ne 'read-bottom') { continue }
+    $beforeBottomKind = $(if ($bottomIndex -gt 0) { [string]$allEvents[$bottomIndex - 1].K } else { '(없음)' })
+    if ($beforeBottomKind -ne 'read-hud') { $script:invariantProblems.Add(('{0} · ⑮ {1:0.0}초 하단 판독 바로 앞이 {2}' -f $label, [double]$allEvents[$bottomIndex].T, $beforeBottomKind)) }
+  }
+  foreach ($group in $groups) {
+    $groupKinds = @($group.ToArray() | ForEach-Object { [string]$_.K })
+    $groupBottomCount = @($groupKinds | Where-Object { $_ -eq 'read-bottom' }).Count
+    $groupHeadSeconds = [double]$group[0].T
+    if (($groupKinds -contains 'read-quest') -and ($groupBottomCount -gt 0)) {
+      $script:invariantProblems.Add(('{0} · ⑮ {1:0.0}초 회전 - 추적기 판독 회전에 하단 판독 {2}회' -f $label, $groupHeadSeconds, $groupBottomCount))
+    }
+    $groupGuardFails = @($groupKinds | Where-Object { $BOTTOM_GUARD_FAIL_KINDS -contains $_ })
+    if (($groupKinds -contains 'read-hud') -and (-not ($groupKinds -contains 'read-quest')) -and ($groupGuardFails.Count -eq 0) -and ($groupBottomCount -ne 1)) {
+      $script:invariantProblems.Add(('{0} · ⑮ {1:0.0}초 회전 - HUD 없는 유효 회전의 하단 판독 {2}회' -f $label, $groupHeadSeconds, $groupBottomCount))
+    }
+  }
+  # ⑯ 감지 줄(12-05): clear · reward 행은 마지막 사건 = 그 감지 줄(꼬리 = 실제 전송 수) · 바로 앞 = 하단 판독 · 1개, 그 밖의 행은 0
+  $detectLogs = @($allEvents | Where-Object { ($_.K -eq 'log') -and (([string]$_.D).StartsWith($CLEAR_DETECT_LOG_HEAD, [StringComparison]::Ordinal) -or ([string]$_.D).StartsWith($REWARD_DETECT_LOG_HEAD, [StringComparison]::Ordinal)) })
+  if (@('clear', 'reward') -contains $Row.Result) {
+    $detectIconSent = @($allEvents | Where-Object { ($_.K -eq 'click-icon') -and ($_.D -eq 'sent') }).Count
+    $detectExitSent = @($allEvents | Where-Object { ($_.K -eq 'click-exit') -and ($_.D -eq 'sent') }).Count
+    $detectFormat = $(if ($Row.Result -eq 'clear') { $CLEAR_DETECT_LOG_FORMAT } else { $REWARD_DETECT_LOG_FORMAT })
+    $detectExpected = $detectFormat -f $detectIconSent, $detectExitSent
+    $lastEvent = $(if ($allEvents.Count -gt 0) { $allEvents[$allEvents.Count - 1] } else { $null })
+    $beforeLastKind = $(if ($allEvents.Count -gt 1) { [string]$allEvents[$allEvents.Count - 2].K } else { '(없음)' })
+    if (($detectLogs.Count -ne 1) -or ($null -eq $lastEvent) -or ($lastEvent.K -ne 'log') -or ([string]$lastEvent.D -cne $detectExpected) -or ($beforeLastKind -ne 'read-bottom')) {
+      $script:invariantProblems.Add(('{0} · ⑯ 감지 줄 {1}개 · 마지막 사건 {2} · 그 앞 {3} (기대 [{4}])' -f $label, $detectLogs.Count, $(if ($null -ne $lastEvent) { $lastEvent.K } else { '(없음)' }), $beforeLastKind, $detectExpected))
+    }
+  } elseif ($detectLogs.Count -ne 0) {
+    $script:invariantProblems.Add(('{0} · ⑯ 결과 {1} 인데 감지 줄 {2}개' -f $label, $Row.Result, $detectLogs.Count))
+  }
 }
 function Invoke-CheckedRow {
   param([hashtable]$Spec)
@@ -1973,6 +2240,227 @@ Check-Equal "D78d 나가기 2회 뒤 hud-fragment 지속: throw · 시각 · 정
     @(Get-RowEvents $row 'overlay-call').Count, (Get-RowLogTimes $row $LEFT_LOG), @(Get-RowEvents $row 'click-exit' | Where-Object { $_.D -eq 'sent' }).Count, (Get-RowLogPrefixCount $row '[진단]')) `
   ('throw · {0} · 0 · [] · 2 · 0' -f (F1 (Get-GridAtOrAfter ($d78dSecondExit + $W_POPUP) $W_TURN $EXIT_LIMIT)))
 
-Check-True ('§3 행 공통 불변식 ①~⑭ - {0}행' -f $script:invariantRowCount) ($script:invariantProblems.Count -eq 0) ((@($script:invariantProblems) | Select-Object -First 8) -join ' | ')
+# ── 12-05 사망퇴장_파티클리어 (설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 6.1 · 6.5) ──
+# 퇴장 대기가 HUD 없는 회전마다 하단(clearAndExitText)을 한 번 더 읽어 클리어 문구 엄격이면 'clear', 3버튼 보상이면 'reward' 를 돌려줍니다('나가기' 전송 전후 모두).
+#   화면 키 s-strong · s-weak · s-none = 클리어 화면(S)의 엄격 · 약한 · 문구 아님 판독(I5 · I1 · I6), reward3 = 3버튼 보상(I2), reward2-member = 파티원 두 버튼 보상(범위 밖)
+#   가르는 바꿈(6.5): D88 '3b 를 게이트 뒤로'(정리 1) · D89 '3b 를 분류 앞으로'(9.2 - 고치기 전 워커는 8.5) · D89b '3b 를 분류 · 후보 갱신과 연속 갱신 사이로'(5.2 - 고치기 전 워커는 4.5) · D85 '가드 삭제'(9.2) · D92 '플래그만 보는 가드'(하단 판독 한 번 적음) ·
+#   D90 '마감 재확인'(throw) · D93 '마감 회전의 최종 하단 판독'(clear) · POI 'if 를 -not $hud 밖으로'(첫 HUD 표본에 오염 값) · H1 '정리 모의 일관성 검사 끄기'(하니스)
+function Get-RowDetectLogCount { param($Row) return ((Get-RowLogPrefixCount $Row $CLEAR_DETECT_LOG_HEAD) + (Get-RowLogPrefixCount $Row $REWARD_DETECT_LOG_HEAD)) }
+function Get-RowBottomTally {
+  # 하단 판독 수 · HUD 없는 유효 회전 수(HUD 판독이 있고 추적기 판독이 없으며 판독 가드 실패가 없는 회전 - 불변식 ⑮ 와 같은 정의)
+  param($Row)
+  $validNoHudTurns = 0
+  foreach ($group in @(Get-RowTurnGroups $Row)) {
+    $groupKinds = @($group.ToArray() | ForEach-Object { [string]$_.K })
+    if (($groupKinds -contains 'read-hud') -and (-not ($groupKinds -contains 'read-quest')) -and (@($groupKinds | Where-Object { $BOTTOM_GUARD_FAIL_KINDS -contains $_ }).Count -eq 0)) { $validNoHudTurns++ }
+  }
+  return ('{0} · {1}' -f @(Get-RowEvents $Row 'read-bottom').Count, $validNoHudTurns)
+}
+function Get-RowBottomByTurnKind {
+  # 회전 종류별 하단 판독 수: 팝업('나가기' 탐색) · 사망(문 아이콘) · HUD(추적기 판독) · HUD 없음(유효 회전 - 하단 판독 수/회전 수)
+  param($Row)
+  $popupBottom = 0; $deathBottom = 0; $hudBottom = 0; $noHudBottom = 0; $noHudTurns = 0
+  foreach ($group in @(Get-RowTurnGroups $Row)) {
+    $groupKinds = @($group.ToArray() | ForEach-Object { [string]$_.K })
+    $groupBottom = @($groupKinds | Where-Object { $_ -eq 'read-bottom' }).Count
+    if ($groupKinds -contains 'find-exit') { $popupBottom += $groupBottom }
+    elseif (($groupKinds -contains 'click-icon') -or ($groupKinds -contains 'icon-fail')) { $deathBottom += $groupBottom }
+    elseif ($groupKinds -contains 'read-quest') { $hudBottom += $groupBottom }
+    elseif (($groupKinds -contains 'read-hud') -and (@($groupKinds | Where-Object { $BOTTOM_GUARD_FAIL_KINDS -contains $_ }).Count -eq 0)) { $noHudBottom += $groupBottom; $noHudTurns++ }
+  }
+  return ('팝업 {0} · 사망 {1} · HUD {2} · HUD 없음 {3}/{4}' -f $popupBottom, $deathBottom, $hudBottom, $noHudBottom, $noHudTurns)
+}
+# D79a 17:02 꼴 - '나가기' 전송 0: 문 아이콘(보냄) 뒤 S 문구 아님 → 엄격 1회전 → 다시 문구 아님. 엄격 회전에서 clear · 정리 0 · 감지 줄 꼬리 (문 아이콘 1회, '나가기' 0회)
+#   (가르는 바꿈: 조건에 '나가기' 전송 요구를 더하면 90초 throw · 반환값 맞바꿈 · 오타)
+$d79aNoneTurns = 3                                                             # 엄격 회전 앞의 문구 아님 회전 수(시나리오 값)
+$d79aClearAt = $W_ICON + $d79aNoneTurns * $W_TURN                              # 엄격 회전 = 아이콘 회전 대기 뒤 넷째 회전(4.5)
+$spec = New-RowSpec 'D79a'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 's-none' }, @{ D = ($d79aClearAt - 0.5); S = 's-strong' }, @{ D = ($d79aClearAt + 0.5); S = 's-none' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal "D79a 전송 0 · S 엄격 1회전: clear · 시각 · 정리 · 감지 줄 (문 아이콘 1회, '나가기' 0회) 시각 · 하단 판독" ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds,
+    @(Get-RowEvents $row 'overlay-call').Count, (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 0)), @(Get-RowEvents $row 'read-bottom').Count) `
+  ('clear · {0} · 0 · {0} · {1}' -f (F1 $d79aClearAt), ($d79aNoneTurns + 1))
+# D79b-가 문 아이콘(보냄) 뒤 첫 HUD 없음 회전에 S 엄격 → clear (꼬리 문 아이콘 1회) / D79b-나 처음부터 S 엄격(아이콘 0) → 첫 회전 clear (꼬리 문 아이콘 0회)
+$spec = New-RowSpec 'D79b-가'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 's-strong' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal "D79b-가 아이콘 뒤 첫 HUD 없음 회전 S 엄격: clear · 시각 · 감지 줄 (문 아이콘 1회, '나가기' 0회) 시각" ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 0))) `
+  ('clear · {0} · {0}' -f (F1 $W_ICON))
+$spec = New-RowSpec 'D79b-나'
+$spec.Timeline = @(@{ D = 0; S = 's-strong' })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D79b-나 처음부터 S 엄격: clear · 시각 · 감지 줄 (문 아이콘 0회, '나가기' 0회) 시각 · 문 아이콘" ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 0, 0)),
+    @(Get-RowEvents $row 'click-icon').Count) 'clear · 0.0 · 0.0 · 0'
+# D80 '나가기' 전송 1 → 로딩 → S 엄격 1회전 → 문구 아님: 엄격 회전에서 clear · 정리 0 · 게이트 진단 · 안내 0 (꼬리 문 아이콘 1회, '나가기' 1회)
+$d80At = Get-GridAtOrAfter $T_U0 $W_TURN ($T_EXIT + 4)                        # 로딩 4초 뒤 첫 회전(5.5)
+$spec = New-RowSpec 'D80'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-strong' }, @{ D = 4.5; S = 's-none' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal "D80 전송 1 · 로딩 뒤 S 엄격 1회전: clear · 시각 · 정리 · 게이트 진단 · 안내 줄 · 감지 줄 (문 아이콘 1회, '나가기' 1회) 시각" ('{0} · {1:0.0} · {2} · {3} · {4} · {5}' -f $row.Result, $row.Seconds,
+    @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 1))) `
+  ('clear · {0} · 0 · 0 · 0 · {0}' -f (F1 $d80At))
+# D81a 09:28 꼴 - 전송 1 · S 약한 문구 지속(3b 는 none) · 게이트 0.5초 앞에 화면이 문구 아님(정리가 아는 화면이 아님) → 정리 중앙 클릭이 보상으로 넘김 → 다음 회전 reward
+#   (정리 1 · 진단 1 · 안내 1 - 고치기 전 워커는 보상 화면도 알 수 없음이라 정리 동안 멈춘 마감까지 throw)
+$d81aOverlaySeconds = 5                                                        # 정리 길이(시나리오 값)
+$spec = New-RowSpec 'D81a'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-weak' }, @{ D = ($T_GATE - $T_EXIT - 0.5); S = 's-none' }) }
+$spec.OverlayPlan = @(@{ C = $d81aOverlaySeconds; Return = $true; After = @(@{ D = 0; S = 'reward3' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D81a 전송 1 · S 약한 문구 지속 → 게이트 정리 → 보상: reward · 시각 · 정리 · 게이트 진단 · 안내 줄 · 감지 줄 (문 아이콘 1회, '나가기' 1회) 시각" ('{0} · {1:0.0} · {2} · {3} · {4} · {5}' -f $row.Result, $row.Seconds,
+    @(Get-RowEvents $row 'overlay-call').Count, @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD), (Get-RowLogTimes $row ($REWARD_DETECT_LOG_FORMAT -f 1, 1))) `
+  ('reward · {0} · 1 · 1 · 1 · {0}' -f (F1 ($T_GATE + $d81aOverlaySeconds)))
+# D81b 남는 틈(설계 R2) - 전송 1 · S 약한 문구 지속(게이트 회전도 약한 문구 - 실물 정리는 첫 판정에서 아는 화면으로 보고 입력 없이 거짓) → 90초 throw (지금과 같음).
+#   하단 판독은 HUD 없는 유효 회전마다: 시계 생성부터 마감 앞 마지막 회전까지 + 게이트 정리 뒤 같은 시각 회전 1
+$d81bTurns = ((Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT) - $W_TURN - $T_U0) / $W_TURN + 1 + 1
+$spec = New-RowSpec 'D81b'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-weak' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D81b 전송 1 · S 약한 문구 지속: throw · 시각 · 정리 · 감지 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowDetectLogCount $row)) `
+  ('throw · {0} · 1 · 0' -f (F1 (Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT)))
+Check-Equal 'D81b 하단 판독 · HUD 없는 유효 회전' (Get-RowBottomTally $row) ('{0} · {0}' -f $d81bTurns)
+# D82a · b '나가기' 전송 0 · 문 아이콘 뒤 S 문구 아님 / 약한 문구 지속 → 90초 throw · 감지 줄 0 (약한 문구 · 넓은 식을 받는 바꿈이면 b 가 clear)
+$d82Turns = ((Get-GridAtOrAfter $W_ICON $W_TURN $EXIT_LIMIT) - $W_ICON) / $W_TURN   # 아이콘 회전 대기 뒤 마감 앞 마지막 회전까지(전송 0 이라 정리 없음)
+foreach ($d82Case in @(@{ Id = 'D82a'; S = 's-none' }, @{ Id = 'D82b'; S = 's-weak' })) {
+  $spec = New-RowSpec $d82Case.Id
+  $spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = $d82Case.S }) }
+  $row = Invoke-CheckedRow $spec
+  Check-Equal ('{0} 전송 0 · {1} 지속: throw · 시각 · 정리 · 감지 줄' -f $d82Case.Id, $d82Case.S) ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowDetectLogCount $row)) `
+    ('throw · {0} · 0 · 0' -f (F1 (Get-GridAtOrAfter $W_ICON $W_TURN $EXIT_LIMIT)))
+  Check-Equal ('{0} 하단 판독 · HUD 없는 유효 회전' -f $d82Case.Id) (Get-RowBottomTally $row) ('{0} · {0}' -f $d82Turns)
+}
+# D83a · b 3버튼 보상 - 전송 전(문 아이콘 뒤) / 전송 뒤(로딩 뒤): reward · 정리 0 (꼬리 횟수 = 실제 전송)
+$spec = New-RowSpec 'D83a'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'reward3' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal "D83a 전송 전 3버튼 보상: reward · 시각 · 정리 · 감지 줄 (문 아이콘 1회, '나가기' 0회) 시각" ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count,
+    (Get-RowLogTimes $row ($REWARD_DETECT_LOG_FORMAT -f 1, 0))) ('reward · {0} · 0 · {0}' -f (F1 $W_ICON))
+$spec = New-RowSpec 'D83b'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'reward3' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal "D83b 전송 뒤 3버튼 보상: reward · 시각 · 정리 · 감지 줄 (문 아이콘 1회, '나가기' 1회) 시각" ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count,
+    (Get-RowLogTimes $row ($REWARD_DETECT_LOG_FORMAT -f 1, 1))) ('reward · {0} · 0 · {0}' -f (F1 (Get-GridAtOrAfter $T_U0 $W_TURN ($T_EXIT + 4))))
+# D84 파티원 두 버튼 보상(범위 밖 - 설계 2.5 · 이 맥락 관측 0): 지금과 같음(게이트 정리 - 실물 정리는 아는 화면이라 입력 없이 거짓 → 90초 throw) · 감지 줄 0
+$spec = New-RowSpec 'D84'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'reward2-member' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D84 전송 1 · 파티원 두 버튼 보상 지속: throw · 시각 · 정리 · 감지 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowDetectLogCount $row)) `
+  ('throw · {0} · 1 · 0' -f (F1 (Get-GridAtOrAfter $T_U0 $W_TURN $EXIT_LIMIT)))
+Check-Equal 'D84 하단 판독 · HUD 없는 유효 회전' (Get-RowBottomTally $row) ('{0} · {0}' -f $d81bTurns)
+# D85 S 엄격 회전의 하단 판독만 캡처 실패 → 그 회전 결론 없음 → 동결 → 탐침 복구 표식 → clear (가르는 바꿈: 가드 삭제 - 빈 글로 none 뒤 회전 끝 대기라 9.2)
+$d85FailAt = Get-GridAtOrAfter $T_U0 $W_TURN ($T_EXIT + 4)                    # S 엄격 첫 회전(5.5)
+$spec = New-RowSpec 'D85'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-strong' }) }
+$spec.FailWindows = @(@{ From = $d85FailAt; Until = ($d85FailAt + 0.1); Names = @('bottom'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D85 S 엄격 회전의 하단 판독 실패: clear · 시각 · 하단 판독 실패 · 정리 · 감지 줄 (문 아이콘 1회, '나가기' 1회) 시각" ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds,
+    @(Get-RowEvents $row 'bottom-fail').Count, @(Get-RowEvents $row 'overlay-call').Count, (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 1))) `
+  ('clear · {0} · 1 · 0 · {0}' -f (F1 ($d85FailAt + $T_RECOVER)))
+# D86a · b · c 하단 판독 중 창 좌표 throw(공용 판독 문구) - a 원인 gameWindowGone → catch → 동결 → clear / b 같은 꼴에 동결 중 게임 종료 → 코드 4 / c 원인 불일치(최소화) → 다시 던짐
+foreach ($d86Case in @(
+    @{ Id = 'D86a'; Cause = 'gameWindowGone'; Exit = $false; Expected = ('clear · {0} · 1' -f (F1 ($d85FailAt + $T_RECOVER))) }
+    @{ Id = 'D86b'; Cause = 'gameWindowGone'; Exit = $true; Expected = ('exit4 · {0} · 1' -f (F1 $d85FailAt)) }
+    @{ Id = 'D86c'; Cause = 'minimized'; Exit = $false; Expected = ('throw · {0} · 1' -f (F1 $d85FailAt)) })) {
+  $spec = New-RowSpec $d86Case.Id
+  $spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-strong' }) }
+  $spec.FailWindows = @(@{ From = $d85FailAt; Until = ($d85FailAt + 0.1); Names = @('bottom'); Count = 1; Cause = $d86Case.Cause; Throw = $READ_TEXT_MSG })
+  $spec.GameExitOnFreeze = [bool]$d86Case.Exit
+  if ($d86Case.Cause -eq 'minimized') { $spec.ExpectedThrow = $READ_TEXT_MSG }
+  $row = Invoke-CheckedRow $spec
+  Check-Equal ('{0} 하단 판독 중 창 좌표 throw (원인 {1}{2}): 결과 · 시각 · 하단 판독 실패' -f $d86Case.Id, $d86Case.Cause, $(if ($d86Case.Exit) { ' · 동결 중 게임 종료' } else { '' })) `
+    ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'bottom-fail').Count) $d86Case.Expected
+}
+# D87a · b 하단 판독 자리(D1 · D2 꼴): HUD 없는 유효 회전마다 1회 · 팝업 · 사망 · HUD 회전 0 (가르는 바꿈: '-not $hud' 삭제 - HUD 회전의 하단 판독은 표 밖 화면이라 하니스 오류)
+$spec = New-RowSpec 'D87a'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D87a D1 꼴: left · 회전 종류별 하단 판독 (HUD 없음 = 시계 생성부터 로딩 끝까지)' ('{0} · {1}' -f $row.Result, (Get-RowBottomByTurnKind $row)) `
+  ('left · 팝업 0 · 사망 0 · HUD 0 · HUD 없음 {0}/{0}' -f ((($T_EXIT + 4) - $T_U0) / $W_TURN))
+$spec = New-RowSpec 'D87b'
+$spec.OverlayPlan = @(@{ C = 20; Return = $true; After = @(@{ D = 0; S = 'field' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D87b D2 꼴: left · 회전 종류별 하단 판독 (HUD 없음 = 시계 생성부터 게이트 회전까지)' ('{0} · {1}' -f $row.Result, (Get-RowBottomByTurnKind $row)) `
+  ('left · 팝업 0 · 사망 0 · HUD 0 · HUD 없음 {0}/{0}' -f (($T_GATE - $T_U0) / $W_TURN + 1))
+# D88 게이트 회전에 처음 S 엄격(게이트 0.5초 앞에 화면이 바뀜): clear · 정리 0 · 게이트 진단 0 · 안내 0 (가르는 바꿈: 3b 를 게이트 뒤로 - 정리 1)
+$spec = New-RowSpec 'D88'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'npc' }, @{ D = ($T_GATE - $T_EXIT - 0.5); S = 's-strong' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D88 게이트 회전에 처음 S 엄격: clear · 시각 · 정리 · 게이트 진단 · 안내 줄' ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count,
+    @(Get-RowEvents $row 'diag-gate').Count, (Get-RowLogPrefixCount $row $GATE_LOG_HEAD)) ('clear · {0} · 0 · 0 · 0' -f (F1 $T_GATE))
+# D89 필드 1표본 → npc 회전의 하단 판독 실패 → 동결 · 복구 → 필드 2표본 = left (그 실패 회전은 연속 갱신 뒤라 필드 연속이 이미 0 - left 가 한 회전 늦어짐.
+#   가르는 바꿈: 3b 를 분류 · 연속 갱신 앞으로 옮기면 연속 1 이 남아 9.2, 고치기 전 워커는 실패 없이 8.5)
+$spec = New-RowSpec 'D89'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 'field' }, @{ D = 5; S = 'npc' }, @{ D = 6; S = 'field' }) }
+$spec.FailWindows = @(@{ From = ($T_EXIT + 5); Until = ($T_EXIT + 5 + 0.1); Names = @('bottom'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D89 필드 1 → npc 회전 하단 판독 실패 → 필드 2: left · 시각 · 하단 판독 실패' ('{0} · {1:0.0} · {2}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'bottom-fail').Count) `
+  ('left · {0} · 1' -f (F1 ($T_EXIT + 5 + $T_RECOVER + $W_TURN)))
+# D89b '나가기' 전(전송 0) 필드 1표본 → npc 회전의 하단 판독 실패 → 동결 · 복구 → 필드 2표본 = stay (그 실패 회전도 연속 갱신 뒤라 필드 연속이 이미 0 - stay 가 한 회전 늦어짐).
+#   D89 의 'left' 는 분류 바로 뒤에 갱신되는 필드 후보 연속도 보므로 3b 가 '분류 · 후보 갱신' 과 '필드 · 던전 안 연속 갱신' 사이로 옮겨 가도 통과합니다 - 그 자리는 후보 연속을
+#   보지 않는 전송 전 stay 가 가릅니다(12-05 구현 단계 변이 R03). 가르는 바꿈: 3b 를 연속 갱신 앞으로 옮기면 실패 회전이 필드 연속 1 을 남겨 5.2, 고치기 전 워커는 실패 없이 4.5
+$spec = New-RowSpec 'D89b'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'field' }, @{ D = ($W_ICON + 0.5); S = 'npc' }, @{ D = ($W_ICON + $W_TURN + 0.5); S = 'field' }) }
+$spec.FailWindows = @(@{ From = ($W_ICON + $W_TURN); Until = ($W_ICON + $W_TURN + 0.1); Names = @('bottom'); Count = 1 })
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D89b 나가기 전 필드 1 → npc 회전 하단 판독 실패 → 필드 2: stay · 시각 · 하단 판독 실패 · 정리' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'bottom-fail').Count, @(Get-RowEvents $row 'overlay-call').Count) `
+  ('stay · {0} · 1 · 0' -f (F1 ($W_ICON + $W_TURN + $T_RECOVER + $W_TURN)))
+# D90 마감 앞 마지막 회전의 하단 판독이 마감을 넘겨 끝났는데(판독 비용) 그 글이 S 엄격 → clear (마감 재확인 없음 - 설계 2.2 · 'left' 선례). 고치기 전 워커는 90초 throw
+$d90LastTurn = (Get-GridAtOrAfter $W_ICON $W_TURN $EXIT_LIMIT) - $W_TURN      # 마감 앞 마지막 회전(89.5)
+$d90ReadEnd = $EXIT_LIMIT + 0.5                                                # 그 회전의 하단 판독이 끝나는 시각(마감 뒤 - 시나리오 값)
+$spec = New-RowSpec 'D90'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 'npc' }, @{ D = $EXIT_LIMIT; S = 's-strong' }) }
+$spec.ReadCosts = @(@{ Name = 'bottom'; From = ($d90LastTurn - 0.1); Until = ($d90LastTurn + 0.1); Ms = (($d90ReadEnd - $d90LastTurn) * 1000) })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D90 마감 직전 회전 하단 판독이 마감을 넘김 · S 엄격: clear · 시각 · 감지 줄 (문 아이콘 1회, '나가기' 0회) 시각 · 마감 진단" ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds,
+    (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 0)), @(Get-RowEvents $row 'diag-timeout').Count) ('clear · {0} · {0} · 0' -f (F1 $d90ReadEnd))
+# D91 게이트 정리가 화면을 S 엄격으로 바꿈 → 다음 회전 clear · 정리 1 (고치기 전 워커는 그 화면도 알 수 없음이라 정리 동안 멈춘 마감까지 throw)
+$d91OverlaySeconds = 10                                                        # 정리 길이(시나리오 값)
+$spec = New-RowSpec 'D91'
+$spec.OverlayPlan = @(@{ C = $d91OverlaySeconds; Return = $true; After = @(@{ D = 0; S = 's-strong' }) })
+$row = Invoke-CheckedRow $spec
+Check-Equal "D91 게이트 정리 → S 엄격: clear · 시각 · 정리 · 감지 줄 (문 아이콘 1회, '나가기' 1회) 시각" ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'overlay-call').Count,
+    (Get-RowLogTimes $row ($CLEAR_DETECT_LOG_FORMAT -f 1, 1))) ('clear · {0} · 1 · {0}' -f (F1 ($T_GATE + $d91OverlaySeconds)))
+# D92 하단 판독 안에서 실패 등록 뒤 같은 판독 안 복구(플래그 거짓 · 일련번호 바뀜 - 합성) + S 엄격 글 → 그 회전 결론 없음 → 같은 시각 다음 회전 clear
+#   (가드의 일련번호 몫 - 가르는 바꿈: 플래그만 보는 가드는 그 회전의 글로 clear 해 하단 판독이 한 번 적음)
+$spec = New-RowSpec 'D92'
+$spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-strong' }) }
+$spec.FailWindows = @(@{ From = $d85FailAt; Until = ($d85FailAt + 0.1); Names = @('bottom'); Count = 1; RecoverInRead = $true })
+$row = Invoke-CheckedRow $spec
+$d92BottomTimes = @(for ($bottomTurn = $T_U0; $bottomTurn -le ($d85FailAt + 0.000001); $bottomTurn += $W_TURN) { F1 $bottomTurn }) + @(F1 $d85FailAt)
+Check-Equal 'D92 하단 판독 안 실패 · 복구 + S 엄격: clear · 시각 · 하단 판독 실패 · 하단 판독 시각' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds, @(Get-RowEvents $row 'bottom-fail').Count, (Get-RowTimes $row 'read-bottom')) `
+  ('clear · {0} · 1 · {1}' -f (F1 $d85FailAt), ($d92BottomTimes -join ','))
+# D93 남는 틈 R2 마감 경계(설계 2.5 · 리뷰 1/2 합의): 마감 앞 마지막 회전까지 하단 문구 아님, 마감(90초)에 화면이 S 엄격으로 바뀜 → 마감 회전은 판독 없이 90초 throw ·
+#   마감 이후 하단 판독 0 · 감지 줄 0 (지금과 같음. 가르는 바꿈: 마감 throw 앞에 최종 하단 판독을 더하면 clear - D11 '복구 뒤 판독 0' 과 함께)
+$spec = New-RowSpec 'D93'
+$spec.IconAfter = @{ 1 = @(@{ D = 0.5; S = 's-none' }, @{ D = $EXIT_LIMIT; S = 's-strong' }) }
+$row = Invoke-CheckedRow $spec
+Check-Equal 'D93 마감 회전에 처음 S 엄격: throw · 시각 · 마감 이후 하단 판독 · 감지 줄' ('{0} · {1:0.0} · {2} · {3}' -f $row.Result, $row.Seconds,
+    @(Get-RowEvents $row 'read-bottom' | Where-Object { [double]$_.T -ge $EXIT_LIMIT }).Count, (Get-RowDetectLogCount $row)) ('throw · {0} · 0 · 0' -f (F1 (Get-GridAtOrAfter $W_ICON $W_TURN $EXIT_LIMIT)))
+# POI 오염 쌍둥이(설계 6.1): 첫 표본이 HUD 인 D27 · D28 꼴을 오염 블록의 하단 판정 값 'clear' · 'reward' 로 두 번씩 - D27 · D28 과 같음(stay · 하단 판독 0).
+#   가르는 바꿈: 하단 판정 if 를 '-not $hud' 밖으로 옮기면 HUD 회전에서 대입 없이 읽어 부르는 쪽 오염 값으로 첫 표본에 clear · reward
+foreach ($poiCase in @(
+    @{ Id = 'POI-inside-clear'; S = 'inside'; Kind = 'clear' }, @{ Id = 'POI-inside-reward'; S = 'inside'; Kind = 'reward' },
+    @{ Id = 'POI-field-clear'; S = 'field'; Kind = 'clear' }, @{ Id = 'POI-field-reward'; S = 'field'; Kind = 'reward' })) {
+  $spec = New-RowSpec $poiCase.Id
+  $spec.Timeline = @(@{ D = 0; S = $poiCase.S })
+  $spec.PoisonClearKind = $poiCase.Kind
+  $row = Invoke-CheckedRow $spec
+  Check-Equal ('{0} 첫 표본 {1} · 오염 하단 판정 {2}: stay · 시각 · 하단 판독 · 감지 줄 · 정리' -f $poiCase.Id, $poiCase.S, $poiCase.Kind) ('{0} · {1:0.0} · {2} · {3} · {4}' -f $row.Result, $row.Seconds,
+      @(Get-RowEvents $row 'read-bottom').Count, (Get-RowDetectLogCount $row), @(Get-RowEvents $row 'overlay-call').Count) ('stay · {0} · 0 · 0 · 0' -f (F1 $W_TURN))
+}
+# H1a · b · c 하니스 자기 점검(리뷰 2/2 P1 - 음성 고정): D81b 꼴(전송 1 · 게이트 회전 화면 s-weak = 실물 정리가 아는 화면)에 실물과 어긋난 정리 계획을 일부러 줌 -
+#   (a) 화면 전환(After 보상) (b) 시간(C > 0) (c) 반환 참. 세 행 모두 하니스 오류 · 정리 모의 일관성 문구 그대로. Invoke-DeathExitRow 로 따로 불러 ⑭ 집계 밖
+#   (D81b 는 일관된 계획이라 일관성 검사를 지워도 통과 - 검사 자체를 이 세 행이 고정)
+foreach ($h1Case in @(
+    @{ Id = 'H1a'; Plan = @{ C = 0; Return = $false; After = @(@{ D = 0; S = 'reward3' }) } }
+    @{ Id = 'H1b'; Plan = @{ C = 5; Return = $false } }
+    @{ Id = 'H1c'; Plan = @{ C = 0; Return = $true } })) {
+  $spec = New-RowSpec $h1Case.Id
+  $spec.ExitAfter = @{ 1 = @(@{ D = 0; S = 'loading' }, @{ D = 4; S = 's-weak' }) }
+  $spec.OverlayPlan = @($h1Case.Plan)
+  $row = Invoke-DeathExitRow -Spec $spec
+  Check-Equal ('{0} 하니스 자기 점검 - 아는 화면(s-weak)에 어긋난 정리 계획: 결과 · 일관성 문구 그대로' -f $h1Case.Id) ('{0} · {1}' -f $row.Result, ([string]$row.Message -ceq ($OVERLAY_CONSISTENCY_MSG -f 's-weak'))) 'harness · True'
+}
+
+Check-True ('§3 행 공통 불변식 ①~⑯ - {0}행' -f $script:invariantRowCount) ($script:invariantProblems.Count -eq 0) ((@($script:invariantProblems) | Select-Object -First 8) -join ' | ')
 
 exit $fails

@@ -4742,7 +4742,7 @@ function Wait-ForDungeonClearScreen {
   # MemberMode: 어비스 '파티(파티원)' 전용 (⑥e 설계 3절). 파티원 보상·준비 패널·접힌 준비 패널(HUD 없음)을 클리어 증거로 보고 곧바로 반환합니다 -
   # 파티원 클리어 S 를 놓쳐 한 판이 이미 넘어간 화면을 모른 채 마감까지 기다리던 판 합쳐짐(09-29 관측 2)을 막습니다. 재매칭 패널은 관측을 이어 갑니다.
 
-  # 반환값: 'clear' = 클리어 화면 감지 / 'reward' = 이미 보상 화면(사용자가 직접 터치해 넘긴 경우) /
+  # 반환값: 'clear' = 클리어 화면 감지(사망 퇴장 대기가 하단을 엄격으로 읽은 경우 포함) / 'reward' = 이미 보상 화면(사용자가 직접 터치해 넘긴 경우 · 사망 퇴장 대기가 3버튼 보상을 읽은 경우) /
   #         'left' = 거점 부활 상한으로 사망 화면에서 던전을 나와 필드 확인 (어비스 전용 - 호출부가 코드 10 으로 마침, 2026-09-25 · 마무리 실행 기동은 코드 4 - 구현 명세 ⑤b5 W3)
   #         ('selection' 은 2026-09-21 부터 돌려주지 않습니다 - 선택 화면 오버레이는 전투 중에도 열려 완료 증거가 못 됨.
   #          호출부의 'selection' 분기는 남아 있지만 도달하지 않음 - 설계 합의 A2)
@@ -5152,7 +5152,10 @@ function Wait-ForDungeonClearScreen {
         $deathKindText = $(if ($death.Wiped) { '파티 전멸' } else { '행동불능' })
         $script:abyssLeaveCause = '거점 부활 상한으로'
         Write-RunLog "$($script:contentTag) 거점 부활 ${reviveCheckpointLimit}회를 다 쓴 뒤 다시 ${deathKindText} - 부활하지 않고 던전을 나가 새 파티로 재입장합니다 (이번 회차 가루 $($reviveState.PowderConfirmed)회)"
-        if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return 'left' }
+        $deathExitOutcome = Invoke-AbyssDeathExit -Game $Game
+        # 'left' = 퇴장 확인 / 'clear' · 'reward' = 퇴장 대기 중 파티 클리어(사망퇴장_파티클리어 설계 v1 2.3 - 이 함수가 자기 판독으로 'clear' · 'reward' 를 돌려준 것과 같은 길) /
+        # 'stay' = 아래 재판정
+        if (@('left', 'clear', 'reward') -contains $deathExitOutcome) { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return $deathExitOutcome }
         Write-RunLog "$($script:contentTag) 던전 퇴장 전에 사망 화면이 사라졌습니다 - 상태를 다시 판정합니다"
         continue
       } elseif ($reviveAction -eq 'blocked-timeout') {
@@ -5161,7 +5164,10 @@ function Wait-ForDungeonClearScreen {
         if (-not $DungeonMode) {
           Write-RunLog "$($script:contentTag) 부활 불가 화면이 ${reviveBlockedWaitSeconds}초 이어졌습니다 - 던전을 나가 새 파티로 재입장합니다"
           $script:abyssLeaveCause = '부활 불가 화면 대기 초과로'
-          if ((Invoke-AbyssDeathExit -Game $Game) -eq 'left') { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return 'left' }
+          $deathExitOutcome = Invoke-AbyssDeathExit -Game $Game
+          # 'left' = 퇴장 확인 / 'clear' · 'reward' = 퇴장 대기 중 파티 클리어(사망퇴장_파티클리어 설계 v1 2.3 - 이 함수가 자기 판독으로 'clear' · 'reward' 를 돌려준 것과 같은 길) /
+          # 'stay' = 아래 재판정
+          if (@('left', 'clear', 'reward') -contains $deathExitOutcome) { Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics; return $deathExitOutcome }
           Write-RunLog "$($script:contentTag) 던전 퇴장 전에 사망 화면이 사라졌습니다 - 상태를 다시 판정합니다"
           $reviveState.BlockedSince = $null; $reviveState.BlockedLogged = $false
           continue
@@ -5846,6 +5852,8 @@ function Invoke-AbyssDeathExit {
   # → 필드(HUD + 추적기 위치 표본이 필드 후보 - 분류기 C 단계 6). Space 는 위험 화면 오입력 금지 정책상 이 함수가 직접 쓰지 않고 팝업 버튼 영역에서 '나가기' 글자 위치를 클릭합니다.
   #   예외 하나 - 아래 '나가기' 뒤 알 수 없는 화면 게이트에서 부르는 Clear-EventOverlay 는 지원품 영역에서 '지원' 낱말을 읽으면 Space 를 보냅니다
   #   (낱말 하나 - 화면 확정 없음. 필드였다면 나침반 자동 이동 - 2026-11-22 사용자 결정 ③ 이 받아들인 대가. 시작부 · 복귀 루프와 같은 판정 · 같은 키).
+  # 퇴장 대기 중 파티가 클리어하면 클리어 화면(S) · 3버튼 보상 화면은 퇴장 대신 클리어 마무리로 넘깁니다(아래 3b 갈래 - 2026-11-26 09:28 · 17:02 관측,
+  # 설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md).
   # 상태 기반(규칙 4): 아이콘은 '사망 화면이 보이고 팝업이 없을 때' 만, '나가기' 는 팝업 제목이 확인될 때만 - 생략·미수신이면 다음 회전이
   # 같은 조건으로 재클릭. 조작은 양보(Wait-UserYieldEnd - 90초 마감 시계가 양보 시간을 스스로 뺌).
   # 캡처 실패는 동결(규칙 15): 90초 마감은 파티원 시계라 만료 판정 때 양보 · 캡처 실패 누적 차분을 더하고 되돌리지 않으며, 탐침이 캡처를 되살린 다음 회전은
@@ -5859,6 +5867,7 @@ function Invoke-AbyssDeathExit {
   # 설계 .claude\설계\필드표본분류기\설계_v1.2.md 2절 '사망 퇴장') / 'stay' = '나가기' 를 누르기 전에 사망 화면이 사라지고 필드 모양 2연속 또는 던전 안(HUD + 던전명
   # 2연속) - 사용자가 직접 부활 · 보스 이펙트의 던전 안 오판 등(바깥 루프가 재판정 - 필드 결론이 아니라 표본 정의를 바꾸지 않음). 마감 초과는 throw(오류 세트 - 원인 확인용).
   # 전송 뒤 필드 모양 2연속인데 필드 후보가 모자라면(미정 - 조각 · 시계 · 빈 판독) 결론 없이 관측을 이어 가고, 미정이 끝까지 이어지면 90초 throw 입니다(설계 9절 - 관측 0 · 방어 없음).
+  # 반환 'clear' · 'reward' = 퇴장 대기 중 파티 클리어 - HUD 없는 회전의 하단이 클리어 문구 엄격 · 3버튼 보상('나가기' 전송 전후 모두 - 3b 갈래, 사망퇴장_파티클리어 설계 v1).
   $exitClock = New-AbyssMemberClock -LimitSeconds $TimeoutSeconds
   $fieldStreak = 0; $insideStreak = 0
   $iconClicks = 0; $exitClicks = 0; $popupMisses = 0; $insideAfterExitLogged = $false; $lastExitClickAt = $null
@@ -5936,14 +5945,32 @@ function Invoke-AbyssDeathExit {
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
       # 위치 표본 분류(분류기 C 단계 6 - 설계 v1.2 2절 '사망 퇴장' · 1.3): 추적기 판독 바로 뒤의 판독문을 지역값으로 떠(HUD 거짓 회전은 빈 글) 분류하고
       #   필드 후보 연속을 갱신합니다 - 필드 후보면 +1, 그 밖의 판독 표본(던전 안 · 미정 · HUD 없음)은 0. 판독 가드 뒤라 분류 전에 가드나 catch 로 끝난 회전(동결 · 표식 ·
-      #   판독 도중 실패 · 판독 중 창 좌표 throw)에서는 연속이 그대로입니다(-Valid $true 의 근거가 이 가드). 아래 이벤트 정리 도중의 창 좌표 throw 로 catch 에 가는 회전은
-      #   분류 뒤라 그 회전의 HUD 없음 표본으로 이미 0 입니다. 아래 두 연속(필드 모양 · 던전 안)과 그것을 0 으로 돌리는 줄들은 그대로 - 'left' 만 이 연속을 함께 봅니다
+      #   판독 도중 실패 · 판독 중 창 좌표 throw)에서는 연속이 그대로입니다(-Valid $true 의 근거가 이 가드). 아래 3b 하단 판독 도중 실패(continue) · 하단 판독이나 이벤트 정리
+      #   도중의 창 좌표 throw(catch)로 끝나는 회전은 분류 뒤라 그 회전의 HUD 없음 표본으로 이미 0 입니다. 아래 두 연속(필드 모양 · 던전 안)과 그것을 0 으로 돌리는 줄들은 그대로 - 'left' 만 이 연속을 함께 봅니다
       $deathExitTrackerText = $(if ($hud) { [string]$script:lastQuestTrackerText } else { '' })
       $deathExitLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hud -InDungeonQuest $quest -TrackerText $deathExitTrackerText
       if ($deathExitLocationSample.State -eq 'field-candidate') { $deathExitCandidateStreak++ } else { $deathExitCandidateStreak = 0 }
       if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 }
       elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 }
       else { $fieldStreak = 0; $insideStreak = 0 }
+      # 3b) 파티 클리어 (사망퇴장_파티클리어 설계 v1 2.2 - 2026-11-26 09:28 · 17:02): 퇴장 대기 중 파티가 클리어하면 사망 화면이 클리어 화면(S) → 3버튼 보상 화면으로
+      #     바뀌는데, 이 루프는 그 화면을 알 수 없음으로 흘려 90초 throw(코드 1)였습니다. HUD 없는 회전마다 하단을 한 번 더 읽어 3버튼 보상이면 'reward', 클리어 문구
+      #     엄격이면 'clear' 를 돌려줍니다('나가기' 전송 전후 모두 - 사용자 결정 2026-12-04). 위 연속 갱신 뒤 · 아래 알 수 없음 게이트 앞이라 이 회전에 정리가 돌지
+      #     않습니다. 판독 도중 캡처 실패면 결론 없이 다음 회전(규칙 15 - 위 판독 가드와 같은 일련번호), 창 좌표 throw 는 아래 catch 가 받습니다. 새 클릭은 없고,
+      #     'left' 처럼 같은 회전의 판독 사이에 지난 마감은 다시 보지 않습니다(입력이 아니라 결론)
+      if (-not $hud) {
+        $deathExitBottomText = Get-GameOcrText -Game $Game
+        if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }
+        $deathExitClearKind = Get-AbyssDeathExitClearKind -Text $deathExitBottomText
+        if ($deathExitClearKind -eq 'reward') {
+          Write-RunLog "$($script:contentTag) 던전 퇴장 대기 중 보상 화면 감지 - 파티가 클리어해 퇴장하지 않고 보상 화면부터 마무리합니다 (문 아이콘 ${iconClicks}회, '나가기' ${exitClicks}회)"
+          return 'reward'
+        }
+        if ($deathExitClearKind -eq 'clear') {
+          Write-RunLog "$($script:contentTag) 던전 퇴장 대기 중 클리어 화면 감지 - 파티가 클리어해 퇴장하지 않고 클리어 화면부터 마무리합니다 (문 아이콘 ${iconClicks}회, '나가기' ${exitClicks}회)"
+          return 'clear'
+        }
+      }
       # 4) '나가기' 뒤 알 수 없는 화면 → 이벤트 정리 (2026-11-22 · 설계 v1.6 3.2 · 3.3). HUD 표본(필드 · 던전 안)은 알 수 없음 연속을 다시 무장합니다.
       #    알 수 없음 시계는 '나가기' 를 1회 이상 실제로 보낸 뒤의 첫 알 수 없음 표본에서 시작하고(파티원 시계 - 양보 · 캡처 실패 시간은 스스로 뺌),
       #    팝업 · 사망 · HUD 표본에서만 끊깁니다. 이 자리는 판독 가드 뒤라 동결 · 표식 · 판독 도중 실패 · catch 회전에서는 닿지 않습니다(판독 없는 회전에서
@@ -6173,6 +6200,24 @@ function Get-AbyssClearRetouchBottomKind {
   if ($normalized.Contains('취소')) { return 'cancel' }
   $promptLevel = Get-AbyssClearPromptTextLevel -Text $normalized
   if (($promptLevel -eq 'strong') -or ($promptLevel -eq 'weak')) { return 'prompt' }
+  return 'none'
+}
+
+function Get-AbyssDeathExitClearKind {
+  param([string]$Text)
+
+  # 사망 퇴장 대기(Invoke-AbyssDeathExit)의 하단 판독문으로 보는 파티 클리어 (순수 판정 - 진리표 대상, 사망퇴장_파티클리어 설계 v1 2.1).
+  # 2026-11-26 09:28 · 17:02: 퇴장 대기 중 파티가 클리어해 사망 화면이 클리어 화면(S) → 3버튼 보상 화면으로 바뀌었는데 퇴장 대기가 그 화면을 몰라 90초 throw(코드 1).
+  # 판정식은 새로 쓰지 않고 기존 순수 함수를 부릅니다(검증 로직 두 벌 금지). 차례가 계약입니다:
+  #  'reward' - 3버튼 보상 서명(Get-AbyssClearRetouchBottomKind 'reward' = Test-AbyssRewardText - 클리어 감시의 보상 화면 판정과 같은 식)
+  #  'clear'  - 하단 종류 'prompt'(정지 낱말 '나가기' · 보상 안내문 · '취소' 가 없음)이면서 확신 단계 strong(Get-AbyssClearPromptTextLevel).
+  #             weak 와 클리어 감시의 넓은 식(Test-DungeonClearPrompt)은 받지 않습니다 - 이 결론 뒤 재터치(Invoke-AbyssClearRetouch)는 첫 터치에 문구를 다시
+  #             묻지 않아 오탐이 곧바로 중앙 클릭이 되고, '나가기' 뒤 로딩에서 나면 정상 퇴장(코드 10)이 재터치 시간 초과(코드 1)로 바뀝니다.
+  #             weak · none 으로만 읽히는 S 는 지금처럼 마감 throw 입니다(관측 0 - 설계 R2)
+  #  'none'   - 그 밖 (weak · 정지 낱말 · 빈 판독 · 다른 화면) - 부르는 루프가 지금처럼 알 수 없음으로 흘립니다
+  $bottomKind = Get-AbyssClearRetouchBottomKind -Text $Text
+  if ($bottomKind -eq 'reward') { return 'reward' }
+  if (($bottomKind -eq 'prompt') -and ((Get-AbyssClearPromptTextLevel -Text $Text) -eq 'strong')) { return 'clear' }
   return 'none'
 }
 
@@ -23069,10 +23114,11 @@ try {
     exit 10
   }
 
-  # 사용자가 직접 화면을 넘긴 경우(reward/selection)에는 해당 단계를 건너뛰고 이어갑니다.
+  # 사용자가 직접 화면을 넘긴 경우(reward/selection · 사망 퇴장 대기가 3버튼 보상을 읽은 reward 도 같음)에는 해당 단계를 건너뛰고 이어갑니다.
   if ($clearOutcome -eq 'clear') {
     # 클리어 화면 재터치 (클리어화면재터치 설계 v1): 클리어 감시가 하단 문구를 한 번 읽은 판(래치)이라 첫 터치는 문구 양성을 다시 요구하지 않고 하단 1회 판독(3버튼 · 정지 낱말)에 걸리는 것이 없으면 곧바로 보내고,
     # 그 뒤는 하단 문구가 읽히면 마지막 실제 전송 3초 뒤 · 안 읽히면 더 긴 문턱 뒤에 다른 화면 신호를 모두 확인하고(문턱은 그 확인을 시작하는 시각 - 클리어화면재터치 설계 v1 3.5), 막는 신호가 없을 때만 그 확인 회전 끝에 다시 누릅니다. '[어비스] 클리어 화면 터치' 는 첫 실제 전송 때 그 함수가 남깁니다
+    # 사망 퇴장 대기(Invoke-AbyssDeathExit)가 돌려준 clear 도 하단 문구를 한 번 읽은 판이라 위 래치 전제를 충족합니다 - 확신 단계 strong 만 받습니다(클리어 감시 넓은 식보다 엄격하나 부분집합은 아님 - 파손 골격 한 갈래, 사망퇴장_파티클리어 설계 v1 2.1)
     Invoke-AbyssClearRetouch -Game $game
     Write-RunLog '[어비스] 나가기 버튼 감지'
   }

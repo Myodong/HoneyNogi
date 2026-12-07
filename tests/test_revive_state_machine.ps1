@@ -18,6 +18,7 @@
 #      팝업 검사는 에피소드 중 매 폴, 마감 초기화는 confirmed 에서만, stop 은 진단 + [완료] + exit 4, 시도 없는 회전은 연속 끊기
 #   ⑩ 퇴장 배선: 'leave' → Invoke-AbyssDeathExit(문 아이콘은 사망 화면일 때만, '나가기' 는 팝업 제목 확인 뒤 글자 위치 클릭, 캡처 동결(마감 시계 · 탐침 복구 표식)·양보,
 #      필드 2연속 + 그 두 표본이 필드 후보(분류기 C 단계 6 - 2026-12-04) = 'left') → 어비스 본류는 'left' 를 코드 10(마무리 실행은 4) · 파티원은 코드 4 로 마침 (회차 미계상). config 는 schema 10 (maxPerCycle 제거)
+#      퇴장 대기 중 파티 클리어(2026-12-05 - 설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 2절 · 6.2): HUD 없는 회전의 하단이 3버튼 보상 = 'reward' · 클리어 문구 엄격 = 'clear'('나가기' 전송 전후 모두) → 호출부 두 곳이 'left' 와 같은 모양(계측 → 그대로 return)으로 돌려줌 - R-NC1 ~ R-NC6 · R-NC8
 #   ⑬ 2026-11-22 사망 퇴장 '나가기' 뒤 알 수 없는 화면 → 이벤트 정리(연속마다 1회 · 정리 동안 90초 마감 정지 · 전용 진단) · 창 좌표 제한 catch 배선
 #      (설계 .claude\설계\사망퇴장NPC\설계안_v1.6.md 5.1 · 14.2 · 14.3 - 행동은 tests\test_abyss_death_exit.ps1)
 #   ⑭ 2026-11-26 실사고(물약 0 이면 R 로 살아난 순간 물약 구매 팝업 → 가루 부족으로 오판 → 상한 0 에서 불필요한 퇴장): 팝업은 표시만, 판단은 다음 유효 표본 ·
@@ -364,7 +365,9 @@ Check-Equal '⑨ stop 분기: 상한 진단 없음(폐기) + 예산 진단 1 + [
 Check-Equal '⑨ stop 분기에 throw 없음 (코드 1 은 죽은 화면에 재시작을 붙임)' ($stopRegion -match '\bthrow\b') $false
 Check-Equal '⑨ stop-max 분기·옛 상한 상수가 남아 있지 않다' (($workerCode -match "'stop-max'") -or ($workerCode -match '\$reviveMaxPerCycle')) $false
 # ⑩ 퇴장 배선
-Check-Equal '⑩ leave 분기: 퇴장 헬퍼가 left 면 클리어 대기가 left 를 반환, 아니면 재판정(continue)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,900}?if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return 'left' \}[\s\S]{0,300}?continue") $true
+# 2026-12-05 사망퇴장_파티클리어 설계 v1 2.3: 호출부는 헬퍼 결과를 대입한 뒤 'left' · 'clear' · 'reward'(퇴장 대기 중 파티 클리어)를 같은 모양(계측 → 그대로 return)으로 돌려줍니다.
+#   대입 줄과 if 줄 사이는 주석만(주석 뺀 사본에서는 공백). 헬퍼 반환값과 통과 목록의 정합은 아래 ⑬ R-NC1
+Check-Equal '⑩ leave 분기: 퇴장 헬퍼 결과가 left · clear · reward 면 클리어 대기가 계측 뒤 그 값을 그대로 반환, 아니면(stay) 재판정(continue)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,900}?\`$deathExitOutcome = Invoke-AbyssDeathExit -Game \`$Game\s*\r?\n\s*if \(@\('left', 'clear', 'reward'\) -contains \`$deathExitOutcome\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return \`$deathExitOutcome \}[\s\S]{0,300}?continue") $true
 # 2026-10-13 구현 명세 ② 2.3 (3.4 · 설계 R2 3.3 ④): 'left' 의 복귀 호출 줄 끝에 코드 10 출구의 열쇠 닫기 사유 ` -LeaveEntryReason 'abandoned-death-exit'` 가
 #   붙었습니다 - 바로 아래 'left' 흐름 단언과 ⑬ 의 [완료] 문구 조합 단언은 그 꼬리를 정확히 그 글자로 받습니다(순서·나머지 그대로). 다른 사유·꼬리 없음은 둘 다 FAIL
 # 2026-10-25 구현 명세 ⑤b5 W3 (3.4): 'left' 의 복귀 호출 안전 중지 코드가 식 `$(if ($script:finishOnly) { 4 } else { 10 })` 가 되고(마무리 실행은 exit 10 을 내지
@@ -413,7 +416,7 @@ Check-Equal '⑬ 배선: 거점 경로는 대기 중이면 통째로 무입력(�
 Check-Equal '⑬ 배선: 옛 앵커 미탐 뒤 안내 분기(elseif $death.Blocked)는 남지 않음 (사전 확정 블록으로 이동)' ($clearCode -match 'elseif \(\$death\.Blocked\)') $false
 $blockedNoop = [regex]::Match($clearCode, '(?s)if \(\$blockedNow\) \{(.*?)\} else \{\s*\r?\n\s*Focus-Game -Game \$Game').Groups[1].Value
 Check-Equal '⑬ 배선: 대기 분기 본문에 클릭·키 전송·시도 표시가 없다 (시도 없는 회전)' (($blockedNoop -match 'Click-|Press-Key|dispatchAttempted = \$true')) $false
-Check-Equal '⑬ 배선: blocked-timeout 분기 - 어비스는 원인 조각 뒤 퇴장 헬퍼(left 반환), 던전류는 진단 캡처 + [완료] + exit 4' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'blocked-timeout'\) \{\s*\r?\n\s*if \(-not \`$DungeonMode\) \{[\s\S]{0,300}?\`$script:abyssLeaveCause = '부활 불가 화면 대기 초과로'\s*\r?\n\s*if \(\(Invoke-AbyssDeathExit -Game \`$Game\) -eq 'left'\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return 'left' \}[\s\S]{0,400}?continue\s*\r?\n\s*\}\s*\r?\n\s*Write-LifeDiagnostics -Game \`$Game -Context '부활 불가 화면 대기 초과' -CaptureOnly\s*\r?\n\s*Write-RunLog `"\[완료\] 부활 불가 화면[^\r\n]*`"\s*\r?\n\s*exit 4") $true
+Check-Equal '⑬ 배선: blocked-timeout 분기 - 어비스는 원인 조각 뒤 퇴장 헬퍼(결과 left · clear · reward 면 계측 뒤 그대로 반환 - 2026-12-05 파티 클리어), 던전류는 진단 캡처 + [완료] + exit 4' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'blocked-timeout'\) \{\s*\r?\n\s*if \(-not \`$DungeonMode\) \{[\s\S]{0,300}?\`$script:abyssLeaveCause = '부활 불가 화면 대기 초과로'\s*\r?\n\s*\`$deathExitOutcome = Invoke-AbyssDeathExit -Game \`$Game\s*\r?\n\s*if \(@\('left', 'clear', 'reward'\) -contains \`$deathExitOutcome\) \{ Write-AbyssClearFieldMetrics -Metrics \`$clearFieldMetrics; return \`$deathExitOutcome \}[\s\S]{0,400}?continue\s*\r?\n\s*\}\s*\r?\n\s*Write-LifeDiagnostics -Game \`$Game -Context '부활 불가 화면 대기 초과' -CaptureOnly\s*\r?\n\s*Write-RunLog `"\[완료\] 부활 불가 화면[^\r\n]*`"\s*\r?\n\s*exit 4") $true
 Check-Equal '⑬ 배선: leave 분기도 원인 조각을 둔다 (퇴장 헬퍼 호출 앞)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,600}?\`$script:abyssLeaveCause = '거점 부활 상한으로'[\s\S]{0,400}?Invoke-AbyssDeathExit -Game \`$Game") $true
 Check-Equal '⑬ 배선: 어비스 본류 [완료] 문구가 원인 조각으로 조합 (기본 거점 부활 상한으로 · 마무리 실행 갈래 블록도 같은 조각)' ($workerCode -match "(?s)Return-ToAbyssSelection -Game \`$game -SafeStopExitCode \`$\(if \(\`$script:finishOnly\) \{ 4 \} else \{ 10 \}\) -LeaveEntryReason 'abandoned-death-exit'\s*\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*\`$leaveCause = \`$\(if \(\`$script:abyssLeaveCause\) \{ \`$script:abyssLeaveCause \} else \{ '거점 부활 상한으로' \}\)\s*\r?\n\s*if \(\`$script:finishOnly\) \{\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 마무리 실행이라 다시 입장하지 않고 멈춥니다`"\s*\r?\n\s*exit 4\s*\r?\n\s*\}\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 선택 화면 복귀 완료[^\r\n]*`"\s*\r?\n\s*exit 10") $true
 Check-Equal "⑩ settling 은 사망 화면 - 아래 감시로 내려가지 않고 800ms 뒤 continue" ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'settling'\) \{\s*\r?\n\s*Start-Sleep -Milliseconds 800\s*\r?\n\s*continue") $true
@@ -477,7 +480,7 @@ $exitFreezeBody = $(if ($exitFreezeIfs.Count -eq 1) { Remove-SourceComments -Tex
 Check-Equal '⑬ 동결 블록: 조건이 정확히 $script:screenCaptureFailing 인 if 1 · while 0 · 본문의 시계 명령 · 마감 · 알 수 없음 상태 0 (되돌림 부활 변이 - 위 ⑩ 동결 꼴 단언은 꼴만 봄)' `
   ('{0} · {1} · {2}' -f $exitFreezeIfs.Count, $exitFreezeWhiles.Count, [regex]::Matches($exitFreezeBody, 'New-AbyssMemberClock|Set-AbyssMemberClock|Suspend-AbyssMemberClock|Resume-AbyssMemberClock|Deadline|AddSeconds|AddMilliseconds|\$unknownClock|\$overlayTried|\$exitClock').Count) '1 · 0 · 0'
 $exitLoopStatements = $(if ($exitLoops.Count -eq 1) { @($exitLoops[0].Body.Statements) } else { @() })
-Check-Equal '⑬ 회전 차례: 일련번호 · 메타 비움 · 동결 · 양보 · 만료 · 탐침 복구 표식 · 판독 try · 1초 대기 (8문장)' `
+Check-Equal '⑬ 회전 차례: 일련번호 · 메타 비움 · 동결 · 양보 · 만료 · 탐침 복구 표식 · 판독 try · 1초 대기 (8문장 - 2026-12-05 3b 파티 클리어 하단 판독은 판독 try 안이라 그대로)' `
   ((@($exitLoopStatements | ForEach-Object { $_.GetType().Name -replace 'StatementAst$', '' -replace 'Ast$', '' })) -join ',') 'Assignment,Assignment,If,If,If,If,Try,Pipeline'
 Check-Equal '⑬ 탐침 복구 표식 블록: 만료 블록 바로 뒤 · 내용은 표식 끔 + 700ms + continue 뿐' $(if ($exitLoopStatements.Count -ge 6) { Get-ExitNodeCode $exitLoopStatements[5] } else { '' }) 'if ($freezeRecovered) { $freezeRecovered = $false; Start-Sleep -Milliseconds 700; continue }'
 Check-Equal '⑬ 탐침 복구 표식: $freezeRecovered 대입 셋(첫머리 거짓 · 동결 -not 플래그 · 표식 블록 거짓)' `
@@ -555,7 +558,7 @@ Check-Equal '⑬ 초기화 자리: 표식 · 알 수 없음 상태 · 연속별 
 $deathExitAfterGuard = $(if (($hudGuardIndex -ge 0) -and (($hudGuardIndex + 4) -lt $exitTryStatements.Count)) {
     '{0} ; {1} ; {2} ; {3}' -f (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 1]), (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 2]), (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 3]),
       (Get-ExitNodeCode $exitTryStatements[$hudGuardIndex + 4]) } else { '(가드 뒤 문장 넷 없음)' })
-Check-Equal '⑬ 단계 6 가드 뒤 문장 차례: 판독문 복사(HUD 거짓이면 빈 글) → 분류(네 인자 글자 그대로 · Valid = 회전 가드) → 후보 연속 갱신(필드 후보면 +1 · 그 밖 0) → 옛 세 갈래 그대로 · 함수 안 분류 호출 1' `
+Check-Equal '⑬ 단계 6 가드 뒤 문장 차례: 판독문 복사(HUD 거짓이면 빈 글) → 분류(네 인자 글자 그대로 · Valid = 회전 가드) → 후보 연속 갱신(필드 후보면 +1 · 그 밖 0) → 옛 세 갈래 그대로 · 함수 안 분류 호출 1 (그 바로 뒤 +5 가 3b 파티 클리어 - R-NC2)' `
   ('{0} · {1}' -f $deathExitAfterGuard, [regex]::Matches($exitBody, 'Resolve-AbyssLocationSample').Count) `
   ('$deathExitTrackerText = $(if ($hud) { [string]$script:lastQuestTrackerText } else { '''' }) ; $deathExitLocationSample = Resolve-AbyssLocationSample -Valid $true -HudVisible $hud -InDungeonQuest $quest -TrackerText $deathExitTrackerText ; if ($deathExitLocationSample.State -eq ''field-candidate'') { $deathExitCandidateStreak++ } else { $deathExitCandidateStreak = 0 } ; if ($hud -and -not $quest) { $fieldStreak++; $insideStreak = 0 } elseif ($hud -and $quest) { $insideStreak++; $fieldStreak = 0 } else { $fieldStreak = 0; $insideStreak = 0 } · 1')
 # 후보 연속을 쓰는 자리: 대입 2(while 앞 '= 0' · 갱신 if 의 else '= 0') · ++ 1(갱신 if 본문 - ++ 는 대입문이 아니라 따로 셈) · 비교 1('-ge 2' - 필드 2연속 if 안).
@@ -609,10 +612,123 @@ Check-Equal '⑬ 게이트 안내 줄: 초는 ${memberUnknownOverlaySeconds} 변
 $exitCommandNames = ((@($exitFunctionAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { ([string]$_.GetCommandName()).ToLowerInvariant() }) | Sort-Object -Unique) -join ',')
 # 명령 허용 목록 = 설계 계약(설계안_v1.6.md 5.1) - 구현 결과에서 역산하지 않습니다. 바꾸려면 리뷰 사유를 적고 설계 문서를 먼저 고칩니다(키를 보낼 수 있는 호출은 정리 1곳)
 # 2026-12-04 분류기 C 단계 6: 'Resolve-AbyssLocationSample'(분류 - 순수 · 판독 · 클릭 · 키 · 대기 · 시계 없음)을 더함 - 설계안_v1.6.md 5.1 · 17절을 먼저 고침(구현 메모 결정 10)
+# 2026-12-05 퇴장 대기 중 파티 클리어(사망퇴장_파티클리어 설계 v1 2.2): 'Get-GameOcrText'(HUD 없는 회전의 하단 판독 1) · 'Get-AbyssDeathExitClearKind'(순수 판정 래퍼 - 안은 기존 판정 둘,
+#   아래 R-NC6 이 본문 고정)를 더함(24 → 26) - 설계안_v1.6.md 5.1 · 18절을 먼저 고침. 클릭 · 키 · 대기 · 시계가 없어 '키를 보낼 수 있는 호출은 정리 1곳' 그대로
 Check-Equal '⑬ 명령 허용 목록(설계 계약 - 본문 명령 이름 집합 정확 일치)' $exitCommandNames ((@('Get-GameRegionOcrText', 'Test-AbyssExitPopupText', 'Find-GameTextPoint', 'Get-DeathScreenInfo', 'Test-HomeEndEscHud', 'Test-InDungeonQuest',
     'Focus-Game', 'Click-ScreenPoint', 'Click-GamePoint', 'Test-UserRecentlyActive', 'Wait-UserYieldEnd', 'Test-SafeStopDuringCaptureFail', 'Test-CaptureRecovered',
     'New-AbyssMemberClock', 'Test-AbyssMemberClockExpired', 'Suspend-AbyssMemberClock', 'Resume-AbyssMemberClock', 'Get-Date', 'Write-RunLog', 'Write-LifeDiagnostics',
-    'Save-AbyssDeathExitDiagnostics', 'Start-Sleep', 'Clear-EventOverlay', 'Resolve-AbyssLocationSample') | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique) -join ',')
+    'Save-AbyssDeathExitDiagnostics', 'Start-Sleep', 'Clear-EventOverlay', 'Resolve-AbyssLocationSample', 'Get-AbyssDeathExitClearKind', 'Get-GameOcrText') | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique) -join ',')
+# ── ⑬ 퇴장 대기 중 파티 클리어 (2026-12-05 - 설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 2.1 ~ 2.4 · 6.2, 행동은 tests\test_abyss_death_exit.ps1) ──
+#   2026-11-26 09:28 · 17:02: 퇴장 대기 중 파티가 클리어해 클리어 화면 → 3버튼 보상 화면이 됐는데 퇴장 대기가 그 화면을 몰라 90초 throw(코드 1). HUD 없는 회전마다 하단을
+#   한 번 더 읽어(3b) 3버튼 보상 = 'reward' · 클리어 문구 엄격 = 'clear' 를 돌려주고, 클리어 감시의 호출부 두 곳이 'left' 와 같은 모양으로 받습니다.
+#   이 파일은 $ErrorActionPreference 'Stop' 이라 예외가 나면 남은 행이 FAIL 줄 없이 사라집니다 - 함수 · 노드를 못 찾으면 '(없음)' 꼴 값을 내 행마다 FAIL 줄이 남게 둡니다
+# R-NC1 반환 · 호출부 정합: 헬퍼 return 값의 차례와, 그 가운데 'stay' 를 뺀 집합 = 호출부 두 곳의 통과 목록. 통과 if 는 절 1 · else 없음 · 바로 다음 형제가 재판정 줄
+#   ('stay' 만 지나감). 반환값을 더하거나 호출부 목록에서 하나를 빼거나 한 곳만 고치면 FAIL
+$deathExitReturnValues = @($exitFunctionAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.ReturnStatementAst] }, $true) | Sort-Object { $_.Extent.StartOffset } |
+    ForEach-Object { if ($null -ne $_.Pipeline) { (($_.Pipeline.Extent.Text) -replace '\s+', ' ').Trim() } else { '(값 없음)' } })
+$deathExitPassValues = @($deathExitReturnValues | Where-Object { $_ -ne "'stay'" } | ForEach-Object { $_.Trim("'") } | Sort-Object -Unique)
+$deathExitCallRows = @($workerAstAll.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Invoke-AbyssDeathExit') }, $true) | Sort-Object { $_.Extent.StartOffset } | ForEach-Object {
+    $deathExitCall = $_
+    $callOwner = $deathExitCall.Parent
+    while (($null -ne $callOwner) -and (-not ($callOwner -is [System.Management.Automation.Language.FunctionDefinitionAst]))) { $callOwner = $callOwner.Parent }
+    $callStatement = $(if ($deathExitCall.Parent -is [System.Management.Automation.Language.PipelineAst]) { $deathExitCall.Parent.Parent } else { $null })
+    $callRow = '{0}: ' -f $(if ($null -ne $callOwner) { $callOwner.Name } else { '(최상위)' })
+    if (($callStatement -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($callStatement.Parent -is [System.Management.Automation.Language.StatementBlockAst])) {
+      $callSiblings = @($callStatement.Parent.Statements)
+      $callIndex = [array]::IndexOf($callSiblings, $callStatement)
+      $passIf = $(if (($callIndex -ge 0) -and (($callIndex + 1) -lt $callSiblings.Count) -and ($callSiblings[$callIndex + 1] -is [System.Management.Automation.Language.IfStatementAst])) { $callSiblings[$callIndex + 1] } else { $null })
+      $callRow += (Get-ExitNodeCode $callStatement)
+      if ($null -ne $passIf) {
+        $passValues = @($passIf.Clauses[0].Item1.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { [string]$_.Value } | Sort-Object -Unique)
+        $passNext = $(if (($callIndex + 2) -lt $callSiblings.Count) { Get-ExitNodeCode $callSiblings[$callIndex + 2] } else { '(없음)' })
+        $callRow += (' → if 절 {0} · else {1} · 통과 {2} · 반환 집합과 같음 {3} · 다음 {4}' -f $passIf.Clauses.Count, ($null -ne $passIf.ElseClause), ($passValues -join ','),
+          (($passValues -join ',') -ceq ($deathExitPassValues -join ',')), $passNext)
+      } else { $callRow += ' → (다음 형제가 if 아님)' }
+    } else { $callRow += ('(대입 문장 아님: {0})' -f $(if ($null -ne $callStatement) { $callStatement.GetType().Name } else { '없음' })) }
+    $callRow
+  })
+$deathExitCallExpected = 'Wait-ForDungeonClearScreen: $deathExitOutcome = Invoke-AbyssDeathExit -Game $Game → if 절 1 · else False · 통과 clear,left,reward · 반환 집합과 같음 True · 다음 Write-RunLog "$($script:contentTag) 던전 퇴장 전에 사망 화면이 사라졌습니다 - 상태를 다시 판정합니다"'
+Check-Equal '⑬ R-NC1 반환 · 호출부 정합: 헬퍼 반환 차례 reward · clear · stay · left · stay / stay 뺀 집합 = 호출부 두 곳(거점 상한 · 부활 불가 대기 초과)의 통과 목록 · 통과 if 절 1 · else 없음 · 다음 형제 = 재판정 줄' `
+  ('반환 {0} | 집합 {1} | 호출 {2}곳 | {3}' -f ($deathExitReturnValues -join ' · '), ($deathExitPassValues -join ','), $deathExitCallRows.Count, ($deathExitCallRows -join ' ¦ ')) `
+  ("반환 'reward' · 'clear' · 'stay' · 'left' · 'stay' | 집합 clear,left,reward | 호출 2곳 | " + (@($deathExitCallExpected, $deathExitCallExpected) -join ' ¦ '))
+# R-NC2 3b 자리: 판독 try 직계에서 조건이 정확히 '-not $hud' 인 if 1개(함수 전체에서도 1) · 자리 = HUD 판독 가드 + 5(연속 갱신 바로 뒤 - 이 회전의 HUD 없음 표본이 연속을 0 으로 돌린 뒤)
+#   · 바로 다음 형제 = 알 수 없음 게이트 if(같은 회전에 정리가 돌지 않음) · 절 1 · else 없음
+$deathExitClearIfs = @($exitTryStatements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and (((($_.Clauses[0].Item1.Extent.Text) -replace '\s+', ' ').Trim()) -eq '-not $hud') })
+$deathExitClearIfsAll = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and (((($node.Clauses[0].Item1.Extent.Text) -replace '\s+', ' ').Trim()) -eq '-not $hud') }, $true))
+$deathExitClearIf = $(if ($deathExitClearIfs.Count -eq 1) { $deathExitClearIfs[0] } else { $null })
+$deathExitClearIndex = $(if ($null -ne $deathExitClearIf) { [array]::IndexOf($exitTryStatements, $deathExitClearIf) } else { -1 })
+Check-Equal '⑬ R-NC2 3b 자리: 판독 try 직계 if(조건 정확히 -not $hud) 1 · 함수 전체 1 · HUD 판독 가드 + 5(연속 갱신 뒤) · 다음 형제 = 알 수 없음 게이트 if · 절 1 · else 없음' `
+  ('직계 {0} · 전체 {1} · 가드 +{2} · 다음 형제 게이트 {3} · 절 {4} · else {5}' -f $deathExitClearIfs.Count, $deathExitClearIfsAll.Count,
+    $(if (($deathExitClearIndex -ge 0) -and ($hudGuardIndex -ge 0)) { $deathExitClearIndex - $hudGuardIndex } else { '(없음)' }),
+    $(if (($deathExitClearIndex -ge 0) -and (($deathExitClearIndex + 1) -lt $exitTryStatements.Count) -and ($null -ne $exitGateOuterIf)) { [object]::ReferenceEquals($exitTryStatements[$deathExitClearIndex + 1], $exitGateOuterIf) } else { '(없음)' }),
+    $(if ($null -ne $deathExitClearIf) { $deathExitClearIf.Clauses.Count } else { -1 }), $(if ($null -ne $deathExitClearIf) { $null -ne $deathExitClearIf.ElseClause } else { '(없음)' })) `
+  '직계 1 · 전체 1 · 가드 +5 · 다음 형제 게이트 True · 절 1 · else False'
+# R-NC3 3b 내용(주석 뺀 글자): 하단 판독 → 회전 가드(팝업 · HUD 판독 가드와 같은 일련번호 꼴) → 순수 판정 → 'reward' · 'clear' 갈래(감지 줄 + return). 명령 · 흐름문 차례와
+#   함수 안 회전 가드 글자 수 3 → 4(팝업 제목 · '나가기' 탐색 · HUD 판독 + 3b). 가드를 지우거나 플래그만 보게 하거나 판정을 넓은 식으로 바꾸면 FAIL
+$deathExitRewardLog = 'Write-RunLog "$($script:contentTag) 던전 퇴장 대기 중 보상 화면 감지 - 파티가 클리어해 퇴장하지 않고 보상 화면부터 마무리합니다 (문 아이콘 ${iconClicks}회, ''나가기'' ${exitClicks}회)"'
+$deathExitClearLog = 'Write-RunLog "$($script:contentTag) 던전 퇴장 대기 중 클리어 화면 감지 - 파티가 클리어해 퇴장하지 않고 클리어 화면부터 마무리합니다 (문 아이콘 ${iconClicks}회, ''나가기'' ${exitClicks}회)"'
+$deathExitTurnGuard = 'if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) { continue }'
+$deathExitClearContent = '(3b if 없음)'
+if ($null -ne $deathExitClearIf) {
+  $deathExitClearContent = '{0} | 명령 {1} | 흐름 {2}' -f ((@($deathExitClearIf.Clauses[0].Item2.Statements) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; '),
+    ((@($deathExitClearIf.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | Sort-Object { $_.Extent.StartOffset } | ForEach-Object { [string]$_.GetCommandName() })) -join ','),
+    ((@($deathExitClearIf.FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -or ($node -is [System.Management.Automation.Language.ExitStatementAst]) -or
+          ($node -is [System.Management.Automation.Language.ContinueStatementAst]) -or ($node -is [System.Management.Automation.Language.BreakStatementAst]) -or ($node -is [System.Management.Automation.Language.ReturnStatementAst]) }, $true) |
+        Sort-Object { $_.Extent.StartOffset } | ForEach-Object { Get-ExitNodeCode $_ })) -join ' ; ')
+}
+Check-Equal '⑬ R-NC3 3b 내용: 문장 글자(하단 판독 → 회전 가드 → 판정 → reward · clear 갈래) · 명령 · 흐름문 차례 · 함수 안 회전 가드 글자 수 4(팝업 제목 · 나가기 탐색 · HUD 판독 + 3b)' `
+  ('{0} | 회전 가드 {1}' -f $deathExitClearContent, [regex]::Matches($exitBody, [regex]::Escape($deathExitTurnGuard)).Count) `
+  (('$deathExitBottomText = Get-GameOcrText -Game $Game ; {0} ; $deathExitClearKind = Get-AbyssDeathExitClearKind -Text $deathExitBottomText ; if ($deathExitClearKind -eq ''reward'') {{ {1} return ''reward'' }} ; if ($deathExitClearKind -eq ''clear'') {{ {2} return ''clear'' }}' -f
+      $deathExitTurnGuard, $deathExitRewardLog, $deathExitClearLog) + ' | 명령 Get-GameOcrText,Get-AbyssDeathExitClearKind,Write-RunLog,Write-RunLog | 흐름 continue ; return ''reward'' ; return ''clear'' | 회전 가드 4')
+# R-NC4 감지 줄 문구: 두 줄이 함수 안에 1번씩 · 3b 의 로그 호출 2 · 그 글에 '실패' · '오류'(심각도) · '[진단]' · '[완료]' · '[경고]' · GUI 꼬리 규칙 K1 지문
+#   '클리어 문구(화면을 터치)'(tests\test_log_tail_offset.ps1) 0 - 클리어 감시의 감지 줄과 섞이지 않는 새 문구 · 심각도 일반
+$deathExitLogArgs = @()
+if ($null -ne $deathExitClearIf) {
+  $deathExitLogArgs = @($deathExitClearIf.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Write-RunLog') }, $true) |
+      ForEach-Object { if ($_.CommandElements.Count -ge 2) { [string]$_.CommandElements[1].Extent.Text } else { '' } })
+}
+$deathExitLogJoined = ($deathExitLogArgs -join "`n")
+$deathExitForbiddenCounts = @(foreach ($forbiddenWord in @('실패', '오류', '[진단]', '[완료]', '[경고]', '클리어 문구(화면을 터치)')) { [regex]::Matches($deathExitLogJoined, [regex]::Escape($forbiddenWord)).Count })
+$deathExitPhraseArgs = @([regex]::Matches($exitBody, [regex]::Escape($deathExitRewardLog)).Count, [regex]::Matches($exitBody, [regex]::Escape($deathExitClearLog)).Count, $deathExitLogArgs.Count) + $deathExitForbiddenCounts
+Check-Equal '⑬ R-NC4 감지 줄 문구: 보상 · 클리어 감지 줄 함수 안 각 1 · 3b 로그 호출 2 · 그 글에 실패 · 오류 · [진단] · [완료] · [경고] · K1 지문(클리어 문구(화면을 터치)) 0' `
+  ('보상 줄 {0} · 클리어 줄 {1} · 3b 로그 {2} · 실패 {3} · 오류 {4} · [진단] {5} · [완료] {6} · [경고] {7} · K1 지문 {8}' -f $deathExitPhraseArgs) `
+  '보상 줄 1 · 클리어 줄 1 · 3b 로그 2 · 실패 0 · 오류 0 · [진단] 0 · [완료] 0 · [경고] 0 · K1 지문 0'
+# R-NC5 지역 변수 둘: 언급 전부(이름 꼴 · 범위 접두 · 대소문자 무관)가 3b 안 · 대입은 각 1 - while 앞 초기화 목록(파티원 D 동적 범위)에 넣거나 3b 밖에서 읽으면 FAIL
+$deathExitLocalRows = foreach ($localName in @('deathExitBottomText', 'deathExitClearKind')) {
+  $localMentions = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.VariableExpressionAst]) -and (($node.VariablePath.UserPath -replace '^[A-Za-z]+:', '') -eq $localName) }, $true))
+  $localAssigns = @($exitFunctionAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left -is [System.Management.Automation.Language.VariableExpressionAst]) -and
+        (($node.Left.VariablePath.UserPath -replace '^[A-Za-z]+:', '') -eq $localName) }, $true))
+  '{0} 언급 {1} · 3b 안 {2} · 대입 {3}' -f $localName, $localMentions.Count, @($localMentions | Where-Object { Test-DeathExitInside -Node $_ -Container $deathExitClearIf }).Count, $localAssigns.Count
+}
+Check-Equal '⑬ R-NC5 지역 변수: $deathExitBottomText(대입 1 · 판정 인자 1) · $deathExitClearKind(대입 1 · 갈래 조건 2)의 언급이 모두 3b 안 · 대입 각 1' ((@($deathExitLocalRows)) -join ' / ') `
+  'deathExitBottomText 언급 2 · 3b 안 2 · 대입 1 / deathExitClearKind 언급 3 · 3b 안 3 · 대입 1'
+# R-NC6 분류 래퍼 본문: 위 명령 허용 목록은 래퍼 안을 못 봅니다 - 정의 1 · param([string]$Text) · 문장 넷(종류 → 'reward' → 'prompt' 그리고 단계 strong → 'clear' → 'none') ·
+#   명령은 기존 순수 판정 둘뿐. 판독 · 클릭 · 키 · 대기를 넣거나 넓은 식 · weak 를 받거나 차례를 바꾸면 FAIL
+$clearKindDefinitions = @($workerAstAll.FindAll({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Get-AbyssDeathExitClearKind') }, $true))
+$clearKindShape = '(래퍼 정의 0개)'
+if ($clearKindDefinitions.Count -ge 1) {
+  $clearKindFunction = $clearKindDefinitions[0]
+  $clearKindShape = '{0} · {1} · {2} · 명령 {3}' -f $clearKindDefinitions.Count,
+    $(if ($null -ne $clearKindFunction.Body.ParamBlock) { (($clearKindFunction.Body.ParamBlock.Extent.Text) -replace '\s+', ' ').Trim() } else { '(param 없음)' }),
+    $(if ($null -ne $clearKindFunction.Body.EndBlock) { (@($clearKindFunction.Body.EndBlock.Statements) | ForEach-Object { Get-ExitNodeCode $_ }) -join ' ; ' } else { '(end 없음)' }),
+    ((@($clearKindFunction.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | Sort-Object { $_.Extent.StartOffset } | ForEach-Object { [string]$_.GetCommandName() })) -join ',')
+}
+Check-Equal '⑬ R-NC6 분류 래퍼 Get-AbyssDeathExitClearKind 본문: 정의 1 · param · 문장 넷 · 명령 = 기존 판정 둘(Get-AbyssClearRetouchBottomKind · Get-AbyssClearPromptTextLevel)' $clearKindShape `
+  ('1 · param([string]$Text) · $bottomKind = Get-AbyssClearRetouchBottomKind -Text $Text ; if ($bottomKind -eq ''reward'') { return ''reward'' } ; if (($bottomKind -eq ''prompt'') -and ((Get-AbyssClearPromptTextLevel -Text $Text) -eq ''strong'')) { return ''clear'' } ; return ''none'' · 명령 Get-AbyssClearRetouchBottomKind,Get-AbyssClearPromptTextLevel')
+# R-NC8 퇴장 헬퍼 머리 주석의 반환 줄(설계 2.4): param 과 첫 문장 사이 주석에 'clear' · 'reward' 반환 줄이 1번 (주석이라 원문 토큰에서 봅니다)
+$exitHeaderTokens = $null; $exitHeaderErrors = $null
+$exitHeaderRoot = [System.Management.Automation.Language.Parser]::ParseInput($exitSourceText, [ref]$exitHeaderTokens, [ref]$exitHeaderErrors)
+$exitHeaderFunction = $exitHeaderRoot.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+$exitHeaderComments = ''
+if (($null -ne $exitHeaderFunction) -and ($null -ne $exitHeaderFunction.Body.ParamBlock) -and ($null -ne $exitHeaderFunction.Body.EndBlock) -and (@($exitHeaderFunction.Body.EndBlock.Statements).Count -gt 0)) {
+  $exitHeaderFrom = $exitHeaderFunction.Body.ParamBlock.Extent.EndOffset
+  $exitHeaderTo = @($exitHeaderFunction.Body.EndBlock.Statements)[0].Extent.StartOffset
+  $exitHeaderComments = (@($exitHeaderTokens | Where-Object { ($_.Kind -eq [System.Management.Automation.Language.TokenKind]::Comment) -and ($_.Extent.StartOffset -ge $exitHeaderFrom) -and ($_.Extent.EndOffset -le $exitHeaderTo) } |
+      ForEach-Object { $_.Text })) -join "`n"
+}
+$exitReturnCommentLine = "'clear' · 'reward' = 퇴장 대기 중 파티 클리어 - HUD 없는 회전의 하단이 클리어 문구 엄격 · 3버튼 보상('나가기' 전송 전후 모두 - 3b 갈래, 사망퇴장_파티클리어 설계 v1)."
+Check-Equal '⑬ R-NC8 퇴장 헬퍼 머리 주석(param ~ 첫 문장 사이)에 clear · reward 반환 줄 1번 (설계 2.4 글자 그대로)' `
+  ('머리 주석 {0} · 반환 줄 {1}' -f ($exitHeaderComments.Length -gt 0), [regex]::Matches($exitHeaderComments, [regex]::Escape($exitReturnCommentLine)).Count) '머리 주석 True · 반환 줄 1'
 $exitDiagBody = try { Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Save-AbyssDeathExitDiagnostics'))) } catch { '' }
 $exitDiagAst = [System.Management.Automation.Language.Parser]::ParseInput($exitDiagBody, [ref]$null, [ref]$null)
 Check-Equal '⑬ 전용 진단 함수: deathexit_ 이름 · deathexit_*.png 보관 · keepScreenshots · error_ 글자 0 · 캡처 계층 호출 0 · try 의 catch 1 · [진단] 줄 · 실패 줄' `

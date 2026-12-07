@@ -420,15 +420,17 @@ $exitTexts = foreach ($writeCall in $writeCalls) {
   $nextStatement = Get-NextStatement $holder
   '{0}{1}{2}' -f $prefix, (Format-CommandArguments $writeCall), $(if ($null -ne $nextStatement) { ' → ' + $nextStatement.Extent.Text.Trim() } else { ' → 없음' })
 }
-Check-Equal '§3 계측 출구 8곳: 같은 누적 상태를 넘기고 바로 다음 문장이 출구 (던전과 함께 쓰는 clear · 마감 throw 는 어비스 조건 안)' (@($exitTexts) -join ' ¦ ') (@(
+# 2026-12-05 사망퇴장_파티클리어 설계 v1 2.3 · 6.3: 사망 퇴장 호출부 두 곳(끝 둘)은 헬퍼 결과를 대입한 뒤 'left' · 'clear' · 'reward'(퇴장 대기 중 파티 클리어)를 같은 모양으로
+#   돌려줘 출구가 return $deathExitOutcome 입니다 (개수 8 · 행 수 그대로 - 호출부 모양 · 통과 목록은 test_revive_state_machine ⑩ · ⑬ · R-NC1 이 맡음)
+Check-Equal '§3 계측 출구 8곳: 같은 누적 상태를 넘기고 바로 다음 문장이 출구 (던전과 함께 쓰는 clear · 마감 throw 는 어비스 조건 안 · 사망 퇴장 두 곳은 헬퍼 결과 그대로)' (@($exitTexts) -join ' ¦ ') (@(
     "Metrics=`$clearFieldMetrics → exit 4",
     "guarded:Metrics=`$clearFieldMetrics → throw '던전 클리어 화면 감지 대기 시간이 초과됐습니다.'",
     "guarded:Metrics=`$clearFieldMetrics → return 'clear'",
     "Metrics=`$clearFieldMetrics → return `$memberExit",
     "Metrics=`$clearFieldMetrics → return 'member-reward'",
     "Metrics=`$clearFieldMetrics → return 'reward'",
-    "Metrics=`$clearFieldMetrics → return 'left'",
-    "Metrics=`$clearFieldMetrics → return 'left'") -join ' ¦ ')
+    "Metrics=`$clearFieldMetrics → return `$deathExitOutcome",
+    "Metrics=`$clearFieldMetrics → return `$deathExitOutcome") -join ' ¦ ')
 $writerAst = $functionAsts['Write-AbyssClearFieldMetrics']
 $writerCommands = $(if ($null -ne $writerAst) { @($writerAst.Body.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | Sort-Object { $_.Extent.StartOffset } | ForEach-Object { $_.GetCommandName() }) -join ', ' } else { '없음' })
 Check-Equal '§3 쓰기 함수 본문 = 닫기(지금 시각) → 글 만들기 → 줄마다 기록' $writerCommands 'Complete-AbyssClearFieldMetrics, Get-Date, Format-AbyssClearFieldMetricsLines, Write-RunLog'

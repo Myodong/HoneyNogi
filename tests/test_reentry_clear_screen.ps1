@@ -588,6 +588,8 @@ function Get-OwnerName {
   while (($null -ne $cursor) -and (-not ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]))) { $cursor = $cursor.Parent }
   return $(if ($null -ne $cursor) { $cursor.Name } else { '(최상위)' })
 }
+# 2026-12-05 사망 퇴장 대기 중 파티 클리어(설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 2.1 · 6.3): 확신 단계는 새 순수 판정 래퍼(Get-AbyssDeathExitClearKind)도 부르고,
+#   그 래퍼는 퇴장 대기(Invoke-AbyssDeathExit)에서만 불리며 하단 종류는 래퍼 · 재터치 루프 두 곳에서만 - 3b 가 래퍼 대신 판정식을 직접 부르거나 다른 곳에서 부르면 FAIL
 foreach ($callRow in @(
     @('Complete-AbyssPromptTimeoutHandoff', 'Complete-AbyssRetrySelection'),
     @('Set-AbyssJournalReenteredBy', 'Complete-AbyssPromptTimeoutHandoff'),
@@ -595,7 +597,9 @@ foreach ($callRow in @(
     @('Complete-AbyssPromptTimeoutClearTouch', '(최상위)'),
     @('Format-AbyssReentryDiagSummary', 'Wait-AbyssReentry,Wait-AbyssReentry'),
     @('Format-AbyssTouchDiagSummary', 'Invoke-AbyssPromptTimeoutClearTouch'),
-    @('Get-AbyssClearPromptTextLevel', 'Get-AbyssClearRetouchBottomKind,Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
+    @('Get-AbyssClearPromptTextLevel', 'Get-AbyssClearRetouchBottomKind,Get-AbyssDeathExitClearKind,Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
+    @('Get-AbyssDeathExitClearKind', 'Invoke-AbyssDeathExit'),
+    @('Get-AbyssClearRetouchBottomKind', 'Get-AbyssDeathExitClearKind,Invoke-AbyssClearRetouch'),
     @('Read-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
     @('Test-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'))) {
   $owners = @(Get-CommandCalls $callRow[0] | ForEach-Object { Get-OwnerName $_ } | Sort-Object -CaseSensitive)
