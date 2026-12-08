@@ -731,9 +731,10 @@ Check-Equal '⑬ R-NC8 퇴장 헬퍼 머리 주석(param ~ 첫 문장 사이)에
   ('머리 주석 {0} · 반환 줄 {1}' -f ($exitHeaderComments.Length -gt 0), [regex]::Matches($exitHeaderComments, [regex]::Escape($exitReturnCommentLine)).Count) '머리 주석 True · 반환 줄 1'
 $exitDiagBody = try { Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Save-AbyssDeathExitDiagnostics'))) } catch { '' }
 $exitDiagAst = [System.Management.Automation.Language.Parser]::ParseInput($exitDiagBody, [ref]$null, [ref]$null)
+# 캡처 계층 호출에 탐침(Test-CaptureRecovered)도 셉니다 (2026-12-08 형제 시험 점검 검토 - 탐침은 공용 캡처를 거쳐 플래그를 풀거나 일련번호를 올림)
 Check-Equal '⑬ 전용 진단 함수: deathexit_ 이름 · deathexit_*.png 보관 · keepScreenshots · error_ 글자 0 · 캡처 계층 호출 0 · try 의 catch 1 · [진단] 줄 · 실패 줄' `
   ('{0} · {1} · {2} · {3} · {4} · {5} · {6} · {7}' -f $exitDiagBody.Contains('"deathexit_$diagStamp.png"'), $exitDiagBody.Contains("-Filter 'deathexit_*.png'"), $exitDiagBody.Contains("'keepScreenshots'"),
-    [regex]::Matches($exitDiagBody, 'error_').Count, [regex]::Matches($exitDiagBody, 'Get-GameRegionCapture|Register-Capture').Count,
+    [regex]::Matches($exitDiagBody, 'error_').Count, [regex]::Matches($exitDiagBody, 'Get-GameRegionCapture|Register-Capture|Test-CaptureRecovered').Count,
     ((@($exitDiagAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.TryStatementAst] }, $true) | ForEach-Object { $_.CatchClauses.Count }) | Measure-Object -Sum).Sum),
     $exitDiagBody.Contains('"[진단] $Context - 화면 캡처 저장: $diagShot"'), $exitDiagBody.Contains('[진단] 던전 퇴장 진단 저장 실패')) 'True · True · True · 0 · 0 · 1 · True · True'
 Check-Equal '⑬ 호출부 · 상수: 전용 진단 호출은 [void] 로 감쌈 1 · 알 수 없음 상수 머리 주석에 사망 퇴장 기재' `

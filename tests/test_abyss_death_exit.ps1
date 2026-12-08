@@ -4,11 +4,13 @@
 #   90초 마감은 파티원 시계로 정리 동안 멈춤, 동결 되돌림 삭제 · 탐침 복구 다음 회전은 마감만, 판독 · 입력 구간의 창 좌표 throw 는 제한 catch 로 다음 회전 동결.
 # 여기서 고정하는 것:
 #   §0 상수 캡처 - 마감 90 · 알 수 없음 30 · 회전 대기 다섯(동결 2 · 표식 0.7 · 팝업 2 · 아이콘 1.5 · 회전 끝 1초 - AST)을 소스에서 읽어 고정하고, 쓰는 상수의
-#      최상위 대입문이 1곳인지 셋업에서 확인 · 바뀐 세 함수 안 exit 0건(정적 - 실물을 같은 프로세스에서 부르기 전에 단언: exit 는 행이 아니라 시험을 끝내 FAIL 줄 없이
-#      통과로 보일 수 있음). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다(11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
+#      최상위 대입문이 1곳인지 셋업에서 확인 · 같은 프로세스에서 부르는 함수 열일곱 안 exit 0건(정적 - 실물을 같은 프로세스에서 부르기 전에 단언: exit 는 행이 아니라 시험을
+#      끝내 FAIL 줄 없이 통과로 보일 수 있음) · (12-08 형제 시험 점검) 워커 함수 정의가 이름마다 하나(이름별 첫 정의를 올려 돌리므로 같은 이름의 둘째 정의가 생기면
+#      운영과 다른 함수를 시험함). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다(11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
 #   §1 전용 진단 함수(Save-AbyssDeathExitDiagnostics) - deathexit_*.png 이름 · 별도 보관 · 창 좌표 실패 · 저장 예외 · 출력 0 · 캡처 상태 무변화 +
 #      (11-22 변이 검증 보강) 보관 설정 · 범위 · 정렬 키 · 잠긴 파일 · 창 크기 가드 · Game 없음 · 화면 취득 인자/그림 모서리 · 24시간제 이름 · 실패 때 성공 줄 0 · 준비 정적 2행 +
-#      (12-08 형제 시험 점검 - test_unplayable_screen_stop §5 와 같은 틈 둘) 창 핸들 인자 정적 1행 · 정렬 고정물의 이름 · 크기 · 만든 시각 · 접근 시각 · 쓴 시각 차례 엇갈림
+#      (12-08 형제 시험 점검 - test_unplayable_screen_stop §5 와 같은 틈 둘) 창 핸들 인자 정적 1행 · 정렬 고정물의 이름 · 크기 · 만든 시각 · 접근 시각 · 쓴 시각 차례 엇갈림 +
+#      (12-08 같은 점검 둘째) 캡처 실패 중에 시작한 상태 무변화 1행(플래그 · 일련번호 · 그림 · 샘 · 이 호출의 로그 줄)
 #   §2 그림 재생(개발 PC) - 사망 퇴장 판독 순서의 분류와 이벤트 정리의 첫 입력 · 갈래 · 20시도 전체(전제 재현 - 정리 함수는 이번에 바뀌었지만 §2 는 기본 인자
 #      (-StartAttempt 0) · 캡처 실패 없는 재생이라 시작 값 · 셋째 되돌림이 닿지 않아 옛 함수와 같은 동작 → 고치기 전에도 통과)
 #      12-04 분류기 C 단계 6: 각 그림에 워커와 같은 위치 표본 분류(팝업 · 사망 회전은 워커가 분류하지 않아 '-') 열 + 11-28 'left' 의 두 표본 창 필드 프레임 R15 · R16 (설계 6절 ⓒ)
@@ -64,8 +66,10 @@ $parseErrors = $null
 $workerAst = [System.Management.Automation.Language.Parser]::ParseFile($WorkerPath, [ref]$null, [ref]$parseErrors)
 if ($parseErrors.Count -gt 0) { "FAIL 준비: 워커 파싱 오류 $($parseErrors.Count)건 - $($parseErrors[0].Message)"; exit 1 }
 $functionAsts = @{}
+$functionDefinitionCounts = @{}   # 이름별 정의 수 - §0 '워커 함수 정의가 이름마다 하나' 행이 씀 (2026-12-08 형제 시험 점검)
 foreach ($functionAst in $workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
-  if (-not $functionAsts.ContainsKey($functionAst.Name)) { $functionAsts[$functionAst.Name] = $functionAst }
+  if (-not $functionAsts.ContainsKey($functionAst.Name)) { $functionAsts[$functionAst.Name] = $functionAst; $functionDefinitionCounts[$functionAst.Name] = 0 }
+  $functionDefinitionCounts[$functionAst.Name] = $functionDefinitionCounts[$functionAst.Name] + 1
 }
 function Get-WorkerFunctionText {
   param([string]$Name)
@@ -164,6 +168,12 @@ $exitStatementCounts = foreach ($exitCheckName in @('Invoke-AbyssDeathExit', 'Sa
 }
 Check-Equal '§0 정적: 사망 퇴장 · 전용 진단 · 이벤트 정리 · 분류 함수 넷 · 하단 판독 · 판정 함수 열 안 exit 0건 (같은 프로세스 실행 - exit 는 행이 아니라 시험을 끝냄)' (@($exitStatementCounts) -join ' · ') `
   '0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0'
+# 워커 함수 정의가 이름마다 하나 (2026-12-08 형제 시험 점검 - test_unplayable_screen_stop §0 '새 함수 넷이 워커에 하나씩' 과 같은 꼴. 처음엔 위 열일곱만 셌으나
+#   같은 날 검토가 위험은 첫 정의로 올려 돌리는 함수 전부에 있다고 짚어 전체로 넓힘): 이 시험은 워커 함수를 전부 이름별 첫 정의로 올려 돌립니다(§0 준비 - §1 의 설정 함수 ·
+#   §2 의 판독 · 판정 실물 · §3 의 시계 함수와 모의 서명). 같은 이름의 둘째 정의가 생기면 운영은 나중 정의를 쓰는데 이 시험은 첫 정의를 시험해 그대로 통과합니다
+$duplicateDefinitionNames = @($functionDefinitionCounts.GetEnumerator() | Where-Object { $_.Value -gt 1 } | ForEach-Object { '{0}({1})' -f $_.Key, $_.Value } | Sort-Object)
+Check-Equal '§0 정적: 워커 함수 정의가 이름마다 하나 (이름별 첫 정의를 올려 돌리므로 둘째 정의가 생기면 운영과 다른 함수를 시험함 - 둘 이상인 이름 목록)' `
+  ($duplicateDefinitionNames -join ', ') ''
 $script:contentTag = '[어비스]'
 
 # 창 좌표를 읽는 함수들을 돌리는 가짜 형 - 시작 Add-Type 은 user32 를 부르므로 같은 이름 · 같은 멤버의 형을 씁니다(test_abyss_esc_point_offline 꼴)
@@ -243,6 +253,26 @@ if (-not $functionAsts.ContainsKey('Save-AbyssDeathExitDiagnostics')) {
     Check-Equal '§1 보관: error_* · carddiag_* 는 그대로 (공용 풀과 분리)' ('{0} / {1}' -f @(Get-ChildItem -LiteralPath $diagRoot -Filter 'error_*.png' -File).Count, @(Get-ChildItem -LiteralPath $diagRoot -Filter 'carddiag_*.png' -File).Count) '2 / 2'
     Check-True '§1 로그: [진단] 문맥 - 화면 캡처 저장: …deathexit_….png 한 줄' (@($script:diagLogs | Where-Object { $_ -match '^\[진단\] 던전 퇴장 이벤트 정리 전 - 화면 캡처 저장: .*deathexit_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count -eq 1) ($script:diagLogs -join ' | ')
     Check-Equal '§1 캡처 상태 무변화 (캡처 계층 밖 - 탐침 구실을 하지 않음)' ('{0} / {1}' -f $script:screenCaptureFailing, $script:captureFailSerial) 'False / 5'
+    # 시작값을 '캡처 실패 중' 으로도 봅니다 (2026-12-08 형제 시험 점검): 위 행은 플래그 거짓에서 시작해, 이 함수가 플래그를 푸는 탐침(Test-CaptureRecovered 호출 ·
+    #   거짓 대입)이 되어도 같은 'False / 5' 였음 - 핸들 0 = 0 과 같은 '시작값 = 막으려는 결과' 꼴.
+    #   잡는 길 (같은 날 검토 F-1 로 고침): 이 절은 캡처 계층(Test-CaptureRecovered · Get-GameRegionCapture · Register-Capture*)을 실물로 돌리는데 가짜 형 HoneyNogiInput 에
+    #   GetSystemMetrics 가 없어, 실물 탐침은 어느 갈래든(캡처 성공 → 플래그를 푼 뒤 · 검은 그림 · 캡처 예외 → 일련번호 6 뒤) 예외로 끝납니다. 함수 try 안의 탐침은
+    #   함수 catch 가 받아 '저장 실패' 줄(그 밖 줄 열)로, try 앞(param 과 try 사이)의 탐침은 예외가 함수 밖으로 나와 '샘' 열로 FAIL 합니다. 이 파일에는 trap 이 없어
+    #   행 밖으로 샌 예외는 §1 의 남은 행을 FAIL 줄 없이 지우므로(러너는 FAIL 줄 · 종료 코드만 봄) 호출을 행 안의 try 로 받습니다.
+    #   그림 1장 · 성공 줄 1 은 현행 동작 고정입니다(계약 아님 - 워커 머리 주석 · 설계는 '캡처 계층 밖 · 무변화' 만 적고, 운영 호출부는 판독 가드 뒤라 실패 중에 부르지 않음).
+    #   실패 중 저장을 바꾸면 이 행도 함께 고칩니다. 하위 폴더에 저장해 위 · 아래 행의 개수 셈과 섞이지 않게 하고, 끝나면 플래그를 거짓으로 되돌립니다
+    $logDir = Join-Path $diagRoot 'capturefailing'
+    New-Item -ItemType Directory -Path $logDir | Out-Null
+    $script:screenCaptureFailing = $true; $script:captureFailSerial = 5
+    $script:diagLogs.Clear()
+    $failingStartThrew = $false
+    try { [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전') } catch { $failingStartThrew = $true }
+    $failingStartSuccessLines = @($script:diagLogs | Where-Object { $_ -match '^\[진단\] 던전 퇴장 이벤트 정리 전 - 화면 캡처 저장: .*deathexit_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count
+    $failingStartState = '{0} / {1} / {2} / {3} / {4} / {5}' -f $script:screenCaptureFailing, $script:captureFailSerial, @(Get-ChildItem -LiteralPath $logDir -Filter 'deathexit_*.png' -File).Count,
+      $failingStartThrew, $failingStartSuccessLines, ($script:diagLogs.Count - $failingStartSuccessLines)
+    $script:screenCaptureFailing = $false
+    $logDir = $diagRoot
+    Check-Equal '§1 캡처 상태 무변화 - 캡처 실패 중에 시작 (플래그 / 일련번호 / 그림 / 샘 / 성공 줄 / 그 밖 줄 - 플래그를 풀지 않고 일련번호를 올리지 않음)' $failingStartState 'True / 5 / 1 / False / 1 / 0'
     [HoneyNogiInput]::RectReadable = $false
     $script:diagLogs.Clear()
     $rectOutput = @(Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')

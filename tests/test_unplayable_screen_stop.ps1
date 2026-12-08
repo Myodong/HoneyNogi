@@ -4,14 +4,15 @@
 #   고친 동작: 공용 스윕(Invoke-PurchasePopupSweep - 세 화면)과 클리어 대기(연결 끊김 창)가 아무것도 누르지 않고 전용 그림(unplayable_*.png)
 #   → [완료] 사유 → 코드 4. 캡처 실패 뒤 첫 판정은 무장만 하고(양성이면 보류 값 - 스윕은 클릭 없이 참) 다음 판정이 확정합니다(설계 4.2 · 4.5).
 # 절 차례 (실행 차례 - §3 은 실물 판독 함수로 모의를 덮으므로 맨 끝):
-#   §0 상수 캡처 · 정적 - 대화 상자 영역 상수 모양(최상위 1곳 · 전체 쓰기 1곳 · 정수 상수 넷 - 맞을 때만 평가) · 새 함수 넷이 하나씩 ·
+#   §0 상수 캡처 · 정적 - 대화 상자 영역 상수 모양(최상위 1곳 · 전체 쓰기 1곳 · 정수 상수 넷 - 맞을 때만 평가) · 새 함수 넷이 하나씩 · 워커 함수 정의가 이름마다 하나(12-08) ·
 #      같은 프로세스에서 부르는 실물 함수 안 exit 0건 · 함수 밖으로 빠져나가는 break · continue 0건(실물을 부르기 전에 단언 - exit 는 시험을 끝내고, 빠져나간
 #      break · continue 는 시험 반복문 밖이면 시험을 끝내고 안이면 그 반복문이 받아 그 회전의 남은 행이 FAIL 줄 없이 빠짐 - 뒤의 것은 이 정적 행만 막음) ·
 #      무장 초기화 문장(캡처 - §2 · §7 이 그대로 평가) · 무장 일련번호와 표식의 쓰기 · 읽기 자리 · 보류 값(판정 반환 = 스윕 비교 · 워커 문자열 상수 둘뿐) ·
 #      보류 [안내] 줄 · 정지 문구 셋 · 대화 상자 판독 배율 · 창 좌표 throw 문구 · 새 함수 셋의 하위 명령(두 방향) (사본 하드코딩 금지)
 #   §1 순수 판정 진리표(Resolve-UnplayableScreenKind) - 실측 판독문 · 참 조합 · 조각 단독 · 교차 조합 · 입력 칸 분리 · 우선순위 · 빈 글 · 공백 · 대소문자
 #   §4 정지 문구(Get-UnplayableStopReason) - 종류 셋 → 캡처 문구 · 모르는 종류 · 보류 throw · 갈래 집합(AST) · 연결 끊김 문구 = 생활 문구 · 종류 ↔ 문구 짝
-#   §5 전용 그림(Save-UnplayableScreenDiagnostics) - test_abyss_death_exit §1 행을 접두만 바꿔 옮김 (+ 창 핸들 인자 정적 · 정렬 키 고정물의 차례를 서로 엇갈림)
+#   §5 전용 그림(Save-UnplayableScreenDiagnostics) - test_abyss_death_exit §1 행을 접두만 바꿔 옮김 (+ 창 핸들 인자 정적 · 정렬 키 고정물의 차례를 서로 엇갈림 ·
+#      캡처 실패 중에 시작한 상태 무변화(플래그 · 일련번호 · 그림 · 샘 · 이 호출의 로그 줄 · 탐침 사건) · 캡처 계층 호출 0 정적 - 12-08 형제 시험 점검)
 #   §2 화면 함수(Get-UnplayableScreenKind) - 모의 판독 · 대피의 호출 차례 · 판독 인자 · 무장 행 A1 ~ A11 · 창 좌표 throw 를 그대로 올림 A12 · A12b ·
 #      판정 안 대피 · 하단 판독이 받은 게임 A13
 #   §6 배선 - 스윕 · 클리어 대기의 문장 차례 · 본문 · 조건 글 · 허용 목록 · 판정 자리 수 · 스윕 호출의 회전 범위(24)
@@ -310,6 +311,12 @@ Check-Equal '§0 대화 상자 영역 평가값: 폭 · 높이 > 0 · 기준 창
 $NEW_FUNCTIONS = @('Resolve-UnplayableScreenKind', 'Get-UnplayableScreenKind', 'Get-UnplayableStopReason', 'Save-UnplayableScreenDiagnostics')
 $newDefinitionCounts = foreach ($newFunctionName in $NEW_FUNCTIONS) { if ($functionDefinitionCounts.ContainsKey($newFunctionName)) { $functionDefinitionCounts[$newFunctionName] } else { 0 } }
 Check-Equal '§0 새 함수 넷이 워커에 하나씩 (순수 판정 · 화면 판정 · 정지 문구 · 전용 그림 - 설계 4.1 ~ 4.4)' (@($newDefinitionCounts) -join ' · ') '1 · 1 · 1 · 1'
+# 워커 함수 정의가 이름마다 하나 (2026-12-08 형제 시험 점검 검토 - test_abyss_death_exit §0 과 같은 행): 이 시험은 실물을 이름별 첫 정의로 올려 돌립니다(§2 · §5 · §7 의
+#   Get-WorkerFunctionText · 정적 행들의 AST). 위 행은 새 함수 넷만 세어, 공용 함수(예: 아래 exit 열의 Get-GameOcrText)에 같은 이름의 둘째 정의가 생기면 운영은 나중 정의를
+#   쓰는데 이 시험은 첫 정의를 시험해 그대로 통과했음
+$duplicateDefinitionNames = @($functionDefinitionCounts.GetEnumerator() | Where-Object { $_.Value -gt 1 } | ForEach-Object { '{0}({1})' -f $_.Key, $_.Value } | Sort-Object)
+Check-Equal '§0 정적: 워커 함수 정의가 이름마다 하나 (이름별 첫 정의를 올려 돌리므로 둘째 정의가 생기면 운영과 다른 함수를 시험함 - 둘 이상인 이름 목록)' `
+  ($duplicateDefinitionNames -join ', ') ''
 $haveResolve = ($functionDefinitionCounts['Resolve-UnplayableScreenKind'] -eq 1)
 $haveJudge = ($functionDefinitionCounts['Get-UnplayableScreenKind'] -eq 1)
 $haveStop = ($functionDefinitionCounts['Get-UnplayableStopReason'] -eq 1)
@@ -801,6 +808,10 @@ try {
     Check-Equal '§5 준비: 화면 취득(CopyFromScreen) 줄 1곳 (그 줄만 바꿔 재생)' $copyMatches.Count 1
     $saveCode = Remove-SourceComments -Text $saveSource
     Check-True '§5 준비: 그래픽 · 그림 해제가 각각 finally 안' (($saveCode -match 'finally\s*\{\s*\$diagGraphics\.Dispose\(\)\s*\}') -and ($saveCode -match '\}\s*finally\s*\{\s*[\r\n]+\s*\$diagBitmap\.Dispose\(\)')) ''
+    # 캡처 계층 호출 0 (2026-12-08 검토 U5-1 - test_revive_state_machine ⑬ 이 사망 퇴장 진단 함수에 두는 정적 행과 같은 꼴): §5 시점에 등록 함수 · 공용 캡처가
+    #   정의돼 있지 않아, 그 호출은 아래 실행 행에서 '명령 없음' 으로만 보입니다 - 본문 글에서도 막음(주석 뺀 사본)
+    Check-Equal '§5 준비 (정적): 주석 뺀 본문에 캡처 계층 호출(Get-GameRegionCapture · Register-Capture* · Test-CaptureRecovered) 0곳' `
+      ([regex]::Matches($saveCode, 'Get-GameRegionCapture|Register-Capture|Test-CaptureRecovered').Count) 0
     Invoke-Expression ([regex]::Replace($saveSource, '(\$\w+)\.CopyFromScreen\(([^\r\n]*)\)', 'Copy-FakeScreen $1 @($2)'))
     $diagRoot = Join-Path $tempRoot 'diag'
     New-Item -ItemType Directory -Path $diagRoot | Out-Null
@@ -832,6 +843,25 @@ try {
     Check-True '§5 로그: [진단] 문맥 - 화면 캡처 저장: …unplayable_….png 한 줄' `
       (@($script:mockLogs | Where-Object { $_ -match '^\[진단\] 진행 불가 화면 정지 전\(disconnect-dialog\) - 화면 캡처 저장: .*unplayable_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count -eq 1) ($script:mockLogs -join ' | ')
     Check-Equal '§5 캡처 상태 무변화 (캡처 계층 밖 - 탐침 구실을 하지 않음)' ('{0} / {1}' -f $script:screenCaptureFailing, $script:captureFailSerial) 'False / 5'
+    # 시작값을 '캡처 실패 중' 으로도 봅니다 (2026-12-08 형제 시험 점검 - test_abyss_death_exit §1 과 같은 행): 위 행은 플래그 거짓에서 시작해, 이 함수가 플래그를 푸는
+    #   탐침(Test-CaptureRecovered 호출 · 거짓 대입)이 되어도 같은 'False / 5' 였음. 여기서 Test-CaptureRecovered 는 위 모의(플래그를 풀고 'probe' 사건을 남김)라 그 호출은
+    #   플래그 · 탐침 사건 열이 잡습니다. 등록 함수(Register-Capture*) · 공용 캡처는 §5 시점에 정의돼 있지 않아(§3 에서야 올림) 그 호출은 '명령 없음' 이 되고, 함수 try
+    #   안이면 진단 함수 catch 가 받아 '저장 실패' 줄(그 밖 줄 열 - 같은 날 검토 U5-1), try 앞이면 '샘' 열로 FAIL 합니다(위 '§5 준비 (정적)' 행도 본문 글로 막음).
+    #   그림 1장 · 성공 줄 1 은 현행 동작 고정입니다(계약 아님 - 운영 호출부 둘은 실패 중에 부르지 않음). 실패 중 저장을 바꾸면 이 행도 함께 고칩니다.
+    #   하위 폴더에 저장해 위 · 아래 행의 개수 셈과 섞이지 않게 하고, 끝나면 플래그를 거짓으로 되돌립니다
+    $logDir = Join-Path $diagRoot 'capturefailing'
+    New-Item -ItemType Directory -Path $logDir | Out-Null
+    $script:screenCaptureFailing = $true; $script:captureFailSerial = 5
+    $script:mockLogs.Clear()
+    $script:mockEvents.Clear()
+    $failingStartThrew = $false
+    try { [void](Save-UnplayableScreenDiagnostics -Game $fakeGame -Context '진행 불가 화면 정지 전(disconnect-dialog)') } catch { $failingStartThrew = $true }
+    $failingStartSuccessLines = @($script:mockLogs | Where-Object { $_ -match '^\[진단\] 진행 불가 화면 정지 전\(disconnect-dialog\) - 화면 캡처 저장: .*unplayable_\d{8}_h\d{2}m\d{2}s\d{2}\.png$' }).Count
+    $failingStartState = '{0} / {1} / {2} / {3} / {4} / {5} / {6}' -f $script:screenCaptureFailing, $script:captureFailSerial, @(Get-ChildItem -LiteralPath $logDir -Filter 'unplayable_*.png' -File).Count,
+      $failingStartThrew, $failingStartSuccessLines, ($script:mockLogs.Count - $failingStartSuccessLines), (Get-EventCount 'probe')
+    $script:screenCaptureFailing = $false
+    $logDir = $diagRoot
+    Check-Equal '§5 캡처 상태 무변화 - 캡처 실패 중에 시작 (플래그 / 일련번호 / 그림 / 샘 / 성공 줄 / 그 밖 줄 / 탐침 사건 - 플래그를 풀지 않고 일련번호를 올리지 않음)' $failingStartState 'True / 5 / 1 / False / 1 / 0 / 0'
     [HoneyNogiInput]::RectReadable = $false
     $script:mockLogs.Clear()
     $rectOutput = @(Save-UnplayableScreenDiagnostics -Game $fakeGame -Context '진행 불가 화면 정지 전(disconnect-dialog)')
