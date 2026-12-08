@@ -7,7 +7,8 @@
 #      최상위 대입문이 1곳인지 셋업에서 확인 · 바뀐 세 함수 안 exit 0건(정적 - 실물을 같은 프로세스에서 부르기 전에 단언: exit 는 행이 아니라 시험을 끝내 FAIL 줄 없이
 #      통과로 보일 수 있음). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다(11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
 #   §1 전용 진단 함수(Save-AbyssDeathExitDiagnostics) - deathexit_*.png 이름 · 별도 보관 · 창 좌표 실패 · 저장 예외 · 출력 0 · 캡처 상태 무변화 +
-#      (11-22 변이 검증 보강) 보관 설정 · 범위 · 정렬 키 · 잠긴 파일 · 창 크기 가드 · Game 없음 · 화면 취득 인자/그림 모서리 · 24시간제 이름 · 실패 때 성공 줄 0 · 준비 정적 2행
+#      (11-22 변이 검증 보강) 보관 설정 · 범위 · 정렬 키 · 잠긴 파일 · 창 크기 가드 · Game 없음 · 화면 취득 인자/그림 모서리 · 24시간제 이름 · 실패 때 성공 줄 0 · 준비 정적 2행 +
+#      (12-08 형제 시험 점검 - test_unplayable_screen_stop §5 와 같은 틈 둘) 창 핸들 인자 정적 1행 · 정렬 고정물의 이름 · 크기 · 만든 시각 · 접근 시각 · 쓴 시각 차례 엇갈림
 #   §2 그림 재생(개발 PC) - 사망 퇴장 판독 순서의 분류와 이벤트 정리의 첫 입력 · 갈래 · 20시도 전체(전제 재현 - 정리 함수는 이번에 바뀌었지만 §2 는 기본 인자
 #      (-StartAttempt 0) · 캡처 실패 없는 재생이라 시작 값 · 셋째 되돌림이 닿지 않아 옛 함수와 같은 동작 → 고치기 전에도 통과)
 #      12-04 분류기 C 단계 6: 각 그림에 워커와 같은 위치 표본 분류(팝업 · 사망 회전은 워커가 분류하지 않아 '-') 열 + 11-28 'left' 의 두 표본 창 필드 프레임 R15 · R16 (설계 6절 ⓒ)
@@ -312,27 +313,40 @@ if (-not $functionAsts.ContainsKey('Save-AbyssDeathExitDiagnostics')) {
     Check-Equal '§1 화면 취득: 인자(개수: 창 원점 → 그림 원점 · 크기) · 그림 크기 · 두 모서리 칠해짐 · 형식' ('{0} · {1}' -f $script:fakeCopyArgs, $cornerText) ('5:37,11,0,0,1272x717 · 1272x717 · {0} · {0} · png' -f [System.Drawing.Color]::DarkSlateGray.ToArgb())
     # 창 좌표는 게임 창 핸들(MainWindowHandle)로 읽음 - 프로세스 핸들(Handle)은 HWND 가 아니라 실물에서 늘 실패(11-22 구조적 변이 2차 - 가짜 창이 핸들을 안 봐서 통과)
     Check-True '§1 창 좌표: 게임 창 핸들(MainWindowHandle)로 읽음' ([HoneyNogiInput]::LastHandle -eq $fakeGame.MainWindowHandle) ('{0} vs {1}' -f [HoneyNogiInput]::LastHandle, $fakeGame.MainWindowHandle)
+    # 위 행은 실행으로 보지만 이 시험 프로세스는 창이 없어 MainWindowHandle 이 0 이라 0 = 0 비교가 됩니다 - 첫 인자를 [IntPtr]::Zero 로 바꿔도 통과
+    #   (2026-12-08 형제 시험 점검 - test_unplayable_screen_stop §5 와 같은 틈). 인자 글을 정적으로도 고정합니다(실행으로 가르려면 창이 있는 다른 실제 프로세스를
+    #   넘겨야 하는데 러너 환경에 그런 프로세스가 늘 있다는 보장이 없음 - 매개변수 형이 Process 라 가짜 핸들을 지어 넣을 수도 없음). 글 대조는 주석 뺀 사본 + 공백 한 칸
+    $rectCalls = @($functionAsts['Save-AbyssDeathExitDiagnostics'].Body.FindAll({ param($node) ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ($node.Member.Extent.Text -ceq 'GetWindowRect') }, $true))
+    $rectArgument = '(없음)'
+    if (($rectCalls.Count -eq 1) -and (@($rectCalls[0].Arguments).Count -ge 1)) { $rectArgument = ((Remove-SourceComments -Text ([string]$rectCalls[0].Arguments[0].Extent.Text)) -replace '\s+', ' ').Trim() }
+    Check-Equal '§1 창 좌표 (정적): GetWindowRect 호출 1곳 | 첫 인자 글 = $Game.MainWindowHandle' ('{0}|{1}' -f $rectCalls.Count, $rectArgument) '1|$Game.MainWindowHandle'
     Set-FakeWindow -Width 1272 -Height 717
     # ── 11-22 구조적 변이 보강 (진단 함수) ──
-    # 보관 정렬 키 = 마지막으로 쓴 시각: 옛 그림 12장의 크기(오래될수록 큼)와 만든 시각(오래될수록 늦음)을 쓴 시각과 거꾸로 두고 보관 3장 →
-    #   남는 것 = 새 그림 + 가장 늦게 쓴 옛 2장(옛 고정물은 모두 3바이트 · 만든 순서 = 쓴 순서라 크기 · 만든 시각 정렬로 바꿔도 통과했음)
+    # 보관 정렬 키 = 마지막으로 쓴 시각 내림차순. 고정물 12장의 이름 · 크기 · 만든 시각 · 접근 시각 · 쓴 시각 차례를 서로 엇갈리게 둡니다 - 11-22 고정물은 쓴 시각 차례가
+    #   이름 차례와 같아 이름 정렬로 바꿔도 같은 두 장이 남아 통과했고, 접근 시각 정렬도 가르지 못했음(2026-12-08 형제 시험 점검 - test_unplayable_screen_stop
+    #   §5 와 같은 고정물). 이름의 날짜 2099 는 새 그림(오늘 날짜)보다 뒤라 이름 내림차순이면 새 그림이 지워짐.
+    #   쓴 시각 분 = (5 × 번호) mod 12 → 가장 늦은 둘은 07(11분) · 02(10분), 접근 시각 분 = (7 × 번호) mod 12 → 05 · 10, 크기 · 만든 시각은 번호가 클수록 작고 이름은
+    #   번호가 클수록 큼. 다른 키로 바꾸면 남는 세 장이 모두 다름: 이름 내림차순 s11 · s10 · s09(새 그림 지워짐) · 크기 s00 · s01 · s02(새 그림은 단색이라 작음) ·
+    #   만든 시각 new · s00 · s01 · 접근 시각 new · s05 · s10 · 쓴 시각 오름차순 s00 · s05 · s10
     $sortDir = Join-Path $diagRoot 'sortkey'
     New-Item -ItemType Directory -Path $sortDir | Out-Null
     for ($sortIndex = 0; $sortIndex -lt 12; $sortIndex++) {
-      $sortPath = Join-Path $sortDir ('deathexit_20261101_h00m00s{0:00}.png' -f $sortIndex)
+      $sortPath = Join-Path $sortDir ('deathexit_20991231_h00m00s{0:00}.png' -f $sortIndex)
       [IO.File]::WriteAllBytes($sortPath, (New-Object byte[] ((12 - $sortIndex) * 20000)))
       $sortItem = Get-Item -LiteralPath $sortPath
       $sortItem.CreationTime = $oldBase.AddMinutes(-$sortIndex)
-      $sortItem.LastWriteTime = $oldBase.AddMinutes($sortIndex)
+      $sortItem.LastWriteTime = $oldBase.AddMinutes((5 * $sortIndex) % 12)
+      $sortItem.LastAccessTime = $oldBase.AddMinutes((7 * $sortIndex) % 12)
     }
     $sortKept = & {
       foreach ($configFunctionName in @('Get-ConfigValue', 'Get-ConfigInteger', 'Resolve-ConfigInteger')) { Invoke-Expression (Get-WorkerFunctionText $configFunctionName) }
       $logDir = $sortDir
       $config = '{"diagnostics":{"keepScreenshots":3}}' | ConvertFrom-Json
       [void](Save-AbyssDeathExitDiagnostics -Game $fakeGame -Context '던전 퇴장 이벤트 정리 전')
-      (@(Get-ChildItem -LiteralPath $sortDir -Filter 'deathexit_*.png' -File | ForEach-Object { if ($_.Name -like 'deathexit_20261101_*') { $_.Name } else { 'new' } }) | Sort-Object) -join ','
+      (@(Get-ChildItem -LiteralPath $sortDir -Filter 'deathexit_*.png' -File | ForEach-Object { if ($_.Name -like 'deathexit_20991231_*') { $_.Name } else { 'new' } }) | Sort-Object) -join ','
     }
-    Check-Equal '§1 보관 정렬 키: 마지막 쓴 시각(크기 · 만든 시각 아님)' $sortKept 'deathexit_20261101_h00m00s10.png,deathexit_20261101_h00m00s11.png,new'
+    # 표시는 이름 정렬이라 'new' 가 'deathexit_…' 보다 뒤 (d < n)
+    Check-Equal '§1 보관 정렬 키: 마지막 쓴 시각 내림차순 (이름 · 크기 · 만든 시각 · 접근 시각 · 오름차순 아님)' $sortKept 'deathexit_20991231_h00m00s02.png,deathexit_20991231_h00m00s07.png,new'
     # 지울 옛 그림 하나가 잠겨 있어도(이미지 뷰어 · 미리보기) 저장 성공 줄 그대로 · 실패 줄 없음 · 나머지는 지움 - 워커 첫 줄의 오류 기본값 'Stop' 아래에서
     #   지우기 줄이 스스로 -ErrorAction SilentlyContinue 를 둔다(그 인자를 지우면 잠김 하나가 함수 catch 로 가 실패 줄 - 테스트 기본값 Continue 로는 안 보이던 틈)
     $lockResult = & {
