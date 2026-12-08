@@ -42,6 +42,9 @@ function Focus-Game { param($Game) }
 function Move-CursorOutsideGame { param($Game) }   # 커서가 창 밖인 조작을 모형화 - 대피 게이트는 안 도는 상황
 function Write-RunLog { param([string]$Message) $script:logs += $Message }
 function Test-GameRestartPopup { param($Game) $false }
+# 진행 불가 화면 판정(2026-12-07 - 스윕이 재시작 검사 뒤에 부름)은 늘 '' 모의입니다. 실물을 올리면 안 됩니다 - 실물의 하단 판독이 Get-GameOcrText 모의를 먼저 불러
+#   SF11 의 실패 주입(첫 하단 판독)이 판정으로 옮겨 갑니다. 실물 판정의 실패 차례는 test_unplayable_screen_stop §7 S4 ~ S6 이 봅니다
+function Get-UnplayableScreenKind { param($Game, [switch]$IncludeTitle) return '' }
 function Close-QuestRewardScreen {
   # 위임 함수 모형 - 실제 함수처럼 **기다리지 않고** 취소돼도 1초 대기 뒤 $true (클릭 메타는 공용 클릭이 남김)
   param($Game, $BottomText)

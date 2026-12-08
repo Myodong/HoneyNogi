@@ -209,8 +209,41 @@ $script:screenCaptureFailing = $false
 # 배선: 스윕 초입에서 검사하고 명확한 사유 + exit 4
 $sweepBody = [string](Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('Invoke-PurchasePopupSweep'))
 $sweepCode = (($sweepBody -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
-Assert-Case '배선: 스윕이 재시작 팝업을 닫기 탐색보다 먼저 검사' `
-  ([bool]($sweepCode -match "(?s)Test-GameRestartPopup -Game \`$Game[\s\S]{0,400}SearchText '닫기'")) 'True'
+# 재시작 검사가 '닫기' 탐색보다 먼저인지는 스윕 본문 최상위 문장의 이름표 차례로 봅니다 (2026-12-07 - 옛 400자 창 정규식을 대신함).
+#   진행 불가 화면 판정 블록(판정 → 보류 if → 정지 if → 새 가드)이 재시작 검사와 '닫기' 탐색 사이에 들어가 둘 사이 글이 379자에서 약 850자가 됐습니다(주석 줄을 뺀 스윕 글).
+#   창만 넓히면 사이에 끼운 다른 문장을 못 막으므로, 재시작 if 부터 '닫기' 탐색까지 최상위 문장이 정확히 이 차례인지 단언합니다(사이에 문장을
+#   끼우면 FAIL). 새 블록 자체의 계약(본문 · 보류 글자 · 정지 문구)은 test_unplayable_screen_stop §6 이 봅니다
+function Get-CollapsedText { param([string]$Text) return ($Text -replace '\s+', ' ').Trim() }
+function Get-PopupSweepStatementLabel {
+  # 스윕 본문 최상위 문장 하나의 이름표 - 조건 · 문장 글은 공백을 한 칸으로 줄여 정확 비교 (주석은 문장 밖이라 AST 에 안 잡힘)
+  param($Statement)
+  if ($Statement -is [System.Management.Automation.Language.IfStatementAst]) {
+    if (($Statement.Clauses.Count -eq 1) -and ($null -eq $Statement.ElseClause)) {
+      $labelCondition = Get-CollapsedText $Statement.Clauses[0].Item1.Extent.Text
+      $labelBody = Get-CollapsedText $Statement.Clauses[0].Item2.Extent.Text
+      if (($labelCondition -ceq '$script:screenCaptureFailing') -and ($labelBody -ceq '{ return $false }')) { return 'guard' }
+      if ($labelCondition -ceq 'Test-GameRestartPopup -Game $Game') { return 'restart' }
+      if ($labelCondition -cmatch '^\$unplayableKind -eq ''[^'']+''$') { return 'pending' }
+      if ($labelCondition -ceq '$unplayableKind') { return 'stop' }
+    }
+    return 'if'
+  }
+  $labelText = Get-CollapsedText $Statement.Extent.Text
+  if ($labelText -ceq '$unplayableKind = Get-UnplayableScreenKind -Game $Game -IncludeTitle') { return 'judge' }
+  if ($labelText -ceq 'Move-CursorOutsideGame -Game $Game') { return 'park' }
+  if ($labelText.StartsWith('$sweepPoint = Find-GameTextPoint', [StringComparison]::Ordinal)) { return 'find' }
+  return 'other'
+}
+$sweepParseTokens = $null; $sweepParseErrors = $null
+$sweepAst = [System.Management.Automation.Language.Parser]::ParseInput($sweepBody, [ref]$sweepParseTokens, [ref]$sweepParseErrors)
+$sweepFunctionAst = $sweepAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-PurchasePopupSweep') }, $true)
+$sweepLabelList = @($(if ($null -ne $sweepFunctionAst) { @($sweepFunctionAst.Body.EndBlock.Statements | ForEach-Object { Get-PopupSweepStatementLabel $_ }) }))
+$sweepRestartIndex = [array]::IndexOf([object[]]$sweepLabelList, 'restart')
+$sweepFindIndex = [array]::IndexOf([object[]]$sweepLabelList, 'find')
+$sweepOrderSlice = $(if (($sweepRestartIndex -ge 0) -and ($sweepFindIndex -gt $sweepRestartIndex)) { ($sweepLabelList[$sweepRestartIndex..$sweepFindIndex]) -join '>' }
+  else { '재시작 if 자리 {0} · 닫기 탐색 자리 {1} (문장 {2}개)' -f $sweepRestartIndex, $sweepFindIndex, $sweepLabelList.Count })
+Assert-Case '배선: 스윕이 재시작 팝업을 닫기 탐색보다 먼저 검사 - 최상위 문장 차례 재시작 if → 가드 → 진행 불가 판정 → 보류 if → 정지 if → 가드 → 커서 대피 → ''닫기'' 탐색 (사이에 문장을 끼우면 FAIL)' `
+  $sweepOrderSlice 'restart>guard>judge>pending>stop>guard>park>find'
 Assert-Case '배선: 감지 시 명확한 사유로 조건부 정지 (exit 4)' `
   ([bool]($sweepCode -match '(?s)너무 오랫동안 실행되고 있습니다[^\r\n]*재시작[^\r\n]*\r?\n\s*exit 4')) 'True'
 

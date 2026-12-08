@@ -791,8 +791,11 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
   } else {
     # 스윕 · 재입장 대기 분류 운영 함수 (스윕이 부르는 팝업 닫기 넷 · 재시작 안내 판정 · 협동 미션 보드 · 네트워크 재시도 단어 - 나머지 판독 함수는 2절에서 올림)
     # 위치 표본 분류기 넷과 상수 여섯(재입장 대기 ⑧ 이 부르는 Resolve-AbyssLocationSample 과 그 조각 · 범위 함수)은 2절 앞에서 올립니다(분류기 C 단계 5 - 2절 거울도 씀)
+    # 진행 불가 화면 셋(순수 판정 · 화면 판정 · 정지 문구 - 2026-12-07)도 실물로 올립니다: 원문 스윕이 재시작 검사 뒤에 부르므로, 보관 프레임마다 실물 판정이 함께 돌아
+    #   오탐이 나면 그 프레임의 '스윕 참' 칸이 'EXC:__EXIT__4' 로 드러납니다(자동 오탐 점검 - 무장은 아래 프레임마다 되돌림 줄이 맞춤)
     foreach ($name in @('Resolve-AbyssHandoffStartScreen', 'Test-GameRestartPopup', 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen', 'Close-WeeklyCoopResetPopup',
-        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord')) {
+        'Close-NetworkUnstablePopup', 'Test-CoopMissionBoardVisible', 'Test-CoopMissionBoardTitle', 'Select-NetworkRetryWord',
+        'Resolve-UnplayableScreenKind', 'Get-UnplayableScreenKind', 'Get-UnplayableStopReason')) {
       Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
     }
     # 스윕의 exit(게임 재시작 안내 = 코드 4)는 센티널 throw 로 - 줄 단독 exit 수 = exit 토큰 수 · 바꾼 뒤 exit 토큰 0 (안 바뀌면 테스트 프로세스가 끝남)
@@ -806,8 +809,11 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
       Invoke-Expression $sweepSentinel
       function Move-CursorOutsideGame { param($Game) }
       function Wait-UserYieldEnd { param($Game, [string]$Context) }
-      # 영역 둘 (위치 표본 분류기 상수 여섯은 2절 앞 캡처로 옮김 - 분류기 C 단계 5 · 못 찾으면 거기서 FAIL: 토큰 목록이 비면 '클리' · '들리어' 조각이 조용히 꺼지므로)
-      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup')) {
+      # 진행 불가 화면 정지 전 그림은 기록만 (오탐이면 이 뒤 정지 문구 · exit 센티널로 그 프레임의 스윕 칸이 'EXC:__EXIT__4')
+      function Save-UnplayableScreenDiagnostics { param($Game, [string]$Context) $script:logs += ('[진단 그림 모의] ' + $Context) }
+      # 영역 셋 (위치 표본 분류기 상수 여섯은 2절 앞 캡처로 옮김 - 분류기 C 단계 5 · 못 찾으면 거기서 FAIL: 토큰 목록이 비면 '클리' · '들리어' 조각이 조용히 꺼지므로)
+      #   진행 불가 화면의 대화 상자 영역(2026-12-07)은 실물 판정이 읽습니다 - 없으면 판정이 $null 색인으로 throw 해 스윕 칸이 'EXC:'
+      foreach ($sourceVar in @('rgPopupClose', 'rgRestartPopup', 'rgUnplayableDialog')) {
         $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
         if (-not $assign) { "FAIL 본체에서 `$$sourceVar 정의를 찾지 못했습니다"; exit 1 }
         Invoke-Expression $assign.Extent.Text
@@ -836,7 +842,8 @@ if (($replayTableRows.Count -gt 0) -and ($replayTableHeader -ceq $replayTableCol
               -LocationUndecided ($locationSample.State -eq 'hud-undecided')
           } catch { 'EXC:' + $_.Exception.Message })
         $locationNow = $(if ($null -ne $locationSample) { '{0}/{1}' -f $locationSample.State, $locationSample.Reason } else { '(없음)' })
-        $script:clicks = @(); $script:logs = @(); $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
+        # 무장 되돌림(2026-12-07): 진행 불가 판정을 프레임마다 무장 상태로 시작 - 없으면 재생 차례 · 앞 프레임의 실패 등록에 따라 판정이 무장만 하고 '' 라 오탐 점검이 빔
+        $script:clicks = @(); $script:logs = @(); $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:unplayableArmSerial = $script:captureFailSerial
         $sweepNow = [string]$(try { [bool](Invoke-PurchasePopupSweep -Game $null) } catch { 'EXC:' + $_.Exception.Message })
         # location · tracker 는 대조 칸이 아닙니다(표에 그 칸이 없음) - 분류 칸 불일치 꼬리에 붙여 바뀐 칸의 위치 표본 · 판독문을 보여 줌
         $replayReads[$replayFile] = @{ bottom = [string]$pairNow.Text; stash = $stashNow; retry = (Format-PairPoint $pairNow.Retry); other = (Format-PairPoint $pairNow.Other); prompt = [string]$promptNow

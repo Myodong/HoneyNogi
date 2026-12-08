@@ -3162,6 +3162,9 @@ function Test-GameRestartPopup { param($Game)
   [void](Read-Guard 'restart')
   return $false
 }
+# 진행 불가 화면 판정(2026-12-07 - 원문 스윕이 재시작 검사 · 둘째 가드 뒤에 부름)은 늘 '' - 이 행은 그 판정을 보지 않습니다(실패 회전은 둘째 가드가 먼저 끊고,
+#   정상 회전은 판정이 판독 · 대피를 부르지 않아 기대값 그대로). 스크립트 범위라 아래 SP5(b) 까지 유지. 실물 판정의 실패 차례는 test_unplayable_screen_stop §7
+function Get-UnplayableScreenKind { param($Game, [switch]$IncludeTitle) return '' }
 function Move-CursorOutsideGame { param($Game)
   # 운영 3119~3131 흉내: 커서가 게임 위(모의 상수 참)이고 조작 창 안이면 창 끝까지 캡처 없이 기다리고 그만큼 양보 누적 (호출 수를 셈)
   $script:cursorParkCalls++

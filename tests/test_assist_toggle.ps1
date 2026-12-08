@@ -86,7 +86,7 @@ foreach ($offHit in $sweepOffHits) { "FAIL 오탐 캡처: $offHit"; }
 # ── 4. 배선 가드 ────────────────────────────────────────────────────────────
 $workerSource = Get-Content -LiteralPath (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Raw -Encoding UTF8
 Assert-Case '배선(워커): 클리어 대기 루프에 ASSIST 감시' `
-  ($workerSource -match 'if \(\$assistAutoOn -and -not \$script:screenCaptureFailing\)[\s\S]{0,200}Get-AssistState -Game') $true
+  ($workerSource -match 'if \(\$assistAutoOn -and -not \$script:screenCaptureFailing -and -not \$unplayableReadFailed\)[\s\S]{0,200}Get-AssistState -Game') $true   # 2026-12-07 표식 조건 추가(진행 불가 판정 판독이 캡처 실패를 낸 회전은 입력 0 - 뜻은 test_unplayable_screen_stop §6 · C9)
 Assert-Case '배선(워커): off 일 때만 키 입력 (2026-08-11 ④ 검증 입력 격상)' `
   ($workerSource -match "assistState -eq 'off'[\s\S]{0,700}Press-KeyVerified -Game \`$Game -VirtualKey \(\[byte\]\`$assistKey\)") $true
 Assert-Case '배선(워커): assist 설정 로드(기본 켬/H키)' `

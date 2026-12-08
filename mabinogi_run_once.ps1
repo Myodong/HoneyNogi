@@ -1889,6 +1889,11 @@ $rgAbyssExitPopupButtons = @(Get-ConfigValue $config @('ocrRegions', 'abyssExitP
 # 게임 '너무 오랫동안 실행' 재시작 요구 팝업의 본문 영역 (2026-08-11 19:00 실사고 실측 -
 # 상단 중앙 알림. config 좌표가 아니라 하드코딩 = coordsVersion 무관. Test-GameRestartPopup)
 $rgRestartPopup    = @(430, 70, 410, 70)
+# 진행 불가 화면(연결 끊김 창 · 캐릭터 접속 실패 '서버 점검' 창)의 대화 상자 영역 (2026-12-07 - 09-03 · 09-06 연결 끊김 창 6장(높은 배치)과
+# 11-12 점검 창 1장(낮은 배치)의 제목 · 본문을 함께 덮음. 창 전체 캡처 6,036장 오탐 점검과 같은 영역 · 배율 3). 생활 영역(380,300,520,200)은
+# 낮은 배치 본문을, 주간 전리품 영역(440,440,392,135)은 높은 배치를 못 덮어 따로 둡니다. config 좌표가 아니라 하드코딩 = coordsVersion 무관.
+# Get-UnplayableScreenKind
+$rgUnplayableDialog = @(400, 250, 470, 320)
 # 우하단 자동사냥 버튼의 아이콘 중심 좌표(클릭용 아님, 상태 판별용).
 # 꺼짐 = 나침반 아이콘(중심에 검은 점) / 켜짐 = 흰 사각형(정지 아이콘) → 픽셀로 구분합니다.
 $ptAutoHuntIcon    = @(Get-ConfigValue $config @('clickPoints', 'autoHuntIcon') @(1192, 637))
@@ -1976,6 +1981,7 @@ $script:abyssJournalSavedBy = "worker:$PID"
 $script:screenCaptureFailing = $false
 $script:captureFailSerial = 0   # 캡처 실패 일련번호 (Register-CaptureFailure 마다 +1). 한 회전에 판독이 여럿이면 앞 실패 뒤 다른 캡처 성공이
                                   # 플래그를 풀어 실패 회전이 미검출·연속 수로 소모될 수 있어, 루프는 회전 서두 값과 비교해 '실패가 있던 회전' 을 버림 (2026-09-21 구현 리뷰 P2)
+$script:unplayableArmSerial = $script:captureFailSerial   # 진행 불가 화면 판정의 무장 일련번호 - 시작은 무장(실패 0). Get-UnplayableScreenKind 만 씀(무장 계약 - 그 함수 주석)
 # 캡처 실패 중 마지막으로 안내한 원인 문구/원인 종류입니다. 실패 도중 원인이 바뀌면
 # (예: 최소화 → RDP 연결 끊김) 새 원인을 한 번 더 안내하고, 복구 시에는 기억해 둔
 # 원인에 맞춰 "어떻게 복구됐는지"(본체 전환/RDP 재개 등)를 로그에 남깁니다.
@@ -4987,6 +4993,23 @@ function Wait-ForDungeonClearScreen {
       }
     }
 
+    # 진행 불가 화면 - 연결 끊김 창: 아래 게이트(대피 → '닫기' 탐색 → 클릭)보다 먼저, 게이트와 같은 주기로 판정합니다 (2026-12-07 - 09-03 · 09-06 클리어 대기 중
+    # 연결 끊김 창이 3분 넘게 떠 있는 동안 아무것도 못 하고 마감까지 기다려 코드 1 로 끝난 사고). 점검 창 · 타이틀은 클리어 대기 중 관측이 없어 정지에 쓰지 않습니다(규칙 8).
+    # 조건은 게이트와 뜻이 같고 글자만 다릅니다(게이트를 조건 글자로 찾는 시험이 이 블록을 잡지 않게) - 설계 .claude\설계\점검이벤트\설계_v1.3.md 5.2
+    $unplayableReadFailed = $false
+    if ((-not $script:screenCaptureFailing) -and (($pollCounter % 2) -eq 0 -or $reviveState.Episode)) {
+      $clearWaitUnplayableKind = Get-UnplayableScreenKind -Game $Game
+      # 'unplayable-pending'(무장만 한 양성 - 캡처 복구 직후) · 점검 창은 정지에 쓰지 않음 - 보류는 다음 게이트 회전의 판정이 확정 (설계 5.2 ③)
+      if ($clearWaitUnplayableKind -eq 'disconnect-dialog') {
+        [void](Save-UnplayableScreenDiagnostics -Game $Game -Context "클리어 대기 진행 불가 화면 정지 전($clearWaitUnplayableKind)")
+        Write-RunLog (Get-UnplayableStopReason -Kind $clearWaitUnplayableKind)
+        exit 4
+      }
+      # 판정 판독이 캡처 실패를 냈으면 이 회전의 뒤 입력 셋(자동사냥 Space · ASSIST H · 컷신 넘기기)을 막는 표식 - 뒤의 사망 판독이 캡처를 되살려도
+      # 복구 회전에는 누르지 않습니다(규칙 15 ① - 설계 5.2 ④′). 위 첫 줄이 매 회전 되돌립니다
+      $unplayableReadFailed = [bool]$script:screenCaptureFailing
+    }
+
     # 구매 제안 팝업(회복 물약 부족 등)이 떠 있으면 화면 중앙을 덮어 감지가 가려지므로
     # '닫기'를 찾아 클릭합니다(부하를 줄이려고 2회 폴링마다 확인). R키(가루 부활) 직후에 떴다면 표시만 하고, 닫은 뒤의 화면으로
     # 판단합니다(살아 있으면 R 성공 · 정착 창 뒤에도 개인 사망이면 가루 부족 → 이후 개인 부활은 거점 · 전멸 표본은 표시만 지움 - 2026-11-26).
@@ -5340,7 +5363,7 @@ function Wait-ForDungeonClearScreen {
       # 부활 직후이거나, 어떤 이유로든 자동사냥이 꺼진 채 서 있으면 우하단에 나침반 아이콘(off)이
       # 보입니다. 그때만 자동출발 키를 눌러 다시 켭니다. 전투 중(스킬 버튼)이나 다른 화면에서는
       # 'unknown'으로 판정되어 아무것도 누르지 않으므로 안전합니다. resumeKey = 0 이면 감시를 끕니다.
-      if ($reviveResumeKey -gt 0 -and -not $script:screenCaptureFailing) {
+      if ($reviveResumeKey -gt 0 -and -not $script:screenCaptureFailing -and -not $unplayableReadFailed) {
         $huntState = Get-AutoHuntState -Game $Game
         if ($huntState -eq 'off') {
           # 전송 성공 시에만 횟수·로그 계상 (2026-08-11 ④ - 전면 미확인 키는 다른 창으로 새고,
@@ -5365,7 +5388,7 @@ function Wait-ForDungeonClearScreen {
     # 꺼져 있으면 H키로 켭니다 (분홍=클래스 특화/초록=일반 모두 '켜짐'으로 인정).
     # 픽셀 3점이 꺼짐 패턴과 정확히 일치할 때만 입력 - 다른 화면/전투 버튼은 unknown 으로
     # 아무것도 누르지 않습니다 (자동사냥 꺼짐 감시와 동일 패턴, 입력 후 2초 대기).
-    if ($assistAutoOn -and -not $script:screenCaptureFailing) {
+    if ($assistAutoOn -and -not $script:screenCaptureFailing -and -not $unplayableReadFailed) {
       $assistState = Get-AssistState -Game $Game
       if ($assistState -eq 'off') {
         # 자동사냥 재개와 같은 계약 - 전송 성공 시에만 계상 (2026-08-11 ④)
@@ -5386,7 +5409,7 @@ function Wait-ForDungeonClearScreen {
 
     # 보스방 진입 컷신이 재생 중이면 '장면 넘기기' 버튼을 찾아 클릭해 바로 넘깁니다.
     # (부하를 줄이기 위해 3회 폴링마다 한 번씩만 확인)
-    if (($pollCounter % 3) -eq 0 -and -not $script:screenCaptureFailing) {
+    if (($pollCounter % 3) -eq 0 -and -not $script:screenCaptureFailing -and -not $unplayableReadFailed) {
       $skipSceneRegion = $rgCutsceneTop
       $skipScenePoint = Find-GameTextPoint -Game $Game -ReferenceX $rgCutsceneTop[0] -ReferenceY $rgCutsceneTop[1] `
         -RegionWidth $rgCutsceneTop[2] -RegionHeight $rgCutsceneTop[3] -SearchText '넘기'
@@ -8360,6 +8383,111 @@ function Test-GameRestartPopup {
   return ($restartText.Contains('오랫동안') -and $restartText.Contains('실행되'))
 }
 
+function Resolve-UnplayableScreenKind {
+  # 진행 불가 화면 3종의 순수 판정 (2026-12-07 - 설계 .claude\설계\점검이벤트\설계_v1.3.md 2절 · 4.1). 이 화면들에서는 무엇을 눌러도 진행할 수
+  # 없어 누르지 않고 정지합니다 - 09-03 · 09-06 클리어 대기가 연결 끊김 창 위에서 마감까지 기다려 코드 1, 11-12 06시 점검 창 · 타이틀에서 이벤트 정리가
+  # 20라운드 동안 X 후보를 누른 뒤 코드 1 로 끝난 사고.
+  # 입력은 판독 글(공백은 여기서 뺌), 비교는 서수 .Contains(대소문자 구분 - 생활 감지와 같음). 규칙은 '첫째 묶음 조각 하나 ∧ 둘째 묶음 대안 하나':
+  #   연결 끊김 창 = 대화 상자 글에 ('서버와연결' 또는 '연결이끊') 그리고 ('다시접속' 또는 'ERROR') - ERROR 뒤 번호는 보지 않음(09-03 은 83 · 09-06 은 25)
+  #   서버 점검 창 = 대화 상자 글에 '서버점검' 그리고 ('접속할수없' 또는 '접속실패') - '점검' 단독은 점검 예고 띠를 실측 오탐
+  #   타이틀 화면  = 하단 글에 '게임시작' 그리고 ('NEXON' 또는 'devCAT') - 회사 이름 · '게임 시작' 단독은 다른 화면과 겹칠 여지
+  # 조각 10개는 각각 단독으로 거짓이고, 창 전체 캡처 6,036장 오탐 점검에서 이 조합의 오탐은 0 입니다(진짜 화면 14장은 모두 적중).
+  # 실측 판독은 서로 겹치지 않아 아래 차례가 결과를 바꾸지 않습니다. 반환: 'disconnect-dialog' · 'maintenance-dialog' · 'title-screen' · ''(아님)
+  param([string]$DialogText = '', [string]$BottomText = '')
+  $dialog = ([string]$DialogText) -replace '\s', ''
+  $bottom = ([string]$BottomText) -replace '\s', ''
+  if (($dialog.Contains('서버와연결') -or $dialog.Contains('연결이끊')) -and ($dialog.Contains('다시접속') -or $dialog.Contains('ERROR'))) { return 'disconnect-dialog' }
+  if ($dialog.Contains('서버점검') -and ($dialog.Contains('접속할수없') -or $dialog.Contains('접속실패'))) { return 'maintenance-dialog' }
+  if ($bottom.Contains('게임시작') -and ($bottom.Contains('NEXON') -or $bottom.Contains('devCAT'))) { return 'title-screen' }
+  return ''
+}
+
+function Get-UnplayableScreenKind {
+  # 진행 불가 화면 판정 (설계 4.2). 판독 전에 스스로 커서를 창 밖으로 물립니다 - 커서가 게임 창 위면 게임이 그린 커서가 글자를 덮습니다(실측 커서 위 0/6 ·
+  # 창 밖 6/6 - Move-CursorOutsideGame 주석). 대화 상자 영역($rgUnplayableDialog)을 읽고, -IncludeTitle(공용 스윕만)이면 하단 문구를 먼저 읽어 타이틀이면
+  # 대화 상자를 읽지 않습니다. 대피가 사용자 조작을 기다려도 판정이 호출부의 탐색 · 클릭보다 앞이라 기다린 뒤 옛 좌표를 누르는 일이 없습니다(규칙 4).
+  # 무장 계약 - 캡처 실패 → 복구 회전에서는 정지하지 않습니다(규칙 15 ①):
+  #   - 직전 판정의 진입 뒤로 캡처 실패가 한 번도 등록되지 않았을 때만(진입 일련번호 = 무장 값) 종류를 돌려줍니다. 일련번호는 Register-CaptureFailure 마다
+  #     +1 이고 캡처 성공은 바꾸지 않아 '같다' = '두 판정 진입 사이 실패 0' 입니다. 실패 사건만 보므로 시계 해상도 · 호출부 회전 경계와 무관합니다.
+  #   - 아니면 무장만 합니다(무장 값 = 이 판정의 진입 일련번호): 양성이면 'unplayable-pending'(보류), 음성이면 '' - 실패 없이 이어진 다음 판정이 확정합니다.
+  #     보류는 종류가 아니라 정지 사유 함수에 넘기면 throw 입니다 - 호출부가 먼저 가릅니다(스윕은 그 회전을 비우고 참, 클리어 대기는 연결 끊김만 정확 비교).
+  #   - 무장 값은 이 함수만 씁니다(초기화는 스크립트 범위 한 줄 - 시작은 무장이라 실패 없이 첫 판정에 닿으면 그 판정이 확정).
+  #   - 판정 자리는 회전마다 한 번이어야 합니다(공용 스윕 · 클리어 대기 두 곳). 한 회전에 판정이 둘이면 둘째가 첫째의 무장으로 같은 회전에 확정할 수 있어,
+  #     자리를 더할 때는 같은 회전에 겹치지 않는지 봅니다(test_unplayable_screen_stop §6 이 자리 수를 고정).
+  # 반환: 종류 셋(무장한 판정의 양성) · 'unplayable-pending'(무장 아님 그리고 양성) · ''(그 밖 - 실패 중 진입 · 판독 실패 · 음성).
+  # 창 좌표를 못 읽으면 공용 판독의 throw 를 그대로 올립니다(호출부의 기존 판독과 같은 노출 - 그 문구를 받는 호출부는 그대로 동결로 받음).
+  param([System.Diagnostics.Process]$Game, [switch]$IncludeTitle)
+  # 캡처 실패 중이면 대피 · 판독 없이 ''(무장 값 그대로) - 실패 중 대피는 조작을 기다리는 동안 양보 누적과 실패 누적이 같은 시간을 두 번 더함(스윕 가드와 같은 이유)
+  if ($script:screenCaptureFailing) { return '' }
+  $entrySerial = $script:captureFailSerial
+  $armed = ($entrySerial -eq $script:unplayableArmSerial)
+  $script:unplayableArmSerial = $entrySerial
+  Move-CursorOutsideGame -Game $Game
+  $kind = ''
+  if ($IncludeTitle) {
+    $kind = Resolve-UnplayableScreenKind -BottomText (Get-GameOcrText -Game $Game)
+    # 하단 판독에서 실패가 등록됐으면 대화 상자를 읽지 않고 '' - 대화 상자 캡처가 실패를 되살려 같은 판정에서 양성을 낼 수 있음
+    if ($script:captureFailSerial -ne $entrySerial) { return '' }
+  }
+  if (-not $kind) {
+    # 실패한 판독은 빈 글이라 '' 가 됩니다(이 뒤 판독이 없어 따로 확인하지 않음)
+    $dialogText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgUnplayableDialog[0] -ReferenceY $rgUnplayableDialog[1] `
+      -RegionWidth $rgUnplayableDialog[2] -RegionHeight $rgUnplayableDialog[3] -Scale 3 -Engine $ocrKoreanEngine
+    $kind = Resolve-UnplayableScreenKind -DialogText $dialogText
+  }
+  if ($kind -and -not $armed) { return 'unplayable-pending' }   # 무장만 함 - 양성을 봤지만 이 판정은 확정하지 않음 (설계 4.5)
+  return $kind
+}
+
+function Get-UnplayableStopReason {
+  # 진행 불가 화면 종류 → [완료] 정지 사유 줄 (설계 4.3). 연결 끊김 문구는 생활 정지 4곳과 글자째 같습니다 - 로그 분류가 한 종류로 남게.
+  # 보류('unplayable-pending') · 모르는 종류는 throw(프로그램 오류 → 최상위 catch 코드 1) - 호출부가 정지 블록보다 먼저 보류를 가릅니다.
+  param([string]$Kind)
+  if ($Kind -ceq 'disconnect-dialog') { return '[완료] 게임 서버 연결이 끊어졌습니다 - 재접속 후 다시 시작해 주세요 (조건부 정지)' }
+  if ($Kind -ceq 'maintenance-dialog') { return '[완료] 서버 점검으로 게임에 접속할 수 없습니다 - 점검이 끝난 뒤 다시 접속해 시작해 주세요 (조건부 정지)' }
+  if ($Kind -ceq 'title-screen') { return '[완료] 게임이 타이틀 화면(접속 전)으로 돌아갔습니다 - 게임에 다시 접속한 뒤 시작해 주세요 (조건부 정지)' }
+  throw "진행 불가 화면 종류를 알 수 없습니다: '$Kind'"
+}
+
+function Save-UnplayableScreenDiagnostics {
+  # 진행 불가 화면 정지 직전의 진단 그림 1장 (2026-12-07 - 설계 4.4). Save-AbyssDeathExitDiagnostics 의 복제이고 다른 것은 셋뿐입니다(접두 unplayable_ ·
+  # 정리 필터 · 실패 문구) - 고칠 때 두 벌을 함께 봅니다. 06시 점검 · 연결 끊김처럼 드물게 나는 화면을 공용 error_*.png 풀(최신 keepScreenshots 장)이
+  # 밀어내지 않게 접두를 나눠 따로 보관합니다. 캡처 계층을 거치지 않는 직접 CopyFromScreen 이라 캡처 실패 일련번호 · 플래그를 바꾸지 않고 탐침 구실도
+  # 하지 않습니다. 예외는 함수 안에서 삼키고(진단이 정지 흐름을 끊지 않게), 파이프라인 출력은 0 입니다(호출부도 [void]).
+  param([System.Diagnostics.Process]$Game, [string]$Context)
+  try {
+    if (-not $Game) { return }
+    $diagRect = New-Object HoneyNogiInput+RECT
+    if (-not [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$diagRect)) { return }
+    $diagWidth = $diagRect.Right - $diagRect.Left
+    $diagHeight = $diagRect.Bottom - $diagRect.Top
+    if (($diagWidth -le 0) -or ($diagHeight -le 0)) { return }
+    $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
+    $diagShot = Join-Path $logDir "unplayable_$diagStamp.png"
+    $diagBitmap = New-Object System.Drawing.Bitmap $diagWidth, $diagHeight
+    try {
+      $diagGraphics = [System.Drawing.Graphics]::FromImage($diagBitmap)
+      try { $diagGraphics.CopyFromScreen($diagRect.Left, $diagRect.Top, 0, 0, $diagBitmap.Size) }
+      finally { $diagGraphics.Dispose() }
+      $diagBitmap.Save($diagShot, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+      $diagBitmap.Dispose()
+    }
+    Write-RunLog "[진단] $Context - 화면 캡처 저장: $diagShot"
+    # 보관 정리: unplayable_* 전용 최신 keepScreenshots 장 (error_* · carddiag_* · deathexit_* 정책과 분리)
+    $keepShots = Get-ConfigInteger $config @('diagnostics', 'keepScreenshots') 10 0 1000
+    if ($keepShots -gt 0) {
+      $oldShots = @(Get-ChildItem -LiteralPath $logDir -Filter 'unplayable_*.png' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip $keepShots)
+      foreach ($oldShot in $oldShots) {
+        Remove-Item -LiteralPath $oldShot.FullName -Force -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {
+    Write-RunLog "[진단] 진행 불가 화면 진단 저장 실패: $($_.Exception.Message)"
+  }
+}
+
 function Close-QuestRewardScreen {
   # 퀘스트 클리어 보상 전체 화면('아이템을 누르면 상세 정보…' + 확인) 감지·닫기.
   # 실측 2화면: 2026-07-28 '법황청의 특별 의뢰'(입장 로딩 대기를 덮음) / 2026-08-27
@@ -8395,6 +8523,7 @@ function Invoke-PurchasePopupSweep {
   # 입장/매칭 대기 루프용 (2026-07-28 실기 20:45: 심층 입장 직후 물약 팝업이 화면을 덮어
   # HUD/퀘스트 기반 입장 완료 감지가 45초 내내 가려짐 - 클리어 대기 루프와 입장 직후 키
   # 입력에는 같은 처리가 있었지만 입장 대기 루프들에는 없었음). 캡처 실패 중에는 무동작.
+  # 진행 불가 화면(연결 끊김 창 · 서버 점검 창 · 타이틀)이면 누르지 않고 정지(exit 4)하고, 캡처 복구 직후라 판정을 미룬 회전(보류)은 아무것도 누르지 않고 $true 입니다.
   # 주의: Wait-ForScreen 의 Condition 안에서 쓸 때는 반환값이 파이프라인에 새어 나가
   # 대기 성공으로 오판되지 않게 `if (Invoke-PurchasePopupSweep ...) { return $false }`
   # 계약으로 소비해야 합니다 (리뷰 지적 - PS 5.1 스크립트블록 출력 오염).
@@ -8408,6 +8537,23 @@ function Invoke-PurchasePopupSweep {
   # 첫 판독(재시작 팝업)에서 캡처 실패가 시작됐으면 곧바로 거짓 - 아래 커서 대피(Move-CursorOutsideGame)는 커서가 게임 위이고 사용자가 조작 중인
   # 동안 캡처 없이 기다려(규칙 15 ⑤ - 그 대기의 양보 가산과 흐르는 실패 누적이 같은 벽시계 시간을 두 번 더함) 위 '캡처 실패 중에는 무동작' 을
   # 연장합니다. 호출부의 뒤 판독이 실패해 다음 회전 동결 블록이 받습니다 (⑥e 설계 1.2 - 모든 호출부에 같은 뜻)
+  if ($script:screenCaptureFailing) { return $false }
+  # 진행 불가 화면 3종(연결 끊김 창 · 서버 점검 창 · 타이틀) - 이 스윕의 어떤 탐색 · 클릭보다도 먼저 판정하고, 맞으면 아무것도 누르지 않고 정지합니다
+  # (2026-12-07 - 설계 .claude\설계\점검이벤트\설계_v1.3.md 5.1). 판정 함수가 스스로 커서를 물린 뒤 읽어(아래 기존 대피는 대개 무동작), '닫기' 탐색과
+  # 클릭 사이가 아니라 그 앞에 둡니다 - 대피가 조작을 기다린 뒤 옛 좌표를 누르지 않게(규칙 4)
+  $unplayableKind = Get-UnplayableScreenKind -Game $Game -IncludeTitle
+  # 무장만 한 판정이 양성을 봤으면(캡처 복구 직후) 이 회전은 아무것도 탐색 · 클릭하지 않고 참 - 참은 기존 계약('이번 판독 흐름을 처리했다')대로 호출부가
+  # 다음 회전에 다시 부르게 하고, 그 판정이 확정합니다. 거짓이면 호출부가 같은 회전에 다른 판독 · 클릭으로 가고 시작 스윕 반복은 끝납니다 (설계 4.5 · 5.1 ⓟ)
+  if ($unplayableKind -eq 'unplayable-pending') {
+    Write-RunLog '[안내] 진행 불가 화면으로 보입니다 - 캡처 복구 직후라 누르지 않고 한 번 더 확인합니다'
+    return $true
+  }
+  if ($unplayableKind) {
+    [void](Save-UnplayableScreenDiagnostics -Game $Game -Context "진행 불가 화면 정지 전($unplayableKind)")
+    Write-RunLog (Get-UnplayableStopReason -Kind $unplayableKind)
+    exit 4
+  }
+  # 위 판정의 판독에서 캡처 실패가 시작됐으면 곧바로 거짓 - 바로 위 가드와 같은 이유(실패 중 대피 대기 · 탐색이 복구한 회전의 '닫기' 클릭을 막음)
   if ($script:screenCaptureFailing) { return $false }
   # 판독 **전에** 커서를 창 밖으로 물립니다: 직전 회차에 '닫기'를 눌렀다면 커서가 그 자리에
   # 남고, 그러면 팝업이 다시 떠도 못 찾는 제보가 있었습니다 (2026-08-09).
@@ -14440,6 +14586,8 @@ function Resolve-AbyssMemberSweepTurn {
 
   # 팝업 스윕(Invoke-PurchasePopupSweep)이 참을 돌려준 회전의 생략 사유 분류 (순수 판정 - 진리표 §1(j), 설계 ㉺·㉻). 스윕의 참은
   # 스윕 자신의 클릭 시도 뒤(구매 '닫기'·보상 '확인'·협동 완료·협동 창 X·주간 '닫기'·네트워크 '다시 시도하기')이거나 주간 리셋의 캡처 실패 게이트(클릭 0 - 구현 단위 ④′)입니다.
+  # 진행 불가 화면 판정의 보류(캡처 복구 직후 첫 판정이 그 화면을 봄, 2026-12-07)도 참이지만 클릭 0 이라 아래 '두 클릭 메타' 는 그 회전 서두에서 비운 값
+  # (생략 사유 '')입니다 - 실패 중이 아니어서 ④ 로 셉니다(분류 동작은 바뀌지 않음).
   # 게이트 회전은 늘 아직 캡처 실패 중이라 ① 'freeze' 가 메타보다 먼저 받고, 그 밖의 참은 두 클릭 메타가 곧 스윕의 결과입니다. 반환 @{ Action; Streak }:
   #  ① 스윕이 끝났을 때 아직 캡처 실패 중 → 'freeze' (다음 회전 ① 동결 - 규칙 15, 연속 수 그대로)
   #  ② 사용자 조작으로 생략(user-active) → 'yield' (다음 회전 ② 양보 - 규칙 4, 미소모). 같은 회전에 복구 실패가 함께 있어도 양보가 먼저 -

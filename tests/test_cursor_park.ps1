@@ -191,8 +191,9 @@ Assert-Case '배선: Click-GamePoint 직후에도 대피하지 않는다' `
 #   재탐색이 그 글자를 커서에 가려 못 읽고 정지 - 어비스/던전/사냥터 난이도·토글·생활·구역 전환).
 #   새로 넣은 12곳은 줄 끝 주석이 붙어 아래 '줄 전체' 패턴에는 안 잡히므로, 주석 유무와 무관하게
 #   세는 두 번째 단언으로 총량을 관리합니다.
-Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만 정확히 12곳' `
-  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$Game\s*$').Count) 12   # 양보 재판독분 · ESC 탐색 실패 갈래는 줄 끝 주석을 달아 이 계수와 분리
+# 2026-12-07 +1: 진행 불가 화면 판정(Get-UnplayableScreenKind) 안 대피 - 하단 문구 · 대화 상자 영역 판독 직전(줄 끝 주석 없음). 자리는 아래 ⑭ 뒤 이름 단언이 고정
+Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만 정확히 13곳' `
+  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$Game\s*$').Count) 13   # 양보 재판독분 · ESC 탐색 실패 갈래는 줄 끝 주석을 달아 이 계수와 분리 · 2026-12-07 진행 불가 화면 판정 +1
 # 2026-09-09 +2: 더블 루팅 정정(던전·사냥터)의 양보 후 소모량 재판독 직전 대피 - 사용자 커서가
 #   소모량 숫자를 덮으면 판독이 null 이 되고, 그 미판독이 '정정 필요 유지'로 흘러 화면 확인
 #   없이 카드를 눌렀습니다(은동전 오소모 - Codex P2). 양보 재판독분이라 줄 끝 주석을 답니다.
@@ -201,7 +202,7 @@ Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만
 # 2026-11-04 +1: 어비스 복귀 ESC 글자 탐색의 두 판독 실패 갈래(E5 - 구현 명세 ESC탐색 1절). 글자 클릭이 무시되면 커서가 글자 위에 남아 다음 판독을 가리므로 치우고 다시 읽습니다.
 #   판독은 필드 확정(W) 뒤 다음 회전이라 판독 직전 12곳이 아니고, 줄 끝 주석으로 그 계수와 갈립니다
 Assert-Case '배선: 대피 호출 총량 (양보 재판독 18곳 + ESC 탐색 실패 갈래 1곳 포함 - 늘리면 이 숫자도 함께)' `
-  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 31   # 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1
+  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 32   # 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
 # 그 1곳의 자리 (개수만 맞추고 엉뚱한 데 넣는 것을 막음 - 주석 뺀 사본): 복귀 루프 안 대피는 정확히 1곳이고 E5 갈래 안입니다 - 커서 자리를 줄에 남긴 뒤, 3회째 진단 앞(다음 판독이 볼 화면을 찍음), 그 갈래의 continue 앞
 $returnLoopBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection')))
 Assert-Case '배선: 복귀 루프 안 대피 호출은 1곳' `
@@ -275,6 +276,19 @@ Assert-Case '알약: 대피가 픽셀 표본 루프보다 앞' `
 # 이 함수 안에 클릭이 있으면 '클릭 직후 대피' 위험이 생깁니다 - 순수 판정 함수로 유지합니다
 Assert-Case '알약: 판정 함수 안에 클릭이 없다' `
   ([bool]($pillBody -match 'Click-(GamePoint|ScreenPoint)')) 'False'
+# 진행 불가 화면 판정(2026-12-07 - 연결 끊김 창 · 서버 점검 창 · 타이틀)도 이름으로 고정합니다. 판정 함수가 스스로 커서를 물린 뒤 하단 문구 · 대화 상자 영역을
+#   읽습니다(공용 스윕 · 클리어 대기 두 자리에서 부름 - 클리어 대기 쪽은 따로 대피가 없음). 위 개수(13 · 32)만 올리면 엉뚱한 자리의 대피도 통과하므로, 함수 안
+#   대피가 정확히 1곳이고 첫 캡처 실패 가드 뒤(실패 중 대피는 조작을 기다리는 동안 양보 누적과 실패 누적이 같은 시간을 두 번 더함) · 두 판독 앞인지 봅니다
+#   (주석 뺀 사본 - 주석에 적힌 함수 이름에 걸리지 않게)
+$unplayableJudgeBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-UnplayableScreenKind')))
+Assert-Case '진행 불가 판정: 대피가 정확히 1곳' `
+  ([regex]::Matches($unplayableJudgeBody, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 1
+Assert-Case '진행 불가 판정: 첫 캡처 실패 가드가 대피보다 앞 (Test-ParkBeforeProbe 의 판독 자리에 가드를 넣음 - 판독이앞 = 가드가 앞)' `
+  (Test-ParkBeforeProbe -Body $unplayableJudgeBody -ProbePattern 'if \(\$script:screenCaptureFailing\) \{ return '''' \}') '판독이앞'
+Assert-Case '진행 불가 판정: 대피가 하단 문구 판독보다 앞' `
+  (Test-ParkBeforeProbe -Body $unplayableJudgeBody -ProbePattern 'Get-GameOcrText -Game \$Game') '대피가앞'
+Assert-Case '진행 불가 판정: 대피가 대화 상자 영역 판독보다 앞' `
+  (Test-ParkBeforeProbe -Body $unplayableJudgeBody -ProbePattern 'Get-GameRegionOcrText -Game \$Game -ReferenceX \$rgUnplayableDialog') '대피가앞'
 # 진단 문자열의 분모는 실제 표본 수(dy 수 × dx 수 - 2026-08-20 dx 촘촘화로 9×7=63)여야
 # 합니다. 그물을 넓힐 때 문자열만 옛 값으로 남아 제보 로그의 히트율을 실제보다 높게
 # 보이게 했습니다 (동적 계산이라 그물이 또 바뀌어도 이 가드는 자동 정합).

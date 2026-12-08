@@ -563,9 +563,10 @@ $PRE_ASSERT_MOCK_BODIES = [ordered]@{
 # 기록 모의 - waiter 는 클릭·키·이벤트 정리·journal·시각 판단을 부르지 않습니다(행마다 호출 0 단언 - R5-P3·P4 를 행동으로도 봄)
 $RECORD_MOCK_NAMES = @('Clear-EventOverlay', 'Click-GamePoint', 'Click-ScreenPoint', 'Focus-Game', 'Press-KeyOnce', 'Press-KeyVerified', 'Invoke-ClickUntil',
     'Invoke-AbyssExitClick', 'Return-ToAbyssSelection', 'Update-AbyssJournal', 'Read-AbyssJournal', 'Get-DgTimeVerdict')
-# 닿으면 안 됨 - 실제 스윕의 그 밖 callee (WA-L29 는 재시작 팝업에서 끝나 닿지 않음)
+# 닿으면 안 됨 - 실제 스윕의 그 밖 callee (WA-L29 는 재시작 팝업에서 끝나 닿지 않음). 진행 불가 화면 셋(판정 · 전용 그림 · 정지 문구 - 2026-12-07)도 여기 둡니다:
+#   재시작 if 뒤에 있어 닿지 않고, 목록에 없으면 의존 추출이 실물과 그 도움 함수(진단의 보관 수 읽기 등)를 올려 추출 집합 · INFO 줄이 바뀝니다
 $UNREACHABLE_NAMES = @('Move-CursorOutsideGame', 'Find-GameTextPoint', 'Close-QuestRewardScreen', 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen',
-    'Close-WeeklyCoopResetPopup', 'Close-NetworkUnstablePopup')
+    'Close-WeeklyCoopResetPopup', 'Close-NetworkUnstablePopup', 'Get-UnplayableScreenKind', 'Save-UnplayableScreenDiagnostics', 'Get-UnplayableStopReason')
 $CMDLET_MOCK_NAMES = @('Get-Date', 'Start-Sleep', 'Test-Path', 'Remove-Item')
 $TEST_DEFINED_NAMES = @(@($STUB_MOCK_BODIES.Keys) + @($PRE_ASSERT_MOCK_BODIES.Keys) + $RECORD_MOCK_NAMES + $UNREACHABLE_NAMES + @($RENAMED_FUNCTIONS.Keys) + $CMDLET_MOCK_NAMES)
 
@@ -1371,8 +1372,8 @@ foreach ($sentinelCheck in $script:sentinelChecks) {
     Check-Equal "센티널($($sentinelCheck[0])): 원본 ExitStatementAst = 줄 단독 exit = 치환 수, 치환 뒤 ExitStatementAst 0" `
         ('{0}/{1}/{2}' -f $sentinelCheck[1], $sentinelCheck[2], $sentinelCheck[3]) ('{0}/{0}/0' -f $sentinelCheck[1])
 }
-Check-True '센티널: 안전 확인의 exit 는 셋(게임 종료 · 창 핸들 60초 · F9), 공용 스윕은 하나(재시작 안내)' `
-    ((@($script:sentinelChecks | Where-Object { $_[0] -eq 'Test-SafeStopDuringCaptureFail' -and $_[1] -eq 3 }).Count -eq 1) -and (@($script:sentinelChecks | Where-Object { $_[0] -eq 'Invoke-PurchasePopupSweep' -and $_[1] -eq 1 }).Count -eq 1)) `
+Check-True '센티널: 안전 확인의 exit 는 셋(게임 종료 · 창 핸들 60초 · F9), 공용 스윕은 둘(재시작 안내 · 진행 불가 화면)' `
+    ((@($script:sentinelChecks | Where-Object { $_[0] -eq 'Test-SafeStopDuringCaptureFail' -and $_[1] -eq 3 }).Count -eq 1) -and (@($script:sentinelChecks | Where-Object { $_[0] -eq 'Invoke-PurchasePopupSweep' -and $_[1] -eq 2 }).Count -eq 1)) `
     ((@($script:sentinelChecks | ForEach-Object { '{0}={1}' -f $_[0], $_[1] })) -join ' · ')
 function Get-ParamSignature {
     # 워커 원문 함수의 매개변수 서명 '타입 $이름, …' (test_abyss_handoff_start.ps1 과 같은 형식)
