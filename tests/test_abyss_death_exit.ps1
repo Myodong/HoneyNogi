@@ -5,8 +5,11 @@
 # 여기서 고정하는 것:
 #   §0 상수 캡처 - 마감 90 · 알 수 없음 30 · 회전 대기 다섯(동결 2 · 표식 0.7 · 팝업 2 · 아이콘 1.5 · 회전 끝 1초 - AST)을 소스에서 읽어 고정하고, 쓰는 상수의
 #      최상위 대입문이 1곳인지 셋업에서 확인 · 같은 프로세스에서 부르는 함수 열일곱 안 exit 0건(정적 - 실물을 같은 프로세스에서 부르기 전에 단언: exit 는 행이 아니라 시험을
-#      끝내 FAIL 줄 없이 통과로 보일 수 있음) · (12-08 형제 시험 점검) 워커 함수 정의가 이름마다 하나(이름별 첫 정의를 올려 돌리므로 같은 이름의 둘째 정의가 생기면
-#      운영과 다른 함수를 시험함). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다(11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
+#      끝냄 - 12-08 카드 ④ 부터는 끝의 본문 완주 표지도 FAIL 줄을 남기지만 열일곱 안이면 어느 함수인지는 이 행이 먼저 알림) · (12-08 형제 시험 점검) 워커 함수 정의가
+#      이름마다 하나(이름별 첫 정의를 올려 돌리므로 같은 이름의 둘째 정의가 생기면 운영과 다른 함수를 시험함) · (12-08 카드 ④) 시험이 부르는 실물과 그 실물이 닿는 워커
+#      함수 안 함수 밖으로 빠져나가는 break · continue 0건(정적 - 시험 반복문이 받으면 본문 완주 표지가 못 봄 · 닿는 범위 가드 칸 포함) + 그 계수기 · 폐포 · 보고의
+#      합성 표본 2행(같은 날 검토 - 지금 워커는 그런 문장이 0건이라 실물 행만으로는 계수기 · 폐포가 고장 나도 통과). 행의 경계 창 · 기대 시각 · 가상 상한은 이 캡처값으로 계산합니다
+#      (11-23 구현 리뷰 2 P2 - §3 머리 '행 시각 계산의 기준')
 #   §1 전용 진단 함수(Save-AbyssDeathExitDiagnostics) - deathexit_*.png 이름 · 별도 보관 · 창 좌표 실패 · 저장 예외 · 출력 0 · 캡처 상태 무변화 +
 #      (11-22 변이 검증 보강) 보관 설정 · 범위 · 정렬 키 · 잠긴 파일 · 창 크기 가드 · Game 없음 · 화면 취득 인자/그림 모서리 · 24시간제 이름 · 실패 때 성공 줄 0 · 준비 정적 2행 +
 #      (12-08 형제 시험 점검 - test_unplayable_screen_stop §5 와 같은 틈 둘) 창 핸들 인자 정적 1행 · 정렬 고정물의 이름 · 크기 · 만든 시각 · 접근 시각 · 쓴 시각 차례 엇갈림 +
@@ -35,11 +38,42 @@
 #      (변이 검증 자료: .claude\설계\사망퇴장NPC\변이검증_20261122\README.md - 이름 37 · 훑기 250 · 구조적 변이 차수별 · v1.4 ~ v1.6 이름 17)
 # 그 밖의 정적 배선(동결 블록 모양 · 정리 호출 꼴 · 명령 허용 목록 등)은 tests\test_revive_state_machine.ps1 ⑩ ⑫ ⑬ 이 맡습니다.
 # 고치기 전 재현(설계 5.5): -WorkerPath 로 옛 워커 사본을 넘기면 같은 §3 을 옛 함수로 돌립니다(D2 · D10 · D23a 등이 FAIL 해야 함).
+#   단 12-04 분류기 C 단계 6(20e1d81)부터 이 시험은 워커 최상위 $abyssLocationMarkers 를 요구해, 11-22 설계 전 워커(ff2d016^)를 그대로 넘기면 §0 준비에서
+#   'FAIL 준비: … $abyssLocationMarkers 대입문이 1곳이 아닙니다 (0곳)' · exit 1 로 끝나 §3 까지 가지 못합니다(12-08 카드 ④ 검증 O2 - 옛 시험도 같음)
 #   12-05 사망퇴장_파티클리어(설계 6.4): 하단 판정이 없는 워커로는 D79a ~ D92 의 새 동작 열(결과 · 시각 등 - D86c · D89 · D89b 는 결과가 같아 시각 · 하단 판독 실패 열만, D81b · D82 · D84 · D87a · D87b 는 하단 판독 집계 열만) ·
 #   §1b · §2 · §2b 새 판정 열 · P1 · exit 0건 목록 · 불변식 ⑮ · ⑬(D86c 한 건 - 다시 던질 문구 대신 90초 마감 throw)이 FAIL 하고, POI · D93 · H1a ~ c · P2 · 그 밖의 기존 행은 통과합니다
 # 말풍선 · 사망 · 팝업 영역 판독문에는 캐릭터 이름이 들 수 있어 출력하지 않습니다(불리언 · 갈래 · 개수만).
+# 끝 확인 (2026-12-08 카드 ④ - test_unplayable_screen_stop 의 trap · 본문 완주 표지를 옮김): 행 밖으로 샌 오류는 trap 이 FAIL 한 줄로 세고, 본문 try(§1 ~ §3)를
+#   끝까지 돌지 못하면(행 밖으로 샌 break · continue · exit · 오류) finally 가 FAIL 한 줄을 남깁니다(본문 완주 표지). 시험 반복문 안에서 부른 실물이 낸 break · continue 는
+#   그 반복문이 받아 본문이 끝까지 돌므로 표지가 못 받습니다 - §0 정적 행(시험이 부르는 실물 · 그 실물이 닿는 워커 함수 안 빠져나가는 break · continue 0건)이 막음.
 param([string]$WorkerPath = '', [switch]$SkipReplay)   # -SkipReplay: 변이 검증처럼 같은 그림을 되풀이할 필요가 없을 때 §2 를 건너뜀(러너는 넘기지 않음)
 $fails = 0
+# 행 밖으로 샌 오류는 FAIL 로 셉니다 (2026-12-08 카드 ④ - test_unplayable_screen_stop 의 trap 을 옮김). trap 이 없을 때 행 밖으로 샌 .NET 예외 · null 호출 같은
+#   문장 종료 오류는 그 오류를 감싼(호출 사슬 포함) 가장 바깥 try 문을 끝내고(어느 try 안도 아니면 오류가 난 문장만) 다음 문장으로 갔습니다 - §1 처럼 catch 없는
+#   try/finally 안이면 그 절의 남은 행이 FAIL 줄 없이 사라지고, 그때까지 FAIL 이 없으면 'exit $fails' 가 0 으로 끝나 러너가 통과로 쳤음(PowerShell throw 는 시험을
+#   코드 1 로 끝내 러너가 잡지만 FAIL 줄이 없었음 - 같은 날 PS 5.1 탐침). trap 은 FAIL 한 줄을 남기고 다음 최상위 문장으로 이어 갑니다: 본문 try 안에서 났으면
+#   finally 뒤 'exit $fails' 라 오류 뒤의 행은 돌지 않고 본문 완주 표지 줄이 함께 남습니다. 함수 밖으로 빠져나간 break · continue 와 같은 프로세스의 exit 는 오류가
+#   아니라 trap 이 보지 못합니다 - 본문 완주 표지(본문 try 의 finally)와 §0 정적 행이 받음.
+#   FAIL 줄의 자리(같은 날 검토 반영 - 형제는 줄 번호만 찍음): 오류가 난 자리의 ScriptStackTrace 첫 줄(함수 이름 · 파일 · 줄)을 찍고, 그 줄이 이 시험 파일이 아니면
+#   이 시험 파일 쪽 첫 줄(부른 자리)을 ' ← ' 뒤에 함께 찍습니다. 워커 함수와 here-string 모의는 Invoke-Expression 으로 올려 그 함수 안 줄이 이 파일이 아니라 함수
+#   글 안의 줄이기 때문(변이 M2 · M3 의 옛 표기 '줄 8' 은 진단 함수 글의 8째 줄 - 이 파일에 function 문으로 직접 정의한 모의는 첫 줄부터 이 파일이라 ' ← ' 없이
+#   한 줄). 자리를 못 읽으면 예전처럼 줄 번호만
+trap {
+  $trapError = $_
+  $trapWhere = "줄 $($trapError.InvocationInfo.ScriptLineNumber)"
+  try {
+    $trapFrames = @(([string]$trapError.ScriptStackTrace) -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($trapFrames.Count -gt 0) {
+      $trapWhere = $trapFrames[0]
+      $trapTestFileName = [System.IO.Path]::GetFileName([string]$PSCommandPath)
+      $trapTestFrames = @($trapFrames | Where-Object { $trapTestFileName -and $_.Contains($trapTestFileName) })
+      if (($trapTestFrames.Count -gt 0) -and ($trapTestFrames[0] -ne $trapFrames[0])) { $trapWhere = '{0} ← {1}' -f $trapFrames[0], $trapTestFrames[0] }
+    }
+  } catch { }
+  "FAIL 행 밖으로 오류가 샜습니다 ($trapWhere): $($trapError.Exception.Message)"
+  $script:fails++
+  continue
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
@@ -160,6 +194,9 @@ $W_TURN = $(if ($null -ne $capturedWaits.Turn) { [double]$capturedWaits.Turn } e
 #   FAIL 줄 없이 코드 0 으로 끝나면 러너가 통과로 칩니다 → 실물을 부르기 전인 여기서 먼저 단언. 11-23 사전 리뷰)
 #   12-04 분류기 C 단계 6: 사망 퇴장이 부르는 분류 함수 넷도(같은 프로세스에서 실물을 부름)
 #   12-05 사망퇴장_파티클리어: 하단 판독 · 판정 함수와 정리 모의 일관성 전제(P2)가 부르는 판정 열 - §1b · §2b · §3 이 같은 프로세스에서 실물을 부름(없으면 '없음')
+#   12-08 카드 ④: 이제는 실물 안 exit 를 끝의 본문 완주 표지도 FAIL 한 줄로 받지만(이 행이 없어도 조용히 통과하지 않음) 어느 함수인지는 이 행이 실물을 부르기 전에 알립니다.
+#     이 행은 손 목록 그대로입니다 - 아래 break · continue 행처럼 닿는 범위(폐포)로 넓히면 운영 exit 4 를 가진 Test-SafeStopDuringCaptureFail(§2 · §3 이 모의로 덮음)이
+#     들어와 늘 FAIL 하기 때문(같은 날 검토). 같은 프로세스에서 새 실물을 부르면 이 목록에 더합니다(목록 밖 함수의 exit 는 본문 완주 표지만 받고 함수 이름은 알리지 않음)
 $exitStatementCounts = foreach ($exitCheckName in @('Invoke-AbyssDeathExit', 'Save-AbyssDeathExitDiagnostics', 'Clear-EventOverlay',
     'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample',
     'Get-GameOcrText', 'Get-AbyssDeathExitClearKind', 'Get-AbyssClearRetouchBottomKind', 'Get-AbyssClearPromptTextLevel', 'Test-AbyssRewardText',
@@ -174,6 +211,118 @@ Check-Equal '§0 정적: 사망 퇴장 · 전용 진단 · 이벤트 정리 · �
 $duplicateDefinitionNames = @($functionDefinitionCounts.GetEnumerator() | Where-Object { $_.Value -gt 1 } | ForEach-Object { '{0}({1})' -f $_.Key, $_.Value } | Sort-Object)
 Check-Equal '§0 정적: 워커 함수 정의가 이름마다 하나 (이름별 첫 정의를 올려 돌리므로 둘째 정의가 생기면 운영과 다른 함수를 시험함 - 둘 이상인 이름 목록)' `
   ($duplicateDefinitionNames -join ', ') ''
+# 정적: 시험이 부르는 실물과 그 실물이 닿는 워커 함수 안 break · continue 가운데 그 함수 안에 감싸는 반복문 · switch · trap 이 없는 것 0건
+#   (2026-12-08 카드 ④ - test_unplayable_screen_stop §0 의 같은 행을 옮기며 범위를 넓힘). 그런 문장은 함수 밖으로 빠져나가 부른 쪽의 반복문(§2 그림 반복 · §3 사례 반복 ·
+#   운영 함수의 반복문)을 끊고, 반복문이 없으면 시험을 끝냅니다 - trap · catch 는 보지 못하고 finally 만 돕니다. 시험 반복문이 받으면 continue 는 그 회전의 남은 행을,
+#   break 는 그 반복문의 남은 회전 전부를 FAIL 줄 없이 지우고 본문은 끝까지 돌아 본문 완주 표지로는 못 잡으므로 이 행이 막습니다. 범위 = 이 시험 파일이 명령 이름으로
+#   부르는 워커 함수(시작점)와 거기서 명령 이름으로 닿는 워커 함수 전부 - §2 · §3 이 모의로 덮는 함수도 실물 정의를 셉니다(덮인 함수의 결함도 운영 경로에서는 같은 결함 -
+#   그중 일부는 §1 · §2 가 실물로 부름). '& $변수' · Invoke-Expression 처럼 이름이 글에 상수로 없는 호출은 따라가지 않습니다('& 이름' · '. 이름' 은 상수라 따라감 -
+#   같은 날 확인 검토 탐침: GetCommandName 이 그 이름을 돌려줌). 형제 시험은 목록을 손으로 적어 '새 실물을 부르면 목록에 더할 것' 이었는데,
+#   여기서는 시작점을 이 파일의 명령 이름 호출에서 읽어 따로 더할 일이 없습니다(단 워커 원문 조각을 글로 돌리거나 here-string 모의 안에서 워커 함수를 부르게 되면 그 호출은
+#   시작점에 들지 않으니 그 이름을 시작점에 더할 것). 이름표가 있으면 같은 이름표의 반복문 · switch 가 함수 안에 있어야 하고, 이름표가 상수가 아니면 빠져나가는 것으로
+#   셉니다. 함수 안 반복문 안의 정상 continue 는 셈에 들지 않음.
+#   한계(같은 날 검토 - 관측 0 이라 셈을 넓히지 않고 적어 둠 · 규칙 8): ① 반복문 머리 식(while · do 조건, for 초기 · 조건 · 반복식, foreach 모음 식, switch 조건) 안의
+#   break · continue 는 그 반복문이 받지 않고 빠져나가는데 감싸인 것으로 셉니다(워커 반복문 · switch 348곳의 머리 식에 0건 - 아래 합성 표본 Sample-HeaderLimit 이
+#   while 조건 한 꼴로 지금 셈을 고정 · 나머지 머리 식 자리는 표본 없음)
+#   ② 글 위치로만 판정 - 반복문 안에서 만든 스크립트 블록을 반복문 밖에서 부르는 꼴은 셈 밖(지금 닿는 범위 안 동적 호출은 Write-UserInputDiag 의 '& $rel' 하나 · jump 없음)
+function Get-EscapingJumpCount {
+  param($FunctionAst)
+  $escapingCount = 0
+  foreach ($jumpAst in $FunctionAst.Body.FindAll({ param($node) ($node -is [System.Management.Automation.Language.BreakStatementAst]) -or ($node -is [System.Management.Automation.Language.ContinueStatementAst]) }, $true)) {
+    $jumpLabel = $null
+    if ($jumpAst.Label) {
+      if (-not ($jumpAst.Label -is [System.Management.Automation.Language.StringConstantExpressionAst])) { $escapingCount++; continue }
+      $jumpLabel = [string]$jumpAst.Label.Value
+    }
+    $jumpEnclosed = $false
+    $cursorAst = $jumpAst.Parent
+    # 가장 가까운 함수 경계까지 올라가며 감싸는 반복문 · switch(LabeledStatementAst) · trap 을 찾음 - 스크립트 블록(ForEach-Object { } 등)은 경계가 아니라 지나감
+    while ($cursorAst -and -not ($cursorAst -is [System.Management.Automation.Language.FunctionDefinitionAst])) {
+      if ($cursorAst -is [System.Management.Automation.Language.TrapStatementAst]) { $jumpEnclosed = $true; break }
+      if (($cursorAst -is [System.Management.Automation.Language.LabeledStatementAst]) -and ((-not $jumpLabel) -or ([string]$cursorAst.Label -eq $jumpLabel))) { $jumpEnclosed = $true; break }
+      $cursorAst = $cursorAst.Parent
+    }
+    if (-not $jumpEnclosed) { $escapingCount++ }
+  }
+  return $escapingCount
+}
+# 명령 이름 호출 폐포: 시작점에서 함수 본문의 명령 이름 호출(CommandAst)을 따라 표에 있는 함수 전부(아래 보고 함수가 부름)
+function Get-CommandCallClosure {
+  param([hashtable]$FunctionAstTable, $StartNames)
+  $reachTable = @{}
+  $pendingNames = New-Object System.Collections.Generic.Queue[string]
+  foreach ($startName in @($StartNames)) { if ($startName -and $FunctionAstTable.ContainsKey($startName)) { $pendingNames.Enqueue($startName) } }
+  while ($pendingNames.Count -gt 0) {
+    $reachName = $pendingNames.Dequeue()
+    if ($reachTable.ContainsKey($reachName)) { continue }
+    $reachTable[$reachName] = $true
+    foreach ($calleeAst in $FunctionAstTable[$reachName].Body.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+      $calleeName = $calleeAst.GetCommandName()
+      if ($calleeName -and $FunctionAstTable.ContainsKey($calleeName) -and (-not $reachTable.ContainsKey($calleeName))) { $pendingNames.Enqueue($calleeName) }
+    }
+  }
+  return $reachTable
+}
+# 빠져나가는 break · continue 보고: 시작점에서 닿는 범위(폐포)와 그 안에서 빠져나가는 문장을 가진 함수 목록('이름(개수)', 이름 차례). 합성 표본 행과 실물 행이 이 함수
+#   하나를 거칩니다(같은 날 확인 검토 반영 - 처음엔 두 행이 목록 만들기를 따로 적어, 실물 행의 목록 만들기(반복 대상 · 거르기)가 고장 나도 합성 표본 행은 통과했음)
+function Get-EscapingJumpReport {
+  param([hashtable]$FunctionAstTable, $StartNames)
+  $reportReach = Get-CommandCallClosure $FunctionAstTable $StartNames
+  $reportNames = @($reportReach.Keys | Sort-Object | ForEach-Object { $reportJumpCount = Get-EscapingJumpCount $FunctionAstTable[$_]; if ($reportJumpCount -gt 0) { '{0}({1})' -f $_, $reportJumpCount } })
+  return [pscustomobject]@{ Reach = $reportReach; Names = $reportNames }
+}
+# 합성 표본 (같은 날 검토 반영 - 지금 워커는 닿는 120개뿐 아니라 워커 함수 407개 전체에 빠져나가는 break · continue 가 0건이라, 실물 행의 목록 칸이 빈 것만으로는
+#   '계수기가 늘 0' · '폐포가 시작점만 남김' 과 구별되지 않음: 시작값 = 막으려는 결과 꼴). 계수기 갈래(맨 문장 · 이름표 · 변수 이름표 · 자기 반복문 · switch · trap ·
+#   바깥 이름표 · 감싸인 문장 뒤 맨 문장)마다 작은 함수 글 하나와, 간선으로만 닿는 함수가 있는 작은 호출 그래프 하나(같은 날 확인 검토 반영 - 서로 닿지 않는 시작점 둘:
+#   첫 시작점만 따라가는 고장도 FAIL)로 감도를 고정합니다. 함수마다 첫 문장 · 첫 호출만 보는 고장(FindAll → Find)은 Sample-LaterEscape 와 Sample-GraphStart 의 첫 명령
+#   (표 밖 cmdlet)이 잡습니다(12-09 확인 라운드 - 폐포 쪽 고장은 지금 워커에서 닿는 범위를 120 → 23 으로 조용히 줄였음). Sample-HeaderLimit 은 위 한계 ① 가운데
+#   while 조건 한 꼴이 지금 셈 밖이라는 것을 0 으로 고정 - 셈을 고치면 기대값도 함께 고칩니다.
+#   표본이 없는 갈래(같은 날 확인 검토 - 지금 워커에서는 고장 나도 결과가 같아 규칙 8 로 더하지 않음): 계수기의 함수 경계 멈춤(반복문 · switch · trap 안에 정의된
+#   워커 함수 0개) · 스크립트 블록 지나감(멈추게 고장 나면 셈이 늘기만 해 조용히 통과하지는 않음) · 폐포의 스크립트 블록 안 호출(그 길로만 닿는 함수 0) · 이름
+#   대소문자(다른 간선 0) · '& 이름' 호출(닿는 범위 0)
+$jumpSampleAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Sample-BareBreak { break }
+function Sample-BareContinue { if ($true) { continue } }
+function Sample-PipelineContinue { 1..2 | ForEach-Object { continue } }
+function Sample-UnknownLabel { foreach ($item in 1..2) { break missingLabel } }
+function Sample-VariableLabel { foreach ($item in 1..2) { break $labelName } }
+function Sample-LaterEscape { foreach ($item in 1..2) { break }; continue }
+function Sample-OwnLoop { foreach ($item in 1..2) { if ($item) { break }; continue } }
+function Sample-Switch { switch (1) { 1 { break } } }
+function Sample-Trap { trap { continue }; [void]1 }
+function Sample-OuterLabel { :outerLoop foreach ($item in 1..2) { foreach ($inner in 1..2) { break OUTERLOOP } } }
+function Sample-HeaderLimit { while ($(break)) { } }
+function Sample-GraphStart { Write-Output 1; Sample-GraphMiddle }
+function Sample-GraphMiddle { Sample-GraphLeaf }
+function Sample-GraphLeaf { break }
+function Sample-GraphSecondStart { Sample-GraphSecondLeaf }
+function Sample-GraphSecondLeaf { continue }
+function Sample-GraphUnreached { continue }
+'@, [ref]$null, [ref]$null)
+$jumpSampleTable = @{}
+foreach ($sampleDefinition in $jumpSampleAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $jumpSampleTable[$sampleDefinition.Name] = $sampleDefinition }
+$jumpCounterSamples = [ordered]@{ 'Sample-BareBreak' = 1; 'Sample-BareContinue' = 1; 'Sample-PipelineContinue' = 1; 'Sample-UnknownLabel' = 1; 'Sample-VariableLabel' = 1; 'Sample-LaterEscape' = 1
+  'Sample-OwnLoop' = 0; 'Sample-Switch' = 0; 'Sample-Trap' = 0; 'Sample-OuterLabel' = 0; 'Sample-HeaderLimit' = 0 }
+Check-Equal '§0 정적 합성 표본: break · continue 계수기 (맨 break · if 안 continue · 파이프라인 블록 안 continue · 없는 이름표 · 변수 이름표 · 감싸인 break 뒤 맨 continue = 1 / 자기 반복문 · switch · trap · 대소문자 다른 바깥 이름표 = 0 / 한계: while 머리 식 안 break = 0)' `
+  (@($jumpCounterSamples.Keys | ForEach-Object { '{0}={1}' -f $_, (Get-EscapingJumpCount $jumpSampleTable[$_]) }) -join ', ') (@($jumpCounterSamples.Keys | ForEach-Object { '{0}={1}' -f $_, $jumpCounterSamples[$_] }) -join ', ')
+$jumpSampleReport = Get-EscapingJumpReport $jumpSampleTable @('Sample-GraphStart', 'Sample-GraphSecondStart')
+Check-Equal '§0 정적 합성 표본: 명령 이름 호출 폐포 · 보고 (서로 닿지 않는 시작점 둘 · 시작점 → 가운데 → 잎은 간선으로만 닿음(시작점의 첫 명령은 표 밖 cmdlet) · 닿지 않는 함수의 break · continue 는 셈 밖 | 닿는 함수 목록 | 있는 함수 목록)' `
+  ('{0}|{1}' -f (@($jumpSampleReport.Reach.Keys | Sort-Object) -join ', '), ($jumpSampleReport.Names -join ', ')) `
+  'Sample-GraphLeaf, Sample-GraphMiddle, Sample-GraphSecondLeaf, Sample-GraphSecondStart, Sample-GraphStart|Sample-GraphLeaf(1), Sample-GraphSecondLeaf(1)'
+$testFileAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+$jumpStartNames = @($testFileAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } |
+  Where-Object { $_ -and $functionAsts.ContainsKey($_) } | Sort-Object -Unique)
+$jumpReport = Get-EscapingJumpReport $functionAsts $jumpStartNames
+$jumpMissingStartCount = @($jumpStartNames | Where-Object { -not $jumpReport.Reach.ContainsKey($_) }).Count
+$jumpEdgeOnlyCount = @($jumpReport.Reach.Keys | Where-Object { $jumpStartNames -notcontains $_ }).Count
+"  (§0 정적 break · continue 범위: 이 파일이 부르는 워커 함수 $($jumpStartNames.Count)개 → 닿는 워커 함수 $($jumpReport.Reach.Count)개(간선으로만 ${jumpEdgeOnlyCount}개))"
+# 가드 칸 세 값: ① 이 시험이 명령 이름으로 직접 부르는 두 실물(§3 의 사망 퇴장 · §2 의 이벤트 정리)이 시작점에 있음 - 시험 파일 읽기 · 시작점 거르기가 고장 나면 False
+#   ② 닿는 범위에 빠진 시작점 수 0 ③ 간선으로만 닿는 함수가 있음 - 바로 위 실물 호출 자리의 배선(인자 빠짐 · 다른 표 · 시작점 일부만)이 고장 나 닿는 범위가 비거나
+#   줄면 ② 나 ③ 이 어긋남(같은 날 확인 검토 반영: 2차 판은 ① 만 봐 닿는 범위가 비어도 목록 칸이 비어 통과했음. 1차 판은 닿는 범위에서 두 이름을 봐 행 이름과 달랐고
+#   사망 퇴장이 이벤트 정리를 부르므로 둘째 조건이 늘 따라 나왔음). 폐포의 간선 추적(간선 없음 · 첫 호출만 · 첫 시작점만) · 목록 만들기는 위 합성 표본 행이 고정합니다.
+#   목록 칸의 마지막 접착(아래 '.Names' · '{3}' - 이 행에만 있음)은 기대값이 빈 칸이라 어느 행도 지키지 못합니다(12-09 확인 라운드 - 수용).
+Check-Equal '§0 정적: 시험이 부르는 실물 · 그 실물이 닿는 워커 함수 안 함수 밖으로 빠져나가는 break · continue 0건 (감싸는 반복문 · switch · trap 없음 - 시험 반복문을 끊거나 시험을 끝냄 | 시작점에 사망 퇴장 · 이벤트 정리 · 닿는 범위에 빠진 시작점 수 · 간선으로만 닿는 함수 있음 | 있는 함수 목록)' `
+  ('{0} · {1} · {2}|{3}' -f (($jumpStartNames -contains 'Invoke-AbyssDeathExit') -and ($jumpStartNames -contains 'Clear-EventOverlay')), $jumpMissingStartCount, ($jumpEdgeOnlyCount -gt 0), ($jumpReport.Names -join ', ')) 'True · 0 · True|'
 $script:contentTag = '[어비스]'
 
 # 창 좌표를 읽는 함수들을 돌리는 가짜 형 - 시작 Add-Type 은 user32 를 부르므로 같은 이름 · 같은 멤버의 형을 씁니다(test_abyss_esc_point_offline 꼴)
@@ -199,6 +348,16 @@ function Set-FakeWindow {
   param([int]$Width, [int]$Height)
   [HoneyNogiInput]::WindowLeft = 0; [HoneyNogiInput]::WindowTop = 0; [HoneyNogiInput]::WindowWidth = $Width; [HoneyNogiInput]::WindowHeight = $Height; [HoneyNogiInput]::RectReadable = $true
 }
+
+# 본문 완주 표지 (2026-12-08 카드 ④ - test_unplayable_screen_stop 과 같은 꼴): 본문 try(§1 ~ §3)의 마지막 문장에서만 참. finally 가 거짓을 보면 FAIL 한 줄 -
+#   같은 프로세스의 exit 와 시험 반복문 밖에서 빠져나간 break · continue 는 trap · catch 를 거치지 않고 시험을 끝내(종료 코드 0 일 수 있음) 그 뒤 행이 FAIL 줄 없이
+#   사라집니다. finally 만 돌아 여기서 잡음. 행 밖으로 샌 오류도 본문을 끝내므로(trap 은 본문 try 다음 문장으로 이어 감) 이 줄과 trap 줄이 함께 납니다.
+#   한계: 시험 반복문(foreach) 안에서 부른 실물이 낸 break · continue 는 그 반복문이 받아 continue 면 그 회전의 남은 행을, break 면 그 반복문의 남은 회전 전부를
+#   FAIL 줄 없이 지우고 본문은 끝까지 돌아 이 표지로는 못 잡습니다 - §0 정적 행이 막음(시험 도우미 · 모의 안의 break · continue 는 그 행의 범위 밖 - 같은 날 확인
+#   검토 탐침 0건). 새 행은 표지 줄(본문 try 의 마지막 문장) 앞에 둡니다 - 표지 뒤 · finally 뒤의 행은 이 표지가 지키지 않음. 본문은 들여쓰지 않았습니다(본문 안
+#   here-string 의 닫는 '@ 는 0열이어야 하고 (12-08 14개 - 들여쓰면 파싱 실패), 2,300줄의 공백만 바뀌는 diff 도 피함) - 경계는 이 try 와 'exit $fails' 바로 앞의 finally
+$script:bodyCompleted = $false
+try {
 
 # ── §1 전용 진단 함수 (설계 2.5) ──
 # 실물 함수의 화면 취득 한 줄(CopyFromScreen)만 대역 Copy-FakeScreen 으로 바꿉니다 - 이름 · 보관 · 로그 · 예외 처리는 실물 그대로.
@@ -257,8 +416,8 @@ if (-not $functionAsts.ContainsKey('Save-AbyssDeathExitDiagnostics')) {
     #   거짓 대입)이 되어도 같은 'False / 5' 였음 - 핸들 0 = 0 과 같은 '시작값 = 막으려는 결과' 꼴.
     #   잡는 길 (같은 날 검토 F-1 로 고침): 이 절은 캡처 계층(Test-CaptureRecovered · Get-GameRegionCapture · Register-Capture*)을 실물로 돌리는데 가짜 형 HoneyNogiInput 에
     #   GetSystemMetrics 가 없어, 실물 탐침은 어느 갈래든(캡처 성공 → 플래그를 푼 뒤 · 검은 그림 · 캡처 예외 → 일련번호 6 뒤) 예외로 끝납니다. 함수 try 안의 탐침은
-    #   함수 catch 가 받아 '저장 실패' 줄(그 밖 줄 열)로, try 앞(param 과 try 사이)의 탐침은 예외가 함수 밖으로 나와 '샘' 열로 FAIL 합니다. 이 파일에는 trap 이 없어
-    #   행 밖으로 샌 예외는 §1 의 남은 행을 FAIL 줄 없이 지우므로(러너는 FAIL 줄 · 종료 코드만 봄) 호출을 행 안의 try 로 받습니다.
+    #   함수 catch 가 받아 '저장 실패' 줄(그 밖 줄 열)로, try 앞(param 과 try 사이)의 탐침은 예외가 함수 밖으로 나와 '샘' 열로 FAIL 합니다. 행 밖으로 샌 예외는
+    #   trap 이 FAIL 줄로 남기지만 본문을 거기서 끝내므로(12-08 카드 ④ - 그 전에는 trap 이 없어 §1 의 남은 행이 FAIL 줄 없이 사라졌음) 호출을 행 안의 try 로 받아 이 행에서 가릅니다.
     #   그림 1장 · 성공 줄 1 은 현행 동작 고정입니다(계약 아님 - 워커 머리 주석 · 설계는 '캡처 계층 밖 · 무변화' 만 적고, 운영 호출부는 판독 가드 뒤라 실패 중에 부르지 않음).
     #   실패 중 저장을 바꾸면 이 행도 함께 고칩니다. 하위 폴더에 저장해 위 · 아래 행의 개수 셈과 섞이지 않게 하고, 끝나면 플래그를 거짓으로 되돌립니다
     $logDir = Join-Path $diagRoot 'capturefailing'
@@ -2506,5 +2665,13 @@ foreach ($h1Case in @(
 }
 
 Check-True ('§3 행 공통 불변식 ①~⑯ - {0}행' -f $script:invariantRowCount) ($script:invariantProblems.Count -eq 0) ((@($script:invariantProblems) | Select-Object -First 8) -join ' | ')
+$script:bodyCompleted = $true
+} finally {
+  # 본문 완주 표지(§1 앞 주석) - 본문 try 를 끝까지 돌지 못했으면 FAIL 한 줄
+  if (-not $script:bodyCompleted) {
+    'FAIL 본문이 끝까지 돌지 않았습니다 (break · continue · exit 가 행 밖으로 샜거나 오류가 본문을 끊음 - 오류면 아래에 trap 줄이 이어짐)'
+    $script:fails++
+  }
+}
 
 exit $fails
