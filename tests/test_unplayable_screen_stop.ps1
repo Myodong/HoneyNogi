@@ -677,6 +677,9 @@ function Copy-FakeScreen {
 # 실측 판독문 (설계 2절 - 공백 뺀 판독. 캐릭터 · 서버 이름이 없는 줄만)
 $OBS_D83 = '게임서버와연결이끊어졌습니다.잠시후다시접속해주세요.(ERROR83)Space확인'
 $OBS_D25 = '게임서버와연결이끊어졌습니다.잠시후다시접속해주세요.(ERROR25)Space확인'
+# 2026-12-10 06:00 정기 점검 실기(설계 9절 2 · 5항 - 1788x1008 본체 150% · 클리어 대기) 정지 그림 재현. '서버와' 가 '서H{와' 로 깨져 첫 묶음은 대안 '연결이끊' 만 맞고
+#   '잠시 후' 의 '후' 가 빠짐(둘째 묶음은 '다시접속' · 'ERROR' 둘 다 맞음)
+$OBS_D83_1788 = '게임서H{와연결이끊어졌습니다.잠시다시접속해주세요.(ERROR83)Space확인'
 $OBS_M = '캐릭터접속실패서버점검으로인해게임에접속할수없습니다.'
 $OBS_T1272 = '게임시작02025NEXONKoreaCorp.&devCATCO.,LTD.AIIRightsreserved.'
 $OBS_T1914 = ')ace게임시작@2025NEXONKoreaCorp.&devCATCO.,LTD.AIIRightsreserved.'
@@ -710,6 +713,7 @@ try {
     function Get-ResolvedKind { param($Dialog, $Bottom) return ('[{0}]' -f [string](Resolve-UnplayableScreenKind -DialogText $Dialog -BottomText $Bottom)) }
     Check-Equal '§1 실측 연결 끊김 (ERROR 83) → disconnect-dialog' (Get-ResolvedKind $OBS_D83 '') '[disconnect-dialog]'
     Check-Equal '§1 실측 연결 끊김 (ERROR 25) → disconnect-dialog' (Get-ResolvedKind $OBS_D25 '') '[disconnect-dialog]'
+    Check-Equal '§1 실측 연결 끊김 1788 (ERROR 83 · 서버와 → 서H{와 깨짐 - 대안 연결이끊만 맞음) → disconnect-dialog' (Get-ResolvedKind $OBS_D83_1788 '') '[disconnect-dialog]'
     Check-Equal '§1 실측 점검 창 → maintenance-dialog' (Get-ResolvedKind $OBS_M '') '[maintenance-dialog]'
     Check-Equal '§1 실측 타이틀 하단 1272 → title-screen' (Get-ResolvedKind '' $OBS_T1272) '[title-screen]'
     Check-Equal '§1 실측 타이틀 하단 1914 → title-screen' (Get-ResolvedKind '' $OBS_T1914) '[title-screen]'
@@ -1792,6 +1796,7 @@ try {
     @{ Id = 'D4'; Name = '연결 끊김 창 09-06 02:42'; Path = '공통\20260917_Log폴더_덮어쓰기_보존_원본사본\error_20260906_h02m42s51.png'; Title = 'disconnect-dialog'; Plain = 'disconnect-dialog' },
     @{ Id = 'D5'; Name = '연결 끊김 창 09-06 02:44'; Path = '공통\20260917_Log폴더_덮어쓰기_보존_원본사본\error_20260906_h02m44s13.png'; Title = 'disconnect-dialog'; Plain = 'disconnect-dialog' },
     @{ Id = 'D6'; Name = '연결 끊김 창 09-06 02:45'; Path = '공통\20260917_Log폴더_덮어쓰기_보존_원본사본\error_20260906_h02m45s35.png'; Title = 'disconnect-dialog'; Plain = 'disconnect-dialog' },
+    @{ Id = 'D7'; Name = '연결 끊김 창 12-10 06:00 (1788 · 클리어 대기 실기)'; Path = '공통\20261210_점검이벤트_06시실기\Log폴더_사본\unplayable_20261210_h06m00s20.png'; Title = 'disconnect-dialog'; Plain = 'disconnect-dialog' },
     @{ Id = 'M1'; Name = '서버 점검 창 11-12 06:00 (입장 로딩 화면 위)'; Path = '공통\20261113_다크모드\Log폴더_실기3전\error_20261112_h06m00s50.png'; Title = 'maintenance-dialog'; Plain = 'maintenance-dialog' },
     @{ Id = 'T1'; Name = '타이틀 11-12 06:02'; Path = '공통\20261113_다크모드\Log폴더_실기3전\error_20261112_h06m02s37.png'; Title = 'title-screen'; Plain = '' },
     @{ Id = 'T2'; Name = '타이틀 11-12 06:04'; Path = '공통\20261113_다크모드\Log폴더_실기3전\error_20261112_h06m04s24.png'; Title = 'title-screen'; Plain = '' },
