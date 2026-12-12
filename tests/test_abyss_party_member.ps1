@@ -1,4 +1,4 @@
-﻿# 어비스 '파티(파티원)' 관측 루프 D·퇴장 절차 P 회귀 (⑥e 설계 5.1 - 2026-10-01 설계 합의)
+﻿# 어비스 파티원(매칭 '파티' · 역할 '파티원') 관측 루프 D·퇴장 절차 P 회귀 (⑥e 설계 5.1 - 2026-10-01 설계 합의 · 이름 2026-12-10 ⑥b)
 #
 # 배경: ⑥a 의 파티원 '두 출구'(S 터치 헬퍼 + 보상 '나가기' 뒤 필드 복귀 루프)를 관측 루프 D(Invoke-AbyssPartyMemberCycle) 하나와
 # 퇴장 절차 P(Invoke-AbyssMemberLeave) 하나로 바꿨다. D 는 어느 화면에서 시작해도 화면을 분류해 이어받고, 클리어 뒤 첫 신호(회차 경계)에서
@@ -3878,7 +3878,7 @@ Check-Equal "§3 START 시간 문구 5종 각 1곳(소스 원문) · 옛 '한 �
 Check-True '§3 디스패치: 기타 분기 뒤·이벤트 정리 앞, 조건에 -not customSpecInvalid, 호출 뒤 throw (옛 디스패치·옛 S 터치 헬퍼·시작 패널 대기의 파티원 제외 항 0건)' (
   ($workerCode.IndexOf('Invoke-NyanMerchantRun -Game $game') -lt $workerCode.IndexOf('Invoke-AbyssPartyMemberCycle -Game $game')) -and
   ($workerCode.IndexOf('Invoke-AbyssPartyMemberCycle -Game $game') -lt $workerCode.IndexOf('if ((-not $skipEventOverlay) -and (Clear-EventOverlay -Game $game)) {')) -and
-  ($workerCode -match '\$abyssPartyMemberRun = \(\(-not \$script:customMode\) -and \(-not \$script:customSpecInvalid\) -and[\s\S]{0,300}?\$abyssMatching -eq ''파티\(파티원\)''\)\s*if \(\$abyssPartyMemberRun\) \{\s*Invoke-AbyssPartyMemberCycle -Game \$game\s*throw ''파티원 흐름이 종료 코드 없이 반환됐습니다 - 내부 오류''\s*\}') -and
+  ($workerCode -match '\$abyssPartyMemberRun = \(\(-not \$script:customMode\) -and \(-not \$script:customSpecInvalid\) -and[\s\S]{0,300}?\$abyssMatching -eq ''파티원''\)\s*if \(\$abyssPartyMemberRun\) \{\s*Invoke-AbyssPartyMemberCycle -Game \$game\s*throw ''파티원 흐름이 종료 코드 없이 반환됐습니다 - 내부 오류''\s*\}') -and
   ((Get-TextCount $workerCode 'Invoke-AbyssPartyMemberCycle -Game') -eq 1) -and ((Get-TextCount $workerCode 'Invoke-AbyssMemberClearTouch') -eq 0) -and ((Get-TextCount $workerCode '$abyssPartyMemberRun') -eq 2)) (
   J @((Get-TextCount $workerCode 'Invoke-AbyssPartyMemberCycle -Game'), (Get-TextCount $workerCode 'Invoke-AbyssMemberClearTouch'), (Get-TextCount $workerCode '$abyssPartyMemberRun')))
 
@@ -3909,10 +3909,10 @@ $memberActiveCode = Get-GuiFunctionCode 'Test-AbyssMemberRunActive'
 Check-True '§5 Start-NextCycle: UNTIL 을 매 회차 먼저 지우고, 생활 분기 없이 전투 분기(시간 지정 + 판 끝 판단 워커)만 InvariantCulture 로 넘김 · 사이클 추정치 env 0건(GUI 전체)' (
   ($nextCycleCode -match '\$env:HONEYNOGI_UNTIL_TIME = ''''\s*if \(\(\$null -ne \$script:targetTime\) -and \(Test-WorkerTimeJudgeActive\)\) \{\s*\$env:HONEYNOGI_UNTIL_TIME = \$script:targetTime\.ToString\(''yyyy-MM-dd HH:mm'', \[Globalization\.CultureInfo\]::InvariantCulture\)\s*\}') -and
   ((Get-TextCount $guiCode 'HONEYNOGI_CYCLE_ESTIMATE_SEC') -eq 0)) "사이클 추정치 env 참조 $(Get-TextCount $guiCode 'HONEYNOGI_CYCLE_ESTIMATE_SEC')곳"
-Check-True '§5 Test-AbyssMemberRunActive = 전투 대분류 + 어비스 + 함께하기 + 매칭 파티원 + 비커스텀' (
-  $memberActiveCode -match 'return \(\(\$script:mainCategory -eq ''battle''\) -and \$rbCatAbyss\.Checked -and \$rbModeParty\.Checked -and \$rbAbyssPartyMember\.Checked -and \(-not \$script:customActive\)\)') ''
-$leaderLines = @('"※ 매칭 ''파티(파티장)'': 파티를 먼저 짠 상태에서 시작하세요.`n" +', '"   입장하기 후 파티원 전원이 준비되면 자동 입장됩니다.`n" +', '"   (인원이 부족해도 채우지 않고 확인 팝업을 넘겨 그대로 도전합니다)`n" +')
-$memberLines = @('"※ 매칭 ''파티(파티원)'': 파티를 짠 상태에서 시작하세요 (필드·보상 화면 어디서든).`n" +', '"   파티장이 입장을 요청하면 ''준비 완료''를 누르고 따라 들어가며, 클리어 뒤에는`n" +',
+Check-True '§5 Test-AbyssMemberRunActive = 전투 대분류 + 어비스 + 함께하기 + 매칭 파티 + 역할 파티원 + 비커스텀' (
+  $memberActiveCode -match 'return \(\(\$script:mainCategory -eq ''battle''\) -and \$rbCatAbyss\.Checked -and \$rbModeParty\.Checked -and\s+\$rbAbyssParty\.Checked -and \$rbAbyssRoleMember\.Checked -and \(-not \$script:customActive\)\)') ''
+$leaderLines = @('"※ 매칭 ''파티'' · 역할 ''파티장'': 파티를 먼저 짠 상태에서 시작하세요.`n" +', '"   입장하기 후 파티원 전원이 준비되면 자동 입장됩니다.`n" +', '"   (인원이 부족해도 채우지 않고 확인 팝업을 넘겨 그대로 도전합니다)`n" +')
+$memberLines = @('"※ 매칭 ''파티'' · 역할 ''파티원'': 파티를 짠 상태에서 시작하세요 (필드·보상 화면 어디서든).`n" +', '"   파티장이 입장을 요청하면 ''준비 완료''를 누르고 따라 들어가며, 클리어 뒤에는`n" +',
   '"   보상 화면에서 다음 요청을 기다렸다가 ''준비 완료''를 누르고 이어 갑니다`n" +', '"   (준비 패널을 접어 두면 다시 펼침).`n" +',
   '"   마지막 회차·안전 중지·지정 시간, 그리고 파티장 요청이 ''클리어 대기(초)'' 동안 없으면`n" +', '"   ''나가기''로 필드에 나온 뒤 멈춥니다 - 마지막 회차는 파티장 PC 를 먼저 멈추세요."')
 $manualOrder = @(Get-OrderIndices $guiCode @(@($leaderLines[0], 'first'), @($leaderLines[1], 'after'), @($leaderLines[2], 'after'), @($memberLines[0], 'after'), @($memberLines[1], 'after'), @($memberLines[2], 'after'), @($memberLines[3], 'after'), @($memberLines[4], 'after'), @($memberLines[5], 'after')))

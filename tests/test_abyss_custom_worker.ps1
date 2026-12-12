@@ -44,11 +44,12 @@ Assert-Case '파티 찾기 공백 표기 정규화' `
   (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|매우 어려움|흩어진 물길|파티 찾기')) `
   'party/매우 어려움/흩어진 물길/파티찾기'
 Assert-Case '파티장 파싱' `
-  (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|지옥1|허상의 정박지|파티(파티장)')) `
-  'party/지옥1/허상의 정박지/파티(파티장)'
+  (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|지옥1|허상의 정박지|파티장')) `
+  'party/지옥1/허상의 정박지/파티장'
 Assert-Case '잘못된 접두사 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'D|solo|어려움|허상의 정박지|없음')) 'null'
 Assert-Case '잘못된 입장 방식 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|member|어려움|허상의 정박지|없음')) 'null'
 Assert-Case '함께하기의 미지원 매칭 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|어려움|허상의 정박지|파티(파티원)')) 'null'
+Assert-Case '옛 토큰 파티(파티장) 거부 (2026-12-10 ⑥b - 옛 토큰은 GUI 의 스키마 13 이전 · 커스텀 불러오기가 파티장으로 바꿈)' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|지옥1|허상의 정박지|파티(파티장)')) 'null'
 Assert-Case '난이도 빈 값 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo||허상의 정박지|없음')) 'null'
 Assert-Case '혼자하기 지옥 난이도 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo|지옥1|허상의 정박지|없음')) 'null'
 Assert-Case '지원하지 않는 난이도 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|전설|허상의 정박지|우연한 만남')) 'null'

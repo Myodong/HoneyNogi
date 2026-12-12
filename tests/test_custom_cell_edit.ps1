@@ -3,7 +3,7 @@
 #       ConvertFrom-AcrModeOption / Convert-AcrItemsForGlobalSetting / Convert-AcrItemsForModeEdit /
 #       Get-AbyssListLock / Get-AbyssMatchingIssues / Get-AbyssFixedItemNumbers / Invoke-AcrCellEdit
 # 2026-10-27 사용자 결정 - 어비스 방식·매칭 칸 편집은 그 행만 바꿉니다(칸 하나로 리스트 전체를 바꾸던 일괄 변경은 없앰).
-# 2026-10-28 사용자 결정 - 바꾼 결과가 리스트 규칙(파티 찾기·파티(파티장) 항목이 든 리스트는 전체가 같은 방식·매칭)에 어긋나도 막지 않고 그 행을
+# 2026-10-28 사용자 결정 - 바꾼 결과가 리스트 규칙(파티 찾기·파티장 항목이 든 리스트는 전체가 같은 방식·매칭)에 어긋나도 막지 않고 그 행을
 #   바꾼 뒤 로그에 경고 한 줄을 남깁니다(10-27 의 '알림 뒤 그대로'를 거둠 - 최종 차단은 시작 게이트, test_abyss_matching_uniform GS).
 # 2026-10-30 사용자 결정 - 지옥 난이도 줄을 혼자하기로 바꿀 때의 강등 확인창('커스텀 반복 - 난이도 변경 확인')도 없앴습니다: 칸 편집에 MessageBox 가
 #   없습니다(지옥 강등은 확인창 없이 그 행만 '매우 어려움' + 행 로그 꼬리표). §9 하니스의 MessageBox 스텁은 되살아난 창을 가로채는 안전장치입니다.
@@ -88,7 +88,7 @@ Assert-Case '어비스: 함께 매칭 열 옵션 3개 + 행 단위' `
 # ── 4. 방식 옵션 → 구조화 키 (표시 문구 파싱 대신 고정 매핑) ─────────────────
 Assert-Case '옵션: 혼자하기' ((ConvertFrom-AcrModeOption -OptionText '혼자하기').Mode) 'solo'
 Assert-Case '옵션: 함께+우연한 만남' ((ConvertFrom-AcrModeOption -OptionText '함께하기 · 우연한 만남').Matching) '우연한 만남'
-Assert-Case '옵션: 함께+파티장' ((ConvertFrom-AcrModeOption -OptionText '함께하기 · 파티(파티장)').Matching) '파티(파티장)'
+Assert-Case '옵션: 함께+파티장' ((ConvertFrom-AcrModeOption -OptionText '함께하기 · 파티장').Matching) '파티장'
 Assert-Case '옵션: 알 수 없는 문구는 null' ($null -eq (ConvertFrom-AcrModeOption -OptionText '???')) $true
 
 # ── 5. 방식/매칭 리스트 일괄 변환 (칸 편집은 고친 행 하나만 넘김) ─────────────
@@ -103,9 +103,9 @@ Assert-Case '일괄: 지옥 강등 건수' ([int]$result.DowngradeCount) 2
 Assert-Case '일괄: 지옥3 → 매우 어려움' ([string]@($result.Items)[0].difficulty) '매우 어려움'
 Assert-Case '일괄: 일반 난이도는 유지' ([string]@($result.Items)[1].difficulty) '어려움'
 Assert-Case '일괄: 혼자 매칭은 없음' ([string]@($result.Items)[0].matching) '없음'
-$result = Convert-AcrItemsForGlobalSetting -Items @($acrSolo) -Mode 'party' -Matching '파티(파티장)'
+$result = Convert-AcrItemsForGlobalSetting -Items @($acrSolo) -Mode 'party' -Matching '파티장'
 Assert-Case '일괄: 혼자→함께 강등 없음' ([int]$result.DowngradeCount) 0
-Assert-Case '일괄: 혼자→함께 매칭 적용' ([string]@($result.Items)[0].matching) '파티(파티장)'
+Assert-Case '일괄: 혼자→함께 매칭 적용' ([string]@($result.Items)[0].matching) '파티장'
 $result = Convert-AcrItemsForGlobalSetting -Items @() -Mode 'solo' -Matching '없음'
 Assert-Case '일괄: 빈 리스트' (@($result.Items).Count) 0
 
@@ -192,7 +192,7 @@ function EditRow {
 $solo = NewAcr 'solo' '없음'
 $chance = NewAcr 'party' '우연한 만남' '입문' '광기의 동굴'
 $find = NewAcr 'party' '파티 찾기'
-$lead = NewAcr 'party' '파티(파티장)'
+$lead = NewAcr 'party' '파티장'
 $member = NewAcr 'party' '파티(파티원)'
 $soloHard = NewAcr 'solo' '없음' '어려움' '허상의 정박지'
 $chanceHell = NewAcr 'party' '우연한 만남' '지옥3' '광기의 동굴'
@@ -203,7 +203,7 @@ $findNs = NewAcr 'party' '파티찾기'
 Assert-Case 'GE1 섞을 수 있는 리스트 2행 우연(지옥3) → 혼자하기 = 그 행만 · 강등 1' (EditRow @($soloHard, $chanceHell, $soloIntro) 1 '혼자하기') 'row · 강등 1 · solo/어려움/없음 · solo/매우 어려움/없음 · solo/입문/없음'
 Assert-Case 'GE2 섞을 수 있는 리스트 1행 혼자 → 함께하기 · 우연한 만남 = 그 행만' (EditRow @($soloHard, $chanceHell) 0 '함께하기 · 우연한 만남') 'row · 강등 0 · party/어려움/우연한 만남 · party/지옥3/우연한 만남'
 Assert-Case 'GE3 섞을 수 있는 리스트 1행 → 함께하기 · 파티 찾기 = 그 행만 바뀜(어긋나도 막지 않음 - 경고는 적용 쪽)' (EditRow @($soloHard, $chanceHell) 0 '함께하기 · 파티 찾기') 'row · 강등 0 · party/어려움/파티 찾기 · party/지옥3/우연한 만남'
-Assert-Case 'GE4 섞을 수 있는 리스트 2행 매칭 칸 → 파티(파티장) = 그 행만 바뀜' (EditRow @($soloHard, $chanceHell) 1 '파티(파티장)' 5) 'row · 강등 0 · solo/어려움/없음 · party/지옥3/파티(파티장)'
+Assert-Case 'GE4 섞을 수 있는 리스트 2행 매칭 칸 → 파티장 = 그 행만 바뀜' (EditRow @($soloHard, $chanceHell) 1 '파티장' 5) 'row · 강등 0 · solo/어려움/없음 · party/지옥3/파티장'
 Assert-Case 'GE5 고정 리스트(찾기) 1행 → 혼자하기 = 그 행만 · 지옥 강등 1(적용 쪽 확인창 없음 - 2026-10-30 사용자 결정)' (EditRow @($findHell, $findHard) 0 '혼자하기') 'row · 강등 1 · solo/매우 어려움/없음 · party/어려움/파티 찾기'
 Assert-Case 'GE6 고정 리스트(찾기) 2행 매칭 칸 → 우연한 만남 = 그 행만 바뀜' (EditRow @($findHell, $findHard) 1 '우연한 만남' 5) 'row · 강등 0 · party/지옥3/파티 찾기 · party/어려움/우연한 만남'
 Assert-Case 'GE7 1항목 [우연 지옥1] → 혼자하기 = 그 행 · 강등 1' (EditRow @((NewAcr 'party' '우연한 만남' '지옥1')) 0 '혼자하기') 'row · 강등 1 · solo/매우 어려움/없음'
@@ -211,18 +211,18 @@ Assert-Case 'GE8 직접 편집 [혼자, 찾기](고정) 1행 → 우연 = 그 �
 Assert-Case 'GE9 행 번호 범위 밖 → 바꾸지 않음(none)' (EditRow @($soloHard, $chanceHell) 5 '혼자하기') 'none · 강등 0 · solo/어려움/없음 · party/지옥3/우연한 만남'
 Assert-Case 'GE10 1항목 [찾기 지옥3] → 혼자하기 = 그 행 · 강등 1(1항목은 무엇으로든)' (EditRow @($findHell) 0 '혼자하기') 'row · 강등 1 · solo/매우 어려움/없음'
 Assert-Case 'GE11 1항목 [혼자] → 함께하기 · 파티 찾기 = 그 행' (EditRow @($soloHard) 0 '함께하기 · 파티 찾기') 'row · 강등 0 · party/어려움/파티 찾기'
-Assert-Case 'GE12 고정 [찾기, 찾기] 1행 → 파티(파티장) = 그 행만 바뀜' (EditRow @($find, $find) 0 '함께하기 · 파티(파티장)') 'row · 강등 0 · party/어려움/파티(파티장) · party/어려움/파티 찾기'
+Assert-Case 'GE12 고정 [찾기, 찾기] 1행 → 파티장 = 그 행만 바뀜' (EditRow @($find, $find) 0 '함께하기 · 파티장') 'row · 강등 0 · party/어려움/파티장 · party/어려움/파티 찾기'
 Assert-Case 'GE13 고정 [찾기, 찾기] 1행 매칭 칸 → 파티 찾기(같은 값) = 그 행(바뀌는 것 없음)' (EditRow @($find, $find) 0 '파티 찾기' 5) 'row · 강등 0 · party/어려움/파티 찾기 · party/어려움/파티 찾기'
 Assert-Case 'GE14 직접 편집 [혼자, 찾기] 1행 → 파티 찾기 = 그 행(고친 결과가 규칙에 맞음)' (EditRow @($soloHard, $findHard) 0 '함께하기 · 파티 찾기') 'row · 강등 0 · party/어려움/파티 찾기 · party/어려움/파티 찾기'
 Assert-Case 'GE15 직접 편집 [혼자, 우연, 찾기] 3행 → 혼자하기 = 그 행(섞을 수 있는 리스트가 됨)' (EditRow @($solo, $chance, $find) 2 '혼자하기') 'row · 강등 0 · solo/어려움/없음 · party/입문/우연한 만남 · solo/어려움/없음'
 Assert-Case 'GE16 섞이지 않은 [혼자, 혼자] 1행 → 파티 찾기 = 그 행만(일괄 변경 없음)' (EditRow @($solo, $soloIntro) 0 '함께하기 · 파티 찾기') 'row · 강등 0 · party/어려움/파티 찾기 · solo/입문/없음'
 Assert-Case 'GE17 직접 편집 [우연, 파티원] 1행 → 혼자하기 = 그 행만(모르는 값 항목은 그대로)' (EditRow @($chance, $member) 0 '혼자하기') 'row · 강등 0 · solo/입문/없음 · party/어려움/파티(파티원)'
 Assert-Case 'GE18 직접 편집 [우연, 파티원] 2행 → 우연한 만남 = 그 행(고친 결과가 맞음)' (EditRow @($chance, $member) 1 '함께하기 · 우연한 만남') 'row · 강등 0 · party/입문/우연한 만남 · party/어려움/우연한 만남'
-Assert-Case 'GE19 고정 [파티장 ×3] 3행 매칭 칸 → 파티 찾기 = 그 행만' (EditRow @($lead, $lead, $lead) 2 '파티 찾기' 5) 'row · 강등 0 · party/어려움/파티(파티장) · party/어려움/파티(파티장) · party/어려움/파티 찾기'
+Assert-Case 'GE19 고정 [파티장 ×3] 3행 매칭 칸 → 파티 찾기 = 그 행만' (EditRow @($lead, $lead, $lead) 2 '파티 찾기' 5) 'row · 강등 0 · party/어려움/파티장 · party/어려움/파티장 · party/어려움/파티 찾기'
 Assert-Case 'GE20 직접 편집 [파티찾기 ×2](공백 없음) 1행 → 혼자하기 = 그 행만 · 다른 항목의 원래 표기 그대로' (EditRow @($findNs, $findNs) 0 '혼자하기') 'row · 강등 0 · solo/어려움/없음 · party/어려움/파티찾기'
 Assert-Case 'GE21 직접 편집 [파티장, 찾기, 찾기] 1행 → 우연 = 그 행만' (EditRow @($lead, $find, $find) 0 '함께하기 · 우연한 만남') 'row · 강등 0 · party/어려움/우연한 만남 · party/어려움/파티 찾기 · party/어려움/파티 찾기'
 Assert-Case 'GE22 직접 편집 [혼자, 찾기] 2행 매칭 칸 → 파티 찾기(같은 값) = 그 행(바뀌는 것 없음 - 적용 쪽 같음 검사가 돌려보냄, §9 HW7)' (EditRow @($soloHard, $findHard) 1 '파티 찾기' 5) 'row · 강등 0 · solo/어려움/없음 · party/어려움/파티 찾기'
-Assert-Case 'GE23 직접 편집 [우연, 찾기, 파티장] 1행 → 혼자하기 = 그 행만' (EditRow @($chance, $find, $lead) 0 '혼자하기') 'row · 강등 0 · solo/입문/없음 · party/어려움/파티 찾기 · party/어려움/파티(파티장)'
+Assert-Case 'GE23 직접 편집 [우연, 찾기, 파티장] 1행 → 혼자하기 = 그 행만' (EditRow @($chance, $find, $lead) 0 '혼자하기') 'row · 강등 0 · solo/입문/없음 · party/어려움/파티 찾기 · party/어려움/파티장'
 Assert-Case 'GE-W 칸 편집 적용이 범위 함수를 부름(행 번호 함께)' ([regex]::Matches($guiCodeNoComments, [regex]::Escape('Convert-AcrItemsForModeEdit -Items $editItems -RowIndex $RowIndex'))).Count 1
 # 반환 키 = Items · DowngradeCount · Scope 셋(10-27 의 Reason · FixedMatching 없음 - 판정 키가 되살아나 적용 쪽이 다시 막는 꼴을 잡음)
 function ResultKeys {
@@ -353,7 +353,7 @@ function HbWarnCheck {
   $actual = [string]$logs[1]
   $problems = @()
   if ($actual -cne ($warnFormats[0] -f $RowNumber, $FixedNumbers)) { $problems += "글자 [$actual]" }
-  $phrases = @(('어비스 항목 {0} ' -f $RowNumber), "'파티 찾기'·'파티(파티장)'", ('항목({0}번)' -f $FixedNumbers), '모든 항목이 같은 방식·매칭이어야',
+  $phrases = @(('어비스 항목 {0} ' -f $RowNumber), "'파티 찾기'·'파티장'", ('항목({0}번)' -f $FixedNumbers), '모든 항목이 같은 방식·매칭이어야',
     '시작할 수 없습니다', ('나머지 항목도 방금 바꾼 {0}번 항목과 같은 방식·매칭으로 바꾸면' -f $RowNumber))
   $miss = @($phrases | Where-Object { -not $actual.Contains($_) })
   if ($miss.Count -gt 0) { $problems += ('뜻 구절 없음 [' + ($miss -join ' | ') + ']') }
@@ -369,14 +369,14 @@ if ($hbReady) {
   Assert-Case 'HB1 섞을 수 있는 [혼자, 우연] 1행 방식 → 파티 찾기 = 그 행 적용 · 저장 1 · 잠금 1 · 알림 0 · 로그 2(행 로그 + 경고)' (HbState $hbr) 'party/어려움/파티 찾기 · party/입문/우연한 만남 · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
   Assert-Case 'HB1t 행 로그 · 경고 글자(고정 항목 1번)' ('{0} | {1}' -f [string]@($hbr.Log)[0], (HbWarnCheck $hbr 1 '1')) '[안내] 어비스 항목 1 방식 변경: 함께하기/파티 찾기 | OK'
   Assert-Case 'HW8 차례 - 저장 → 잠금 → 행 로그 → 경고(경고는 저장 성공 꼬리에서만)' $hbr.Events 'save,lock,log안내,log경고'
-  $hbr = Invoke-Hb @($solo, $chance) 1 5 '파티(파티장)'
-  Assert-Case 'HB2 섞을 수 있는 [혼자, 우연] 2행 매칭 칸 → 파티(파티장) = 그 행 적용 + 경고' (HbState $hbr) 'solo/어려움/없음 · party/입문/파티(파티장) · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
-  Assert-Case 'HB2t 행 로그 · 경고 글자(고정 항목 2번)' ('{0} | {1}' -f [string]@($hbr.Log)[0], (HbWarnCheck $hbr 2 '2')) '[안내] 어비스 항목 2 방식 변경: 함께하기/파티(파티장) | OK'
+  $hbr = Invoke-Hb @($solo, $chance) 1 5 '파티장'
+  Assert-Case 'HB2 섞을 수 있는 [혼자, 우연] 2행 매칭 칸 → 파티장 = 그 행 적용 + 경고' (HbState $hbr) 'solo/어려움/없음 · party/입문/파티장 · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
+  Assert-Case 'HB2t 행 로그 · 경고 글자(고정 항목 2번)' ('{0} | {1}' -f [string]@($hbr.Log)[0], (HbWarnCheck $hbr 2 '2')) '[안내] 어비스 항목 2 방식 변경: 함께하기/파티장 | OK'
   $hbr = Invoke-Hb @($find, $find) 1 2 '혼자하기'
   Assert-Case 'HB3 고정 [찾기, 찾기] 2행 방식 → 혼자하기 = 그 행 적용 + 경고' (HbState $hbr) 'party/어려움/파티 찾기 · solo/어려움/없음 · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
   Assert-Case 'HB3t 행 로그 · 경고 글자(고정 항목 1번 - 위반 번호 2 가 아님)' ('{0} | {1}' -f [string]@($hbr.Log)[0], (HbWarnCheck $hbr 2 '1')) '[안내] 어비스 항목 2 방식 변경: 혼자하기 | OK'
   $hbr = Invoke-Hb @($lead, $lead) 0 5 '우연한 만남'
-  Assert-Case 'HB4 고정 [파티장, 파티장] 1행 매칭 칸 → 우연한 만남 = 그 행 적용 + 경고' (HbState $hbr) 'party/어려움/우연한 만남 · party/어려움/파티(파티장) · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
+  Assert-Case 'HB4 고정 [파티장, 파티장] 1행 매칭 칸 → 우연한 만남 = 그 행 적용 + 경고' (HbState $hbr) 'party/어려움/우연한 만남 · party/어려움/파티장 · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'
   Assert-Case 'HB4t 행 로그 · 경고 글자(고정 항목 2번)' ('{0} | {1}' -f [string]@($hbr.Log)[0], (HbWarnCheck $hbr 1 '2')) '[안내] 어비스 항목 1 방식 변경: 함께하기/우연한 만남 | OK'
   $hbr = Invoke-Hb @($findHell, $findHard) 0 2 '혼자하기' 'Yes'
   Assert-Case 'HB5 고정 [찾기 지옥3, 찾기] 1행 → 혼자하기 = 확인창 없이 그 행 강등 적용 + 경고(2026-10-30 사용자 결정)' (HbState $hbr) 'solo/매우 어려움/없음 · party/어려움/파티 찾기 · 저장 1 · 잠금 1 · 알림 0(-) · 로그 2'

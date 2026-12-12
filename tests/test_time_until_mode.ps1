@@ -169,10 +169,11 @@ $rbModeSolo = [pscustomobject]@{ Checked = $true }
 $rbModeParty = [pscustomobject]@{ Checked = $false }
 $rbAbyssChance = [pscustomobject]@{ Checked = $true }
 $rbAbyssFindParty = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyLead = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyMember = [pscustomobject]@{ Checked = $false }
+$rbAbyssParty = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleLeader = [pscustomobject]@{ Checked = $true }
+$rbAbyssRoleMember = [pscustomobject]@{ Checked = $false }
 function Set-RadioModel {
-  # 전투 라디오 3그룹(콘텐츠·어비스 모드·어비스 매칭)을 실제처럼 그룹마다 하나만 켭니다 - 같은 패널끼리 배타입니다.
+  # 전투 라디오 4그룹(콘텐츠·어비스 모드·어비스 매칭·어비스 역할)을 실제처럼 그룹마다 하나만 켭니다 - 같은 패널끼리 배타입니다(역할 패널은 매칭 패널과 따로라 서로 끄지 않음 - 이 모형은 Matching 'member' 일 때만 파티원 · 2026-12-10 ⑥b).
   # 대분류($script:mainCategory)는 따로 둡니다: 생활·기타로 바꿔도 전투 라디오의 Checked 는 복귀 대비로 보존되므로
   # '대분류 생활 + 던전 라디오 켜짐' 같은 보존 상태를 그대로 만들 수 있어야 합니다 (설계 회귀 R-3)
   param(
@@ -188,8 +189,9 @@ function Set-RadioModel {
   $rbModeParty.Checked = ($Mode -eq 'party')
   $rbAbyssChance.Checked = ($Matching -eq 'chance')
   $rbAbyssFindParty.Checked = ($Matching -eq 'find')
-  $rbAbyssPartyLead.Checked = ($Matching -eq 'lead')
-  $rbAbyssPartyMember.Checked = ($Matching -eq 'member')
+  $rbAbyssParty.Checked = (($Matching -eq 'lead') -or ($Matching -eq 'member'))
+  $rbAbyssRoleLeader.Checked = ($Matching -ne 'member')
+  $rbAbyssRoleMember.Checked = ($Matching -eq 'member')
 }
 function Stop-AllRun {
   # GUI Stop-AllRun 과 같은 서명. 호출 기록만 남기고, 호출부가 기대는 상태 변화 두 가지만 흉내 냅니다 -

@@ -133,6 +133,41 @@ function Get-ConfigBoolean {
   return (Resolve-ConfigBoolean -Value $raw -Default $Default -Name ($Path -join '.'))
 }
 
+function Resolve-AbyssPartyConfig {
+  # 어비스 매칭 · 파티 역할 config 값 해석 (2026-12-10 ⑥b - 설계 v11 R7 D3 진리표 R1~R10). 워커(mabinogi_run_once.ps1)와
+  # GUI(mabinogi_gui.ps1)에 같은 글자의 두 사본이 있습니다 - 회귀가 두 사본의 주석 뺀 본문 동일을 단언하므로 한쪽만 고치지 않습니다.
+  # 입력: config dungeons 의 matching · partyRole · partyState 글자. 반환: 단일 해시테이블 @{ Matching; PartyRole; Warning }
+  #  Matching  = 워커 안의 매칭 값 넷 '우연한 만남' · '파티찾기' · '파티장' · '파티원' 중 하나(늘 글자 상수라 네 값 밖을 내지 않음)
+  #  PartyRole = 'leader' · 'member' (이어받기 역할 Role(next · own · resume · none)과 헷갈리지 않게 PartyRole 로 둠)
+  #  Warning   = 모르는 값일 때만 글자, 아니면 '' - 워커는 [경고] 줄로 남기고 GUI(불러오기 · 스키마 13 이전)는 버립니다(사용자 결정 2026-12-10)
+  # 새 값은 매칭 '파티' + partyRole(leader = 파티장 · member = 파티원)이고, 모르는 역할은 파티장 + 경고입니다. 옛 값도 읽습니다 - 과도기
+  # partyState '파티(파티장)'·'파티(파티원)' 이 가장 먼저 이기고, 옛 매칭 '파티(파티장)'·'파티(파티원)' 은 partyRole 보다 이깁니다(되돌린
+  # 뒤 다시 새 버전이면 구버전이 쓴 옛 매칭과 남은 partyRole 이 어긋날 수 있음). GUI 는 스키마 13 이전이 돌지 않는 갈래(이전 저장 실패 ·
+  # 되돌린 뒤 다시 새 버전)를 위해, 워커는 단독 실행이 읽는 옛 config 를 위해 옛 값을 읽습니다. 그 밖의 매칭(빈 값 · 옛 별칭 '파티원' ·
+  # '파티 찾기' 등)은 '우연한 만남' + 경고이고, 역할을 쓰지 않는 매칭의 PartyRole 은 'member' 면 member · 그 밖은 leader(경고 없음)입니다.
+  # 비교는 대소문자를 가리지 않는 -eq 이고 앞뒤 공백은 지우지 않습니다(⑥b 전의 불러오기 switch · 워커 별칭 줄과 같은 비교).
+  # 입력만 보는 순수 함수라 실패 경로가 없습니다 - [string] 매개변수가 생략 · $null · 숫자 · 배열도 글자 하나로 받아 -eq 가 배열 거르기로 바뀌지 않습니다.
+  param([string]$Matching, [string]$PartyRole, [string]$PartyState)
+  $normalizedRole = $(if ($PartyRole -eq 'member') { 'member' } else { 'leader' })
+  # R1 · R2 과도기 partyState 가 가장 먼저 이깁니다
+  if ($PartyState -eq '파티(파티장)') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+  if ($PartyState -eq '파티(파티원)') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+  # R3 · R4 역할을 쓰지 않는 매칭
+  if ($Matching -eq '우연한 만남') { return @{ Matching = '우연한 만남'; PartyRole = $normalizedRole; Warning = '' } }
+  if ($Matching -eq '파티찾기') { return @{ Matching = '파티찾기'; PartyRole = $normalizedRole; Warning = '' } }
+  # R5 ~ R7 새 값 - 매칭 '파티' + 역할
+  if ($Matching -eq '파티') {
+    if ($PartyRole -eq 'leader') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+    if ($PartyRole -eq 'member') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+    return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = "config 'dungeons.partyRole' 값 '$PartyRole' 을 알 수 없어 파티장으로 봅니다" }
+  }
+  # R8 · R9 옛 매칭 글자는 partyRole 보다 이깁니다
+  if ($Matching -eq '파티(파티장)') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+  if ($Matching -eq '파티(파티원)') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+  # R10 그 밖의 매칭
+  return @{ Matching = '우연한 만남'; PartyRole = $normalizedRole; Warning = "config 'dungeons.matching' 값 '$Matching' 을 알 수 없어 '우연한 만남'으로 봅니다" }
+}
+
 # ===== 커스텀 반복(리스트 방식) 판정 유틸 =====
 # GUI가 환경변수(HONEYNOGI_CUSTOM_*)로 전달한 항목을 해석/판정하는 순수 함수들입니다.
 # 화면/입력/설정에 의존하지 않는 순수 판정이며 tests\ 진리표가 AST로 본체 함수를 직접 실행합니다.
@@ -180,7 +215,9 @@ function ConvertFrom-AbyssCustomItemSpec {
   $matching = [string]$parts[4]
   if ($parts[1] -eq 'solo') { $matching = '없음' }
   elseif ($matching -eq '파티 찾기') { $matching = '파티찾기' }
-  if ($parts[1] -eq 'party' -and $matching -notin @('우연한 만남', '파티찾기', '파티(파티장)')) { return $null }
+  # 매칭은 GUI 가 쓰는 세 값만 받습니다(2026-12-10 ⑥b) - 옛 토큰 '파티(파티장)' 은 GUI(스키마 13 이전 · 불러오기)가 '파티장' 으로 바꿔 저장한 config 로
+  # env 를 만들어 여기 오지 않고, '파티원' · '파티' 는 커스텀이 파티원 디스패치(-not customMode)에 닿지 않아 받으면 파티 찾기 갈래로 샙니다.
+  if ($parts[1] -eq 'party' -and $matching -notin @('우연한 만남', '파티찾기', '파티장')) { return $null }
   return @{
     Kind       = 'abyss'
     Mode       = [string]$parts[1]
@@ -672,7 +709,7 @@ $ptPartyFind         = @(Get-ConfigValue $config @('clickPoints', 'partyFind') @
 $ptAbyssChanceToggle = @(Get-ConfigValue $config @('clickPoints', 'abyssChanceToggle') @(1208, 339)) # '우연한 만남' 토글 (켜짐 초록 13,179,118 실측)
 $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButton') @(900, 630, 260, 48)) # 함께하기 '입장하기' 글자 영역 (두 레이아웃 커버)
 
-# 어비스 '파티(파티원)' 관측 루프 D·퇴장 절차 P 의 스크립트 상수 (⑥e 설계 2.1, 2026-10-01). config 가 아닌 스크립트 상수라 coordsVersion·
+# 어비스 파티원(매칭 '파티' · 역할 '파티원') 관측 루프 D·퇴장 절차 P 의 스크립트 상수 (⑥e 설계 2.1, 2026-10-01). config 가 아닌 스크립트 상수라 coordsVersion·
 # configSchemaVersion 은 그대로입니다. M(파티장 다음 입장 대기 한도)은 클리어 대기 설정($timeoutClear)을 루프 안에서 읽습니다 (사용자 결정 09-29 ⑶).
 # 회귀 tests\test_abyss_party_member.ps1 §0 이 이 대입문을 소스에서 캡처해 범위(4.2 < W < 30, 스윕 한도 3)를 단언합니다(W 의 정확값은 tests\test_abyss_clear_field_proof.ps1 §0).
 # D·P 만의 상수가 아닙니다 - 어비스 이어받기 시작 선분기(Invoke-AbyssHandoffStart · 구현 명세 ② 2.5)도 W·알 수 없음 30초·스윕 연속 한도를 같은 값으로
@@ -723,14 +760,18 @@ $abyssClearHeavySpacingSeconds = 3
 $dungeonMode = [string](Get-ConfigValue $config @('dungeons', 'mode') 'solo')
 if ($dungeonMode -ne 'party') { $dungeonMode = 'solo' }
 # 함께하기 매칭 방식: '우연한 만남'(토글 켜고 입장 - 모이면 자동 입장) / '파티찾기'(토글 끄고
-# 파티 찾기 클릭) / '파티(파티장)'(직접 짠 파티로 입장하기 클릭 주도 - 전원 준비되면 자동 입장,
-# 인원이 부족해도 채우지 않고 도전 확인 팝업을 Space 로 확인) / '파티(파티원)'(필드 대기 →
+# 파티 찾기 클릭) / '파티장'(직접 짠 파티로 입장하기 클릭 주도 - 전원 준비되면 자동 입장,
+# 인원이 부족해도 채우지 않고 도전 확인 팝업을 Space 로 확인) / '파티원'(필드 대기 →
 # 파티장이 입장 시작하면 '준비 완료' 클릭 → 따라 입장, 전용 사이클)
-$abyssMatching = [string](Get-ConfigValue $config @('dungeons', 'matching') '우연한 만남')
-# 과도기 config 호환: 잠시 파티 상태가 dungeons.partyState 로 분리 저장된 버전이 있었습니다
-$legacyPartyState = [string](Get-ConfigValue $config @('dungeons', 'partyState') '')
-if ($legacyPartyState -eq '파티(파티장)' -or $legacyPartyState -eq '파티(파티원)') { $abyssMatching = $legacyPartyState }
-if ($abyssMatching -eq '파티원') { $abyssMatching = '파티(파티장)' }
+# config 에는 매칭 '파티' + 역할 dungeons.partyRole(leader/member)로 적고, Resolve-AbyssPartyConfig 가 둘을 위 네 값 하나로 접습니다(2026-12-10 ⑥b).
+# 옛 값('파티(파티장)' · '파티(파티원)' · 과도기 dungeons.partyState)도 이 함수가 읽습니다 - 그 갈래는 [시작] 직전 저장이 늘 새 쌍을 쓰는 GUI 경유
+# 실행에선 닿지 않고 워커 단독 실행의 옛 config 용입니다. 모르는 매칭은 '우연한 만남'으로, 매칭 '파티' 의 모르는 역할은 파티장으로 보고 [경고] 한 줄을 남깁니다.
+$abyssPartyConfig = Resolve-AbyssPartyConfig `
+  -Matching ([string](Get-ConfigValue $config @('dungeons', 'matching') '우연한 만남')) `
+  -PartyRole ([string](Get-ConfigValue $config @('dungeons', 'partyRole') 'leader')) `
+  -PartyState ([string](Get-ConfigValue $config @('dungeons', 'partyState') ''))
+$abyssMatching = [string]$abyssPartyConfig.Matching
+if ($abyssPartyConfig.Warning) { Add-ConfigValidationWarning ([string]$abyssPartyConfig.Warning) }
 
 # 난이도: 입장 전 상세 화면에서 클릭할 난이도 이름 (예: '입문', '어려움', '매우 어려움').
 # 빈 값이면 난이도를 건드리지 않고 게임에 선택돼 있는 그대로 입장합니다.
@@ -4745,7 +4786,7 @@ function Wait-ForDungeonClearScreen {
   # 폴링 간격을 1초로 줄여 클리어 화면을 더 빨리 감지합니다.
   # FindResultButton: 콘텐츠별 결과 화면 버튼 탐색(던전='다시 하기'/사냥터='새 임무 선택').
   # 사용자가 클리어 화면을 직접 터치해 이미 결과 화면으로 넘어간 경우를 잡습니다.
-  # MemberMode: 어비스 '파티(파티원)' 전용 (⑥e 설계 3절). 파티원 보상·준비 패널·접힌 준비 패널(HUD 없음)을 클리어 증거로 보고 곧바로 반환합니다 -
+  # MemberMode: 어비스 파티원(매칭 '파티' · 역할 '파티원') 전용 (⑥e 설계 3절). 파티원 보상·준비 패널·접힌 준비 패널(HUD 없음)을 클리어 증거로 보고 곧바로 반환합니다 -
   # 파티원 클리어 S 를 놓쳐 한 판이 이미 넘어간 화면을 모른 채 마감까지 기다리던 판 합쳐짐(09-29 관측 2)을 막습니다. 재매칭 패널은 관측을 이어 갑니다.
 
   # 반환값: 'clear' = 클리어 화면 감지(사망 퇴장 대기가 하단을 엄격으로 읽은 경우 포함) / 'reward' = 이미 보상 화면(사용자가 직접 터치해 넘긴 경우 · 사망 퇴장 대기가 3버튼 보상을 읽은 경우) /
@@ -13961,7 +14002,7 @@ function Invoke-HuntingGroundCycle {
 }
 
 # ============================================================
-#  어비스 '파티(파티원)' 전용 흐름 - 관측 루프 D + 퇴장 절차 P (⑥e, 2026-10-01 설계 합의 · 09-30 사용자 결정 D1~D7)
+#  어비스 파티원(매칭 '파티' · 역할 '파티원') 전용 흐름 - 관측 루프 D + 퇴장 절차 P (⑥e, 2026-10-01 설계 합의 · 09-30 사용자 결정 D1~D7)
 #  파티원은 ESC/어비스 메뉴 이동 없이 파티장의 요청을 따라갑니다. 파티장이 입장하기·다시 하기를 누르면 파티원 화면(필드 위든
 #  보상 위든)에 준비 패널이 뜨고, '준비 완료' 를 누르면(전원 준비) 자동 입장합니다. 준비 버튼은 파티장의 입장하기와 같은 자리라
 #  글자 영역($rgPartyEnterBtn)과 클릭 지점($ptPartyEnter)을 그대로 씁니다.
@@ -15346,7 +15387,7 @@ function Invoke-AbyssPartyMemberCycle {
         if ($screen -eq 'reward3') {
           # 3버튼 보상('다시 하기')은 파티장 쪽 화면 - 역할 오설정. 누르지 않고 정지
           Write-LifeDiagnostics -Game $Game -Context '파티원 3버튼 보상 화면' -CaptureOnly
-          Write-RunLog "[완료] 파티원: 3버튼 보상 화면('다시 하기')이 보여 정지합니다 - 이 PC 가 파티장이거나 매칭 설정이 '파티(파티원)' 가 아닙니다 (누르지 않음)"
+          Write-RunLog "[완료] 파티원: 3버튼 보상 화면('다시 하기')이 보여 정지합니다 - 이 PC 가 파티장이거나 매칭 '파티' · 역할 '파티원' 설정이 아닙니다 (누르지 않음)"
           exit 4
         }
         if ($phase -eq 'clear') {
@@ -15467,7 +15508,7 @@ function Invoke-AbyssPartyMemberCycle {
             }
             if ($clearOutcome -eq 'reward') {
               Write-LifeDiagnostics -Game $Game -Context '파티원 3버튼 보상 화면' -CaptureOnly
-              Write-RunLog "[완료] 파티원: 3버튼 보상 화면('다시 하기')이 보여 정지합니다 - 이 PC 가 파티장이거나 매칭 설정이 '파티(파티원)' 가 아닙니다 (누르지 않음)"
+              Write-RunLog "[완료] 파티원: 3버튼 보상 화면('다시 하기')이 보여 정지합니다 - 이 PC 가 파티장이거나 매칭 '파티' · 역할 '파티원' 설정이 아닙니다 (누르지 않음)"
               exit 4
             }
             # 'clear'(S)·'member-reward'·'ready'·'entry-waiting' 은 모두 클리어 증거 - 다음 회전부터 회차 경계
@@ -22191,14 +22232,14 @@ try {
     throw '기타(고양이 상인) 흐름이 종료 코드 없이 반환됐습니다 - 내부 오류'
   }
 
-  # 어비스 매칭 '파티(파티원)' - 전용 관측 루프 D (⑥e 설계 2.11, 2026-10-01). 생활·기타와 같은 이유로 아래 Clear-EventOverlay 전에 분기합니다 -
+  # 어비스 파티원(매칭 '파티' · 역할 '파티원' - 워커 안의 값 '파티원') - 전용 관측 루프 D (⑥e 설계 2.11, 2026-10-01). 생활·기타와 같은 이유로 아래 Clear-EventOverlay 전에 분기합니다 -
   # 파티원이 시작하는 화면(준비 패널·접힌 패널·파티원 보상·재매칭)을 이벤트 정리가 '알 수 없는 화면' 으로 보고 중앙·X 후보를 누르지 않게.
   # 파티원은 메뉴 이동 없이 파티장의 요청을 따라가고 클리어 뒤에도 선택 화면으로 복귀하지 않습니다 (루프 안에서 종료 - 반환 없음).
   # 커스텀 토큰이 깨진 경우는 여기서 거릅니다(-not customSpecInvalid) - 그때 customMode 는 거짓이고 $abyssMatching 은 config 값이 남아 파티원 루프가
   # 아래 커스텀 형식 오류 throw 보다 먼저 돌 수 있었습니다 (리뷰 B4). 정상 커스텀 토큰의 매칭은 세 값뿐이라 파티원이 되지 않습니다.
   $abyssPartyMemberRun = ((-not $script:customMode) -and (-not $script:customSpecInvalid) -and
     $contentCategory -ne 'dungeon' -and $contentCategory -ne 'hunting' -and (-not $deepMode) -and
-    $dungeonMode -eq 'party' -and $abyssMatching -eq '파티(파티원)')
+    $dungeonMode -eq 'party' -and $abyssMatching -eq '파티원')
   if ($abyssPartyMemberRun) {
     Invoke-AbyssPartyMemberCycle -Game $game
     throw '파티원 흐름이 종료 코드 없이 반환됐습니다 - 내부 오류'
@@ -22757,7 +22798,7 @@ try {
     }
 
     # 입장 방식 탭 클릭: 혼자하기는 명시적으로 탭을 한 번 클릭해 확정한 뒤 입장합니다.
-    # 함께하기는 '우연한 만남'/'파티찾기'/'파티(파티장)' 세 매칭 방식을 지원합니다.
+    # 함께하기는 '우연한 만남'/'파티찾기'/'파티장' 세 매칭 방식을 지원합니다.
     if ($dungeonMode -eq 'party') {
       Click-GamePoint -Game $game -ReferenceX $ptPartyTab[0] -ReferenceY $ptPartyTab[1]
       Write-RunLog $(if ($script:lastClickPerformed) { '[어비스] 함께하기 탭 클릭' } else { "[어비스] 함께하기 탭 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 아래 탭 확인이 재클릭합니다" })
@@ -22855,7 +22896,7 @@ try {
       # 하단 버튼은 토글 상태에 따라 달라집니다 (실측):
       #   토글 켜짐 = 넓은 단일 '입장하기' / 꺼짐 = '파티 찾기' + '입장하기' 2버튼.
       # 그래서 매칭 방식에 맞게 토글부터 확정한 뒤 해당 버튼을 클릭합니다.
-      if ($abyssMatching -eq '파티(파티장)') {
+      if ($abyssMatching -eq '파티장') {
         # 파티장: 직접 짠 파티 그대로 입장합니다 (빈자리를 매칭으로 채우지 않음 - 사용자 결정).
         # 파티가 가득 차면(4/4) '우연한 만남' 토글이 비활성화되지만(실측), 인원이 부족한
         # 상태에서 토글이 켜져 있으면 모르는 사람이 채워지므로 꺼짐을 확정하고 입장합니다.
@@ -23089,7 +23130,7 @@ try {
 
       # 매칭 완료 → 자동 입장 감지: 매칭 중에는 캐릭터가 필드에 있어 HUD로는 구분이
       # 안 되므로, 던전 안에서만 퀘스트 추적기에 뜨는 '<던전 이름> 클리어' 목표로 판정합니다.
-      if ($abyssMatching -eq '파티(파티장)') {
+      if ($abyssMatching -eq '파티장') {
         Write-RunLog '[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
       } else {
         Write-RunLog '[어비스] 파티 매칭 대기 중... (끝나면 자동 입장)'

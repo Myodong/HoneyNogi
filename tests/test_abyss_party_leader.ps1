@@ -1585,11 +1585,11 @@ try {
 $ROUTE_ROWS = @(
     @('RR1', $false, 'solo', '없음', $true),            # 커스텀 혼자하기 항목
     @('RR2', $false, 'solo', '우연한 만남', $true),     # 혼자하기 - config 매칭 라디오 값이 남아 있음
-    @('RR3', $false, 'solo', '파티(파티원)', $true),    # 혼자하기 + 매칭 라디오 파티원 보존 (R3 5.1 U4)
+    @('RR3', $false, 'solo', '파티원', $true),          # 혼자하기 + 매칭 '파티' · 역할 파티원 보존(내부 값 '파티원' - 2026-12-10 ⑥b) (R3 5.1 U4)
     @('RR4', $false, 'party', '우연한 만남', $true),
     @('RR5', $false, 'party', '파티찾기', $false),      # 마지막 판도 나가기 (R4 U1 · R3 K21)
-    @('RR6', $false, 'party', '파티(파티장)', $false),  # ⑥d 까지 옛 경로 (R3 K22)
-    @('RR7', $false, 'party', 'xyz', $false),           # 모르는 매칭 - 본류 입장은 파티 찾기 갈래
+    @('RR6', $false, 'party', '파티장', $false),        # ⑥d 까지 옛 경로 (R3 K22)
+    @('RR7', $false, 'party', 'xyz', $false),           # 모르는 매칭 - 본류 입장은 파티 찾기 갈래(술어만 보는 행 - ⑥b 뒤 실행에선 안 닿음: config 는 Resolve-AbyssPartyConfig 가 우연한 만남으로, 항목 토큰은 해석이 거부 · 2026-12-10 ⑥b)
     @('RR8', $true, 'solo', '없음', $false),            # 정리 전용 (R6 3.5 ③ · FB13)
     @('RR9', $true, 'party', '우연한 만남', $false))
 foreach ($routeRow in $ROUTE_ROWS) {
@@ -1609,7 +1609,7 @@ $ITEM_SOLO_DUNGEON = ConvertFrom-AbyssCustomItemSpec -Spec 'A|solo|어려움|광
 $ITEM_SOLO_DIFFICULTY = ConvertFrom-AbyssCustomItemSpec -Spec 'A|solo|매우 어려움|허상의 정박지|없음'
 $ITEM_SOLO_RAW = ConvertFrom-AbyssCustomItemSpec -Spec 'A|solo|어려움|허상의 정박지|우연한 만남'     # 혼자하기 토큰에 매칭 칸이 남은 꼴 - 해석한 매칭은 '없음'
 $ITEM_FIND_SPACED = ConvertFrom-AbyssCustomItemSpec -Spec 'A|party|어려움|허상의 정박지|파티 찾기'   # 공백 표기 - 해석한 매칭은 '파티찾기'($ITEM_MATCHING 과 같음)
-$ITEM_LEADER = ConvertFrom-AbyssCustomItemSpec -Spec 'A|party|어려움|허상의 정박지|파티(파티장)'
+$ITEM_LEADER = ConvertFrom-AbyssCustomItemSpec -Spec 'A|party|어려움|허상의 정박지|파티장'
 # 같은 항목 행의 다음 쪽($NEXT_*)은 같은 토큰을 따로 해석한 객체입니다 - 운영의 지금 항목($script:customItem - HONEYNOGI_CUSTOM_ITEM)과
 #   다음 항목($script:customNext - HONEYNOGI_CUSTOM_NEXT)은 따로 해석한 다른 객체라, 같은 객체를 넘기면 항목을 참조로 비교하는 변이가 지납니다
 $NEXT_A = ConvertFrom-AbyssCustomItemSpec -Spec 'A|party|어려움|허상의 정박지|우연한 만남'
@@ -7647,12 +7647,12 @@ Check-True ('J0r 관측 0 재생 실행 {0} 전부 - 완료 기록 파일 상태
 try { [IO.Directory]::Delete($RETRY_JOURNAL_ROOT, $true) } catch { "INFO ⑤b4 완료 기록 임시 폴더를 지우지 못했습니다 ($($_.Exception.Message))" }
 
 # ── §11 ⑤b5 본류 보상 화면 꼬리 - 행 32(T- · ⑤b6 이 T-RS1 · T-RS2 · T-X1 · T-MX1~T-MX3 을 더함) · 정적 P5e-1~10 (구현 명세 ⑤b5 3.1 ④ §11 · 3.2 · ⑤b6 3.1 · 3.2 · 3.4 - 비교는 -ceq) ──
-# 하니스(설계 v11 R3 6.6 하니스 조건 - 술어를 모의하지 않음): 워커 원문에서 ① 모드 읽기 문장(최상위 연속 문장 - config 읽기 dungeons.mode · dungeons.matching · 옛
-#   partyState · '파티원' 별칭과 커스텀 항목 덮어쓰기) ② 자리7 지정 시각 읽기 if ③ 본류 try 의 ⓪ ~ try 끝 ④ 'left' if 를 AST 로 잘라 exit 토큰을 센티널 함수로 바꾼
+# 하니스(설계 v11 R3 6.6 하니스 조건 - 술어를 모의하지 않음): 워커 원문에서 ① 모드 읽기 문장(최상위 연속 문장 - config 읽기 dungeons.mode · dungeons.matching ·
+#   dungeons.partyRole · dungeons.partyState(뒤 셋은 Resolve-AbyssPartyConfig 로 접는 대입) · 경고 등록 if · 커스텀 항목 덮어쓰기 - 2026-12-10 ⑥b) ② 자리7 지정 시각 읽기 if ③ 본류 try 의 ⓪ ~ try 끝 ④ 'left' if 를 AST 로 잘라 exit 토큰을 센티널 함수로 바꾼
 #   사본을 행 함수 안에서 점소싱합니다(규칙 3). 모드 입력은 비커스텀 행 = config 모의(Get-ConfigValue) · 커스텀 행 = 행의 항목 토큰을 진짜 ConvertFrom-AbyssCustomItemSpec 으로
 #   해석한 $script:abyssCustomPreparsed(워커의 같은 식 - $script:customItem 도 같은 값)이고 ① 을 지나 $dungeonMode · $abyssMatching 이 생깁니다(커스텀 행은 항목 값이 덮음).
 #   진짜(워커 원문을 이 절에서 다시 올림): 경로 술어 · 보상 결정 · 기록 확인 · 재판단 · Get-DgTimeVerdict · Get-AbyssUntilTime · Get-LifeUntilDeadline · owner 해석 ·
-#   항목 토큰 해석. 모의(원문 param 블록 그대로 - New-MockDefinition · 행 함수 범위 안에서만): Write-RunLog · 완료 마커(반환 bool) · 클리어 기록(Decision · NextOwner 기록 ·
+#   항목 토큰 해석 · 매칭 · 역할 접기(Resolve-AbyssPartyConfig) · 설정 경고 등록(Add-ConfigValidationWarning - 2026-12-10 ⑥b). 모의(원문 param 블록 그대로 - New-MockDefinition · 행 함수 범위 안에서만): Write-RunLog · 완료 마커(반환 bool) · 클리어 기록(Decision · NextOwner 기록 ·
 #   태그) · 두 끝 함수(retry = 'record-failed' · 클릭 직전 재검사의 'safe-stop' · 'last' 반환(구현 명세 ⑤b6 1.6) 또는 exit 센티널 / other = exit 0) · 나가기 헬퍼 · 복귀 루프 ·
 #   Get-ConfigValue · Test-Path · Get-Date. 결정 · 재판단 · 시간 판단 · 읽기는 원문을 감싼 감시로 호출 수를 셉니다('판단 0' 은 Get-Date 수로 재지 않음 - R3 6.6). 기대 줄은
 #   꼬리 · 'left' · 해석 함수 안 문자열 상수를 AST 로 캡처합니다(결정 줄의 원인 조각 switch 셋은 대입 대상 이름 $otherCause · $exitCause · $moveCause 로 고르고, 'exit' 갈래의
@@ -7730,7 +7730,7 @@ if ($t11Problems.Count -eq 0) {
 # 진짜 - 워커 원문을 다시 올립니다(앞 절의 감시·모의가 같은 이름을 가렸을 수 있음). 감시 셋(결정 · 재판단 · 시간 판단 · 읽기)은 원문을 Invoke-T11Real* 로 올리고 같은 이름은
 #   행 함수 안의 감시가 차지합니다(원문 재판단이 부르는 Get-DgTimeVerdict 도 동적 범위로 그 감시에 닿음)
 try {
-    foreach ($t11Definition in @(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssRetryRoute', 'Resolve-AbyssRewardBranch', 'Get-LifeUntilDeadline', 'ConvertFrom-AbyssCustomItemSpec', 'ConvertTo-AbyssJournalOwner'))) {
+    foreach ($t11Definition in @(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssRetryRoute', 'Resolve-AbyssRewardBranch', 'Get-LifeUntilDeadline', 'ConvertFrom-AbyssCustomItemSpec', 'ConvertTo-AbyssJournalOwner', 'Resolve-AbyssPartyConfig', 'Add-ConfigValidationWarning'))) {
         Invoke-Expression ([string]$t11Definition)
     }
     $T11_REAL_RENAMES = [ordered]@{ 'Resolve-AbyssRewardDecision' = 'Invoke-T11RealRewardDecision'; 'Update-AbyssRetryTimeVerdict' = 'Invoke-T11RealUpdateTimeVerdict'
@@ -7805,7 +7805,7 @@ function Invoke-T11Row {
     $env:HONEYNOGI_CUSTOM_NEXT = [string]$Row.Next
     $env:HONEYNOGI_CUSTOM_NEXT_OWNER = [string]$Row.NextOwner
     $env:HONEYNOGI_CUSTOM_NEXT_BOUNDARY = [string]$Row.Boundary
-    # 모드 입력 - 비커스텀 = config 두 키 / 커스텀 = 항목 토큰의 진짜 해석(워커의 같은 식)
+    # 모드 입력 - 비커스텀 = config 두 키(행이 PartyRole 을 주면 dungeons.partyRole 도 - 2026-12-10 ⑥b) / 커스텀 = 항목 토큰의 진짜 해석(워커의 같은 식)
     $script:abyssCustomPreparsed = $null
     $script:customItem = $null
     $script:customNext = $null
@@ -7816,6 +7816,7 @@ function Invoke-T11Row {
     } else {
         $script:t11Config['dungeons.mode'] = [string]$Row.Mode
         $script:t11Config['dungeons.matching'] = [string]$Row.Matching
+        if ($Row.ContainsKey('PartyRole')) { $script:t11Config['dungeons.partyRole'] = [string]$Row.PartyRole }   # 역할(2026-12-10 ⑥b) - 키가 없는 행은 모의 Get-ConfigValue 가 워커 기본값 'leader' 를 돌려줌
     }
     $config = $null
     $dungeonMode = '(모드 읽기 전)'
@@ -7908,7 +7909,7 @@ function Get-T11MoveCause { param([string]$Reason) return (Get-T11CauseLine -For
 $T11_LINE_TIME = $T11_LINES['TimeFormat'] -f $T11_T.ToString('HH:mm', [Globalization.CultureInfo]::InvariantCulture)
 $T11_LINE_UNTIL_WARN = $T11_LINES['UntilWarnFormat'] -f '2026-10-01 10.00'
 
-# 행 - 입력(Mode · Matching = config / ItemToken = 커스텀 항목 토큰 - 키 이름 'Item' 은 해시 표의 인덱서 속성과 겹쳐 쓰지 않음 · Until · Now · SafeStop · FinishOnly · LastRun · Next · NextOwner · Boundary · Cleanup · Marker · ClearedTag ·
+# 행 - 입력(Mode · Matching · PartyRole = config / ItemToken = 커스텀 항목 토큰 - 키 이름 'Item' 은 해시 표의 인덱서 속성과 겹쳐 쓰지 않음 · Until · Now · SafeStop · FinishOnly · LastRun · Next · NextOwner · Boundary · Cleanup · Marker · ClearedTag ·
 #   RetryEnd · Outcome) · 기대(구현 명세 ⑤b5 3.1 표 · ⑤b6 3.1 · 3.4 · 설계 v11 R3 K1~K22 · R6 · R1 2.4 · R2 M4). 기대 줄은 위 캡처. 멈출 때(안전 중지 · 마무리 실행 · 마지막 판 ·
 #   지정 시각)와 다음 판 입장 방식이 다르거나 모를 때(손상 · 미정 · 방식 다름)는 'exit' - 결정 줄 하나 뒤 옛 나가기(헬퍼 → 복귀 → [완료]) · 기록 exit(구현 명세 ⑤b6 1.2 · 1.5)
 $t11RetryRow = 'exit 0 | until (null) | calls [retry:N-1] | cleared [retry/runId=RUN-1] | marker 0 | dec 1 upd 1 dg 1 read 1 | zero /False/False | logs []'
@@ -7933,7 +7934,7 @@ $T11_ROWS = [ordered]@{
         Expect = ('exit 0 | until (null) | calls [retry:N-1] | cleared [retry/{0}] | marker 1 | dec 1 upd 1 dg 1 read 1 | zero /False/False | logs []' -f $T11_OWNER_NEXT_FIELDS) }
     'T-K21 파티 찾기(config) + T+60 → 옛 나가기(헬퍼 1 · 복귀 안전 중지 코드 0) · 기록 exit · 읽기 1 · until = T · 결정 · 재판단 · 시간 판단 0'   = @{ Spec = @{ Mode = 'party'; Matching = '파티찾기'; Until = $T11_UNTIL_TEXT; Now = $T11_T.AddSeconds(60) }
         Expect = ($t11LegacyFormat -f $T11_UNTIL_TEXT, 'exitclick return:0/', 'exit/(없음)', 0, $T11_LINES['Done']) }
-    'T-K22 파티장(config) + T+60 → 옛 나가기 · 기록 exit · 읽기 1 · until = T · 결정 · 재판단 · 시간 판단 0'                 = @{ Spec = @{ Mode = 'party'; Matching = '파티(파티장)'; Until = $T11_UNTIL_TEXT; Now = $T11_T.AddSeconds(60) }
+    'T-K22 파티장(config) + T+60 → 옛 나가기 · 기록 exit · 읽기 1 · until = T · 결정 · 재판단 · 시간 판단 0'                 = @{ Spec = @{ Mode = 'party'; Matching = '파티'; PartyRole = 'leader'; Until = $T11_UNTIL_TEXT; Now = $T11_T.AddSeconds(60) }
         Expect = ($t11LegacyFormat -f $T11_UNTIL_TEXT, 'exitclick return:0/', 'exit/(없음)', 0, $T11_LINES['Done']) }
     'T-U1 우연한 만남(config) → retry'                                                                                    = @{ Spec = @{ Mode = 'party'; Matching = '우연한 만남' }; Expect = $t11RetryRow }
     'T-SS6w 마지막 판(워커 쪽) → exit(옛 나가기) · 마지막 판 줄'                                                          = @{ Spec = @{ Mode = 'solo'; Matching = '우연한 만남'; LastRun = $true }

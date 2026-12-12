@@ -1047,6 +1047,54 @@ function Step-CustomProgressGeneration {
   }
 }
 
+function Resolve-AbyssPartyConfig {
+  # 어비스 매칭 · 파티 역할 config 값 해석 (2026-12-10 ⑥b - 설계 v11 R7 D3 진리표 R1~R10). 워커(mabinogi_run_once.ps1)와
+  # GUI(mabinogi_gui.ps1)에 같은 글자의 두 사본이 있습니다 - 회귀가 두 사본의 주석 뺀 본문 동일을 단언하므로 한쪽만 고치지 않습니다.
+  # 입력: config dungeons 의 matching · partyRole · partyState 글자. 반환: 단일 해시테이블 @{ Matching; PartyRole; Warning }
+  #  Matching  = 워커 안의 매칭 값 넷 '우연한 만남' · '파티찾기' · '파티장' · '파티원' 중 하나(늘 글자 상수라 네 값 밖을 내지 않음)
+  #  PartyRole = 'leader' · 'member' (이어받기 역할 Role(next · own · resume · none)과 헷갈리지 않게 PartyRole 로 둠)
+  #  Warning   = 모르는 값일 때만 글자, 아니면 '' - 워커는 [경고] 줄로 남기고 GUI(불러오기 · 스키마 13 이전)는 버립니다(사용자 결정 2026-12-10)
+  # 새 값은 매칭 '파티' + partyRole(leader = 파티장 · member = 파티원)이고, 모르는 역할은 파티장 + 경고입니다. 옛 값도 읽습니다 - 과도기
+  # partyState '파티(파티장)'·'파티(파티원)' 이 가장 먼저 이기고, 옛 매칭 '파티(파티장)'·'파티(파티원)' 은 partyRole 보다 이깁니다(되돌린
+  # 뒤 다시 새 버전이면 구버전이 쓴 옛 매칭과 남은 partyRole 이 어긋날 수 있음). GUI 는 스키마 13 이전이 돌지 않는 갈래(이전 저장 실패 ·
+  # 되돌린 뒤 다시 새 버전)를 위해, 워커는 단독 실행이 읽는 옛 config 를 위해 옛 값을 읽습니다. 그 밖의 매칭(빈 값 · 옛 별칭 '파티원' ·
+  # '파티 찾기' 등)은 '우연한 만남' + 경고이고, 역할을 쓰지 않는 매칭의 PartyRole 은 'member' 면 member · 그 밖은 leader(경고 없음)입니다.
+  # 비교는 대소문자를 가리지 않는 -eq 이고 앞뒤 공백은 지우지 않습니다(⑥b 전의 불러오기 switch · 워커 별칭 줄과 같은 비교).
+  # 입력만 보는 순수 함수라 실패 경로가 없습니다 - [string] 매개변수가 생략 · $null · 숫자 · 배열도 글자 하나로 받아 -eq 가 배열 거르기로 바뀌지 않습니다.
+  param([string]$Matching, [string]$PartyRole, [string]$PartyState)
+  $normalizedRole = $(if ($PartyRole -eq 'member') { 'member' } else { 'leader' })
+  # R1 · R2 과도기 partyState 가 가장 먼저 이깁니다
+  if ($PartyState -eq '파티(파티장)') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+  if ($PartyState -eq '파티(파티원)') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+  # R3 · R4 역할을 쓰지 않는 매칭
+  if ($Matching -eq '우연한 만남') { return @{ Matching = '우연한 만남'; PartyRole = $normalizedRole; Warning = '' } }
+  if ($Matching -eq '파티찾기') { return @{ Matching = '파티찾기'; PartyRole = $normalizedRole; Warning = '' } }
+  # R5 ~ R7 새 값 - 매칭 '파티' + 역할
+  if ($Matching -eq '파티') {
+    if ($PartyRole -eq 'leader') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+    if ($PartyRole -eq 'member') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+    return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = "config 'dungeons.partyRole' 값 '$PartyRole' 을 알 수 없어 파티장으로 봅니다" }
+  }
+  # R8 · R9 옛 매칭 글자는 partyRole 보다 이깁니다
+  if ($Matching -eq '파티(파티장)') { return @{ Matching = '파티장'; PartyRole = 'leader'; Warning = '' } }
+  if ($Matching -eq '파티(파티원)') { return @{ Matching = '파티원'; PartyRole = 'member'; Warning = '' } }
+  # R10 그 밖의 매칭
+  return @{ Matching = '우연한 만남'; PartyRole = $normalizedRole; Warning = "config 'dungeons.matching' 값 '$Matching' 을 알 수 없어 '우연한 만남'으로 봅니다" }
+}
+
+function ConvertTo-AbyssCustomMatchingValue {
+  # 어비스 커스텀 항목의 매칭 글자 정규화 (2026-12-10 ⑥b - 설계 v11 R7 D2 · D4): 옛 토큰 '파티(파티장)' 만 '파티장' 으로 바꾸고
+  # 나머지는 글자 그대로 돌려줍니다. 손 편집 값('파티(파티원)' 등)은 바꾸지 않습니다 - 시작 게이트와 워커가 그 값을 다르게 보는 꼴은
+  # 이슈 목록 카드 '커스텀 어비스 리스트의 손 편집 매칭 값' 의 영역입니다. 쓰는 곳 둘: 스키마 13 이전 2-0c(Update-ConfigToLatest) ·
+  # 커스텀 리스트 불러오기(Load-SettingsToUi). 워커 항목 해석은 새 토큰만 받으므로(옛 토큰 = 형식 오류) 옛 토큰을 바꾸는 곳은 GUI 의
+  # 이 둘뿐입니다 - [시작] 저장이 정규화된 리스트를 디스크에 쓰고, GUI 는 그 디스크 config 로 워커에 넘길 항목을 만듭니다.
+  # -ceq 로 '정확히 그 글자' 만 바꿉니다(이 글자에는 대소문자가 없어 -eq 와 결과가 같음 - 워커의 커스텀 항목 비교와 같은 연산자).
+  # 입력만 보는 순수 함수입니다([string] 매개변수가 생략 · $null 을 '' 로 받아 '' 를 돌려줌).
+  param([string]$Matching)
+  if ($Matching -ceq '파티(파티장)') { return '파티장' }
+  return $Matching
+}
+
 function Update-ConfigToLatest {
   # exe 업데이트 자동 이전: 사용자 config 의 좌표 버전(coordsVersion) 또는 설정 구조 버전
   # (configSchemaVersion)이 내장 최신 config(config.default.json)보다 낮으면 최신 config 를 기반으로
@@ -1071,7 +1119,7 @@ function Update-ConfigToLatest {
     # 대분류(전투/생활)도 최상위 키로 이전 (v2.0.0 - 구 config 에 없으면 기본값 battle 유지)
     if ($usr.PSObject.Properties['mainCategory']) { $def.mainCategory = $usr.mainCategory }
     if ($usr.PSObject.Properties['dungeons'] -and $def.PSObject.Properties['dungeons']) {
-      foreach ($n in @('selected', 'mode', 'difficulty', 'matching')) {
+      foreach ($n in @('selected', 'mode', 'difficulty', 'matching', 'partyRole')) {
         if ($usr.dungeons.PSObject.Properties[$n]) {
           if ($def.dungeons.PSObject.Properties[$n]) { $def.dungeons.$n = $usr.dungeons.$n }
           else { $def.dungeons | Add-Member -NotePropertyName $n -NotePropertyValue $usr.dungeons.$n }
@@ -1119,6 +1167,26 @@ function Update-ConfigToLatest {
         if ((Test-Path -LiteralPath $legacyMarkerPath) -and ($null -eq (Read-CustomMarkerOwner -Path $legacyMarkerPath))) {
           $script:legacyMarkerPathsToClear += $legacyMarkerPath
         }
+      }
+    }
+    # 2-0c) 스키마 12→13 어비스 파티 설정 나누기 (2026-12-10 ⑥b - 설계 v11 R7 D4). 매칭 '파티(파티장)'·'파티(파티원)'(과도기 partyState
+    #      포함)을 매칭 '파티' + partyRole('leader'·'member')로 다시 쓰고, 어비스 커스텀 항목의 옛 매칭 토큰 '파티(파티장)' 을 '파티장' 으로
+    #      바꿉니다(정확히 그 글자만 - 손 편집 값은 그대로). 해석은 불러오기 · 워커와 같은 Resolve-AbyssPartyConfig 입니다. matching ·
+    #      partyRole 은 위 1) 허용 목록이 옮긴 $def 값(스키마 12 이하 사용자는 partyRole 이 없어 내장 기본 'leader'), partyState 는 허용 목록
+    #      밖이라 $usr 에서 읽습니다. 모르는 매칭은 '우연한 만남' 으로 쓰고 안내하지 않습니다 - 지금도 불러오기가 우연한 만남 라디오로 보이고
+    #      [시작] 직전 저장이 그 값을 써서 결과는 같고 시점만 앞당겨집니다(사용자 결정 2026-12-10). 두 키는 내장 config 에 늘 있어 그대로
+    #      대입합니다. 문턱은 $defSchema 가 아니라 13 고정 - partyRole 을 들여온 번호라, 이미 13 인 사용자는 다음 스키마 이전에서 다시 바꾸지 않습니다
+    if ($usrSchema -lt 13 -and $def.PSObject.Properties['dungeons']) {
+      $migratedParty = Resolve-AbyssPartyConfig -Matching ([string]$def.dungeons.matching) -PartyRole ([string]$def.dungeons.partyRole) `
+        -PartyState ([string]$usr.dungeons.partyState)
+      if ($migratedParty.Matching -eq '파티장' -or $migratedParty.Matching -eq '파티원') { $def.dungeons.matching = '파티' }
+      else { $def.dungeons.matching = $migratedParty.Matching }
+      $def.dungeons.partyRole = $migratedParty.PartyRole
+      # 커스텀 항목은 바뀌는 것(옛 토큰)만 씁니다 - 위 2) 섹션 루프가 옮긴 $usr 항목과 같은 객체이고 $usr 는 이 함수 안에서만 씁니다
+      foreach ($migratedItem in @($def.abyssCustomRepeat.items)) {
+        $oldItemMatching = [string]$migratedItem.matching
+        $newItemMatching = ConvertTo-AbyssCustomMatchingValue -Matching $oldItemMatching
+        if ($newItemMatching -cne $oldItemMatching) { $migratedItem.matching = $newItemMatching }
       }
     }
     # 2-1) 커스텀 반복 특례: 리스트/설정은 위 루프로 이전하되 '진행 기록만' 초기화합니다.
@@ -2973,10 +3041,10 @@ $btnManual.Add_Click({
       " 2) [시작] 버튼을 클릭해주세요.`n" +
       "    - 어비스 던전 선택 화면에서 [시작] 시 가장 안정적`n" +
       " 3) 마우스를 잠시 움직이지 마세요.`n`n" +
-      "※ 매칭 '파티(파티장)': 파티를 먼저 짠 상태에서 시작하세요.`n" +
+      "※ 매칭 '파티' · 역할 '파티장': 파티를 먼저 짠 상태에서 시작하세요.`n" +
       "   입장하기 후 파티원 전원이 준비되면 자동 입장됩니다.`n" +
       "   (인원이 부족해도 채우지 않고 확인 팝업을 넘겨 그대로 도전합니다)`n" +
-      "※ 매칭 '파티(파티원)': 파티를 짠 상태에서 시작하세요 (필드·보상 화면 어디서든).`n" +
+      "※ 매칭 '파티' · 역할 '파티원': 파티를 짠 상태에서 시작하세요 (필드·보상 화면 어디서든).`n" +
       "   파티장이 입장을 요청하면 '준비 완료'를 누르고 따라 들어가며, 클리어 뒤에는`n" +
       "   보상 화면에서 다음 요청을 기다렸다가 '준비 완료'를 누르고 이어 갑니다`n" +
       "   (준비 패널을 접어 두면 다시 펼침).`n" +
@@ -3125,8 +3193,9 @@ $rbDgScattered.Location = New-Object System.Drawing.Point(340, 2)
 $rbDgScattered.Size = New-Object System.Drawing.Size(155, 22)
 $pnlDungeon.Controls.Add($rbDgScattered)
 
-# 함께하기 전용 매칭 방식 줄 (우연한 만남 / 파티 찾기). 함께하기를 선택하면 난이도
-# 아래에 나타나고, 세부 던전 목록이 한 줄 아래로 내려갑니다 (배치는 updateCategoryPanels).
+# 함께하기 전용 매칭 방식 줄 (우연한 만남 / 파티 찾기 / 파티). 함께하기를 선택하면 난이도
+# 아래에 나타나고, 세부 던전 목록이 한 줄 아래로 내려갑니다 - 매칭 '파티'면 바로 아래 역할 줄이 붙어 두 줄
+# (역할 '파티원'은 난이도·던전 줄을 숨기고 매칭·역할 줄을 난이도 자리부터 올림. 배치는 updateCategoryPanels - 2026-12-10 ⑥b).
 $pnlAbyssMatching = New-Object System.Windows.Forms.Panel
 $pnlAbyssMatching.Location = New-Object System.Drawing.Point(15, 84)
 $pnlAbyssMatching.Size = New-Object System.Drawing.Size(524, 26)
@@ -3152,18 +3221,43 @@ $rbAbyssFindParty.Location = New-Object System.Drawing.Point(190, 2)
 $rbAbyssFindParty.Size = New-Object System.Drawing.Size(85, 22)
 $pnlAbyssMatching.Controls.Add($rbAbyssFindParty)
 
-# 직접 짠 파티로 도는 모드 (파티장 = 입장하기 클릭 주도 / 파티원 = 준비·따라가기 전담)
-$rbAbyssPartyLead = New-Object System.Windows.Forms.RadioButton
-$rbAbyssPartyLead.Text = '파티(파티장)'
-$rbAbyssPartyLead.Location = New-Object System.Drawing.Point(280, 2)
-$rbAbyssPartyLead.Size = New-Object System.Drawing.Size(100, 22)
-$pnlAbyssMatching.Controls.Add($rbAbyssPartyLead)
+# 직접 짠 파티로 도는 매칭 - 파티장 / 파티원은 바로 아래 역할 줄에서 고릅니다
+# (⑥b 전에는 파티장 · 파티원이 매칭 라디오 둘이었음 - config 는 매칭 '파티' + dungeons.partyRole, 2026-12-10 ⑥b)
+$rbAbyssParty = New-Object System.Windows.Forms.RadioButton
+$rbAbyssParty.Text = '파티'
+$rbAbyssParty.Location = New-Object System.Drawing.Point(280, 2)
+$rbAbyssParty.Size = New-Object System.Drawing.Size(60, 22)
+$pnlAbyssMatching.Controls.Add($rbAbyssParty)
 
-$rbAbyssPartyMember = New-Object System.Windows.Forms.RadioButton
-$rbAbyssPartyMember.Text = '파티(파티원)'
-$rbAbyssPartyMember.Location = New-Object System.Drawing.Point(385, 2)
-$rbAbyssPartyMember.Size = New-Object System.Drawing.Size(110, 22)
-$pnlAbyssMatching.Controls.Add($rbAbyssPartyMember)
+# 매칭 '파티' 전용 역할 줄 (파티장 = 입장하기 클릭 주도 / 파티원 = 준비·따라가기 전담 - 2026-12-10 ⑥b).
+# 매칭이 '파티'일 때만 매칭 줄 바로 아래에 보입니다(배치는 updateCategoryPanels). 라디오는 부모 패널마다 따로 묶이므로
+# 매칭 라디오와 서로 끄지 않고, 줄을 숨겨도 Checked 가 남아 다음 '파티' 선택 때 고른 역할이 그대로 보입니다.
+# 콘텐츠 상세 그룹의 직속 자식으로 둡니다 - 실행 중 잠금(Set-UiRunning 이 직속 자식을 하나씩 잠그고 되살림)과 테마(Apply-HoneyTheme 의
+# 자식 재귀)를 손대지 않고 받게. 그룹 밖(폼 등)에 두면 실행 중 잠금을 못 받고, 매칭 패널 안에 넣으면 높이 26 패널에 잘려 안 보입니다
+$pnlAbyssPartyRole = New-Object System.Windows.Forms.Panel
+$pnlAbyssPartyRole.Location = New-Object System.Drawing.Point(15, 110)
+$pnlAbyssPartyRole.Size = New-Object System.Drawing.Size(524, 26)
+$pnlAbyssPartyRole.Visible = $false
+$grpContentDetail.Controls.Add($pnlAbyssPartyRole)
+
+$lblAbyssPartyRole = New-Object System.Windows.Forms.Label
+$lblAbyssPartyRole.Text = '역할:'
+$lblAbyssPartyRole.Location = New-Object System.Drawing.Point(0, 5)
+$lblAbyssPartyRole.Size = New-Object System.Drawing.Size(52, 20)
+$pnlAbyssPartyRole.Controls.Add($lblAbyssPartyRole)
+
+$rbAbyssRoleLeader = New-Object System.Windows.Forms.RadioButton
+$rbAbyssRoleLeader.Text = '파티장'
+$rbAbyssRoleLeader.Location = New-Object System.Drawing.Point(58, 2)
+$rbAbyssRoleLeader.Size = New-Object System.Drawing.Size(110, 22)
+$rbAbyssRoleLeader.Checked = $true
+$pnlAbyssPartyRole.Controls.Add($rbAbyssRoleLeader)
+
+$rbAbyssRoleMember = New-Object System.Windows.Forms.RadioButton
+$rbAbyssRoleMember.Text = '파티원'
+$rbAbyssRoleMember.Location = New-Object System.Drawing.Point(190, 2)
+$rbAbyssRoleMember.Size = New-Object System.Drawing.Size(85, 22)
+$pnlAbyssPartyRole.Controls.Add($rbAbyssRoleMember)
 
 # ============================================================
 #  '던전' 카테고리 전용 상세 설정 (콘텐츠 선택에서 '던전'을 고르면 아래 패널들이 표시되고
@@ -4022,7 +4116,7 @@ $rbAcrFindParty.Size = New-Object System.Drawing.Size(95, 22)
 $pnlAcrMatching.Controls.Add($rbAcrFindParty)
 
 $rbAcrPartyLead = New-Object System.Windows.Forms.RadioButton
-$rbAcrPartyLead.Text = '파티(파티장)'
+$rbAcrPartyLead.Text = '파티장'
 $rbAcrPartyLead.Location = New-Object System.Drawing.Point(292, 2)
 $rbAcrPartyLead.Size = New-Object System.Drawing.Size(120, 22)
 $pnlAcrMatching.Controls.Add($rbAcrPartyLead)
@@ -4031,14 +4125,14 @@ $pnlAcrMatching.Controls.Add($rbAcrPartyLead)
 # WinForms 는 비활성 컨트롤에 마우스 이벤트를 주지 않아 SetToolTip 이 통하지 않으므로,
 # 부모 패널의 MouseMove 로 커서가 어느 라디오 영역에 있는지 직접 판정해 띄웁니다.
 # 같은 컨트롤 위에서는 Show 를 다시 부르지 않아 깜박이지 않습니다(2026-07-22 실기 반영).
-# 문구 둘 (2026-10-26 섞기 허용): 전체 고정 리스트(파티 찾기·파티(파티장))는 같아야 한다는 안내, 섞을 수 있는 리스트(혼자하기·우연한 만남)는
+# 문구 둘 (2026-10-26 섞기 허용): 전체 고정 리스트(파티 찾기·파티장)는 같아야 한다는 안내, 섞을 수 있는 리스트(혼자하기·우연한 만남)는
 # 파티 찾기·파티장만 막힌 이유. 지금 쓸 문구는 Update-AbyssInputLock 이 $script:acrLockTipText 에 고릅니다.
 # 방식/매칭 칸 편집은 그 행만 바꿉니다(2026-10-27 - 칸 하나로 리스트 전체를 한 번에 바꾸던 일괄 변경은 없앰). 2026-10-28 사용자 결정으로 칸 편집은
 # 막지 않으므로(Invoke-AcrCellEdit - 어긋나면 로그 경고 한 줄, 최종 차단은 시작 게이트) 리스트를 다른 방식·매칭으로 바꾸는 길은 칸에서 항목마다
 # 바꾸기와 비우고 다시 추가하기 둘이고, 두 문구가 둘 다 안내합니다.
 # 두 문구는 세 줄로 나눠 띄웁니다(2026-10-31 실기 사용자 소감 - 한 줄로 너무 길게 뜸. 같은 파일의 다른 툴팁처럼 `r`n 으로 직접 나눔 · 낱말은 10-30 결정 그대로).
 $script:acrLockTipTextFixed = "리스트의 방식·매칭과 같아야 합니다.`r`n다른 방식·매칭으로 바꾸려면 리스트의 방식·매칭 칸을 항목마다 바꾸거나,`r`n리스트를 비우고 다시 추가해 주세요."
-$script:acrLockTipTextMixable = "'파티 찾기'·'파티(파티장)'는 리스트의 모든 항목이 같은 매칭일 때만 쓸 수 있습니다.`r`n쓰려면 리스트의 방식·매칭 칸을 항목마다 그 매칭으로 바꾸거나,`r`n리스트를 비운 뒤 다시 추가해 주세요."
+$script:acrLockTipTextMixable = "'파티 찾기'·'파티장'은 리스트의 모든 항목이 같은 매칭일 때만 쓸 수 있습니다.`r`n쓰려면 리스트의 방식·매칭 칸을 항목마다 그 매칭으로 바꾸거나,`r`n리스트를 비운 뒤 다시 추가해 주세요."
 $script:acrLockTipText = $script:acrLockTipTextFixed
 $acrLockTipMove = {
   param($tipSender, $tipArgs)
@@ -4229,7 +4323,7 @@ $btnAcrAdd.Add_Click({
     $acrMatchingText = '없음'
     if ($rbAcrParty.Checked) {
       if ($rbAcrFindParty.Checked) { $acrMatchingText = '파티 찾기' }
-      elseif ($rbAcrPartyLead.Checked) { $acrMatchingText = '파티(파티장)' }
+      elseif ($rbAcrPartyLead.Checked) { $acrMatchingText = '파티장' }
       else { $acrMatchingText = '우연한 만남' }
     }
     Add-AbyssCustomListRow -Mode $acrMode -Difficulty ([string]$cboAcrDifficulty.SelectedItem) `
@@ -5771,7 +5865,7 @@ $btnClearHelp.Add_Click({
     $helpText = "던전에 입장한 뒤 '던전 클리어!' 화면이 뜰 때까지 기다리는 최대 시간입니다.`n`n" +
     "- 클리어가 감지되면 즉시 다음 단계로 넘어갑니다 (설정한 시간을 다 기다리지 않음)`n" +
     "- 이 시간을 넘겨도 클리어 화면이 안 나오면 문제가 생긴 것으로 판단하고 그 회차를 중단합니다`n" +
-    "- 매칭 '파티(파티원)'에서는 파티장의 다음 입장 요청을 기다리는 한도로도 씁니다 (넘기면 '나가기' 뒤 정지)`n`n" +
+    "- 매칭 '파티' · 역할 '파티원'에서는 파티장의 다음 입장 요청을 기다리는 한도로도 씁니다 (넘기면 '나가기' 뒤 정지)`n`n" +
     "즉, '한 판이 아무리 길어도 이 시간 안에는 끝난다'는 안전 한도입니다.`n" +
     "보통 한 판에 3~4분 걸리므로 기본값 600초(10분)면 충분하고,`n" +
     "더 오래 걸리는 던전이라면 여유 있게 늘려 주세요."
@@ -6918,7 +7012,7 @@ function Show-CellEditCombo {
   # ListView 자식으로 붙여 셀 좌표계를 그대로 사용합니다 (좌표 변환 불필요)
   $ListView.Controls.Add($script:cellEditCombo)
   $script:cellEditCombo.SetBounds($cellBounds.X, $cellBounds.Y, [Math]::Max($cellBounds.Width, 48), $cellBounds.Height)
-  $script:cellEditCombo.DropDownWidth = [Math]::Max($cellBounds.Width, 170)   # '함께하기 · 파티(파티장)' 등 긴 문구 대응
+  $script:cellEditCombo.DropDownWidth = [Math]::Max($cellBounds.Width, 170)   # '함께하기 · 우연한 만남' 등 긴 문구 대응
   # 기본 8줄이면 생활 횟수(99개)·약초 대상(16개)·어비스 함께 난이도(14개)가 전부 스크롤에
   # 갇힙니다. 상한 16 = 가장 긴 대상 목록(약초)이 딱 들어오는 값이며, 그 이상은 드롭다운이
   # 패널을 덮어 오히려 답답합니다(20줄로 실기해 보고 낮춤 - 2026-08-08). 짧은 목록은 그대로
@@ -7036,7 +7130,7 @@ function Invoke-CrCellEdit {
 
 function Invoke-AcrCellEdit {
   # 어비스 리스트 셀 편집 적용. 난이도/어비스 던전/방식/매칭 모두 그 행 하나만 바꿉니다 (2026-10-27 사용자 결정 - 방식·매칭 칸 하나로
-  # 리스트 전체를 바꾸던 일괄 변경은 없앰). 방식·매칭을 바꾼 결과가 리스트 규칙(파티 찾기·파티(파티장) 항목이 든 리스트는 전체가 같은
+  # 리스트 전체를 바꾸던 일괄 변경은 없앰). 방식·매칭을 바꾼 결과가 리스트 규칙(파티 찾기·파티장 항목이 든 리스트는 전체가 같은
   # 방식·매칭 - 시작 게이트와 같은 Get-AbyssMatchingIssues)에 어긋나도 막지 않고 그대로 바꾼 뒤 로그에 경고 한 줄을 남깁니다. 최종 차단은
   # 시작 게이트입니다(2026-10-28 사용자 결정 - 커스텀 던전 칸 편집 Invoke-CrCellEdit 와 같은 방식 · 10-27 의 '알림 뒤 그대로'를 거둠).
   # 함께→혼자 전환으로 그 행이 지옥 난이도면 확인창 없이 '매우 어려움'으로 바꾸고 행 로그에 강등 건수를 적습니다 (2026-10-30 사용자 결정 -
@@ -7115,7 +7209,7 @@ function Invoke-AcrCellEdit {
   # [시작]에서 거부되지 않습니다(같은 값 · 저장 실패로 바뀌지 않은 편집과 다른 칸 편집은 경고를 내지 않음 - 그때의 리스트는 게이트가 봄).
   # 위반이 여럿이어도 한 줄이고(위반 항목별 줄은 [시작] 때 게이트가 남김), 번호는 리스트를 고정으로 만든 항목(게이트 C-11 줄과 같은 Get-AbyssFixedItemNumbers)입니다.
   if (@(Get-AbyssMatchingIssues -Items $convertedItems).Count -gt 0) {
-    Add-GuiLog ("[경고] 어비스 항목 {0} 변경 뒤 지금 리스트로는 시작할 수 없습니다 - '파티 찾기'·'파티(파티장)' 항목({1}번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야 합니다 (나머지 항목도 방금 바꾼 {0}번 항목과 같은 방식·매칭으로 바꾸면 시작할 수 있습니다)." -f ($RowIndex + 1), (@(Get-AbyssFixedItemNumbers -Items $convertedItems) -join ', '))
+    Add-GuiLog ("[경고] 어비스 항목 {0} 변경 뒤 지금 리스트로는 시작할 수 없습니다 - '파티 찾기'·'파티장' 항목({1}번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야 합니다 (나머지 항목도 방금 바꾼 {0}번 항목과 같은 방식·매칭으로 바꾸면 시작할 수 있습니다)." -f ($RowIndex + 1), (@(Get-AbyssFixedItemNumbers -Items $convertedItems) -join ', '))
   }
 }
 
@@ -7187,7 +7281,7 @@ function Get-AcrCellEditPlan {
   switch ($ColumnIndex) {
     2 {
       $planCurrent = $(if ($planMode -eq 'party') { "함께하기 · $([string]$Item.matching)" } else { '혼자하기' })
-      return @{ Options = @('혼자하기', '함께하기 · 우연한 만남', '함께하기 · 파티 찾기', '함께하기 · 파티(파티장)')
+      return @{ Options = @('혼자하기', '함께하기 · 우연한 만남', '함께하기 · 파티 찾기', '함께하기 · 파티장')
                 Current = $planCurrent; Scope = 'row' }
     }
     3 {
@@ -7200,7 +7294,7 @@ function Get-AcrCellEditPlan {
     4 { return @{ Options = @('허상의 정박지', '광기의 동굴', '흩어진 물길'); Current = [string]$Item.dungeon; Scope = 'row' } }
     5 {
       if ($planMode -ne 'party') { return $null }
-      return @{ Options = @('우연한 만남', '파티 찾기', '파티(파티장)'); Current = [string]$Item.matching; Scope = 'row' }
+      return @{ Options = @('우연한 만남', '파티 찾기', '파티장'); Current = [string]$Item.matching; Scope = 'row' }
     }
   }
   return $null
@@ -7213,7 +7307,7 @@ function ConvertFrom-AcrModeOption {
     '혼자하기'                { return @{ Mode = 'solo'; Matching = '없음' } }
     '함께하기 · 우연한 만남'   { return @{ Mode = 'party'; Matching = '우연한 만남' } }
     '함께하기 · 파티 찾기'     { return @{ Mode = 'party'; Matching = '파티 찾기' } }
-    '함께하기 · 파티(파티장)'  { return @{ Mode = 'party'; Matching = '파티(파티장)' } }
+    '함께하기 · 파티장'        { return @{ Mode = 'party'; Matching = '파티장' } }
   }
   return $null
 }
@@ -7247,7 +7341,7 @@ function Convert-AcrItemsForModeEdit {
   # 방식(2)/매칭(5) 칸 편집의 결과 (순수 - 2026-10-26 섞기 허용 · 2026-10-27 그 행만 · 2026-10-28 사용자 결정 '막지 않음'):
   #  - 늘 그 행 하나만 바꾼 후보를 돌려줍니다(함께→혼자로 그 행이 지옥이면 그 행만 강등). 방식·매칭 칸 하나로 리스트 전체를 한 번에
   #    바꾸던 일괄 변경(2026-07-25 셀 편집 설계)은 없앴습니다.
-  #  - 후보가 리스트 규칙(파티 찾기·파티(파티장) 항목이 든 리스트는 전체가 같은 방식·매칭)에 어긋나는지는 여기서 보지 않습니다 - 적용 쪽
+  #  - 후보가 리스트 규칙(파티 찾기·파티장 항목이 든 리스트는 전체가 같은 방식·매칭)에 어긋나는지는 여기서 보지 않습니다 - 적용 쪽
   #    Invoke-AcrCellEdit 가 저장 뒤 시작 게이트와 같은 Get-AbyssMatchingIssues 로 보고 로그에 경고 한 줄을 남깁니다(10-27 의 Scope 'blocked' ·
   #    Reason · FixedMatching 은 없앰).
   #  - 행 번호가 범위 밖이면 바꾸지 않습니다(Scope = 'none' - 호출부가 범위를 먼저 거릅니다).
@@ -8111,7 +8205,7 @@ function Set-LcrItemCellValue {
 function Get-AbyssListLock {
   # 어비스 커스텀 리스트의 '방식·매칭 고정값'을 첫 항목에서 뽑습니다 (2026-07-22 사용자 확정: 리스트 전체가 같은 방식+매칭 - 항목마다
   # 다르면 파티 상태가 항목 간에 꼬임). 2026-10-26 사용자 결정으로 좁힘: 혼자하기와 함께하기·우연한 만남(던전이 끝나면 풀리는 임시 파티)은
-  # 한 리스트에 섞을 수 있고, 파티 찾기·파티(파티장) 항목이 하나라도 있으면 지금처럼 리스트 전체가 같은 방식+매칭입니다(파티가 있으면
+  # 한 리스트에 섞을 수 있고, 파티 찾기·파티장 항목이 하나라도 있으면 지금처럼 리스트 전체가 같은 방식+매칭입니다(파티가 있으면
   # 혼자하기를 할 수 없음). Fixed = 그 '전체 고정' 리스트인지 - 함께하기인데 매칭이 우연한 만남이 아닌 항목(파티 찾기·파티장·직접 편집된
   # 모르는 값)이 하나라도 있으면 참. 섞인 리스트의 입장 방식 전환은 워커 보상 결정이 '나가기' 로 필드에 나가 받습니다(던전 안 선택 화면에서는
   # 혼자하기 ↔ 함께하기 탭이 바뀌지 않음 - 2026-10-26 실기 관측, 구현 명세 ⑤b6).
@@ -8131,7 +8225,7 @@ function Get-AbyssListLock {
     $alKey = ([string]$alFirst.matching) -replace '\s', ''
     switch ($alKey) {
       '파티찾기'     { $alMatching = '파티 찾기' }
-      '파티(파티장)' { $alMatching = '파티(파티장)' }
+      '파티장'       { $alMatching = '파티장' }
       default        { $alMatching = '우연한 만남' }
     }
   }
@@ -8161,7 +8255,7 @@ function Get-AbyssFixedItemNumbers {
 }
 
 function Get-AbyssMatchingIssues {
-  # '전체 고정' 리스트(파티 찾기·파티(파티장) 항목이 든 리스트 - Get-AbyssListLock 의 Fixed)에서 첫 항목과 방식·매칭이 다른 항목들을 찾아
+  # '전체 고정' 리스트(파티 찾기·파티장 항목이 든 리스트 - Get-AbyssListLock 의 Fixed)에서 첫 항목과 방식·매칭이 다른 항목들을 찾아
   # 돌려줍니다 - 시작 게이트(거부: 로그 줄 + '커스텀 반복 - 시작 불가' 팝업)와 칸 편집 경고(Invoke-AcrCellEdit - 막지 않고 로그 한 줄,
   # 2026-10-28 사용자 결정)가 같은 이 함수로 봅니다. 어긋난 리스트는 칸 편집(그 행만 바꿈)과 config 직접 편집으로 생깁니다([추가]는 라디오 잠금이 막음).
   # 혼자하기·함께하기 우연한 만남만 든 리스트는 섞여 있어도 위반이 아닙니다(2026-10-26 사용자 결정).
@@ -8203,9 +8297,9 @@ function Get-AbyssMatchingIssues {
 
 function Update-AbyssInputLock {
   # 어비스 커스텀 입력 줄 잠금 (팝업 대신 애초에 못 고르게 하는 방식 - 사용자 확정):
-  #  - '전체 고정' 리스트(파티 찾기·파티(파티장) 항목이 있음 - Get-AbyssListLock 의 Fixed): 그 리스트의 방식·매칭으로 라디오를 맞추고 다섯 다 비활성
+  #  - '전체 고정' 리스트(파티 찾기·파티장 항목이 있음 - Get-AbyssListLock 의 Fixed): 그 리스트의 방식·매칭으로 라디오를 맞추고 다섯 다 비활성
   #  - 섞을 수 있는 리스트(혼자하기·함께하기 우연한 만남만 - 2026-10-26 사용자 결정): 혼자하기·함께하기·우연한 만남은 그대로 두고
-  #    파티 찾기·파티(파티장)만 비활성(골라져 있었으면 우연한 만남으로)
+  #    파티 찾기·파티장만 비활성(골라져 있었으면 우연한 만남으로)
   #  - 빈 리스트: 전부 다시 활성화. 항목 추가/삭제/이동/설정 복원/카테고리 전환/칸 편집 후 호출.
   # 라디오 Checked 를 코드로 바꾸면 CheckedChanged → 패널 갱신 → 이 함수 재호출로 이어질 수
   # 있어 $script:acrLockUpdating 로 재진입을 막습니다.
@@ -8227,7 +8321,7 @@ function Update-AbyssInputLock {
           if (-not $rbAcrParty.Checked) { $rbAcrParty.Checked = $true }
           if ($acrLock.Matching -eq '파티 찾기') {
             if (-not $rbAcrFindParty.Checked) { $rbAcrFindParty.Checked = $true }
-          } elseif ($acrLock.Matching -eq '파티(파티장)') {
+          } elseif ($acrLock.Matching -eq '파티장') {
             if (-not $rbAcrPartyLead.Checked) { $rbAcrPartyLead.Checked = $true }
           } else {
             if (-not $rbAcrChance.Checked) { $rbAcrChance.Checked = $true }
@@ -9171,22 +9265,23 @@ function Load-SettingsToUi {
   try {
     if ([string]$cfg.dungeons.mode -eq 'party') { $rbModeParty.Checked = $true } else { $rbModeSolo.Checked = $true }
   } catch { $rbModeSolo.Checked = $true }
-  # 저장된 어비스 매칭 방식 복원 (함께하기 전용 설정).
-  # 과도기 config 는 파티 상태가 dungeons.partyState 로 분리 저장된 버전이 있었으므로
-  # 그 값이 파티(파티장)/(파티원)이면 매칭으로 되돌려 해석합니다.
+  # 저장된 어비스 매칭 방식 · 파티 역할 복원 (함께하기 전용 설정 - 2026-12-10 ⑥b).
+  # 값 해석은 Resolve-AbyssPartyConfig(워커와 같은 본문)가 맡습니다 - 새 값(매칭 '파티' + dungeons.partyRole)과 옛 값(매칭
+  # '파티(파티장)'·'파티(파티원)' · 과도기 dungeons.partyState)을 함께 읽습니다. 스키마 13 이전이 돌지 않는 갈래(이전 저장 실패 ·
+  # 되돌린 뒤 다시 새 버전)에서 옛 값을 모르면 우연한 만남 라디오로 보이고 [시작] 직전 저장이 그 값을 써서 파티 설정이 조용히 사라집니다.
+  # 모르는 값의 Warning 은 버립니다 - 지금처럼 말없이 우연한 만남으로 둡니다(사용자 결정 2026-12-10). 역할 라디오는 매칭과 무관하게
+  # 맞춥니다 - 숨긴 역할이 다음에 '파티' 를 고를 때 그대로 보이게.
   try {
-    $savedMatching = [string]$cfg.dungeons.matching
-    $legacyPartyState = [string]$cfg.dungeons.partyState
-    if ($legacyPartyState -eq '파티(파티장)' -or $legacyPartyState -eq '파티(파티원)') {
-      $savedMatching = $legacyPartyState
-    }
-    switch ($savedMatching) {
+    $savedParty = Resolve-AbyssPartyConfig -Matching ([string]$cfg.dungeons.matching) -PartyRole ([string]$cfg.dungeons.partyRole) `
+      -PartyState ([string]$cfg.dungeons.partyState)
+    switch ($savedParty.Matching) {
       '파티찾기' { $rbAbyssFindParty.Checked = $true }
-      '파티(파티장)' { $rbAbyssPartyLead.Checked = $true }
-      '파티(파티원)' { $rbAbyssPartyMember.Checked = $true }
+      '파티장' { $rbAbyssParty.Checked = $true }
+      '파티원' { $rbAbyssParty.Checked = $true }
       default { $rbAbyssChance.Checked = $true }
     }
-  } catch { $rbAbyssChance.Checked = $true }
+    if ($savedParty.PartyRole -eq 'member') { $rbAbyssRoleMember.Checked = $true } else { $rbAbyssRoleLeader.Checked = $true }
+  } catch { $rbAbyssChance.Checked = $true; $rbAbyssRoleLeader.Checked = $true }
   # 저장된 콘텐츠 카테고리 복원 (abyss = 어비스 / dungeon = 던전 / deepdungeon = 심층던전 / hunting = 사냥터)
   try {
     switch ([string]$cfg.contentCategory) {
@@ -9344,9 +9439,12 @@ function Load-SettingsToUi {
         if ($acr.PSObject.Properties['items']) {
           foreach ($acrSavedItem in @($acr.items)) {
             if ($null -eq $acrSavedItem) { continue }
+            # 옛 매칭 토큰 '파티(파티장)' 은 '파티장' 으로 바꿔 올립니다(그 밖의 값은 글자 그대로). 스키마 13 이전(2-0c)이 돌지 않는 갈래(이전
+            # 저장 실패 · 되돌린 뒤 다시 새 버전)에서는 여기가 유일한 정규화입니다 - 빠지면 옛 토큰이 [시작] 저장으로 그대로 쓰여 시작 게이트가
+            # 막거나(항목 2개 이상) 워커 항목 해석이 형식 오류로 받아 코드 1 로 끝납니다(항목 1개) (2026-12-10 ⑥b)
             Add-AbyssCustomListRow -Mode ([string]$acrSavedItem.mode) `
               -Difficulty ([string]$acrSavedItem.difficulty) -Dungeon ([string]$acrSavedItem.dungeon) `
-              -Matching ([string]$acrSavedItem.matching)
+              -Matching (ConvertTo-AbyssCustomMatchingValue -Matching ([string]$acrSavedItem.matching))
           }
         }
         Update-AbyssCustomListNumbers
@@ -9693,10 +9791,12 @@ function Save-SettingsFromUi {
   }
   if ($cfg.PSObject.Properties['huntingGround']) { $cfg.huntingGround = $htSettings }
   else { $cfg | Add-Member -NotePropertyName 'huntingGround' -NotePropertyValue $htSettings }
+  # 어비스 매칭 3값 + 파티 역할 (2026-12-10 ⑥b - 매칭 '파티(파티장)'·'파티(파티원)' 을 매칭 '파티' + dungeons.partyRole 로 나눔).
+  # 역할은 매칭과 무관하게 늘 씁니다 - 숨긴 역할도 보존해 다음에 '파티' 를 고르면 그대로 보이게 합니다.
   $abyssMatchingValue = '우연한 만남'
   if ($rbAbyssFindParty.Checked) { $abyssMatchingValue = '파티찾기' }
-  elseif ($rbAbyssPartyLead.Checked) { $abyssMatchingValue = '파티(파티장)' }
-  elseif ($rbAbyssPartyMember.Checked) { $abyssMatchingValue = '파티(파티원)' }
+  elseif ($rbAbyssParty.Checked) { $abyssMatchingValue = '파티' }
+  $abyssPartyRoleValue = $(if ($rbAbyssRoleMember.Checked) { 'member' } else { 'leader' })
   if ($cfg.PSObject.Properties['dungeons']) {
     $cfg.dungeons.selected = $dungeonName
     if ($cfg.dungeons.PSObject.Properties['mode']) { $cfg.dungeons.mode = $modeValue }
@@ -9705,6 +9805,10 @@ function Save-SettingsFromUi {
     else { $cfg.dungeons | Add-Member -NotePropertyName 'difficulty' -NotePropertyValue $difficultyValue }
     if ($cfg.dungeons.PSObject.Properties['matching']) { $cfg.dungeons.matching = $abyssMatchingValue }
     else { $cfg.dungeons | Add-Member -NotePropertyName 'matching' -NotePropertyValue $abyssMatchingValue }
+    # partyRole 도 같은 꼴(있으면 대입 · 없으면 Add-Member)로 씁니다 - 스키마 13 이전이 돌지 않은 파일(이전 저장 실패 세션의 스키마 12 등)에는
+    # 키가 없어, 대입만 두면 matching '파티' 만 쓰이고 워커가 없는 역할을 기본 'leader' 로 읽어 파티원 PC 를 파티장으로 봅니다 (2026-12-10 ⑥b)
+    if ($cfg.dungeons.PSObject.Properties['partyRole']) { $cfg.dungeons.partyRole = $abyssPartyRoleValue }
+    else { $cfg.dungeons | Add-Member -NotePropertyName 'partyRole' -NotePropertyValue $abyssPartyRoleValue }
     # 과도기 버전이 남긴 partyState 키는 더 이상 쓰지 않으므로 제거합니다 (매칭에 통합)
     if ($cfg.dungeons.PSObject.Properties['partyState']) { $cfg.dungeons.PSObject.Properties.Remove('partyState') }
     if ($cfg.dungeons.PSObject.Properties['_partyState']) { $cfg.dungeons.PSObject.Properties.Remove('_partyState') }
@@ -9731,6 +9835,7 @@ function Save-SettingsFromUi {
         mode       = $modeValue
         difficulty = $difficultyValue
         matching   = $abyssMatchingValue
+        partyRole  = $abyssPartyRoleValue
         profiles   = $defaultProfiles
       })
   }
@@ -9839,14 +9944,16 @@ function Test-TimeAllowsNextCycle {
 }
 
 function Test-AbyssMemberRunActive {
-  # 이번 실행이 어비스 '파티(파티원)' 실행(워커의 파티원 상태 기계 D - ⑥e)인지 GUI 쪽에서 판정합니다.
-  # 워커 디스패치 조건(비커스텀 + 어비스 + 함께하기 + 매칭 '파티(파티원)')과 같은 뜻을 라디오로 봅니다 -
+  # 이번 실행이 어비스 파티원 실행(매칭 '파티' · 역할 '파티원' - 워커의 파티원 상태 기계 D - ⑥e)인지 GUI 쪽에서 판정합니다.
+  # 워커 디스패치 조건(비커스텀 + 어비스 + 함께하기 + 워커 안의 매칭 값 '파티원' = 매칭 '파티' · 역할 '파티원')과 같은 뜻을 라디오로 봅니다 -
   # 시작 직전 Save-SettingsFromUi 가 이 라디오 값을 config 에 쓰고 워커는 그 config 로 판정합니다.
   # 대분류를 따로 보는 이유: 생활·기타로 전환해도 전투 라디오의 Checked 는 복귀 대비로 보존됩니다.
+  # 함께하기 · 매칭 '파티' 를 따로 보는 이유도 같습니다: 혼자하기에서도 매칭 라디오가, 우연한 만남·파티 찾기(역할 줄 숨김)에서도 역할 라디오가 Checked 를 보존합니다 (2026-12-10 ⑥b).
   # 실행 중에는 Set-UiRunning 이 대분류 버튼과 콘텐츠 라디오를 잠가 회차 사이에 값이 바뀌지 않습니다.
-  # 쓰는 곳: Invoke-StartAutomation 의 시작 안내 1줄, Test-AbyssHandoffRunActive(어비스 완료 기록 범위 - 기동·종료 처리·시작 게이트가 함께 쓰는 술어).
+  # 쓰는 곳: Invoke-StartAutomation 의 시작 안내 1줄, Test-AbyssHandoffRunActive(어비스 완료 기록 범위 - 기동·종료 처리·코드 4·코드 1 이 함께 쓰는 술어).
   # (컨트롤 속성 읽기뿐인 순수 판정이라 실패 경로가 없습니다 - 같은 자리의 Get-CycleWaitSecondsForEstimate 와 같음)
-  return (($script:mainCategory -eq 'battle') -and $rbCatAbyss.Checked -and $rbModeParty.Checked -and $rbAbyssPartyMember.Checked -and (-not $script:customActive))
+  return (($script:mainCategory -eq 'battle') -and $rbCatAbyss.Checked -and $rbModeParty.Checked -and
+    $rbAbyssParty.Checked -and $rbAbyssRoleMember.Checked -and (-not $script:customActive))
 }
 
 function Test-AbyssHandoffRunActive {
@@ -12277,7 +12384,7 @@ function Invoke-StartAutomation {
         # 심층도 같은 1층/2층 구역 지도 구조라 던전과 동일한 층 전환 규칙을 적용합니다
         $crGateIssues = @(Get-CustomTransitionIssues -Items $crItems -ListRepeat $crGateRepeat -ListRepeatCount $crGateLaps)
       }
-      # 어비스 방식·매칭 게이트: 파티 찾기·파티(파티장) 항목이 든 리스트는 전체가 같은 방식·매칭이어야 합니다(혼자하기·우연한 만남끼리는
+      # 어비스 방식·매칭 게이트: 파티 찾기·파티장 항목이 든 리스트는 전체가 같은 방식·매칭이어야 합니다(혼자하기·우연한 만남끼리는
       # 섞기 허용 - 2026-10-26 사용자 결정). 칸 편집은 막지 않으므로(2026-10-28 - 로그 경고 한 줄) 어긋난 리스트는 GUI 칸 편집과 config 직접
       # 편집으로 들어옵니다 - 시작을 거부하고 어떤 항목이 다른지 로그 줄과 팝업으로 알립니다 (커스텀 던전 게이트와 같은 방식 - 아래 팝업 주석).
       # 생활 미지원 스킬 게이트: [추가] 시점에서 이미 막지만 config 를 직접 편집하면 낚시가
@@ -12302,11 +12409,11 @@ function Invoke-StartAutomation {
       if ($script:customConfigSection -eq 'abyssCustomRepeat') {
         $acrGateIssues = @(Get-AbyssMatchingIssues -Items $crItems)
         if ($acrGateIssues.Count -gt 0) {
-          Add-GuiLog "[경고] 어비스 커스텀 반복: '파티 찾기'·'파티(파티장)' 항목이 있는 리스트는 전체가 같은 방식·매칭이어야 해서 시작할 수 없습니다 (혼자하기·우연한 만남끼리는 섞어도 됩니다)."
+          Add-GuiLog "[경고] 어비스 커스텀 반복: '파티 찾기'·'파티장' 항목이 있는 리스트는 전체가 같은 방식·매칭이어야 해서 시작할 수 없습니다 (혼자하기·우연한 만남끼리는 섞어도 됩니다)."
           # [혼자하기, 우연한 만남, 파티 찾기] 같은 리스트(칸 편집 · config 직접 편집으로 생김)는 머리 문구의 '섞어도 됩니다' 바로 아래에 우연한 만남
           # 항목이 위반으로 찍혀 헷갈릴 수 있어, 리스트를 고정으로 만든 항목 번호와 '첫 항목 기준' 임을 한 줄로 알립니다 (구현 명세 ⑤b6 C-11 · B-14 둘째 안)
           $acrGateFixedNumbers = @(Get-AbyssFixedItemNumbers -Items $crItems)
-          Add-GuiLog ("[경고] 이 리스트에는 '파티 찾기'·'파티(파티장)' 항목({0}번)이 있어 모든 항목이 같은 방식·매칭이어야 합니다 (첫 항목 기준으로 다른 항목을 표시합니다)." -f ($acrGateFixedNumbers -join ', '))
+          Add-GuiLog ("[경고] 이 리스트에는 '파티 찾기'·'파티장' 항목({0}번)이 있어 모든 항목이 같은 방식·매칭이어야 합니다 (첫 항목 기준으로 다른 항목을 표시합니다)." -f ($acrGateFixedNumbers -join ', '))
           foreach ($acrGateIssue in $acrGateIssues) {
             Add-GuiLog ('[경고] {0}번({1} 매칭 ''{2}''): {3}' -f $acrGateIssue.Index, $acrGateIssue.Mode, $acrGateIssue.Matching, $acrGateIssue.Reason)
           }
@@ -12317,7 +12424,7 @@ function Invoke-StartAutomation {
           # 명시적 예외 (실행 중엔 시작 버튼이 숨겨져 있어 무인 운용을 막지 않음. CLAUDE.md 참고). 위반이 많으면 앞 5건까지만 담고 나머지는 로그로 봅니다.
           # 위반 줄은 위 로그 위반 줄과 같은 꼴입니다 - 방식이 다른 위반의 이유에는 매칭이 없어, 괄호의 방식·매칭이 항목(예: 우연한 만남 · 파티 찾기)을 가릅니다.
           $acrGateLines = @($acrGateIssues | Select-Object -First 5 | ForEach-Object { '- {0}번({1} 매칭 ''{2}''): {3}' -f $_.Index, $_.Mode, $_.Matching, $_.Reason })
-          $acrGateText = ("시작할 수 없습니다 - '파티 찾기'·'파티(파티장)' 항목({0}번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야 합니다.`n`n" -f ($acrGateFixedNumbers -join ', ')) +
+          $acrGateText = ("시작할 수 없습니다 - '파티 찾기'·'파티장' 항목({0}번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야 합니다.`n`n" -f ($acrGateFixedNumbers -join ', ')) +
             ($acrGateLines -join "`n")
           if ($acrGateIssues.Count -gt 5) { $acrGateText += "`n... 외 $($acrGateIssues.Count - 5)건 (로그 참고)" }
           $acrGateText += "`n`n첫 항목 기준으로 다른 항목을 표시했습니다.`n위 항목의 방식·매칭 칸을 첫 항목과 같게 바꾸거나, 위 항목을 지운 뒤 다시 시작해 주세요."
@@ -12930,17 +13037,22 @@ $updateCategoryPanels = {
     $grpSettings.Height = 150
   }
   # 어비스용 패널 (함께하기일 때만 매칭 줄이 난이도 아래에 나타나고 던전 목록이 내려감)
-  # 파티(파티원)은 난이도/던전 선택이 의미가 없어(파티장이 결정) 두 줄을 숨기고
-  # 매칭 줄을 난이도 자리로 올립니다.
+  # 매칭 '파티'면 매칭 줄 바로 아래에 역할 줄이 붙어 던전 목록이 한 줄 더 내려갑니다. 역할 '파티원'은 난이도/던전
+  # 선택이 의미가 없어(파티장이 결정) 두 줄을 숨기고 매칭·역할 줄을 난이도 자리부터 올립니다.
+  # 역할 라디오는 줄을 숨겨도 Checked 가 남으므로 파티원 판정에 매칭 '파티' 항이 꼭 있어야 합니다 - 빠지면
+  # 우연한 만남 + 숨은 파티원 라디오가 난이도·던전 줄을 숨깁니다 (2026-12-10 ⑥b)
   $abyssSingleOn = $isAbyss -and -not $isAbyssCustom
   $abyssPartyOn = $abyssSingleOn -and $rbModeParty.Checked
-  $abyssMemberOn = $abyssPartyOn -and $rbAbyssPartyMember.Checked
+  $abyssPartyMatchOn = $abyssPartyOn -and $rbAbyssParty.Checked
+  $abyssMemberOn = $abyssPartyMatchOn -and $rbAbyssRoleMember.Checked
   $pnlMode.Visible = $abyssSingleOn
   $pnlDifficulty.Visible = $abyssSingleOn -and -not $abyssMemberOn
   $pnlAbyssMatching.Visible = $abyssPartyOn
   $pnlAbyssMatching.Top = $(if ($abyssMemberOn) { 52 } else { 84 })
+  $pnlAbyssPartyRole.Visible = $abyssPartyMatchOn
+  $pnlAbyssPartyRole.Top = $(if ($abyssMemberOn) { 78 } else { 110 })
   $pnlDungeon.Visible = $abyssSingleOn -and -not $abyssMemberOn
-  $pnlDungeon.Top = $(if ($abyssPartyOn) { 116 } else { 84 })
+  $pnlDungeon.Top = $(if ($abyssPartyMatchOn) { 142 } elseif ($abyssPartyOn) { 116 } else { 84 })
   # 던전용 패널 (더블 루팅은 은동전 사용 체크박스 옆, 2단계 소진 대응은 해당 조건에서만 표시.
   # 커스텀 반복 선택 시 단일 모드 줄들은 전부 숨기고 리스트 빌더로 전환합니다)
   $ndSingleOn = $isDungeon -and -not $isDungeonCustom
@@ -13003,7 +13115,8 @@ $updateCategoryPanels = {
   $pnlHtCoin.Visible = $isHunting
   $pnlHtParty.Visible = $isHunting
   # 줄 수에 맞춰 배치/그룹 높이를 조절하고 아래 요소들을 내리거나 올립니다
-  # (어비스/사냥터 3줄 = 122 / 어비스 함께하기·던전 4줄 = 150 /
+  # (어비스 혼자하기/사냥터 3줄 = 122 / 어비스 함께하기(우연한 만남·파티 찾기)·던전 4줄 = 150 /
+  #  어비스 매칭 '파티' · 파티장 5줄(역할 줄 포함) = 176 / 파티 · 파티원 3줄(입장 방식·매칭·역할) = 116 (2026-12-10 ⑥b) /
   #  던전 + 소진 대응 5줄 = 182 / 더블 불가 대응까지 6줄 = 208 /
   #  던전 커스텀 반복 = 입력 줄 + 라디오 줄 0~2개 + 리스트 + 리스트 반복 줄: 라디오 줄 수에
   #  따라 리스트/버튼 열/하단 줄을 내리고 그룹 높이를 244~296 으로 재계산)
@@ -13075,8 +13188,9 @@ $updateCategoryPanels = {
     $pnlAcrRepeat.Top = $acrListTop + 186
     $grpContentDetail.Height = $pnlAcrRepeat.Top + 36
   } elseif ($abyssPartyOn) {
-    # 파티원은 입장 방식 + 매칭 2줄만 남아 그룹을 줄입니다
-    $grpContentDetail.Height = $(if ($abyssMemberOn) { 90 } else { 150 })
+    # 우연한 만남 · 파티 찾기는 4줄 = 150. 매칭 '파티' · 파티장은 역할 줄이 더해져 5줄 = 176, 파티원은 입장 방식 + 매칭 + 역할
+    # 3줄만 남아 116 으로 줄입니다 (2026-12-10 ⑥b)
+    $grpContentDetail.Height = $(if ($abyssMemberOn) { 116 } elseif ($abyssPartyMatchOn) { 176 } else { 150 })
   } else {
     $grpContentDetail.Height = 122
   }
@@ -13152,9 +13266,12 @@ $rbCatDeep.Add_CheckedChanged($updateCategoryPanels)
 $rbCatHunting.Add_CheckedChanged($updateCategoryPanels)
 # 심층 마족공물 체크 = 소진 대응 줄 표시/숨김 (던전 chkNdCoin 과 동일한 재배치 트리거)
 $chkDdTribute.Add_CheckedChanged({ if ($null -ne $updateCategoryPanels) { & $updateCategoryPanels } })
-# 파티(파티원) 선택/해제 시 난이도·던전 줄 표시가 바뀝니다 (라디오 전환은 상대 버튼의
-# CheckedChanged 도 함께 발생하므로 파티원 버튼 하나에만 걸어도 모든 전환을 잡습니다)
-$rbAbyssPartyMember.Add_CheckedChanged($updateCategoryPanels)
+# 매칭 '파티' 선택/해제 시 역할 줄이 나타나거나 숨고, 역할 파티장 ↔ 파티원 전환 시 난이도·던전 줄 표시가 바뀝니다.
+# 라디오 전환은 꺼지는 버튼과 켜지는 버튼 모두 CheckedChanged 를 내므로 '파티' 버튼 하나가 '파티'로 들고 나는 전환을,
+# 파티원 버튼 하나가 역할 전환을 모두 잡습니다 (매칭 · 역할 라디오는 패널이 달라 따로 묶임. 우연한 만남 ↔ 파티 찾기는
+# 배치가 같아 걸 일이 없음 - 2026-12-10 ⑥b)
+$rbAbyssParty.Add_CheckedChanged($updateCategoryPanels)
+$rbAbyssRoleMember.Add_CheckedChanged($updateCategoryPanels)
 
 # ----- 시작 -----
 # exe 업데이트로 좌표/구조가 바뀐 경우 사용자 설정만 옮겨 담아 config 를 자동 이전합니다

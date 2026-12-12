@@ -1,6 +1,6 @@
 ﻿# 어비스 커스텀 반복 - 리스트 방식·매칭 규칙 진리표 (2026-07-22 사용자 확정 · 2026-10-26 섞기 허용 · 2026-10-27 칸 편집 그 행만 - 구현 명세 ⑤b6 1.8 · 1.9 ·
 #   2026-10-28 칸 편집 막지 않음 · 시작 게이트 팝업 - 구현 명세 ⑤b7)
-# 규칙: 혼자하기와 함께하기·우연한 만남은 한 리스트에 섞을 수 있고, 파티 찾기·파티(파티장)(직접 편집된 모르는 매칭 포함) 항목이 하나라도
+# 규칙: 혼자하기와 함께하기·우연한 만남은 한 리스트에 섞을 수 있고, 파티 찾기·파티장(직접 편집된 모르는 매칭 포함) 항목이 하나라도
 #       있으면 리스트 전체가 첫 항목의 방식+매칭으로 고정된다(Get-AbyssListLock 의 Fixed). GUI 는 [추가] 라디오 비활성으로 막고(섞을 수 있는
 #       리스트는 파티 찾기·파티장 둘만, 고정 리스트는 다섯 다), 칸 편집은 막지 않고 경고만 남기므로(test_custom_cell_edit HW) 칸 편집 · config 직접
 #       편집으로 생긴 어긋난 리스트를 시작 게이트가 로그 줄 + '커스텀 반복 - 시작 불가' 팝업으로 거부한다(고정 리스트만 첫 항목 기준 - GS).
@@ -52,7 +52,7 @@ function IssueIndexes($items) {
 $solo = NewAcr 'solo' '없음'
 $chance = NewAcr 'party' '우연한 만남'
 $find = NewAcr 'party' '파티 찾기'
-$lead = NewAcr 'party' '파티(파티장)'
+$lead = NewAcr 'party' '파티장'
 $member = NewAcr 'party' '파티(파티원)'   # GUI 가 만들지 않는 모르는 매칭(직접 편집) - 고정으로 봄
 
 # ----- Get-AbyssListLock 진리표 -----
@@ -62,7 +62,7 @@ Check-Equal 'lock-혼자하기 1개' (LockText @($solo)) 'solo/없음'
 Check-Equal 'lock-혼자하기만' (LockText @($solo, $solo)) 'solo/없음'
 Check-Equal 'lock-함께하기+우연한 만남' (LockText @($chance, $chance)) 'party/우연한 만남'
 Check-Equal 'lock-함께하기+파티 찾기' (LockText @($find, $find)) 'party/파티 찾기'
-Check-Equal 'lock-함께하기+파티장' (LockText @($lead)) 'party/파티(파티장)'
+Check-Equal 'lock-함께하기+파티장' (LockText @($lead)) 'party/파티장'
 # 첫 항목 기준 - 뒤가 달라도 잠금값은 첫 항목의 것
 Check-Equal 'lock-첫 항목 기준' (LockText @($find, $solo, $chance)) 'party/파티 찾기'
 # config 직접 편집 표기 흔들림 정규화 (공백 없는 '파티찾기', 한글 방식명)
@@ -83,7 +83,7 @@ Check-Equal 'GL2 [혼자]' (LockRow @($solo)) 'solo/없음/False'
 Check-Equal 'GL3 [우연]' (LockRow @($chance)) 'party/우연한 만남/False'
 Check-Equal 'GL4 [혼자, 우연] 섞을 수 있는 리스트' (LockRow @($solo, $chance)) 'solo/없음/False'
 Check-Equal 'GL5 [찾기]' (LockRow @($find)) 'party/파티 찾기/True'
-Check-Equal 'GL6 [파티장]' (LockRow @($lead)) 'party/파티(파티장)/True'
+Check-Equal 'GL6 [파티장]' (LockRow @($lead)) 'party/파티장/True'
 Check-Equal 'GL7 [혼자, 찾기](직접 편집) - 찾기가 있으면 고정 · 잠금값은 첫 항목' (LockRow @($solo, $find)) 'solo/없음/True'
 Check-Equal 'GL8 [공백 없는 파티찾기]' (LockRow @((NewAcr 'party' '파티찾기'))) 'party/파티 찾기/True'
 Check-Equal 'GL9 [모르는 매칭 파티원] - 우연 정규화 그대로 · 고정' (LockRow @($member)) 'party/우연한 만남/True'
@@ -147,8 +147,8 @@ Check-Equal 'issue-방식 위반 사유' $mixIssues[0].Reason "리스트의 방�
 
 $matchIssues = @(Get-AbyssMatchingIssues -Items @($chance, $lead))
 Check-Equal 'issue-매칭 위반 번호' $matchIssues[0].Index 2
-Check-Equal 'issue-매칭 위반 매칭표기' $matchIssues[0].Matching '파티(파티장)'
-Check-Equal 'issue-매칭 위반 사유' $matchIssues[0].Reason "리스트의 매칭은 '우연한 만남'인데 이 항목은 '파티(파티장)'입니다"
+Check-Equal 'issue-매칭 위반 매칭표기' $matchIssues[0].Matching '파티장'
+Check-Equal 'issue-매칭 위반 사유' $matchIssues[0].Reason "리스트의 매칭은 '우연한 만남'인데 이 항목은 '파티장'입니다"
 
 # ----- GUI 배선 검사 (라디오 잠금·툴팁·갱신 시점·시작 게이트) -----
 $gui = Get-Content -LiteralPath $guiPath -Raw -Encoding UTF8
@@ -210,7 +210,7 @@ Check-Pattern '이동 후 잠금 갱신' `
 Check-Pattern '설정 복원 후 잠금 갱신' `
   'function Load-SettingsToUi[\s\S]{0,60000}Update-AbyssInputLock'
 Check-Pattern '카테고리·모드 전환 후 잠금 갱신' `
-  '\$updateCategoryPanels = \{[\s\S]{0,20000}Update-AbyssInputLock[\s\S]{0,20}\}'   # v2.0.0 생활 분기 추가로 블록이 길어짐 - 탐색 창 확대
+  '\$updateCategoryPanels = \{[\s\S]{0,22000}Update-AbyssInputLock[\s\S]{0,20}\}'   # v2.0.0 생활 분기 추가로 블록이 길어짐 - 탐색 창 확대 · 2026-12-10 ⑥b 역할 줄로 다시 확대(지금 거리 19,352자 · CR 포함)
 Check-Pattern '시작 게이트에서 어비스 방식·매칭 규칙 검사' `
   'abyssCustomRepeat''\s*\)\s*\{\s*\r?\n\s*\$acrGateIssues = @\(Get-AbyssMatchingIssues -Items \$crItems\)'
 # '게이트 위반 시 시작 거부'(탐색 창 정규식 {0,1500})는 아래 GS7(AST - 위반 if 몸통의 마지막 두 문장 · 팝업 차례)로 옮겼습니다 - 팝업 덩이가 들어와
@@ -225,7 +225,7 @@ Check-Equal 'GX2 시작 게이트 안내 - 칸 일괄 변경 안내 0 · 옛 안
 $gwFormatNodes = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ([string]$node.Value).StartsWith('[경고] 이 리스트에는 ') }, $true))
 $gwRendered = $(if ($gwFormatNodes.Count -eq 1) { ([string]$gwFormatNodes[0].Value) -f '3' } else { '' })
 Check-Equal 'GW8 [경고] 한 줄 형식 1개 · 번호 3 을 넣은 글자 = 명세 B-14 둘째 안' ('{0}/{1}' -f $gwFormatNodes.Count, $gwRendered) `
-  "1/[경고] 이 리스트에는 '파티 찾기'·'파티(파티장)' 항목(3번)이 있어 모든 항목이 같은 방식·매칭이어야 합니다 (첫 항목 기준으로 다른 항목을 표시합니다)."
+  "1/[경고] 이 리스트에는 '파티 찾기'·'파티장' 항목(3번)이 있어 모든 항목이 같은 방식·매칭이어야 합니다 (첫 항목 기준으로 다른 항목을 표시합니다)."
 Check-CodePattern 'GW9 게이트 순서 - 머리 문구 → 고정 항목 번호 → [경고] 한 줄(번호를 '', '' 로 이음) → 위반 줄 반복' `
   '섞어도 됩니다\)\."\s*\r?\n\s*\$acrGateFixedNumbers = @\(Get-AbyssFixedItemNumbers -Items \$crItems\)\s*\r?\n\s*Add-GuiLog \("\[경고\] 이 리스트에는 [^\r\n]*" -f \(\$acrGateFixedNumbers -join '', ''\)\)\s*\r?\n\s*foreach \(\$acrGateIssue in \$acrGateIssues\)'
 
@@ -246,7 +246,7 @@ Check-Equal "GX1 툴팁 문구 둘 - '한 번에' · '전체' 0 · 둘 다 '칸�
 # 2026-10-31 실기 사용자 소감(한 줄로 너무 길게 뜸)으로 두 문구를 `r`n 세 줄로 나눔: 캡처한 실제 문자열을 CR LF 로 나눠 줄 수와 줄마다의 글자를 사용자에게 보여 준
 # 세 줄과 정확히(-ceq) 견줍니다 - 줄을 이어 붙여 견주면 줄바꿈 하나가 다른 글자로 바뀐 꼴도 같은 값이 되므로 줄 수 · 줄 하나하나를 따로 셉니다(설계 리뷰 P3)
 $tipFixedLines = @('리스트의 방식·매칭과 같아야 합니다.', '다른 방식·매칭으로 바꾸려면 리스트의 방식·매칭 칸을 항목마다 바꾸거나,', '리스트를 비우고 다시 추가해 주세요.')
-$tipMixableLines = @("'파티 찾기'·'파티(파티장)'는 리스트의 모든 항목이 같은 매칭일 때만 쓸 수 있습니다.", '쓰려면 리스트의 방식·매칭 칸을 항목마다 그 매칭으로 바꾸거나,', '리스트를 비운 뒤 다시 추가해 주세요.')
+$tipMixableLines = @("'파티 찾기'·'파티장'은 리스트의 모든 항목이 같은 매칭일 때만 쓸 수 있습니다.", '쓰려면 리스트의 방식·매칭 칸을 항목마다 그 매칭으로 바꾸거나,', '리스트를 비운 뒤 다시 추가해 주세요.')
 function Get-TipLineMatch {
   # 문구를 CR LF 로 나눈 줄 수와, 기대 줄과 같은 자리에서 글자가 정확히 같은 줄 수를 '줄 수:같은 줄 수' 로 돌려줍니다
   param([string]$Text, [string[]]$ExpectedLines)
@@ -401,7 +401,7 @@ if ($null -ne $gsBlock) {
   $gsPopupTails = @($gsPopupItems | ForEach-Object { $_ -replace '^- \d+번', '' })
   $gsGuide = $(if (@($gs.Log).Count -ge ($gsIssueCount + 3)) { ([string]@($gs.Log)[$gsIssueCount + 2]) -replace '^\[안내\] ', '' } else { '?' })
   Check-Equal 'GS2t 팝업 - 제목 · 단추 · 아이콘 / 머리(고정 항목 3번) / 위반 줄 = 같은 실행의 로그 위반 줄(머리 [경고] → -) / 위반 줄 꼴 = 위반 객체로 만든 사용자 결정 4 의 꼴 / 위반 줄의 번호 뒤 글자가 서로 다름 / 끝 둘 = 첫 항목 기준 · 로그 안내 줄과 같은 글' ('{0}/{1}/{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $gsMb0[1], $gsMb0[2], $gsMb0[3],
-      ([string]$gsLines[0]).StartsWith("시작할 수 없습니다 - '파티 찾기'·'파티(파티장)' 항목(3번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야"),
+      ([string]$gsLines[0]).StartsWith("시작할 수 없습니다 - '파티 찾기'·'파티장' 항목(3번)이 있는 리스트는 모든 항목이 같은 방식·매칭이어야"),
       (($gsPopupItems.Count -gt 0) -and (($gsPopupItems -join '¦') -ceq ($gsLogItems -join '¦'))),
       (($gsSpecItems.Count -gt 0) -and (($gsPopupItems -join '¦') -ceq ($gsSpecItems -join '¦'))),
       (($gsPopupTails.Count -ge 2) -and (@($gsPopupTails | Select-Object -Unique).Count -eq $gsPopupTails.Count)),

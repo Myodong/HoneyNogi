@@ -67,7 +67,10 @@ $GUI_FUNCTION_NAMES = @(
     'Get-CustomMarkerFileForSection', 'Get-CustomMarkerStaleFile', 'Clear-CustomMarkerFile', 'Test-CustomMarkerStale',
     'Set-CustomRepeatOnConfig', 'Set-AbyssCustomRepeatOnConfig', 'Set-DeepCustomRepeatOnConfig', 'Save-SettingsFromUi',
     # 단계 2.9 - 마커 대조 블록의 마무리 복구 예약 문장이 S3 와 같은 함수 하나가 됨(구현 명세 ① 2.9 S3 - 블록을 점소싱하면 이 함수를 부름)
-    'Set-CustomRecoveryReservation')
+    'Set-CustomRecoveryReservation',
+    # 스키마 13(12-10 ⑥b) - 13 이전 블록(2-0c)이 부르는 매칭 · 역할 해석과 커스텀 옛 토큰 도우미. 저장소 묶음 끝 표지 뒤라 아래 묶음 적재에 들지 않아,
+    #   여기서 빠지면 이전 케이스(O04 · O08 · O11)가 CommandNotFound → catch → 이전 false 로 FAIL 합니다
+    'Resolve-AbyssPartyConfig', 'ConvertTo-AbyssCustomMatchingValue')
 
 # ===== 소스 추출 (최상위 정의) =====
 $guiTokens = $null

@@ -1080,7 +1080,10 @@ function Stop-AllRun {
 $lblStatus = [pscustomobject]@{ Text = ''; ForeColor = $null }
 $rbCatAbyss = [pscustomobject]@{ Checked = $true }
 $rbModeParty = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyMember = [pscustomobject]@{ Checked = $false }
+# 역할 라디오 모형 셋 모두 거짓 - 실제 GUI 에는 없는 꼴이지만 이 행은 함께하기(ModeParty)가 거짓이라 술어 결과와 무관(2026-12-10 ⑥b)
+$rbAbyssParty = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleLeader = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleMember = [pscustomobject]@{ Checked = $false }
 
 # ===== 가상 시계 · 화면 모형 · 스텁 엔진 (단계 2.4~2.6 - 명세 ② 3.2 층 ① '화면 스텁 시퀀스 · 가상 시계 · 시각 창 주입') =====
 # 회전 = 회전 머리 스텁(조작 양보 게이트 Test-UserRecentlyActive · 동결 블록의 Test-SafeStopDuringCaptureFail)이 불린 뒤의 구간. 판독 스텁은 시간을 쓰지 않고,
@@ -1717,7 +1720,10 @@ function Invoke-LaunchRoleRow {
     $script:mainCategory = 'battle'
     $rbCatAbyss.Checked = $true
     $rbModeParty.Checked = $false
-    $rbAbyssPartyMember.Checked = $false
+    # 역할 라디오 모형 셋 모두 거짓 - 실제 GUI 에는 없는 꼴이지만 이 행은 함께하기(ModeParty)가 거짓이라 술어 결과와 무관(2026-12-10 ⑥b)
+    $rbAbyssParty.Checked = $false
+    $rbAbyssRoleLeader.Checked = $false
+    $rbAbyssRoleMember.Checked = $false
     $script:customActive = $Custom
     $script:runId = $L_RUN_ID
     $script:customRestart = $false

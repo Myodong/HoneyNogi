@@ -240,7 +240,7 @@ $abyssMatching = '우연한 만남'; $script:popupVisible = $true; $script:inDun
 Check-Equal '매칭 대기: 우연한 만남 + 팝업 → 복구 1회, 조건 거짓(재판독)' ("$((& $matchCondition))/$($script:recoverCalls)") 'False/1'
 $script:popupVisible = $false; $script:inDungeon = $true
 Check-Equal '매칭 대기: 팝업 없음 + 던전 안 → 참' ([bool](& $matchCondition)) $true
-$abyssMatching = '파티(파티장)'; $script:popupVisible = $true; $script:inDungeon = $false; $script:recoverCalls = 0
+$abyssMatching = '파티장'; $script:popupVisible = $true; $script:inDungeon = $false; $script:recoverCalls = 0
 Check-Equal '매칭 대기: 다른 매칭 모드에서는 팝업 복구를 부르지 않음' ("$((& $matchCondition))/$($script:recoverCalls)") 'False/0'
 
 # ── 9. 구조 (주석 제거본) ──

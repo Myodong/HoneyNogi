@@ -1319,7 +1319,10 @@ $script:customConfigSection = $ABYSS_SECTION   # 시작 게이트 S3 가 어비�
 $script:abyssPartyRetryEnabled = $false        # 재입장 재개 스위치 - 이 파일에서 읽는 곳은 시작 게이트 S3(OK1 · OK11 · OK13 - 재입장 요청 기록 없음)뿐이라 값과 무관합니다(RK1 은 재개 기동을 직접 넘김 · 켜짐 · 꺼짐 갈래는 ⑯ · ⑰ 몫)
 $rbCatAbyss = [pscustomobject]@{ Checked = $true }
 $rbModeParty = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyMember = [pscustomobject]@{ Checked = $false }
+# 역할 라디오 모형 셋 모두 거짓 - 실제 GUI 에는 없는 꼴이지만 이 행은 함께하기(ModeParty)가 거짓이라 술어 결과와 무관(2026-12-10 ⑥b)
+$rbAbyssParty = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleLeader = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleMember = [pscustomobject]@{ Checked = $false }
 
 # ===== 감시 =====
 function Enter-SpyCall {
@@ -1781,7 +1784,10 @@ function Initialize-Row {
     $script:abyssErrorStreak = 0
     $rbCatAbyss.Checked = $true
     $rbModeParty.Checked = $false
-    $rbAbyssPartyMember.Checked = $false
+    # 역할 라디오 모형 셋 모두 거짓 - 실제 GUI 에는 없는 꼴이지만 이 행은 함께하기(ModeParty)가 거짓이라 술어 결과와 무관(2026-12-10 ⑥b)
+    $rbAbyssParty.Checked = $false
+    $rbAbyssRoleLeader.Checked = $false
+    $rbAbyssRoleMember.Checked = $false
 }
 
 function Set-AfterEntryConfig {

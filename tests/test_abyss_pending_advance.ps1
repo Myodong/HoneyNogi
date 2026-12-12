@@ -406,7 +406,10 @@ $rbCatAbyss = [pscustomobject]@{ Checked = $true }
 $rbCatDungeon = [pscustomobject]@{ Checked = $false }
 $rbCatDeep = [pscustomobject]@{ Checked = $false }
 $rbModeParty = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyMember = [pscustomobject]@{ Checked = $false }
+# 역할 라디오 모형 셋 모두 거짓 - 실제 GUI 에는 없는 꼴이지만 이 행은 함께하기(ModeParty)가 거짓이라 술어 결과와 무관(2026-12-10 ⑥b)
+$rbAbyssParty = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleLeader = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleMember = [pscustomobject]@{ Checked = $false }
 $workerScript = 'C:\honeynogi-test\mabinogi_run_once.ps1'   # 기동 인자로만 쓰임 (Start-Process 모의)
 $appVersion = 'v-test'
 $script:hostedExePath = ''

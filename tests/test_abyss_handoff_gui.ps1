@@ -906,7 +906,7 @@ function Start-Process {
 }
 $lblStatus = [pscustomobject]@{ Text = ''; ForeColor = $null }
 $txtLog = [pscustomobject]@{ TextLength = 0; Text = '' }   # 통상 tail 끝의 로그창 길이 검사만 읽음
-# 콘텐츠 라디오 - 전투 라디오 3그룹(콘텐츠·어비스 모드·어비스 매칭)을 그룹마다 하나만 켭니다(test_time_until_mode Set-RadioModel 과 같은 모양).
+# 콘텐츠 라디오 - 전투 라디오 4그룹(콘텐츠·어비스 모드·어비스 매칭·어비스 역할)을 그룹마다 하나만 켭니다(test_time_until_mode Set-RadioModel 과 같은 모양 - 역할은 매칭과 다른 패널이라 따로 켜고, 이 모형은 Matching 'member' 일 때만 파티원 · 2026-12-10 ⑥b).
 # 틱이 예외를 내면 타이머 catch 의 '[오류] 내부 타이머 …' 줄이 사건 열에 끼어 행마다의 사건 열 대조가 실패합니다(모형이 모자라도 조용히 지나가지 않음)
 $rbCatAbyss = [pscustomobject]@{ Checked = $false }
 $rbCatDungeon = [pscustomobject]@{ Checked = $true }
@@ -916,8 +916,9 @@ $rbModeSolo = [pscustomobject]@{ Checked = $true }
 $rbModeParty = [pscustomobject]@{ Checked = $false }
 $rbAbyssChance = [pscustomobject]@{ Checked = $true }
 $rbAbyssFindParty = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyLead = [pscustomobject]@{ Checked = $false }
-$rbAbyssPartyMember = [pscustomobject]@{ Checked = $false }
+$rbAbyssParty = [pscustomobject]@{ Checked = $false }
+$rbAbyssRoleLeader = [pscustomobject]@{ Checked = $true }
+$rbAbyssRoleMember = [pscustomobject]@{ Checked = $false }
 function Set-RadioModel {
     param(
         [ValidateSet('abyss', 'dungeon', 'deep', 'hunting')][string]$Content,
@@ -932,8 +933,9 @@ function Set-RadioModel {
     $rbModeParty.Checked = ($Mode -eq 'party')
     $rbAbyssChance.Checked = ($Matching -eq 'chance')
     $rbAbyssFindParty.Checked = ($Matching -eq 'find')
-    $rbAbyssPartyLead.Checked = ($Matching -eq 'lead')
-    $rbAbyssPartyMember.Checked = ($Matching -eq 'member')
+    $rbAbyssParty.Checked = (($Matching -eq 'lead') -or ($Matching -eq 'member'))
+    $rbAbyssRoleLeader.Checked = ($Matching -ne 'member')
+    $rbAbyssRoleMember.Checked = ($Matching -eq 'member')
 }
 $workerScript = 'C:\honeynogi-test\mabinogi_run_once.ps1'   # 기동 인자로만 쓰임 (Start-Process 모의)
 $appVersion = 'v-test'

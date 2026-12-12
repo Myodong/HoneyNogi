@@ -15,13 +15,16 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($guiPath, [ref]
 if ($parseErrors.Count -gt 0) { throw "GUI 파서 오류: $($parseErrors[0].Message)" }
   # 스키마 11(10-08): 10→11 이전 블록이 Read-CustomMarkerOwner -Path 로 섹션 마커를 읽고, 진행을 지운 섹션은 Step-CustomProgressGeneration
   # 으로 세대를 올립니다. 정상 마커 픽스처는 실제 New-CustomMarkerOwnerJson(version 3)으로 만듭니다
+  # 스키마 13(12-10 ⑥b): 13 이전 블록(2-0c)이 Resolve-AbyssPartyConfig(매칭 · 역할 해석)와 ConvertTo-AbyssCustomMatchingValue(커스텀 옛 토큰)를
+  # 부릅니다. 둘은 저장소 묶음 끝 표지 뒤라 아래 묶음 적재에 들지 않아, 여기서 빠지면 2-0c 가 CommandNotFound → catch → 이전 false 입니다
   foreach ($name in @('Read-Config', 'ConvertTo-StrictBoolean', 'Write-Utf8FileAtomic', 'Save-Config', 'Update-ConfigToLatest',
     'Format-CustomItemToken', 'Get-CustomFingerprint', 'Get-CustomNextProgress',
     'Step-CustomProgress', 'Reset-CustomProgress', 'Get-CustomMarkerFileForSection', 'Clear-CustomMarkerFile',
     'Get-CustomMarkerStaleFile', 'Test-CustomMarkerStale',
     'Get-CustomRandomOrderEnabled', 'New-CustomShuffleOrder', 'Test-CustomShuffleOrder',
     'Read-CustomMarkerOwner', 'Step-CustomProgressGeneration', 'New-CustomMarkerOwnerJson', 'Get-CustomCanonicalOwner',
-    'ConvertTo-CustomMarkerOwnerJson', 'Get-CustomOrderKey', 'Remove-AbyssJournalSectionEntries')) {
+    'ConvertTo-CustomMarkerOwnerJson', 'Get-CustomOrderKey', 'Remove-AbyssJournalSectionEntries',
+    'Resolve-AbyssPartyConfig', 'ConvertTo-AbyssCustomMatchingValue')) {
   $fn = $ast.FindAll({
       param($node)
       $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -270,7 +273,7 @@ try {
   }
   # ★ 스키마 12(11-12 다크 모드 - ui.theme · ui._theme 신설, 설계 v3 1.5): 사용자 스키마를 11 로 **고정**한 픽스처로 새 키 유입을 봅니다.
   #   위 '$realSchema - 1' 행은 config.json 의 번호를 안 올리고 키만 넣으면 함께 내려가 그 실수를 못 잡습니다(11 = 개발 PC 의 지금 스키마).
-  #   (가) theme 이 없는 11 → 이전 · 'light' · 설명 키 · 다른 ui 값 보존 (나) 11 + 'dark' → 'dark' (다) 12 + 좌표만 낮음 + 'dark' → 'dark' (라) ui 없음 → 'light'
+  #   (가) theme 이 없는 11 → 이전 · 'light' · 설명 키 · 다른 ui 값 보존 (나) 11 + 'dark' → 'dark' (다) 12 + 좌표도 낮음 + 'dark' → 'dark'(12-10 ⑥b 뒤로는 스키마 13 이전 갈래 - 12 = v2.1.12 배포 스키마) (라) ui 없음 → 'light'
   function Set-TestUiTheme {
     # 픽스처의 ui.theme 을 정합니다 - 기본 config 에 키가 없으면(그런 변이) 대입이 예외로 테스트 전체를 끊으므로 Add-Member 로 보태 그 행의 실패로 남깁니다
     param($Config, [string]$Theme)
@@ -303,7 +306,7 @@ try {
   [System.IO.File]::WriteAllText($configPath, ($themeCoordsUser | ConvertTo-Json -Depth 20), $utf8Bom)
   $migratedThemeCoords = Update-ConfigToLatest
   $resultThemeCoords = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  Assert-Case "스키마 12 키 유입(다 - 스키마 12 · 좌표만 낮음 · 'dark'): 이전 실행 · 'dark' 보존" ('{0}/{1}' -f $migratedThemeCoords, [string]$resultThemeCoords.ui.theme) 'True/dark'
+  Assert-Case "스키마 12 키 유입(다 - 사용자 스키마 12 고정 · 좌표도 낮음 · 'dark'): 이전 실행 · 'dark' 보존" ('{0}/{1}' -f $migratedThemeCoords, [string]$resultThemeCoords.ui.theme) 'True/dark'
   $themeNoUiUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
   $themeNoUiUser.configSchemaVersion = 11
   $themeNoUiUser.PSObject.Properties.Remove('ui')
@@ -311,6 +314,120 @@ try {
   $migratedThemeNoUi = Update-ConfigToLatest
   $resultThemeNoUi = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
   Assert-Case "스키마 12 키 유입(라 - 사용자 스키마 11 고정 · ui 없음): 이전 실행 · 기본 'light'" ('{0}/{1}' -f $migratedThemeNoUi, [string]$resultThemeNoUi.ui.theme) 'True/light'
+  # ★ 스키마 13(12-10 ⑥b 어비스 매칭 '파티' + 역할 dungeons.partyRole - 설계 v11 R7 D4 · 5절): 사용자 스키마를 12 · 11 로 **고정**한 픽스처로
+  #   키 유입과 13 이전 블록(2-0c)의 옛 매칭 바꾸기를 봅니다. 12 = 마지막 배포본(v2.1.12)의 스키마. 위 '$realSchema - 1' 행은 config.json 의
+  #   번호를 안 올리고 키만 넣으면 함께 내려가 그 실수를 못 잡습니다. ⑩a = 키 유입 + M1 ~ M8 / ⑩b = 허용 목록(M9) / 섞인 꼴 = M10 다음 기동.
+  #   새 안내 줄이 없어(사용자 결정 U3 (가)) 안내 블록은 돌리지 않습니다
+  $legacyMatchingNote = '스키마 12 이하의 옛 매칭 설명(픽스처 표지)'
+  function New-TestPartyRoleUser {
+    # 스키마 12 이하 config 모사 - 실제 config 사본에서 partyRole · _partyRole 을 빼고 _matching 을 표지 글로 바꿉니다(설명 키는 내장 기본에서 와야 함)
+    param([int]$Schema, [string]$Matching, [string]$PartyState = '', $Items = $null)
+    $partyRoleUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json   # 깊은 복사
+    $partyRoleUser.configSchemaVersion = $Schema
+    $partyRoleUser.dungeons.PSObject.Properties.Remove('partyRole')
+    $partyRoleUser.dungeons.PSObject.Properties.Remove('_partyRole')
+    $partyRoleUser.dungeons._matching = $legacyMatchingNote
+    $partyRoleUser.dungeons.matching = $Matching
+    # partyState = 과도기 config 의 파티 상태 키(지금 저장은 지움) - 준 픽스처에만 둡니다
+    if ($PartyState) { $partyRoleUser.dungeons | Add-Member -NotePropertyName 'partyState' -NotePropertyValue $PartyState }
+    # 항목은 늘 배열로 넣습니다 - 하나만 넘겨도 JSON 배열이 되게(규칙 3 배열 풀림)
+    if ($null -ne $Items) { $partyRoleUser.abyssCustomRepeat.items = [object[]]@($Items) }
+    return $partyRoleUser
+  }
+  function Set-TestPartyRole {
+    # 픽스처의 dungeons.partyRole 을 정합니다 - 키를 뺀 픽스처는 대입이 예외로 테스트 전체를 끊으므로 Add-Member 로 보탭니다(Set-TestUiTheme 과 같은 꼴)
+    param($Config, [string]$PartyRole)
+    if ($Config.dungeons.PSObject.Properties['partyRole']) { $Config.dungeons.partyRole = $PartyRole }
+    else { $Config.dungeons | Add-Member -NotePropertyName 'partyRole' -NotePropertyValue $PartyRole }
+  }
+  function New-TestAbyssItem {
+    # 어비스 커스텀 항목 하나 - 저장 꼴(Get-AbyssCustomItemsFromList 의 kind · mode · difficulty · dungeon · matching)
+    param([string]$Mode, [string]$Matching)
+    return [pscustomobject]@{ kind = 'abyss'; mode = $Mode; difficulty = '어려움'; dungeon = '광기의 동굴'; matching = $Matching }
+  }
+  function Get-TestPartyRoleText {
+    # '매칭/역할/partyState 키 유무 · [커스텀 항목 매칭]' (역할 키 없음 = '없음')
+    param($Config)
+    $roleProperty = $Config.dungeons.PSObject.Properties['partyRole']
+    $roleText = $(if ($roleProperty) { [string]$roleProperty.Value } else { '없음' })
+    $itemMatchingText = (@($Config.abyssCustomRepeat.items) | ForEach-Object { [string]$_.matching }) -join ','
+    return ('{0}/{1}/{2} · [{3}]' -f [string]$Config.dungeons.matching, $roleText, [bool]$Config.dungeons.PSObject.Properties['partyState'], $itemMatchingText)
+  }
+  function Invoke-TestPartyRoleMigration {
+    # 픽스처를 사용자 config 로 쓰고 이전 → @{ Migrated = 반환값; Result = 다시 읽은 config }
+    param($RoleUser)
+    [System.IO.File]::WriteAllText($configPath, ($RoleUser | ConvertTo-Json -Depth 20), $utf8Bom)
+    $roleMigrated = Update-ConfigToLatest
+    $roleResult = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    return @{ Migrated = $roleMigrated; Result = $roleResult }
+  }
+  # config.json(C2 · C3): 내장 기본 역할 leader · 설명 키 · 3값 매칭 설명(옛 두 값 글자 없음 · '파티' 있음 - D8 제안 문구 기준)
+  Assert-Case "스키마 13 config.json: partyRole 기본 leader · _partyRole 있음 · _matching 에 옛 '파티(파티장)' · '파티(파티원)' 없음 · '파티' 있음" `
+    ('{0}/{1}/{2}/{3}' -f ([string]$realDefault.dungeons.partyRole -ceq 'leader'), [bool]$realDefault.dungeons.PSObject.Properties['_partyRole'],
+      ([string]$realDefault.dungeons._matching -match '파티\(파티(장|원)\)'), ([string]$realDefault.dungeons._matching).Contains("'파티'")) 'True/True/False/True'
+  foreach ($fixedUserSchema in @(12, 11)) {
+    # ⑩a 기본(M1): 역할 키 없는 스키마 12 · 11 → 이전 · 최신 스키마 · 매칭 그대로 · 역할 = 내장 기본 leader(문자열) · partyState 없음 · 항목 배열 남음
+    $roleBaseRun = Invoke-TestPartyRoleMigration -RoleUser (New-TestPartyRoleUser -Schema $fixedUserSchema -Matching '우연한 만남')
+    Assert-Case "스키마 13 키 유입(M1 - 사용자 스키마 $fixedUserSchema 고정): 이전 실행 · 최신 스키마 · 매칭/역할/partyState · [항목] · 역할 문자열 · 항목 배열 남음" `
+      ('{0}/{1} · {2} · {3}/{4}' -f $roleBaseRun.Migrated, ([int]$roleBaseRun.Result.configSchemaVersion -eq $realSchema), (Get-TestPartyRoleText -Config $roleBaseRun.Result),
+        ($roleBaseRun.Result.dungeons.partyRole -is [string]), ($null -ne $roleBaseRun.Result.abyssCustomRepeat.items)) 'True/True · 우연한 만남/leader/False · [] · True/True'
+    Assert-Case "스키마 13 키 유입(설명 키 - 사용자 스키마 $fixedUserSchema 고정): _partyRole 들어옴 · 내장 기본 글 · _matching 도 내장 기본 글(옛 설명 안 남음)" `
+      ('{0}/{1}/{2}/{3}' -f [bool]$roleBaseRun.Result.dungeons.PSObject.Properties['_partyRole'],
+        ([string]$roleBaseRun.Result.dungeons._partyRole -ceq [string]$realDefault.dungeons._partyRole),
+        ([string]$roleBaseRun.Result.dungeons._matching -ceq [string]$realDefault.dungeons._matching),
+        ([string]$roleBaseRun.Result.dungeons._matching -cne $legacyMatchingNote)) 'True/True/True/True'
+    # ⑩a 옛 매칭(M2 ~ M6): @(이름, matching, partyState, 기대 '매칭/역할/partyState 키'). 항목은 실제 config 의 [] 그대로
+    $roleCases = @(
+      @('M2 파티찾기', '파티찾기', '', '파티찾기/leader/False'),
+      @('M3 파티(파티장)', '파티(파티장)', '', '파티/leader/False'),
+      @('M4 파티(파티원)', '파티(파티원)', '', '파티/member/False'),
+      @('M5 partyState 파티(파티원)', '우연한 만남', '파티(파티원)', '파티/member/False'),
+      @('M6 옛 별칭 파티원', '파티원', '', '우연한 만남/leader/False'),
+      @('M6 빈 값', '', '', '우연한 만남/leader/False'),
+      @('M6 모르는 값 파티 찾기', '파티 찾기', '', '우연한 만남/leader/False'))
+    foreach ($roleCase in $roleCases) {
+      $roleCaseRun = Invoke-TestPartyRoleMigration -RoleUser (New-TestPartyRoleUser -Schema $fixedUserSchema -Matching $roleCase[1] -PartyState $roleCase[2])
+      Assert-Case ('스키마 13 이전({0} - 사용자 스키마 {1} 고정): 이전 실행 · 매칭/역할/partyState 키 · [항목]' -f $roleCase[0], $fixedUserSchema) `
+        ('{0} · {1}' -f $roleCaseRun.Migrated, (Get-TestPartyRoleText -Config $roleCaseRun.Result)) ('True · {0} · []' -f $roleCase[3])
+    }
+    # ⑩a 커스텀 항목(M7 · M8): 옛 '파티(파티장)' 만 '파티장' - 손 편집 '파티(파티원)' · 모르는 '파티 찾기' · 혼자하기 '없음' 은 그대로. 항목 토큰(지문 조각)으로 봅니다
+    $roleItems = @(
+      (New-TestAbyssItem -Mode 'party' -Matching '파티(파티장)'),
+      (New-TestAbyssItem -Mode 'party' -Matching '파티(파티원)'),
+      (New-TestAbyssItem -Mode 'party' -Matching '파티 찾기'),
+      (New-TestAbyssItem -Mode 'solo' -Matching '없음'))
+    $roleItemRun = Invoke-TestPartyRoleMigration -RoleUser (New-TestPartyRoleUser -Schema $fixedUserSchema -Matching '우연한 만남' -Items $roleItems)
+    Assert-Case "스키마 13 이전(M7 · M8 커스텀 항목 - 사용자 스키마 $fixedUserSchema 고정): 이전 실행 · 옛 '파티(파티장)' 만 '파티장'" `
+      ('{0} · {1}' -f $roleItemRun.Migrated, ((@($roleItemRun.Result.abyssCustomRepeat.items) | ForEach-Object { Format-CustomItemToken $_ }) -join ';')) `
+      'True · A|party|어려움|광기의 동굴|파티장;A|party|어려움|광기의 동굴|파티(파티원);A|party|어려움|광기의 동굴|파티 찾기;A|solo|어려움|광기의 동굴|없음'
+    # 항목 1개: 이전이 항목을 고친 뒤에도 배열(파이프라인으로 다시 대입하면 1개가 객체로 풀림 - 규칙 3). 0개(null 로 저장)는 위 M1 행 마지막 조각이 봅니다
+    $roleSingleRun = Invoke-TestPartyRoleMigration -RoleUser (New-TestPartyRoleUser -Schema $fixedUserSchema -Matching '우연한 만남' -Items @(New-TestAbyssItem -Mode 'party' -Matching '파티(파티장)'))
+    Assert-Case "스키마 13 이전(M7 항목 1개 - 사용자 스키마 $fixedUserSchema 고정): 이전 실행 · 배열 · 1개 · '파티장'" `
+      ('{0} · {1}/{2}/{3}' -f $roleSingleRun.Migrated, ($roleSingleRun.Result.abyssCustomRepeat.items -is [array]), @($roleSingleRun.Result.abyssCustomRepeat.items).Count,
+        [string]@($roleSingleRun.Result.abyssCustomRepeat.items)[0].matching) 'True · True/1/파티장'
+  }
+  # ⑩b 허용 목록(M9): 스키마 13(실제 config 그대로) + 좌표 버전만 낮음 + '파티' · member → 역할 보존. dungeons 허용 목록이 partyRole 을 안 옮기면
+  #   내장 기본 'leader' 가 남아 파티원 PC 가 업데이트마다 파티장이 됩니다(설계 v11 R7 D4). 마지막 조각 = 내장 기본이 member 가 아님(이 행이 가르는 전제)
+  $roleCoordsUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+  $roleCoordsUser.coordsVersion = $realCoords - 1
+  $roleCoordsUser.dungeons.matching = '파티'
+  Set-TestPartyRole -Config $roleCoordsUser -PartyRole 'member'
+  $roleCoordsRun = Invoke-TestPartyRoleMigration -RoleUser $roleCoordsUser
+  Assert-Case "스키마 13 허용 목록(M9 - 스키마 13 · 좌표만 낮음 · '파티' + member): 이전 실행 · 역할 member 보존 · 내장 기본은 member 아님" `
+    ('{0} · {1} · {2}' -f $roleCoordsRun.Migrated, (Get-TestPartyRoleText -Config $roleCoordsRun.Result), ([string]$realDefault.dungeons.partyRole -ceq 'member')) `
+    'True · 파티/member/False · [] · False'
+  # 섞인 꼴(M10 다음 기동): 이전 저장 실패 세션의 [시작] 저장이 스키마 12 파일에 새 쌍 · 새 항목 글자를 쓴 뒤 → 2-0c 가 아무것도 바꾸지 않음.
+  #   (가) '파티' + member + 항목 '파티장'(R6 · 도우미는 '파티장' 그대로) (나) '우연한 만남' + 숨긴 역할 member(R3 - 역할을 버리지 않음)
+  $roleMixedUser = New-TestPartyRoleUser -Schema 12 -Matching '파티' -Items @(New-TestAbyssItem -Mode 'party' -Matching '파티장')
+  Set-TestPartyRole -Config $roleMixedUser -PartyRole 'member'
+  $roleMixedRun = Invoke-TestPartyRoleMigration -RoleUser $roleMixedUser
+  Assert-Case "스키마 13 섞인 꼴(가 - 스키마 12 · '파티' + member · 항목 '파티장'): 이전 실행 · 그대로" `
+    ('{0} · {1}' -f $roleMixedRun.Migrated, (Get-TestPartyRoleText -Config $roleMixedRun.Result)) 'True · 파티/member/False · [파티장]'
+  $roleHiddenUser = New-TestPartyRoleUser -Schema 12 -Matching '우연한 만남'
+  Set-TestPartyRole -Config $roleHiddenUser -PartyRole 'member'
+  $roleHiddenRun = Invoke-TestPartyRoleMigration -RoleUser $roleHiddenUser
+  Assert-Case "스키마 13 섞인 꼴(나 - 스키마 12 · '우연한 만남' + 숨긴 역할 member): 이전 실행 · 역할 보존" `
+    ('{0} · {1}' -f $roleHiddenRun.Migrated, (Get-TestPartyRoleText -Config $roleHiddenRun.Result)) 'True · 우연한 만남/member/False · []'
   # 이전이 진행을 지운 섹션만 세대 +1 (같은 저장 - 설계 v10 1.3). ① 스키마 10 사용자(키 없음): 진행 있던 던전·심층 = 0+1, 진행 없던 어비스 = 0,
   #   생활은 진행이 있어도 키를 만들지 않음 ② 좌표만 낮은 스키마 11 사용자(세대 3·5·7): 사용자 값 이월 + 진행 있던 어비스만 +1
   $bumpUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json

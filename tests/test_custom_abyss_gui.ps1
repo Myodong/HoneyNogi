@@ -29,7 +29,7 @@ Check-Pattern '함께하기에서 지옥 난이도 추가' `
 Check-Pattern '어비스 던전 드롭다운 3종' `
   '\$cboAcrDungeon\s*=\s*New-Object System\.Windows\.Forms\.ComboBox[\s\S]{0,700}''허상의 정박지'',\s*''광기의 동굴'',\s*''흩어진 물길'''
 Check-Pattern '함께하기 매칭 3종' `
-  '\$rbAcrChance\.Text\s*=\s*''우연한 만남''[\s\S]{0,600}\$rbAcrFindParty\.Text\s*=\s*''파티 찾기''[\s\S]{0,600}\$rbAcrPartyLead\.Text\s*=\s*''파티\(파티장\)'''
+  '\$rbAcrChance\.Text\s*=\s*''우연한 만남''[\s\S]{0,600}\$rbAcrFindParty\.Text\s*=\s*''파티 찾기''[\s\S]{0,600}\$rbAcrPartyLead\.Text\s*=\s*''파티장'''
 Check-Pattern '함께하기일 때만 매칭 줄 표시' `
   '\$acrPartyOn\s*=\s*\$isAbyssCustom\s+-and\s+\$rbAcrParty\.Checked[\s\S]{0,120}\$pnlAcrMatching\.Visible\s*=\s*\$acrPartyOn'
 Check-Pattern '어비스 커스텀 리스트 열 구성' `
