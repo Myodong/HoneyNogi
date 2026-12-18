@@ -430,8 +430,9 @@ Assert-Case 'GUI: 마이그레이션 - mainCategory 이전 + life/etc allowlist'
    ($guiSource -match "'deepCustomRepeat', 'lifeCustomRepeat', 'assist', 'life', 'etc'\)")) $true
 $auditConfigJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 # 스키마 9 (2026-08-15): etc(기타 - 고양이 상인) 섹션 신설 → 10 (09-25 거점 부활 상한) → 11 (10-08 커스텀 진행 세대 progressGeneration) → 12 (ui.theme) → 13 (12-10 ⑥b 어비스 partyRole)
-Assert-Case 'config: 스키마 13 + mainCategory 기본 battle + life/etc 섹션' `
-  (([int]$auditConfigJson.configSchemaVersion -eq 13) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
+#   → 14 (12-13 어비스 '우연한 만남' 토글 라벨 자기앵커 - clickPoints.abyssChanceToggle 키 삭제)
+Assert-Case 'config: 스키마 14 + mainCategory 기본 battle + life/etc 섹션' `
+  (([int]$auditConfigJson.configSchemaVersion -eq 14) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
    ($null -ne $auditConfigJson.life) -and ([string]$auditConfigJson.life.skill -eq 'daily') -and
    ($null -ne $auditConfigJson.etc) -and ([string]$auditConfigJson.etc.content -eq 'catMerchant')) $true
 # 버전 번호를 고정값으로 박으면 올릴 때마다 이 테스트가 깨집니다 (2026-08-09 v2.0.1 에서 발생).
@@ -768,8 +769,14 @@ Assert-Case '토글: 켜기/끄기 분기가 앵커 헬퍼 사용 (2곳 이상)'
   ([regex]::Matches($workerSource, 'Find-DgChanceTogglePoint -Game \$Game').Count -ge 2) $true
 Assert-Case '토글: 켬 확인 실패는 경고 진행이 아니라 정지 (오입장 방지)' `
   ($workerSource -match "토글을 켠 것을 확인하지 못했습니다[^\r\n]*정지") $true
-Assert-Case '토글: 어비스 고정점은 무변경 (실측 없음 - 규칙 8)' `
-  ([regex]::Matches($workerSource, '\$ptAbyssChanceToggle\[').Count -ge 1) $true
+# 2026-12-13: 어비스도 라벨 자기앵커로 전환 (옛 고정점 (1208,339)이 1908 · 1914 창과 타 PC 작은 UI 에서 토글 밖 배경을 읽어 'off' 오판 -
+#   2026-12 측정 26장). 고정점 변수 · config 키는 남기지 않고, 세 매칭 갈래는 읽기 함수 · 공용 끄기 함수로만 토글을 다룹니다.
+Assert-Case '토글: 어비스 고정점 사용 0곳 (라벨 자기앵커 전환 - 2026-12)' `
+  ([regex]::Matches($workerSource, '\$ptAbyssChanceToggle').Count) 0
+Assert-Case '토글: 어비스 세 갈래 배선 - 파티장 · 파티 찾기는 공용 끄기 함수, 우연한 만남은 읽기 함수 (4곳)' `
+  ("$([regex]::Matches($workerSource, 'Invoke-AbyssChanceToggleOff -Game \$game -Purpose (leader|find)').Count)/$([regex]::Matches($workerSource, "Read-AbyssChanceToggle -Game \`$game ").Count)") '2/4'
+Assert-Case 'config: 어비스 토글 고정점 키 없음 (스키마 14 에서 삭제)' `
+  ($null -eq $auditConfigJson.clickPoints.PSObject.Properties['abyssChanceToggle'] -and $null -eq $auditConfigJson.clickPoints.PSObject.Properties['_abyssChanceToggle']) $true
 # 판독 영역은 '광고 없음(어비스 y387)' 과 '광고 있음(y531)' 을 모두 덮어야 합니다.
 # 실측: 광고 없을 때 y387(2026-07-16 옛 ptAbyssMenu) / 광고 있을 때 y531(2026-08-08).
 $abyssTop = [int]$auditConfigJson.ocrRegions.abyssMenu[1]

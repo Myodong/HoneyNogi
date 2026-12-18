@@ -158,7 +158,7 @@ Assert-Case '가드: 회차 시작 시 섞인 순서 표시 배선' `
 $configJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 # 스키마는 **새 설정 키를 추가할 때마다** 올려야 합니다. 안 올리면 기존 사용자는 이전 게이트에
 # 걸려 새 키를 영영 못 받습니다 (2026-08-10 실기에서 repeat.mode/untilTime 으로 적발).
-Assert-Case 'config: schema 13' ([int]$configJson.configSchemaVersion) 13   # 어비스 dungeons.partyRole 신설 · matching 값 집합 변경(13 - 2026-12-10 ⑥b) ← ui.theme 신설(12) ← 10-08 커스텀 진행 세대 progressGeneration 신설(11) ← 09-25 revive.maxPerCycle 제거·checkpointReviveLimit 신설(10) ← life 신설(5) → '채집 대기' 의미 변경(6) → 가방/도구 옵션 제거(7) → 반복 모드 저장(8) → etc(기타) 신설(9)
+Assert-Case 'config: schema 14' ([int]$configJson.configSchemaVersion) 14   # 어비스 토글 고정점 키 clickPoints.abyssChanceToggle 삭제(14 - 2026-12-13 라벨 자기앵커) ← 어비스 dungeons.partyRole 신설 · matching 값 집합 변경(13 - 2026-12-10 ⑥b) ← ui.theme 신설(12) ← 10-08 커스텀 진행 세대 progressGeneration 신설(11) ← 09-25 revive.maxPerCycle 제거·checkpointReviveLimit 신설(10) ← life 신설(5) → '채집 대기' 의미 변경(6) → 가방/도구 옵션 제거(7) → 반복 모드 저장(8) → etc(기타) 신설(9)
 Assert-Case 'config: randomOrder 기본 false 4섹션' `
   (($configJson.customRepeat.randomOrder -eq $false) -and ($configJson.deepCustomRepeat.randomOrder -eq $false) -and ($configJson.abyssCustomRepeat.randomOrder -eq $false) -and ($configJson.lifeCustomRepeat.randomOrder -eq $false)) $true
 

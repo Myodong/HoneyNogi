@@ -211,6 +211,23 @@ try {
   $sameUser = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
   [System.IO.File]::WriteAllText($configPath, ($sameUser | ConvertTo-Json -Depth 20), $utf8Bom)
   Assert-Case '실배포: 같은 스키마면 이전하지 않음' (Update-ConfigToLatest) $false
+  # 2026-12-13 스키마 14: 어비스 '우연한 만남' 토글 고정점 키(clickPoints.abyssChanceToggle · _abyssChanceToggle) 삭제 - 옛 키를 실제로 넣은
+  #   스키마 12 · 13 사용자 config 가 이전 뒤 키를 잃고 최신이 되는지, 두 번째 기동은 이전하지 않는지 봅니다(실제 기본을 복사하는 위 행은
+  #   기본이 14 가 되면 옛 키가 없는 config 로만 13 → 14 를 지나가 '키가 저절로 빠지는가' 를 못 봄 - 설계 리뷰 1차).
+  foreach ($toggleUserSchema in 12, 13) {
+    $toggleUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $toggleUser.configSchemaVersion = $toggleUserSchema
+    $toggleUser.clickPoints | Add-Member -NotePropertyName '_abyssChanceToggle' -NotePropertyValue '함께하기 탭의 우연한 만남 토글 위치 (옛 키)' -Force
+    $toggleUser.clickPoints | Add-Member -NotePropertyName 'abyssChanceToggle' -NotePropertyValue @(1208, 339) -Force
+    $toggleUser.repeat.defaultCount = 44          # 사용자가 바꾼 값 - 보존돼야 함
+    [System.IO.File]::WriteAllText($configPath, ($toggleUser | ConvertTo-Json -Depth 20), $utf8Bom)
+    $toggleMigrated = Update-ConfigToLatest
+    $toggleResult = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $toggleSecond = Update-ConfigToLatest
+    Assert-Case "스키마 14(사용자 스키마 $toggleUserSchema + 옛 토글 키): 이전 실행 · 최신 스키마 · 키 둘 다 삭제 · 사용자 값 보존 · 두 번째 기동은 이전 안 함" `
+      ('{0}/{1}/{2}/{3}/{4}/{5}' -f $toggleMigrated, [int]$toggleResult.configSchemaVersion, [bool]$toggleResult.clickPoints.PSObject.Properties['abyssChanceToggle'],
+        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/14/False/False/44/False'
+  }
   # ★ 좌표 버전만 낮은 실배포 config (v15, 2026-09-15): 기존 좌표 키 값을 바꾸며 coordsVersion 만 올린 배포에서
   #   스키마가 같은 기존 사용자가 새 좌표를 실제로 받는지. 위 검증은 스키마만 낮춰서 이 경로를 보지 못했습니다.
   $realCoords = [int]$realDefault.coordsVersion

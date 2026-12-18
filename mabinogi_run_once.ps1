@@ -706,7 +706,10 @@ $ptPartyTab    = @(Get-ConfigValue $config @('clickPoints', 'partyTab') @(760, 7
 # 클릭 지점과 글자 영역은 두 레이아웃을 모두 커버하도록 잡았습니다 (실측 검증).
 $ptPartyEnter        = @(Get-ConfigValue $config @('clickPoints', 'partyEnter') @(1077, 655))       # 함께하기 '입장하기' 버튼 (두 레이아웃 모두 버튼 안)
 $ptPartyFind         = @(Get-ConfigValue $config @('clickPoints', 'partyFind') @(836, 655))          # 함께하기 '파티 찾기' 버튼 (토글 꺼짐 레이아웃 전용, 실측)
-$ptAbyssChanceToggle = @(Get-ConfigValue $config @('clickPoints', 'abyssChanceToggle') @(1208, 339)) # '우연한 만남' 토글 (켜짐 초록 13,179,118 실측)
+# '우연한 만남' 토글은 고정점이 아니라 라벨 자기앵커로 찾습니다(Read-AbyssChanceToggle - 2026-12: 옛 고정점 (1208,339)은 1908 · 1914 창과
+# 타 PC 작은 UI 에서 토글 밖 배경을 읽어 'off' 로 오판했음). 아래는 라벨 판독 영역 - 렌더별 토글 높이(기준 y ≈342 · 374~381 · 415)를 모두 덮는
+# 실측값이고, 탐색형이라 config · coordsVersion 을 거치지 않습니다(옛 config 키 abyssChanceToggle 은 스키마 14 에서 삭제).
+$rgAbyssChanceLabel = @(1000, 300, 272, 150)
 $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButton') @(900, 630, 260, 48)) # 함께하기 '입장하기' 글자 영역 (두 레이아웃 커버)
 
 # 어비스 파티원(매칭 '파티' · 역할 '파티원') 관측 루프 D·퇴장 절차 P 의 스크립트 상수 (⑥e 설계 2.1, 2026-10-01). config 가 아닌 스크립트 상수라 coordsVersion·
@@ -1503,7 +1506,7 @@ $ptDgLootButton   = @(452, 517)    # 더블 루팅 카드의 선택됨/도전 �
 # '우연한 만남' 토글 고정점은 폐기 (2026-08-13 19:15 실사고: 네이티브 1908에서 토글 밖
 # (1183,415) 회색 지대 - 'off' 오판 + 빈 자리 클릭). 던전 흐름은 라벨 자기앵커
 # (Find-DgChanceTogglePoint)만 사용. 1272 실측 참고값: 토글 초록 중심 (1180,416).
-# 어비스는 별도 화면·별도 고정점($ptAbyssChanceToggle) - 실측 없어 무변경.
+# 어비스 상세 화면도 2026-12 부터 라벨 자기앵커(Find-AbyssChanceTogglePoint - 영역 $rgAbyssChanceLabel)로 찾습니다.
 $ptDgPartyFind    = @(775, 655)    # '파티 찾기' 버튼
 $ptDgEnterFinal   = @(1015, 655)   # '입장하기' 버튼
 # '던전에 입장하시겠습니까?' 확인 팝업 (도전 미수락 시 표시): '일주일 동안 보지 않기' 체크 후 입장
@@ -4704,13 +4707,18 @@ function Test-AbyssKnownDetailScreen {
 function Test-AbyssDetailTargetConfirmed {
   # 사용자 양보 후 재개 전용: 지금 열린 상세 화면이 **목표 던전**의 것인지 확정합니다.
   # Test-DetailTitleMatches 는 제목이 안 읽히면 입장 버튼만으로 통과시켜(혼자하기 탭 회색 제목 대응),
-  # 사용자가 양보 중 다른 던전 상세로 옮긴 경우를 못 잡습니다 (2026-09-08 Codex P1). 여기서는
+  # 사용자가 양보 중 다른 던전 상세로 옮긴 경우를 못 잡습니다 (2026-09-08 리뷰 P1). 여기서는
   # 제목이 읽히면 일치 필수, 안 읽히면 재판독 3회 후 **거짓**(fail-closed - 오난이도·오던전 입장보다
   # 정지가 안전). 재개 경로 전용이라 평시 흐름(회색 제목 인정)은 그대로입니다.
-  param([System.Diagnostics.Process]$Game)
+  # -StopOnCaptureFailure (2026-12 어비스 토글 읽기 전용): 판독 도중 캡처 실패가 등록되면 남은 재판독 없이 곧바로 거짓 -
+  #   실패 플래그가 선 채 돌아가 호출부(Read-AbyssChanceToggle)의 동결이 받습니다(실패마다 안전 검사 - 설계 리뷰 2차).
+  #   캡처가 실패한 판독은 공용 OCR 헬퍼가 빈 글자를 돌려주므로 일치 검사 뒤에 두어도 뜻이 같습니다. 스위치 없는 호출(난이도 경로)은 그대로.
+  param([System.Diagnostics.Process]$Game, [switch]$StopOnCaptureFailure)
+  $entrySerial = $script:captureFailSerial
   foreach ($titleProbe in 1..3) {
     $titleNow = Get-DetailTitleText -Game $Game
     if ($titleNow) { return $titleNow.Contains($dungeonMatch) }
+    if ($StopOnCaptureFailure -and $script:captureFailSerial -ne $entrySerial) { return $false }
     if ($titleProbe -lt 3) { Start-Sleep -Milliseconds 700 }
   }
   return $false
@@ -9052,6 +9060,231 @@ function Get-ChanceToggleState {
   }
   if ($totalSamples -gt 0 -and $blackSamples -eq $totalSamples) { return 'unknown' }
   return 'off'
+}
+
+function Find-AbyssChanceTogglePoint {
+  param([System.Diagnostics.Process]$Game)
+
+  # 어비스 상세 화면(함께하기) '우연한 만남' 토글의 기준 좌표를 라벨 자기앵커로 찾습니다 - 던전 Find-DgChanceTogglePoint 와
+  # 같은 사다리(배율 3 → 2 → 4) · 같은 앵커 규칙(Select-DgChanceToggleAnchor), 영역만 어비스 상세($rgAbyssChanceLabel).
+  # 2026-12 측정(제안 영역 26장 - 양성 17 · 음성 9): 양성 16장은 첫 반환점(배율 3)이 모두 그 그림의 토글 경계 안, 음성 9장은 모두 미검출
+  # (놓친 1장은 화면 전체가 어둡게 덮인 입장 대기 초과 뒤 그림 - 토글을 읽는 순간이 아님). 토글 높이는 던전이 아니라 렌더(창 크기 ·
+  # 창 DPI · 게임 UI 크기)와 전리품 패널 배치로 갈립니다(기준 y ≈342 · 374~381 · 415). 미검출 시 $null - 호출부는 고정점으로 돌아가지
+  # 않습니다(옛 고정점이 토글 밖 배경을 읽은 것이 실측됨). 캡처 실패가 등록되면 남은 배율로 넘어가지 않고 곧바로 $null - 판정은
+  # 호출부가 실패 일련번호로 합니다(Read-AbyssChanceToggle).
+  $entrySerial = $script:captureFailSerial
+  foreach ($anchorScale in 3, 2, 4) {
+    $anchorWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgAbyssChanceLabel[0] -ReferenceY $rgAbyssChanceLabel[1] `
+        -RegionWidth $rgAbyssChanceLabel[2] -RegionHeight $rgAbyssChanceLabel[3] -Scale $anchorScale -Engine $ocrKoreanEngine)
+    if ($script:captureFailSerial -ne $entrySerial) { return $null }
+    $anchor = Select-DgChanceToggleAnchor -Words $anchorWords
+    if ($anchor) { return $anchor }
+  }
+  return $null
+}
+
+function Get-AbyssChanceToggleState {
+  param(
+    [System.Diagnostics.Process]$Game,
+    $Point
+  )
+
+  # 어비스 '우연한 만남' 토글 상태를 앵커 둘레의 작은 캡처(기준 25x5)로 판별합니다. 반환 'on' / 'off' / 'unknown'.
+  # 색 규칙 · 표본 위치(-11 · 0 · +7)는 던전 공용 Get-ChanceToggleState 와 같습니다(같은 위젯 - 켜짐 초록 13,179,118 실측).
+  # 픽셀 판독(Get-GamePixel)이 아니라 공용 캡처(Get-GameRegionCapture)로 읽는 까닭: 캡처가 실패하면 그 함수가 실패를 등록하므로
+  # 호출부가 일련번호로 '캡처 실패'(동결 - 시도 미소모)와 '정상 캡처의 판별 불가'(시도 소모)를 가릅니다. 1x1 픽셀 판독은 실패를
+  # 등록하지 않습니다(설계 리뷰 2차). 2026-12 그림 재생: on 11 · off 4 · 앵커만 1 에서 픽셀 판독과 같은 답.
+  $capture = Get-GameRegionCapture -Game $Game -ReferenceX ([int]$Point.X - 14) -ReferenceY ([int]$Point.Y - 2) `
+      -RegionWidth 25 -RegionHeight 5 -Scale 1
+  if (-not $capture) { return 'unknown' }   # 실패는 공용 함수가 등록함 - 호출부가 일련번호로 가림
+  try {
+    $blackSamples = 0
+    $totalSamples = 0
+    foreach ($offset in @(-11, 0, 7)) {
+      $color = $capture.Bitmap.GetPixel(14 + $offset, 2)
+      $totalSamples++
+      if ($color.G -gt 150 -and $color.G -gt ($color.R + 80) -and $color.B -lt $color.G) { return 'on' }
+      if (([int]$color.R + [int]$color.G + [int]$color.B) -lt 45) { $blackSamples++ }
+    }
+    # 표본이 전부 검정 = RDP 최소화 중 빈 프레임일 수 있음 - '꺼짐'으로 단정하면 켜진 토글을 블라인드 클릭으로 끌 수 있어 구분
+    if ($blackSamples -eq $totalSamples) { return 'unknown' }
+    return 'off'
+  } finally {
+    $capture.Bitmap.Dispose()
+  }
+}
+
+function Read-AbyssChanceToggle {
+  # 어비스 '우연한 만남' 토글: (목표 확인) + 라벨 앵커 + 상태를 한 번에 읽습니다. 반환 @{ Point; State }
+  # 계약: 돌려준 상태는 '이 호출 안에서 마지막 목표 확인(또는 호출 시작) 뒤로 캡처 실패도 사용자 조작도 끼지 않은' 판독입니다.
+  #   - 목표 확인: -ConfirmTarget 이거나, 이 호출 안에서 동결(캡처 실패) · 양보(사용자 조작)가 한 번이라도 끼면 제목부터 다시 확인 - 그사이
+  #     다른 던전 상세로 옮겨졌을 수 있습니다(설계 리뷰 2차 · 3차 P1). 못 확인하면 여기서 [완료] + 코드 4(모든 갈래 공통 - 다음 동작이
+  #     '입장하기' · '파티 찾기' 라 다른 던전 상세에서 누르면 오입장 · 모르는 사람 합류).
+  #   - 화면이 바뀌는 길은 사용자 조작(양보가 받음)과 캡처 실패 중의 변화(동결이 받음) 둘입니다 - 게임이 스스로 이 화면을 다른 던전 상세로
+  #     바꾼 관측은 없습니다(규칙 8 - 막지 않음). 그래서 이 함수도 규칙 4 를 따릅니다(900ms · 700ms 대기가 있는 새 루프).
+  #   - 유효 시도 = 캡처 실패도 조작도 끼지 않은 시도. 처음 + 재시도 $Retries 번(900ms - 던전 켜기와 같은 횟수 · 간격). -Retries 0 = 유효 판독 한 번.
+  #   - Point = 마지막 유효 시도의 앵커($null = 라벨 미검출 - 앞 시도에서 찾았어도 옛 좌표는 버림). State 는 앵커가 없으면 'unknown'.
+  #   - 제목 · 탐색 · 상태 판독은 모두 첫 캡처 실패에서 돌아오므로 실패는 늘 플래그가 선 채 서두 동결 블록으로 옵니다(실패마다 안전 검사).
+  #   남는 꼴(알고 둠 - 관측 0): ① 캡처 실패 → 복구 → 다음 판독에서 또 실패가 번갈아 이어지면 마감 없이 돕니다(실패마다 안전 검사는 돎).
+  #     ② 우리 클릭 뒤 2.5초 안의 입력은 검사 때 재확인 700ms 동안 더 늘지 않으면 입력 감지가 자기 입력 여파로 흡수해(Test-UserRecentlyActive -
+  #     2026-09-08 결정) 여기서 조작으로 보이지 않습니다. 클릭 뒤 확인 판독에 목표 확인을 더하지 않은 까닭(규칙 8 - 관측 0): 이 흡수를 지나 다른 던전의
+  #     토글을 읽게 되려면 '뒤로' 클릭 · 커서 이동 · '카드' 클릭이 모두 우리 클릭 뒤 2.5초 안에 끝나고, 검사마다 그 입력이 재확인 창 밖에 있고, 화면
+  #     전환 두 번(기록상 카드 → 상세 1 ~ 3초)이 판독 전에 끝나야 합니다 - 하나라도 어긋나면 조작으로 확정돼 양보 → 목표 확인으로 갑니다.
+  param([System.Diagnostics.Process]$Game, [int]$Retries = 3, [switch]$ConfirmTarget, [string]$StopReason, [string]$TargetContext = '양보 후')
+  $needTarget = [bool]$ConfirmTarget
+  $retry = 0
+  while ($true) {
+    if ($script:screenCaptureFailing) {
+      # 캡처 실패 = 판정이 아니라 동결 (규칙 15) - 시도를 쓰지 않고 안전 검사 · 복구 탐침, 복구 뒤에는 목표부터 다시 확인
+      Test-SafeStopDuringCaptureFail
+      [void](Test-CaptureRecovered -Game $Game)
+      Start-Sleep -Milliseconds 700
+      $needTarget = $true
+      $TargetContext = '화면 복구 후'
+      continue
+    }
+    if (Test-UserRecentlyActive) {
+      # 사용자 조작 = 양보 (규칙 4) - 끝날 때까지 기다린 뒤 목표부터 다시 확인. 시도는 쓰지 않음
+      Wait-UserYieldEnd -Game $Game -Context "'우연한 만남' 토글 판독"
+      Move-CursorOutsideGame -Game $Game   # 양보 뒤 라벨 판독 직전 대피 (사용자 커서가 라벨을 덮으면 미검출)
+      $needTarget = $true
+      $TargetContext = '양보 후'
+      continue
+    }
+    $roundSerial = $script:captureFailSerial
+    if ($needTarget) {
+      try {
+        $targetConfirmed = Test-AbyssDetailTargetConfirmed -Game $Game -StopOnCaptureFailure
+      } catch {
+        # 창 좌표 throw 제한 catch - 이번 판독에서 등록된 캡처 실패(원인 gameWindowGone) 중의 두 문구만 정확 일치로 받아 동결로 보냄
+        # (규칙 15 · 선례 공용 스윕), 그 밖의 예외는 플래그가 서 있어도 다시 던짐(설계 리뷰 3차 P2)
+        if (-not ($script:screenCaptureFailing -and ($script:captureFailSerial -ne $roundSerial) -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+          throw
+        }
+        $targetConfirmed = $false
+      }
+      if ($script:captureFailSerial -ne $roundSerial) { continue }   # 제목 판독 도중 실패 = 판정 아님 → 서두 동결
+      if (-not $targetConfirmed) {
+        # 제목을 읽는 중 조작이 끼었으면 잠깐 가려졌거나 옮기는 중일 수 있음 - 정지를 확정하지 않고 서두에서 양보한 뒤 제목부터 다시 (규칙 4)
+        if (Test-UserRecentlyActive) { $TargetContext = '양보 후'; continue }
+        Write-RunLog "[완료] $TargetContext 목표 던전 상세 화면을 확인하지 못했습니다 - $StopReason 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+        exit 4
+      }
+      $needTarget = $false
+    }
+    $point = Find-AbyssChanceTogglePoint -Game $Game
+    if ($script:captureFailSerial -ne $roundSerial) { continue }   # 탐색 도중 실패 = 시도 미소모 → 서두 동결
+    $state = 'unknown'
+    if ($point) {
+      $state = Get-AbyssChanceToggleState -Game $Game -Point $point
+      if ($script:captureFailSerial -ne $roundSerial) { continue }   # 상태 캡처 실패 = 시도 미소모 → 서두 동결
+    }
+    # 판독 중 조작 - 이 판독은 버리고(시도 미소모) 목표부터 다시. 아직 조작 중이면 서두가 양보함
+    if (Test-UserRecentlyActive) { $needTarget = $true; $TargetContext = '양보 후'; continue }
+    if ($state -ne 'unknown' -or $retry -ge $Retries) { return @{ Point = $point; State = $state } }
+    $retry++
+    Start-Sleep -Milliseconds 900
+  }
+}
+
+function Invoke-AbyssChanceToggleOff {
+  # 어비스 '우연한 만남' 토글을 끄고 꺼짐을 확정합니다 - 파티장(짠 파티 그대로 입장) · 파티 찾기(토글이 켜져 있으면 '파티 찾기'
+  # 버튼 자리가 넓은 입장하기라 잘못 누르면 혼자 오입장) 공용. 꺼짐을 확정하지 못하면 다음 버튼으로 가지 않습니다
+  # (파티 찾기: 2026-08-01 전수 점검 fail-closed 계약 · 파티장: 2026-12 사용자 결정 - 라벨 미검출 · 목표 미확인 · 판별 실패 · 미전송 ·
+  # 끈 뒤 판별 실패 · 끈 뒤에도 켜짐 모두 코드 4, 모르는 사람이 빈자리를 채우지 않게). 토글은 라벨 자기앵커로 찾습니다(Read-AbyssChanceToggle).
+  param([System.Diagnostics.Process]$Game, [ValidateSet('leader', 'find')][string]$Purpose)
+  # 목적별 문구 - 파티 찾기 문구는 기존 원문 그대로 둡니다(시험이 원문을 소스에서 셈)
+  if ($Purpose -eq 'find') {
+    $stopReason = '오입장을 막기 위해'
+    $logOffConfirmed = "[어비스] '우연한 만남' 토글 꺼짐 확인 (파티찾기 준비)"
+    $logOffDuringYield = "[어비스] '우연한 만남' 토글 꺼짐 확인 (양보 중 전환됨 - 파티찾기 준비)"
+    $logTurnedOff = "[어비스] '우연한 만남' 토글 끔 (파티찾기 준비)"
+    $logUnknown = "[완료] '우연한 만남' 토글 상태를 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logUnknownAfterYield = "[완료] '우연한 만남' 토글 상태를 양보 후 다시 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logNotSent = "[완료] '우연한 만남' 토글 끄기 클릭을 전송하지 못했습니다 (커서 미확인) - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logUnknownAfterOff = "[완료] '우연한 만남' 토글을 끈 뒤 상태를 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+  } else {
+    $stopReason = '모르는 사람이 빈자리를 채우지 않게'
+    $logOffConfirmed = "[어비스] '우연한 만남' 토글 꺼짐 확인 - 짠 파티 그대로 입장합니다"
+    $logOffDuringYield = "[어비스] '우연한 만남' 토글 꺼짐 확인 (양보 중 전환됨) - 짠 파티 그대로 입장합니다"
+    $logTurnedOff = "[어비스] '우연한 만남' 토글 끔 - 짠 파티 그대로 입장합니다"
+    $logUnknown = "[완료] '우연한 만남' 토글 상태를 확인하지 못했습니다 - 모르는 사람이 빈자리를 채우지 않게 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logUnknownAfterYield = "[완료] '우연한 만남' 토글 상태를 양보 후 다시 확인하지 못했습니다 - 모르는 사람이 빈자리를 채우지 않게 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logNotSent = "[완료] '우연한 만남' 토글 끄기 클릭을 전송하지 못했습니다 (커서 미확인) - 모르는 사람이 빈자리를 채우지 않게 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    $logUnknownAfterOff = "[완료] '우연한 만남' 토글을 끈 뒤 상태를 확인하지 못했습니다 - 모르는 사람이 빈자리를 채우지 않게 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+  }
+  $toggleRead = Read-AbyssChanceToggle -Game $Game -StopReason $stopReason
+  if (-not $toggleRead.Point) {
+    Write-RunLog "[완료] '우연한 만남' 토글 위치를 찾지 못했습니다(라벨 미검출) - $stopReason 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    exit 4
+  }
+  $offPoint = $toggleRead.Point
+  $toggleState = $toggleRead.State
+  if ($toggleState -eq 'unknown') { Write-RunLog $logUnknown; exit 4 }
+  if ($toggleState -eq 'off') { Write-RunLog $logOffConfirmed; return }
+  # 켜짐 - 사용자 조작 중이면 대기 후 다시 읽고 필요할 때만 클릭 (던전 우연한 만남 토글과 같은 단발 토글 계약 - 2026-09-08 어비스 배치)
+  $abyssToggleSent = $false
+  $abyssToggleRecheck = $false
+  while (-not $abyssToggleSent -and $toggleState -eq 'on') {
+    $script:lastClickSkipReason = ''   # 회전 서두 - 직전 회전의 생략 사유가 남아 오발동하지 않게 (규칙 4)
+    # user-active 생략 뒤에는 현재 활동 여부와 무관하게 다시 읽음 - 유휴가 됐다고 옛 'on' 판단으로 곧바로 다시 누르면
+    # 사용자가 그 사이 끈 토글을 도로 켤 수 있음 (리뷰 지적)
+    if ($abyssToggleRecheck -or (Test-UserRecentlyActive)) {
+      $abyssToggleRecheck = $false
+      Wait-UserYieldEnd -Game $Game -Context "'우연한 만남' 토글 끄기"
+      Move-CursorOutsideGame -Game $Game   # 라벨 판독 · 색 판정도 커서가 덮으면 오판 (판독 직전 대피)
+      # 양보 중 다른 던전 상세로 옮겨졌을 수 있어 목표부터 확인 (못 하면 읽기 함수 안에서 정지)
+      $toggleRead = Read-AbyssChanceToggle -Game $Game -ConfirmTarget -StopReason $stopReason
+      if (-not $toggleRead.Point) {
+        # 옛 좌표는 버림 - 토글이 옮겨졌거나 사라진 화면에 다시 누르지 않음
+        Write-RunLog "[완료] 양보 후 '우연한 만남' 토글 위치를 다시 찾지 못했습니다 - $stopReason 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+        exit 4
+      }
+      $offPoint = $toggleRead.Point
+      $toggleState = $toggleRead.State
+      if ($toggleState -eq 'unknown') { Write-RunLog $logUnknownAfterYield; exit 4 }
+      continue
+    }
+    Focus-Game -Game $Game
+    Click-GamePoint -Game $Game -ReferenceX $offPoint.X -ReferenceY $offPoint.Y
+    if ($script:lastClickPerformed) { $abyssToggleSent = $true }
+    elseif ($script:lastClickSkipReason -eq 'user-active') { $abyssToggleRecheck = $true }
+    else { break }   # 커서 미확인 - 아래에서 전송 실패로 정지
+  }
+  if ($toggleState -eq 'on' -and -not $abyssToggleSent) { Write-RunLog $logNotSent; exit 4 }
+  if ($toggleState -ne 'on') {
+    # 대기 중 사용자가 이미 끔 (unknown 은 위에서 정지) - 클릭 · 확인 판독 없이 확정
+    Write-RunLog $logOffDuringYield
+    return
+  }
+  Start-Sleep -Milliseconds 900
+  # 끄기 확인도 'off' 확정을 요구합니다 ('on' 만 아니면 통과 → unknown 이 꺼짐으로 둔갑 방지). 확인 중 다시 누르지 않음(전송 1번 · 유효 판독 최대 4번)
+  $toggleRead = Read-AbyssChanceToggle -Game $Game -Retries 0 -StopReason $stopReason
+  $toggleAfterOff = $toggleRead.State
+  for ($toggleProbe = 1; $toggleProbe -le 3 -and $toggleAfterOff -ne 'off'; $toggleProbe++) {
+    Start-Sleep -Milliseconds 900
+    $toggleRead = Read-AbyssChanceToggle -Game $Game -Retries 0 -StopReason $stopReason
+    $toggleAfterOff = $toggleRead.State
+  }
+  if (-not $toggleRead.Point) {
+    # 끈 뒤 라벨이 사라짐 - 옛 좌표로 'off' 를 확정하지 않음
+    Write-RunLog "[완료] '우연한 만남' 토글을 끈 뒤 위치를 다시 찾지 못했습니다 - $stopReason 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    exit 4
+  }
+  if ($toggleAfterOff -eq 'on') {
+    if ($Purpose -eq 'find') {
+      throw "'우연한 만남' 토글을 끄지 못해 파티찾기를 진행할 수 없습니다 (토글이 켜진 상태에서는 파티 찾기 버튼이 없음)"
+    }
+    # 파티장은 코드 1 이 아니라 4 - 커스텀 반복의 코드 1 은 같은 항목을 자동 재시작하는데, 파티원이 기다리는 자리라 멈춰서 보게 함
+    Write-RunLog "[완료] '우연한 만남' 토글을 끄지 못했습니다 - $stopReason 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+    exit 4
+  }
+  if ($toggleAfterOff -ne 'off') {
+    # 최초 unknown 과 같은 조건부 정지(코드 4)로 통일 (교차 리뷰 지적 - 던전과 동일)
+    Write-RunLog $logUnknownAfterOff
+    exit 4
+  }
+  Write-RunLog $logTurnedOff
 }
 
 function Test-DifficultySelectedAt {
@@ -22900,24 +23133,9 @@ try {
         # 파티장: 직접 짠 파티 그대로 입장합니다 (빈자리를 매칭으로 채우지 않음 - 사용자 결정).
         # 파티가 가득 차면(4/4) '우연한 만남' 토글이 비활성화되지만(실측), 인원이 부족한
         # 상태에서 토글이 켜져 있으면 모르는 사람이 채워지므로 꺼짐을 확정하고 입장합니다.
-        $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-        if ($toggleState -eq 'on') {
-          Focus-Game -Game $game
-          Click-GamePoint -Game $game -ReferenceX $ptAbyssChanceToggle[0] -ReferenceY $ptAbyssChanceToggle[1]
-          Start-Sleep -Milliseconds 900
-          # 'off' 확인만 성공 로그 - unknown 을 '끔'으로 보고하지 않습니다 (2026-08-01 3차
-          # 점검 보류 조건: 파티장은 정지 없이 경고 유지하되 성공/미확인 로그는 구분)
-          $leaderToggleAfter = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-          if ($leaderToggleAfter -eq 'off') {
-            Write-RunLog "[어비스] '우연한 만남' 토글 끔 - 짠 파티 그대로 입장합니다"
-          } else {
-            Write-RunLog "[경고] '우연한 만남' 토글 끄기를 확인하지 못했습니다 (상태: $leaderToggleAfter) - 빈자리가 매칭으로 채워질 수 있습니다"
-          }
-        } elseif ($toggleState -eq 'off') {
-          Write-RunLog "[어비스] '우연한 만남' 토글 꺼짐 확인 - 짠 파티 그대로 입장합니다"
-        } else {
-          Write-RunLog "[경고] '우연한 만남' 토글 상태를 판별하지 못했습니다(화면 확인 불가) - 클릭 없이 진행합니다"
-        }
+        # 꺼짐을 확정하지 못하면 입장하기로 가지 않고 정지합니다 (2026-12 사용자 결정 - 2026-08-01 3차 점검의 '정지 없이 경고 유지'를
+        # 바꿈: 라벨로 읽게 된 뒤 판별 실패는 드문 이상 상황만 남고, 그때 멈춰야 '짠 파티 그대로' 를 지킴). 파티 찾기와 같은 공용 끄기 함수.
+        Invoke-AbyssChanceToggleOff -Game $game -Purpose leader
 
         # 입장하기 클릭. 접수되면 상세 화면이 닫히고 파티 패널의 버튼이 '입장 취소'로
         # 바뀝니다 (실측). '입장 취소'에도 '입장' 글자가 있어 그 자리를 다시 누르면 준비
@@ -22957,9 +23175,16 @@ try {
           Write-RunLog "[경고] '입장 취소' 버튼(준비 대기 시작)을 확인하지 못했습니다 - 그대로 입장 대기를 진행합니다"
         }
       } elseif ($abyssMatching -eq '우연한 만남') {
-        # '우연한 만남' 토글 확인 - 꺼져 있으면 켭니다 (초록 = 켜짐, 픽셀 판별)
-        $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-        if ($toggleState -eq 'unknown') {
+        # '우연한 만남' 토글 확인 - 꺼져 있으면 켭니다 (초록 = 켜짐). 토글은 라벨 자기앵커로 찾습니다(Read-AbyssChanceToggle - 2026-12:
+        # 옛 고정점 (1208,339)은 1908 · 1914 창과 타 PC 작은 UI 에서 토글 밖 배경을 읽어 'off' 오판 → 배경 클릭 → 확인 경고가 매번 남았음)
+        $chanceRead = Read-AbyssChanceToggle -Game $game -StopReason '오입장을 막기 위해'
+        $chancePoint = $chanceRead.Point
+        $toggleState = $chanceRead.State
+        if (-not $chancePoint) {
+          # 라벨 미검출 = 경고 진행 (2026-12 사용자 결정): 토글이 실제로 꺼져 있었다면 아래 입장하기 루프가 '같이 할 동료가 필요합니다'
+          # 팝업을 종료 조건으로 삼고, 매칭 대기의 복구가 팝업의 '우연한 만남으로 입장' 글자를 누릅니다(2026-09-16 이후 경로)
+          Write-RunLog "[경고] '우연한 만남' 토글 위치를 찾지 못했습니다(라벨 미검출) - 클릭 없이 현재 상태로 진행합니다"
+        } elseif ($toggleState -eq 'unknown') {
           Write-RunLog "[경고] '우연한 만남' 토글 상태를 판별하지 못했습니다(화면 확인 불가) - 클릭 없이 현재 상태로 진행합니다"
         } elseif ($toggleState -ne 'on') {
           # ★ 2026-09-16 01:15 실기 관측: 토글 켜기 클릭이 사용자 조작으로 취소됐는데(01:15:48 '이번 클릭은 건너뜁니다') 전송 여부를
@@ -22967,7 +23192,8 @@ try {
           #   "같이 할 동료가 필요합니다" 팝업을 모른 채 300초 대기 → 오류. 형제 루프('파티 찾기'의 끄기, 던전 경로의 켜기)와 같은
           #   계약으로 고칩니다 (2026-09-10 합의 설계 ①~④, 설계 리뷰 보완):
           #   ① 조작으로 취소 → 기다린 뒤 커서 대피 → 목표 던전 제목 확인(난이도 경로 14585 와 같은 계약 - 09-16 캡처 4장 판독 확인)
-          #      → 토글 재판독 → 사용자가 이미 켰으면 재클릭 0회, 여전히 꺼져 있으면 재클릭
+          #      → 토글 재판독 → 사용자가 이미 켰으면 재클릭 0회, 여전히 꺼져 있으면 재클릭 (2026-12: 제목 확인 · 동결은 읽기 함수
+          #      Read-AbyssChanceToggle -ConfirmTarget 안으로 옮김 - 재탐색이 라벨을 못 찾으면 옛 좌표를 버리고 경고 진행)
           #   ② 커서 미확인으로 전송 0회 → **다시 읽어** on 이면 진행, unknown 이면 경고 진행, 여전히 off 일 때만 조건부 정지
           #   ③ 상태를 못 읽음(unknown) → 정지로 확대 금지 - 첫 판독과 같이 경고 진행 (형제 루프의 exit 4 와 다른 승인된 차이)
           #   ④ 전송된 클릭의 미확인 → 기존 경고 진행 유지 (던전과 통일하지 않음)
@@ -22976,53 +23202,50 @@ try {
           $chanceOnRecheck = $false
           $chanceOnUnknown = $false
           while (-not $chanceOnSent -and $toggleState -ne 'on') {
+            $script:lastClickSkipReason = ''   # 회전 서두 - 직전 회전의 생략 사유가 남아 오발동하지 않게 (규칙 4)
             if ($chanceOnRecheck -or (Test-UserRecentlyActive)) {
               $chanceOnRecheck = $false
               Wait-UserYieldEnd -Game $game -Context "'우연한 만남' 토글 켜기"
-              Move-CursorOutsideGame -Game $game   # 픽셀 판정도 커서가 덮으면 오판 (판독 직전 대피)
-              try {
-                $targetConfirmed = Test-AbyssDetailTargetConfirmed -Game $game
-              } catch {
-                # 창 좌표 실패는 캡처 실패 플래그를 세운 뒤 예외를 던지므로(-ThrowOnWindowRectFailure) 여기서 받아 아래 동결 분기로
-                # 보냅니다 - 안 받으면 최상위 catch 의 exit 1 로 빠져 동결을 우회 (구현 리뷰 P2). 다른 예외는 그대로 올립니다.
-                if (-not $script:screenCaptureFailing) { throw }
-                $targetConfirmed = $false
+              Move-CursorOutsideGame -Game $game   # 라벨 판독 · 색 판정도 커서가 덮으면 오판 (판독 직전 대피)
+              # 양보 중 다른 던전 상세로 옮겨졌을 수 있어 목표부터 확인 - 못 하면 읽기 함수 안에서 정지(오입장 방지), 캡처 실패는 그 안에서 동결
+              $chanceRead = Read-AbyssChanceToggle -Game $game -ConfirmTarget -StopReason '오입장을 막기 위해'
+              if (-not $chanceRead.Point) {
+                # 옛 좌표는 버림 - 토글이 옮겨졌거나 사라진 화면에 다시 누르지 않음 (던전 켜기 루프와 같은 이유)
+                Write-RunLog "[경고] 양보 후 '우연한 만남' 토글 위치를 다시 찾지 못했습니다 - 클릭 없이 현재 상태로 진행합니다"
+                $chanceOnUnknown = $true
+                break
               }
-              if ($script:screenCaptureFailing) {
-                # 제목 판독 도중 캡처 실패 = 판정이 아니라 동결 (규칙 15): 정지 확정 없이 안전 검사·복구 탐침 뒤 재양보·재판독
-                Test-SafeStopDuringCaptureFail
-                [void](Test-CaptureRecovered -Game $game)
-                Start-Sleep -Milliseconds 700
-                $chanceOnRecheck = $true
-                continue
-              }
-              if (-not $targetConfirmed) {
-                Write-RunLog "[완료] 양보 후 목표 던전 상세 화면을 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
-                exit 4
-              }
-              # 토글은 픽셀 판독(Get-GamePixel)이라 캡처 실패 플래그를 세우지도 풀지도 않음 - 여기서는 동결 검사 없음 (반박 검증: 죽은 분기)
-              $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-              if ($toggleState -eq 'unknown') {
+              if ($chanceRead.State -eq 'unknown') {
                 Write-RunLog "[경고] 양보 후 '우연한 만남' 토글 상태를 판별하지 못했습니다(화면 확인 불가) - 클릭 없이 현재 상태로 진행합니다"
                 $chanceOnUnknown = $true
                 break
               }
+              $chancePoint = $chanceRead.Point
+              $toggleState = $chanceRead.State
               continue
             }
             Focus-Game -Game $game
-            Click-GamePoint -Game $game -ReferenceX $ptAbyssChanceToggle[0] -ReferenceY $ptAbyssChanceToggle[1]
+            Click-GamePoint -Game $game -ReferenceX $chancePoint.X -ReferenceY $chancePoint.Y
             if ($script:lastClickPerformed) { $chanceOnSent = $true }
             elseif ($script:lastClickSkipReason -eq 'user-active') { $chanceOnRecheck = $true }
             else {
-              # 커서 미확인 (합의 ②): 옛 'off' 로 바로 정지하지 않고 다시 읽습니다 - on 이면 진행, unknown 이면 경고 진행
+              # 커서 미확인 (합의 ②): 옛 'off' 로 바로 정지하지 않고 다시 읽습니다 - on 이면 진행, 미검출 · unknown 이면 경고 진행.
+              # 대피 함수는 커서가 게임 위인데 조작 중이면 그 안에서 끝날 때까지 기다립니다(간접 양보) - 양보 누적이 늘었으면 그사이 다른 던전 상세로
+              # 옮겨졌을 수 있어 목표부터 다시 확인합니다 (규칙 4). 기다리지 않았으면 제목을 읽지 않습니다
+              $parkYieldMs = [double]$script:userYieldTotalMs
               Move-CursorOutsideGame -Game $game
-              $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-              if ($toggleState -eq 'unknown') {
+              $chanceRead = Read-AbyssChanceToggle -Game $game -Retries 0 -ConfirmTarget:([double]$script:userYieldTotalMs -ne $parkYieldMs) -StopReason '오입장을 막기 위해'
+              if (-not $chanceRead.Point) {
+                Write-RunLog "[경고] '우연한 만남' 토글 켜기 클릭을 전송하지 못했고(커서 미확인) 위치도 다시 찾지 못했습니다 - 클릭 없이 현재 상태로 진행합니다"
+                $chanceOnUnknown = $true
+              } elseif ($chanceRead.State -eq 'unknown') {
                 Write-RunLog "[경고] '우연한 만남' 토글 켜기 클릭을 전송하지 못했고(커서 미확인) 상태도 판별하지 못했습니다 - 클릭 없이 현재 상태로 진행합니다"
                 $chanceOnUnknown = $true
-              } elseif ($toggleState -ne 'on') {
+              } elseif ($chanceRead.State -ne 'on') {
                 Write-RunLog "[완료] '우연한 만남' 토글 켜기 클릭을 전송하지 못했습니다 (커서 미확인) - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
                 exit 4
+              } else {
+                $toggleState = 'on'
               }
               break
             }
@@ -23032,9 +23255,11 @@ try {
           } elseif ($toggleState -eq 'on' -and -not $chanceOnSent) {
             # 사용자가 양보 중에 켰거나, 커서 미확인 뒤 재판독으로 켜짐이 확인된 경우 - 클릭 없이 확정
             Write-RunLog "[어비스] '우연한 만남' 토글 켜짐 확인 (클릭 없이 재판독으로 확인)"
-          } else {
+          } elseif ($chanceOnSent) {
+            # 전송 뒤 확인은 실제로 전송했을 때만 (설계 리뷰 2차 - 미전송인데 '토글 켬' 이 남는 길을 없앰). 확인 중 다시 누르지 않음
             Start-Sleep -Milliseconds 900
-            if ((Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle) -eq 'on') {
+            $chanceRead = Read-AbyssChanceToggle -Game $game -Retries 0 -StopReason '오입장을 막기 위해'
+            if ($chanceRead.State -eq 'on') {
               Write-RunLog "[어비스] '우연한 만남' 토글 켬"
             } else {
               Write-RunLog "[경고] '우연한 만남' 토글이 켜진 것을 확인하지 못했습니다 - 현재 상태로 진행합니다"
@@ -23055,71 +23280,8 @@ try {
       } else {
         # 파티찾기: 토글이 켜져 있으면 '파티 찾기' 버튼이 없고 그 자리가 넓은 입장하기라
         # 잘못 누르면 우연한 만남으로 입장돼 버립니다. 반드시 토글을 먼저 끕니다.
-        $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-        # unknown 재판독 + 확인 불가 시 정지 - 던전 파티찾기와 같은 fail-closed 계약
-        # (2026-08-01 전수 점검: '꺼짐으로 보고 진행'은 토글이 켜져 있으면 혼자 오입장. 리뷰 승인)
-        for ($toggleProbe = 1; $toggleProbe -le 3 -and $toggleState -eq 'unknown'; $toggleProbe++) {
-          Start-Sleep -Milliseconds 900
-          $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-        }
-        if ($toggleState -eq 'unknown') {
-          Write-RunLog "[완료] '우연한 만남' 토글 상태를 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
-          exit 4
-        }
-        if ($toggleState -eq 'on') {
-          # 사용자 조작 중이면 대기 후 상태를 다시 읽고 필요할 때만 클릭 - 던전 우연한 만남 토글과 같은
-          # 단발 토글 계약 (생략된 클릭으로 probe 를 시작하면 켜진 채 정지. 2026-09-08 어비스 배치)
-          $abyssToggleSent = $false
-          $abyssToggleRecheck = $false
-          while (-not $abyssToggleSent -and $toggleState -eq 'on') {
-            # user-active 생략 뒤에는 현재 활동 여부와 무관하게 재판독 - 유휴가 됐다고 옛 'on' 판단으로
-            # 곧바로 다시 누르면 사용자가 그 사이 끈 토글을 도로 켤 수 있음 (Codex)
-            if ($abyssToggleRecheck -or (Test-UserRecentlyActive)) {
-              $abyssToggleRecheck = $false
-              Wait-UserYieldEnd -Game $game -Context "'우연한 만남' 토글 끄기"
-              Move-CursorOutsideGame -Game $game   # 픽셀 판정도 커서가 덮으면 오판 (판독 직전 대피)
-              $toggleState = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-              if ($toggleState -eq 'unknown') {
-                Write-RunLog "[완료] '우연한 만남' 토글 상태를 양보 후 다시 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
-                exit 4
-              }
-              continue
-            }
-            Focus-Game -Game $game
-            Click-GamePoint -Game $game -ReferenceX $ptAbyssChanceToggle[0] -ReferenceY $ptAbyssChanceToggle[1]
-            if ($script:lastClickPerformed) { $abyssToggleSent = $true }
-            elseif ($script:lastClickSkipReason -eq 'user-active') { $abyssToggleRecheck = $true }
-            else { break }   # 커서 미확인 - 아래에서 전송 실패로 정지
-          }
-          if ($toggleState -eq 'on' -and -not $abyssToggleSent) {
-            # 클릭이 한 번도 전송되지 않음(커서 미확인) - probe 로 가면 '끄지 못해' throw 로 원인이 흐려짐
-            Write-RunLog "[완료] '우연한 만남' 토글 끄기 클릭을 전송하지 못했습니다 (커서 미확인) - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
-            exit 4
-          }
-          if ($toggleState -ne 'on') {
-            # 대기 중 사용자가 이미 끔 (unknown 은 위에서 정지) - 클릭·probe 없이 확정
-            Write-RunLog "[어비스] '우연한 만남' 토글 꺼짐 확인 (양보 중 전환됨 - 파티찾기 준비)"
-          } else {
-            Start-Sleep -Milliseconds 900
-            # 끄기 확인도 'off' 확정을 요구합니다 ('on'만 아니면 통과 → unknown 이 꺼짐으로 둔갑 방지)
-            $toggleAfterOff = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-            for ($toggleProbe = 1; $toggleProbe -le 3 -and $toggleAfterOff -ne 'off'; $toggleProbe++) {
-              Start-Sleep -Milliseconds 900
-              $toggleAfterOff = Get-ChanceToggleState -Game $game -Point $ptAbyssChanceToggle
-            }
-            if ($toggleAfterOff -eq 'on') {
-              throw "'우연한 만남' 토글을 끄지 못해 파티찾기를 진행할 수 없습니다 (토글이 켜진 상태에서는 파티 찾기 버튼이 없음)"
-            }
-            if ($toggleAfterOff -ne 'off') {
-              # 최초 unknown 과 같은 조건부 정지(코드 4)로 통일 (교차 리뷰 지적 - 던전과 동일)
-              Write-RunLog "[완료] '우연한 만남' 토글을 끈 뒤 상태를 확인하지 못했습니다 - 오입장을 막기 위해 정지합니다. 화면을 확인하고 다시 시작해 주세요."
-              exit 4
-            }
-            Write-RunLog "[어비스] '우연한 만남' 토글 끔 (파티찾기 준비)"
-          }
-        } else {
-          Write-RunLog "[어비스] '우연한 만남' 토글 꺼짐 확인 (파티찾기 준비)"
-        }
+        # 꺼짐 확정 계약(unknown 재판독 + 확인 불가 시 정지 - 2026-08-01 전수 점검 · 단발 토글 계약 - 2026-09-08)은 공용 끄기 함수 안에 있습니다.
+        Invoke-AbyssChanceToggleOff -Game $game -Purpose find
 
         # 파티 찾기 클릭 → 상세 화면이 닫히고 필드 좌상단에 '파티 찾는 중' 타이머가 뜹니다
         Write-RunLog '[어비스] 파티 찾기 클릭 - 매칭 대기'

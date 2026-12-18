@@ -345,8 +345,10 @@ Assert-Case '어비스: 난이도 루프 재개(대기 → 목표 던전 확정 
 # 통과'는 양보 재개에 쓰면 다른 던전도 통과 - Codex P1)
 # 2026-11-25: 두 거리를 '공백이 아닌 글자 수' 로 잽니다 - 주석 제거 사본에서 함수 머리 설명 주석이 같은 길이의 공백으로 남아, 옛 글자 수 창은
 #   주석 몇 줄만 더해도 코드가 그대로인데 닿지 않았습니다.
+# 2026-12-13: 끝을 '반복문을 닫은 뒤 함수 끝의 return $false' 로 잡습니다 - 어비스 토글 읽기용 -StopOnCaptureFailure 줄(제목 일치 검사 뒤 '{ return $false }')이
+#   생겨 옛 뒤 창(100자)의 첫 return $false 가 그 줄에 걸려 '3번 판독 뒤 거짓' 을 더는 지키지 못했습니다. 스위치 동작은 test_abyss_chance_toggle_anchor B′ 가 지킵니다.
 Assert-Case '어비스: 양보 재개 전용 목표 던전 판정(fail-closed)' `
-  (($workerCode -match 'function Test-AbyssDetailTargetConfirmed(?:\s*\S){0,200}?\s*if \(\$titleNow\) \{ return \$titleNow\.Contains\(\$dungeonMatch\) \}(?:\s*\S){0,100}?\s*return \$false')) 'True'
+  (($workerCode -match 'function Test-AbyssDetailTargetConfirmed(?:\s*\S){0,200}?\s*if \(\$titleNow\) \{ return \$titleNow\.Contains\(\$dungeonMatch\) \}(?:\s*\S){0,200}?\s*\}\s*return \$false\s*\}')) 'True'
 Assert-Case '어비스: 탭 확인 실패는 정지(반환을 버리지 않음) 4곳' `
   ([regex]::Matches($workerCode, "if \(-not \(Confirm-TabSelected -Game \`$game[^\r\n]*\)\) \{").Count) 4
 Assert-Case '탭 확인: 양보 시 재클릭 기회 미소모 + 경합 pending' `

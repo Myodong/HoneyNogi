@@ -202,7 +202,7 @@ Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만
 # 2026-11-04 +1: 어비스 복귀 ESC 글자 탐색의 두 판독 실패 갈래(E5 - 구현 명세 ESC탐색 1절). 글자 클릭이 무시되면 커서가 글자 위에 남아 다음 판독을 가리므로 치우고 다시 읽습니다.
 #   판독은 필드 확정(W) 뒤 다음 회전이라 판독 직전 12곳이 아니고, 줄 끝 주석으로 그 계수와 갈립니다
 Assert-Case '배선: 대피 호출 총량 (양보 재판독 18곳 + ESC 탐색 실패 갈래 1곳 포함 - 늘리면 이 숫자도 함께)' `
-  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 32   # 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
+  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 33   # 2026-12-13 어비스 토글 읽기 함수(Read-AbyssChanceToggle) 서두 양보 뒤 +1 (줄 끝 주석 - 위 13곳 계수와 분리) · 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
 # 그 1곳의 자리 (개수만 맞추고 엉뚱한 데 넣는 것을 막음 - 주석 뺀 사본): 복귀 루프 안 대피는 정확히 1곳이고 E5 갈래 안입니다 - 커서 자리를 줄에 남긴 뒤, 3회째 진단 앞(다음 판독이 볼 화면을 찍음), 그 갈래의 continue 앞
 $returnLoopBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection')))
 Assert-Case '배선: 복귀 루프 안 대피 호출은 1곳' `
