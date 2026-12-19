@@ -13,7 +13,7 @@
 #   B' 목표 확인 함수의 끊기 스위치(-StopOnCaptureFailure)
 #   B'' 실제 창 좌표 실패 경로 - GetWindowRect 만 실패시키고 공용 캡처 · 실패 등록 · 원인 판별 · 판독 함수는 소스 그대로 (2026-12-18 구현 리뷰 P3)
 #   C  끄기 함수 진리표 - leader · find 각각 (사용자 결정 1-나 · 12-13 ② (가): 꺼짐을 확정하지 못하면 모두 코드 4 - find 의 '끈 뒤에도 켜짐' 만 옛 throw)
-#   A  그림 재생 - 개발 PC. 그림 25장(on 11 · off 4 · 앵커만 1 · 음성 9)을 워커 캡처 본문 그대로(화면 취득 한 줄만 그림 복사) · 진짜 단어 판독 ·
+#   A  그림 재생 - 개발 PC. 그림 30장(on 11 · off 9 · 앵커만 1 · 음성 9)을 워커 캡처 본문 그대로(화면 취득 한 줄만 그림 복사) · 진짜 단어 판독 ·
 #      진짜 탐색 · 진짜 상태로 돌림. 던전이미지 루트가 없으면 SKIP, 루트가 있는데 그림이 없으면 FAIL, OCR 엔진이 없으면 그 단만 SKIP
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
@@ -570,6 +570,12 @@ $replayRows = @(
   @('off', 'dev', '어비스\20261212_v2113_⑥b실기2_파티GUI통합\live2\a_error_20261212_h03m39s04.png'),
   @('off', 'dev', '어비스\20260921_파티장4인_토글ON풀파티_다시하기_팝업없음_보상화면대기_준비패널_실측\cap_211416_549_1272x717.png'),
   @('off', 'dev', '어비스\20260921_파티장4인_토글OFF_입장하기_파티패널준비취소_다른던전가기2회_실측\cap_204026_923_1272x717.png'),
+  # 2026-12-18 함께하기 2버튼 판독 사고의 오류 그림 5장: 하단이 '파티 찾기' + '입장하기/이동하기' 2버튼(토글이 꺼졌을 때만 나오는 배치)이라 'off'
+  @('off', 'big96', '어비스\20261218_토글앵커실기\1908_error_20261218_h15m35s09.png'),
+  @('off', 'big96', '어비스\20261218_토글앵커실기\1908_error_20261218_h15m36s58.png'),
+  @('off', 'big144', '어비스\20261218_토글앵커실기\150pct_error_20261218_h16m24s41.png'),
+  @('off', 'big144', '어비스\20261218_토글앵커실기\150pct_판2_error_20261218_h16m47s34.png'),
+  @('off', 'big144', '어비스\20261218_토글앵커실기\150pct_판3_error_20261218_h16m59s13.png'),
   @('anchor', 'dev', '어비스\20260918_다른던전가기_01b_카드클릭후_상세화면_광기의동굴_함께하기_1272x717.png'),
   @('null', '', '어비스\20260918_다른던전가기_02_카드클릭직후_광기의동굴_우연한만남_00_1272x717.png'),
   @('null', '', '어비스\20260915_타PC_어비스_입장미감지_트래커상단잘림\error_20260915_h03m24s43.png'),
@@ -581,9 +587,9 @@ $replayRows = @(
   @('null', '', '어비스\20260918_다른던전가기_03_매칭중_3of4_1272x717.png'),
   @('null', '', '어비스\20260918_다시하기_00_보상화면_3버튼_1272x717.png')
 )
-Check-Equal 'A 목록: 25장 = on 11 · off 4 · 앵커만 1 · 음성 9' `
+Check-Equal 'A 목록: 30장 = on 11 · off 9 · 앵커만 1 · 음성 9' `
   ('{0} = {1} · {2} · {3} · {4}' -f $replayRows.Count, @($replayRows | Where-Object { $_[0] -eq 'on' }).Count, @($replayRows | Where-Object { $_[0] -eq 'off' }).Count,
-    @($replayRows | Where-Object { $_[0] -eq 'anchor' }).Count, @($replayRows | Where-Object { $_[0] -eq 'null' }).Count) '25 = 11 · 4 · 1 · 9'
+    @($replayRows | Where-Object { $_[0] -eq 'anchor' }).Count, @($replayRows | Where-Object { $_[0] -eq 'null' }).Count) '30 = 11 · 9 · 1 · 9'
 $imageRoot = Join-Path $root '던전이미지'
 if (-not (Test-Path -LiteralPath $imageRoot)) {
   "SKIP A 그림 재생: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $imageRoot"

@@ -710,6 +710,11 @@ $ptPartyFind         = @(Get-ConfigValue $config @('clickPoints', 'partyFind') @
 # 타 PC 작은 UI 에서 토글 밖 배경을 읽어 'off' 로 오판했음). 아래는 라벨 판독 영역 - 렌더별 토글 높이(기준 y ≈342 · 374~381 · 415)를 모두 덮는
 # 실측값이고, 탐색형이라 config · coordsVersion 을 거치지 않습니다(옛 config 키 abyssChanceToggle 은 스키마 14 에서 삭제).
 $rgAbyssChanceLabel = @(1000, 300, 272, 150)
+# 함께하기 2버튼(토글 꺼짐 - '파티 찾기' + '입장하기/이동하기') 오른쪽 버튼 글자의 둘째 판독 영역 (2026-12-18 실기 관측 - Get-AbyssPartyButtonKind).
+# 1908 창(창 DPI 96) · 150% 창(창 DPI 144)에서는 오른쪽 버튼 왼쪽 위의 'Space' 표지가 기존 두 영역($rgEnterButton · $rgPartyEnterBtn) 안에 통째로 들어와
+# 글자를 깨뜨렸습니다. 이 영역은 왼쪽 끝을 표지 오른쪽 테두리 바로 뒤에 두어 표지를 가로로 피합니다(여유: 150% 0 ~ 1 px · 1908 4 px, 글자 시작까지 기준 37 ~ 59).
+# 탐색이 아닌 보조 판독이고 기존 판독이 맞추는 화면에서는 읽지 않아 config · coordsVersion 을 거치지 않습니다(토글 라벨 영역과 같은 스크립트 상수).
+$rgPartyRightBtnText = @(1005, 630, 195, 48)
 $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButton') @(900, 630, 260, 48)) # 함께하기 '입장하기' 글자 영역 (두 레이아웃 커버)
 
 # 어비스 파티원(매칭 '파티' · 역할 '파티원') 관측 루프 D·퇴장 절차 P 의 스크립트 상수 (⑥e 설계 2.1, 2026-10-01). config 가 아닌 스크립트 상수라 coordsVersion·
@@ -2026,6 +2031,7 @@ $script:screenCaptureFailing = $false
 $script:captureFailSerial = 0   # 캡처 실패 일련번호 (Register-CaptureFailure 마다 +1). 한 회전에 판독이 여럿이면 앞 실패 뒤 다른 캡처 성공이
                                   # 플래그를 풀어 실패 회전이 미검출·연속 수로 소모될 수 있어, 루프는 회전 서두 값과 비교해 '실패가 있던 회전' 을 버림 (2026-09-21 구현 리뷰 P2)
 $script:unplayableArmSerial = $script:captureFailSerial   # 진행 불가 화면 판정의 무장 일련번호 - 시작은 무장(실패 0). Get-UnplayableScreenKind 만 씀(무장 계약 - 그 함수 주석)
+$script:abyssPartyButtonSecondHitKey = ''   # 함께하기 하단 버튼 둘째 판독 [진단] 줄의 연속 억제 키('자리|종류') - Get-AbyssPartyButtonKind 만 씀
 # 캡처 실패 중 마지막으로 안내한 원인 문구/원인 종류입니다. 실패 도중 원인이 바뀌면
 # (예: 최소화 → RDP 연결 끊김) 새 원인을 한 번 더 안내하고, 복구 시에는 기억해 둔
 # 원인에 맞춰 "어떻게 복구됐는지"(본체 전환/RDP 재개 등)를 로그에 남깁니다.
@@ -4632,6 +4638,119 @@ function Test-PartyDetailScreen {
   $ocrText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] `
     -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
   return ($ocrText -match '입장|장하')
+}
+
+function Get-AbyssPartyButtonKind {
+  # 어비스 상세 화면 함께하기 탭의 하단 버튼이 '입장하기' 인지 '이동하기' 인지 판정합니다 (2026-12-18 실기 관측 - 함께하기 2버튼 판독).
+  # 1908 창(창 DPI 96) · 150% 창(창 DPI 144)의 '파티 찾기' + '입장하기/이동하기' 2버튼 배치에서는 오른쪽 버튼 왼쪽 위의 'Space' 표지가 기존 두 영역에
+  # 통째로 들어와 '이동하기' 를 'Space0`동6\기' 로, '입장하기' 를 'Space일장6\기' 로 깨뜨려 함께하기 대기가 시간 초과로 멈췄습니다(오류 세트 5벌).
+  # 그래서 첫 판독(자리마다 지금 쓰던 함수 · 영역 · 꼴 그대로)이 못 맞출 때만 표지를 피한 영역($rgPartyRightBtnText)을 한 번 더 읽습니다.
+  # -First: 첫 판독 차례 - 'party' = 파티 영역 '입장|장하'(Test-PartyDetailScreen) · 'base' = 기존 영역 '이동|동하'(Get-EnterButtonText) ·
+  #   'party-base' = party 다음 base. 첫 판독이 맞추는 화면의 판정은 지금과 같습니다(같은 함수 · 같은 차례 · 같은 단락 평가). -First · -Site 는 모든 호출이 줍니다.
+  # 둘째 판독은 좁은 꼴('입장하기|장하기' · '이동하기|동하기')만 받아 매칭 문구를 새 'enter' 로 더하지 않습니다 - 넓은 꼴이면 이 영역이 우연한 만남
+  #   매칭 패널('…모이면 자동 입장합니다')에서 '입장' 을 읽습니다(그 그림들은 파티 영역 첫 판독도 양성이라 차이는 'base' 차례에서만 남).
+  #   저장된 그림 1,205장 재생에서 호출부 조건값이 바뀐 그림은 자리를 모두 합쳐 오류 그림 5장뿐이었습니다.
+  # 캡처 실패(규칙 15): 첫 판독 도중 실패가 등록됐거나 플래그가 선 채면 둘째 판독 없이 '' 를 돌려줍니다 - 둘째 캡처의 성공이 앞 실패의 플래그를 풀면
+  #   플래그만 보는 호출부의 동결 검사(Wait-ForScreen · Invoke-ClickUntil · 이동 루프)가 그 회전을 정상으로 봅니다 - ② 의 Read-AbyssMoveBranchKind 는
+  #   일련번호를 따로 비교합니다. 이때 '' 는 지금(첫 판독만)의 판정과 같습니다.
+  #   들어올 때 실패 중이었어도 첫 판독이 캡처를 되살렸으면 둘째 판독을 합니다 - 막으면 '상세 화면 닫힘'(-ne 'enter') 자리가 그 회전을 거짓 닫힘으로 받습니다.
+  #   '' 가 '판독 무효' 인지 '못 맞춤' 인지는 반환으로 가르지 않습니다 - 호출부가 플래그나 일련번호로 가립니다(같은 회전에 이 함수보다 먼저 한 판독의
+  #   실패는 이 게이트가 못 보므로 그 호출부가 일련번호를 떠 둡니다 - ⑤ 우연한 만남 입장 클릭). 창 좌표를 못 읽으면 공용 판독의 throw 를 그대로 올립니다.
+  # 둘째 판독이 맞춘 회전은 파일 전용 [진단] 한 줄 - 같은 자리 · 같은 종류가 이어지면 첫 회전만 적고, 둘째 판독 적중이 아닌 반환이 끼면 다시 적습니다.
+  # 반환: 'enter' · 'move' · '' (문자열 하나).
+  param(
+    [System.Diagnostics.Process]$Game,
+    [ValidateSet('party', 'base', 'party-base')][string]$First,
+    [string]$Site
+  )
+  $entrySerial = $script:captureFailSerial
+  if (($First -ne 'base') -and (Test-PartyDetailScreen -Game $Game)) {
+    $script:abyssPartyButtonSecondHitKey = ''
+    return 'enter'
+  }
+  if (($First -ne 'party') -and ((Get-EnterButtonText -Game $Game) -match '이동|동하')) {
+    $script:abyssPartyButtonSecondHitKey = ''
+    return 'move'
+  }
+  if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $entrySerial)) {
+    $script:abyssPartyButtonSecondHitKey = ''
+    return ''
+  }
+  $secondText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyRightBtnText[0] -ReferenceY $rgPartyRightBtnText[1] `
+    -RegionWidth $rgPartyRightBtnText[2] -RegionHeight $rgPartyRightBtnText[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
+  $secondKind = ''
+  if ($secondText -match '입장하기|장하기') { $secondKind = 'enter' }
+  elseif ($secondText -match '이동하기|동하기') { $secondKind = 'move' }
+  if (-not $secondKind) {
+    $script:abyssPartyButtonSecondHitKey = ''
+    return ''
+  }
+  $hitKey = "$Site|$secondKind"
+  if ($script:abyssPartyButtonSecondHitKey -ne $hitKey) {
+    $script:abyssPartyButtonSecondHitKey = $hitKey
+    $kindLabel = $(if ($secondKind -eq 'enter') { '입장' } else { '이동' })
+    Write-RunLog "[진단] 함께하기 하단 버튼 둘째 판독 적중 - $Site '$kindLabel' (둘째 판독 '$secondText')"
+  }
+  return $secondKind
+}
+
+function Read-AbyssMoveBranchKind {
+  # 함께하기 이동 갈래(②)의 하단 버튼 판정 - 캡처 실패가 끼지 않은 첫 회전의 Get-AbyssPartyButtonKind(party-base) 판정을 돌려줍니다 (2026-12-18).
+  # 판정 한 번에 캡처가 1 ~ 3개라 그 회전에 실패가 하나라도 등록됐으면 받지 않고 다시 읽습니다 - 둘째 판독의 캡처가 실패하면 '' 가 '이동 아님' 으로
+  # 난이도 처리로 지나갔고, party 실패 뒤 base 성공 회전은 플래그가 풀려 정상 회전처럼 보였습니다(설계 리뷰 - 코드로 도출).
+  # 규칙 15: 실패 중에는 동결(안전 중지 검사 · 복구 탐침)하고, 탐침이 되살린 다음 회전은 판독 없이 조정 마감만 보며, 같은 회전 안에서 복구된 회전은 판정을 버립니다.
+  # 마감은 되돌리지 않고 양보 · 캡처 실패 누적의 차분만 더합니다(Get-FreezeAdjustedDeadline) - 옛 Wait-ForScreen 의 '지금 + 한도' 되돌림은 플래그가 남는
+  # 회전과 같은 회전 복구 회전이 번갈아 오면 끝나지 않았습니다(설계 리뷰 - 코드로 도출 · 관측 0). 마감은 판독을 새로 시작하기 전에만 봅니다 - 지나면
+  # 새 판독을 시작하지 않고, 이미 얻은 유효 판정은 판독이 오래 걸렸어도 받습니다(반환 앞에서 보면 정상 화면의 느린 첫 판독이 코드 1 이 되는 새 길 -
+  # 규칙 8, 2026-12-18).
+  # 창 좌표를 못 읽은 throw 는 이번 판독이 등록한 캡처 실패(원인 gameWindowGone) 중의 두 문구만 받아 다음 회전 동결로 보내고, 그 밖의 예외는 다시
+  # 던집니다(규칙 15 - 선례 Read-AbyssChanceToggle 와 같은 조건, 설계 리뷰 3차). 판독만 합니다 - 클릭 · 키 입력이나 따로 전면화를 요청하지 않고,
+  # 최소화된 창의 복원은 공용 캡처(Get-GameRegionCapture)의 기존 유휴 검사 경로에 맡깁니다.
+  # 반환: 'enter' · 'move' · '' (문자열 하나). 조정 10초가 지나도록 유효한 회전이 없으면 판독 전에 throw - 최상위 catch 코드 1.
+  param([System.Diagnostics.Process]$Game)
+  $deadline = (Get-Date).AddSeconds(10)
+  $seenYieldMs = [double]$script:userYieldTotalMs
+  $seenFailMs = Get-CaptureFailTotalMs
+  $probeRecovered = $false   # 직전 동결 회전의 복구 탐침이 캡처를 되살림 - 이 회전은 판독 없이 조정 마감만 (교대 모양)
+  while ($true) {
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Milliseconds 400
+      [void](Test-CaptureRecovered -Game $Game)   # 입력 없는 복구 캡처 1회 (규칙 15 ⑤)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    if ($probeRecovered) {
+      # 탐침이 되살린 다음 회전: 판독 없이 조정 마감만 보고 쉼 - 이 비실패 시간이 없으면 '판독에서 실패 ↔ 탐침 복구' 교대에서 마감이 오지 않습니다
+      $probeRecovered = $false
+      if ((Get-Date) -ge (Get-FreezeAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs))) {
+        throw '함께하기 하단 버튼 판독(이동 갈래) 대기 시간이 초과됐습니다.'
+      }
+      Start-Sleep -Milliseconds 400
+      continue
+    }
+    # 조정 마감 - 판독을 새로 시작하기 전에만 봅니다 (첫 회전은 경과 0 이라 걸리지 않고, 이미 얻은 판정은 버리지 않음)
+    if ((Get-Date) -ge (Get-FreezeAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs))) {
+      throw '함께하기 하단 버튼 판독(이동 갈래) 대기 시간이 초과됐습니다.'
+    }
+    $turnSerial = $script:captureFailSerial
+    try {
+      $kind = Get-AbyssPartyButtonKind -Game $Game -First party-base -Site '이동 갈래'
+    } catch {
+      # 창 좌표 throw 제한 catch - 이번 판독에서 등록된 캡처 실패(원인 gameWindowGone) 중의 두 문구만 정확 일치로 받아 동결로 보냄(규칙 15),
+      # 그 밖의 예외는 플래그가 서 있어도 다시 던짐
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailSerial -ne $turnSerial) -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
+      continue   # 다음 회전 서두의 동결 블록이 받습니다
+    }
+    if (-not $script:screenCaptureFailing) {
+      if ($script:captureFailSerial -eq $turnSerial) { return $kind }
+      # 같은 회전 안에서 실패 → 복구: 판정 없이 쉼 (마감은 다음 회전의 판독 전 - 규칙 15)
+      Start-Sleep -Milliseconds 400
+    }
+    # 플래그가 남은 회전은 판정 없이 다음 회전 서두의 동결 블록이 받습니다
+  }
 }
 
 function Get-DetailTitleText {
@@ -23038,8 +23157,9 @@ try {
       # 함께하기 화면(하단 입장하기 버튼)이 뜰 때까지 대기.
       # 캐릭터가 던전에서 멀면 '입장하기' 대신 '이동하기' 단일 버튼이 표시되므로
       # (실측 2026-07-17: 다른 PC에서 함께하기 탭인데 혼자하기 버튼 영역에 '이동') 그 경우도 기다립니다.
+      # 2버튼 배치(토글 꺼짐)의 1908 · 150% 창은 기존 두 영역이 글자를 못 읽어 둘째 판독이 받습니다(Get-AbyssPartyButtonKind - 2026-12-18 실기 관측).
       Wait-ForScreen -Game $game -TimeoutSeconds 10 -Description '함께하기 화면(입장하기/이동하기 버튼)' -Condition {
-        (Test-PartyDetailScreen -Game $game) -or ((Get-EnterButtonText -Game $game) -match '이동|동하')
+        (Get-AbyssPartyButtonKind -Game $game -First party-base -Site '첫 대기') -ne ''
       }
       # 사후 검증: 두 탭의 입장 버튼 영역이 겹쳐 위 대기가 혼자하기 화면에서도 통과될 수
       # 있으므로, 탭 선택 배경색(함께하기=보라)으로 실제 전환을 확인합니다
@@ -23049,10 +23169,20 @@ try {
         exit 4
       }
 
-      # 캐릭터가 멀리 있으면: 이동하기 클릭 → 자동 이동 → 도착하면 상세 화면이 다시 열림
-      # (혼자하기 탭의 이동 처리와 동일한 패턴 - '반드시 한 번은 클릭' 포함)
-      if (-not (Test-PartyDetailScreen -Game $game) -and ((Get-EnterButtonText -Game $game) -match '이동|동하')) {
+      # 캐릭터가 멀리 있으면: 이동하기 클릭 → 자동 이동 → 도착하면 상세 화면이 다시 열림 ('반드시 한 번은 클릭' 포함)
+      # 혼자하기 탭의 이동 처리와 클릭 · 양보 계약은 같지만 버튼 판독은 일부러 갈라 둡니다(2026-12-18): 함께하기 2버튼('파티 찾기' + '이동하기')은
+      # 1908 창(창 DPI 96) · 150% 창(창 DPI 144)에서 오른쪽 버튼의 'Space' 표지가 기존 영역에 들어와 글자가 깨져 둘째 판독(Get-AbyssPartyButtonKind)을 거칩니다.
+      # 혼자하기는 넓은 버튼이라 표지가 영역 밖이고, 1908 혼자하기의 클릭 전 판독(첫 대기 · 이동 갈래) 실패는 관측 0 이며 08-13 에는 읽고 누르고 입장까지 갔습니다(22:11 판).
+      # 클릭 뒤 커서가 글자를 덮은 회전은 지금 영역으로도 못 읽었고(08-13 - 이동 루프가 사라짐으로 셈) 새 영역도 못 읽어, 혼자하기는 기존 판독 그대로입니다.
+      # 이동 갈래 판독은 앞 대기(①)의 결과를 쓰지 않고 새로 읽습니다 - 사이의 탭 확인(Confirm-TabSelected)이 탭을 다시 누르거나 양보할 수 있습니다.
+      # 캡처 실패가 낀 회전의 판정은 받지 않습니다(Read-AbyssMoveBranchKind - 규칙 15, 2026-12-18 설계 리뷰).
+      if ((Read-AbyssMoveBranchKind -Game $game) -eq 'move') {
         Write-RunLog '[어비스] 이동하기 클릭 - 던전까지 자동 이동'
+        # 계측 (파일 전용 [진단] 한 줄 - 2026-12-18): 1908 · 150% 창 2버튼에서 고정점 $ptEnter 와 버튼 왼쪽 끝 사이 여유가 기준 약 10 · 8 이라, 빗나가면
+        # '도착 대기 시간 초과' 로만 드러납니다. 루프가 끝난 까닭 · 걸린 시간 · 실제로 전송한 클릭 수(처음 + 다시)를 남겨 실기에서 가립니다.
+        $moveLoopTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        $moveClickSent = 0
+        $moveLoopEnd = '마감'
         $moveDeadline = (Get-Date).AddSeconds(30)
         $moveClicked = $false
         $goneCount = 0
@@ -23065,13 +23195,15 @@ try {
             $goneCount = 0
             continue
           }
-          if ((Get-EnterButtonText -Game $game) -match '이동|동하') {
+          # 첫 실제 전송 뒤에는 자리 이름을 바꿔 [진단] 억제 키를 끊습니다 - 클릭 전 '이동' 적중 뒤 필드에서 같은 적중이 나와도 한 줄 남깁니다(2026-12-18 설계 리뷰).
+          if ((Get-AbyssPartyButtonKind -Game $game -First base -Site $(if ($moveClicked) { '이동 루프 전송 뒤' } else { '이동 루프' })) -eq 'move') {
             $goneCount = 0
             Focus-Game -Game $game
             Click-GamePoint -Game $game -ReferenceX $ptEnter[0] -ReferenceY $ptEnter[1]
             # 실제 전송된 클릭만 셉니다 (혼자하기 루프와 동일 계약 - 21:35·21:38 실사고)
             if ($script:lastClickPerformed) {
               $moveClicked = $true
+              $moveClickSent++   # 계측 - 전송된 클릭만 셉니다 (양보 생략 · 커서 미확인은 세지 않음)
               # 클릭 직후 거부 토스트 확인 (혼자하기 루프와 동일 - Test-AbyssFieldOnlyToast)
               Start-Sleep -Milliseconds 400
               if (Test-AbyssFieldOnlyToast -Game $game) {
@@ -23096,25 +23228,33 @@ try {
             continue
           }
             $goneCount++
-            if ($goneCount -ge 2 -and $moveClicked) { break }
+            if ($goneCount -ge 2 -and $moveClicked) { $moveLoopEnd = '소멸 2연속'; break }
             Start-Sleep -Milliseconds 500
           }
         }
+        Write-RunLog ('[진단] 함께하기 이동 루프 끝 - {0} · {1}초 · 클릭 전송 {2}회' -f $moveLoopEnd, $moveLoopTimer.Elapsed.TotalSeconds.ToString('F1', [System.Globalization.CultureInfo]::InvariantCulture), $moveClickSent)
         if (-not $moveClicked) {
           # 실제 클릭 0회면 도착 대기에 들어가지 않고 즉시 중단 (혼자하기 루프와 동일 보강)
           throw "'이동하기' 클릭을 한 번도 보내지 못했습니다 (커서 확인 실패/판독 불안정) - 도착 대기를 시작하지 않고 중단합니다."
         }
         # 도착하면 상세 화면이 다시 열립니다 (열리는 탭 상태가 다를 수 있어 어느 쪽 버튼이든 인정)
+        # 1908 창(창 DPI 96) 2버튼 '입장하기' 를 두 영역이 모두 못 읽어 도착했는데 180초 시간 초과가 난 판이 있어(2026-12-19 21:33), 둘 다 못 맞춘 회전에만
+        # 표지를 피한 영역을 더 읽습니다(Get-AbyssPartyButtonKind 의 둘째 판독). 앞 두 판독과 그 차례는 예전 그대로라 지나가던 화면의 판정은 같습니다.
+        # 앞 두 판독에서 캡처 실패가 등록된 회전은 더 읽지 않습니다 - 뒤 판독의 성공이 실패 플래그를 풀면 그 회전의 동결이 사라집니다 (규칙 15).
         Wait-ForScreen -Game $game -TimeoutSeconds $timeoutTravel -Description '던전 도착(상세 화면)' -Condition {
-          (Test-PartyDetailScreen -Game $game) -or (Test-DetailScreen -Game $game)
+          $arriveSerial = $script:captureFailSerial
+          if ((Test-PartyDetailScreen -Game $game) -or (Test-DetailScreen -Game $game)) { return $true }
+          if ($script:captureFailSerial -ne $arriveSerial) { return $false }
+          (Get-AbyssPartyButtonKind -Game $game -First party -Site '도착 대기') -eq 'enter'
         }
         Write-RunLog '[어비스] 던전 도착 - 상세 화면 다시 열림'
         Focus-Game -Game $game
         Click-GamePoint -Game $game -ReferenceX $ptPartyTab[0] -ReferenceY $ptPartyTab[1]
         Write-RunLog $(if ($script:lastClickPerformed) { '[어비스] 함께하기 탭 클릭 (도착 후 재확정)' } else { '[어비스] 함께하기 탭 클릭 건너뜀 (도착 후 재확정) - 아래 탭 확인이 재클릭합니다' })
         Start-Sleep -Milliseconds 800
+        # 150% 창(창 DPI 144) 2버튼 '입장하기' 는 파티 영역이 못 읽어(2026-12-18 16:59 판 - 재확정 대기 시간 초과) 둘째 판독이 받습니다.
         Wait-ForScreen -Game $game -TimeoutSeconds 10 -Description '함께하기 화면(입장하기 버튼)' -Condition {
-          Test-PartyDetailScreen -Game $game
+          (Get-AbyssPartyButtonKind -Game $game -First party -Site '재확정 대기') -eq 'enter'
         }
         # 탭 확인 실패는 오탭 진행(혼자/함께 반대 입장) 위험이라 정지 - 반환을 버리지 않습니다 (2026-09-08 Codex)
       if (-not (Confirm-TabSelected -Game $game -Point $ptPartyTab -Label '함께하기')) {
@@ -23273,10 +23413,19 @@ try {
         # "같이 할 동료가 필요합니다" 팝업(스위치 꺼진 채 입장하기 - 위 ③·④ 갈래)이 뜨면 상세 화면 글자('입장하기')가 그대로 읽혀
         # 종료 조건이 안 되고 옛 좌표를 30초 재클릭하다 초과할 수 있으므로(설계 리뷰: 01:21 오류 캡처에서 Test-PartyDetailScreen 참),
         # 팝업을 **종료 조건**으로 삼아 아래 매칭 대기의 복구(우연한 만남으로 입장 클릭)로 넘기고, 팝업 중에는 재클릭하지 않습니다.
+        # 상세 화면 확인은 Get-AbyssPartyButtonKind(-First party) - 150% 창 2버튼 '입장하기' 는 둘째 판독이 받고(2026-12-18), 둘째 판독은 좁은 꼴이라
+        # 매칭 문구를 새 '입장' 으로 더하지 않습니다. 종료 조건은 팝업 판독 앞에서 캡처 실패 일련번호를 떠 두어, 팝업 판독이 실패를 등록한 회전은 거짓으로
+        # 끝냅니다(뒤의 버튼 판독 성공이 플래그를 풀어 그 회전에 종료 · 클릭할 수 있었음 - 설계 리뷰). 들어올 때 실패 중이면 팝업 판정은 캡처 없이 거짓이라
+        # 버튼 판독이 복구 탐침을 맡습니다. 재클릭 조건은 판독 뒤의 플래그를 Invoke-ClickUntil 이 봅니다.
         Write-RunLog '[어비스] 입장하기 클릭 - 파티원 대기 (모이면 자동 입장)'
         Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' `
-          -TimeoutSeconds 30 -Condition { (Test-AbyssPartyNeededPopup -Game $game) -or -not (Test-PartyDetailScreen -Game $game) } `
-          -SourceCondition { (Test-PartyDetailScreen -Game $game) -and -not (Test-AbyssPartyNeededPopup -Game $game) }
+          -TimeoutSeconds 30 -Condition {
+            $popupSerial = $script:captureFailSerial
+            $popupShown = Test-AbyssPartyNeededPopup -Game $game
+            if ($script:captureFailSerial -ne $popupSerial) { return $false }
+            $popupShown -or ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -ne 'enter')
+          } `
+          -SourceCondition { ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game $game) }
       } else {
         # 파티찾기: 토글이 켜져 있으면 '파티 찾기' 버튼이 없고 그 자리가 넓은 입장하기라
         # 잘못 누르면 우연한 만남으로 입장돼 버립니다. 반드시 토글을 먼저 끕니다.
@@ -23284,10 +23433,12 @@ try {
         Invoke-AbyssChanceToggleOff -Game $game -Purpose find
 
         # 파티 찾기 클릭 → 상세 화면이 닫히고 필드 좌상단에 '파티 찾는 중' 타이머가 뜹니다
+        # 상세 화면 확인은 오른쪽 버튼 '입장하기' 로 봅니다(Get-AbyssPartyButtonKind -First party - 150% 창 2버튼은 둘째 판독이 받음, 2026-12-18).
+        # 'move' · '' 는 '입장 근거 없음' 이라 종료 조건 참입니다(닫힘의 별도 증거는 아님 - 지금과 같은 비교).
         Write-RunLog '[어비스] 파티 찾기 클릭 - 매칭 대기'
         Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' `
-          -TimeoutSeconds 30 -Condition { -not (Test-PartyDetailScreen -Game $game) } `
-          -SourceCondition { Test-PartyDetailScreen -Game $game }
+          -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } `
+          -SourceCondition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter' }
       }
 
       # 매칭 완료 → 자동 입장 감지: 매칭 중에는 캐릭터가 필드에 있어 HUD로는 구분이
@@ -23395,6 +23546,12 @@ try {
         throw "'이동하기' 클릭을 한 번도 보내지 못했습니다 (커서 확인 실패/판독 불안정) - 도착 대기를 시작하지 않고 중단합니다."
       }
       Wait-ForScreen -Game $game -TimeoutSeconds $timeoutTravel -Description '던전 도착(상세 화면의 입장하기 버튼)' -Condition {
+        # 이동하기를 누른 커서가 버튼 자리에 남으면 도착 화면의 '입장하기' 글자를 덮습니다 (2026-12-19 20:55 판 - 도착했는데 180초 시간 초과).
+        # 그래서 판독 직전마다 창 밖으로 뺍니다. 캡처 실패 중에는 빼지 않고 판독만 합니다 - 대피는 사용자 조작이 끝날 때까지 기다려 안전 중지 검사를
+        # 미룰 수 있고, 판독은 복구 탐침이라 건너뛰지 않습니다 (규칙 15).
+        if (-not $script:screenCaptureFailing) {
+          Move-CursorOutsideGame -Game $game | Out-Null   # 이 블록의 출력이 곧 판정이라 버립니다 (Invoke-PurchasePopupSweep 주석의 계약)
+        }
         Test-DetailScreen -Game $game
       }
       Write-RunLog '[어비스] 던전 도착 - 상세 화면 다시 열림'

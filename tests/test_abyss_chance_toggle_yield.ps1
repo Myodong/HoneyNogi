@@ -13,6 +13,9 @@
 #   제목 확인 · 동결 · 미확인 정지는 그 함수 안으로 옮겨, 여기서는 **소스의 진짜 읽기 함수**를 함께 잘라 실행하고 그 아래 판독
 #   (Find-AbyssChanceTogglePoint · Get-AbyssChanceToggleState · Test-AbyssDetailTargetConfirmed)만 모의합니다. 라벨 미검출은 경고 진행
 #   (사용자 결정 1-나 - 우연한 만남만) · 옛 좌표 재사용 금지 · 클릭은 앵커 점. 읽기 함수 자체의 진리표는 test_abyss_chance_toggle_anchor B.
+# 2026-12-18 함께하기 2버튼 판독: 입장하기 클릭 확인(종료 · 재클릭 조건)은 하단 버튼 판정 함수 Get-AbyssPartyButtonKind(-First party)를
+#   **소스 그대로** 부르고 그 아래 판독(파티 영역 · 기존 영역 · 오른쪽 버튼 글자 영역)만 대역입니다. 종료 조건은 팝업 판독 앞에서 캡처 실패
+#   일련번호를 떠 두어 팝업 판독이 실패를 등록한 회전은 거짓입니다. 진짜 Invoke-ClickUntil 과의 결합(캡처 실패 회전)은 test_abyss_party_button_kind C.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
@@ -24,8 +27,8 @@ function Check-Equal {
   if ("$Actual" -eq "$Expected") { "OK   $Name" }
   else { "FAIL $Name (actual=$Actual expected=$Expected)"; $script:fails++ }
 }
-# 순수 함수·복구 함수는 소스에서 그대로
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssPartyNeededPopupText', 'Invoke-AbyssPartyNeededPopupEnter')) {
+# 순수 함수·복구 함수·하단 버튼 판정 함수는 소스에서 그대로 (판정 함수는 2026-12-18 - 그 아래 판독만 대역)
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssPartyNeededPopupText', 'Invoke-AbyssPartyNeededPopupEnter', 'Get-AbyssPartyButtonKind')) {
   Invoke-Expression $definition
 }
 # 읽기 함수도 소스에서 그대로 - exit 4 는 테스트 프로세스를 죽이므로 'EXIT4' 예외로 바꿔 Run-Clause 가 종료 코드로 받습니다
@@ -36,9 +39,10 @@ Invoke-Expression ($readDefinition -replace '(?m)^(\s*)exit 4\s*$', "`$1throw 'E
 # ── 운영 코드 추출: 함께하기 분기 if 문의 `elseif ($abyssMatching -eq '우연한 만남')` 절 본문 (사본 재구현 금지) ──
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
 $chanceClause = $null
+$chanceIfAst = $null   # 같은 if 문 - else 절(파티 찾기)의 클릭 확인 원문을 그 절 안에서 찾을 때 씀
 foreach ($ifAst in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true)) {
   foreach ($clause in $ifAst.Clauses) {
-    if ($clause.Item1.Extent.Text -eq "`$abyssMatching -eq '우연한 만남'") { $chanceClause = $clause.Item2; break }
+    if ($clause.Item1.Extent.Text -eq "`$abyssMatching -eq '우연한 만남'") { $chanceClause = $clause.Item2; $chanceIfAst = $ifAst; break }
   }
   if ($chanceClause) { break }
 }
@@ -73,6 +77,11 @@ function Note-Game { param([string]$Caller, $Value)
   if (-not [object]::ReferenceEquals($Value, $script:caseGame)) { $script:wrongGameCallers += $Caller }
 }
 $ptPartyEnter = @(1077, 655); $rgClearExit = @(430, 570, 420, 125)
+# 하단 버튼 판정 함수가 읽는 오른쪽 버튼 글자 영역은 소스 최상위 대입에서 그대로 (2026-12-18). 엔진은 자리 값 - 대역이 같은 객체를 받는지만 봄
+$rightBtnAssigns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$rgPartyRightBtnText' }, $true))
+Check-Equal '추출: 오른쪽 버튼 글자 영역($rgPartyRightBtnText) 대입 1곳' $rightBtnAssigns.Count 1
+$rgPartyRightBtnText = @(Invoke-Expression $rightBtnAssigns[0].Right.Extent.Text)
+$ocrKoreanEngine = New-Object System.Text.StringBuilder 'ko-engine-placeholder'
 function Focus-Game { param($Game) Note-Game 'focus' $Game; $script:focusCalls++ }
 function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) }
 # 커서 대피: 실제 함수는 커서가 게임 위인데 조작 중이면 그 안에서 기다리고 그 시간을 양보 누적에 더합니다 (간접 양보) - parkYield 차례가 0 보다 크면 그만큼
@@ -143,8 +152,22 @@ function Click-ScreenPoint { param($X, $Y)
   $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r })
   if ($r -eq 'sent') { $script:clicksSent++ }
 }
-function Test-PartyDetailScreen { param($Game) return $script:detailVisible }
-function Test-AbyssPartyNeededPopup { param($Game) return $script:popupVisible }
+# 파티 영역 판독(하단 버튼 판정 함수의 첫 판독 -First party) - 부른 수 · 사건 차례를 셈 (2026-12-18)
+function Test-PartyDetailScreen { param($Game) $script:partyReads++; $script:events += 'party'; return $script:detailVisible }
+function Test-AbyssPartyNeededPopup { param($Game)
+  $script:events += 'popup'
+  # popupFail = 하단 판독이 캡처 실패를 등록(일련번호 +1 · 플래그 참)하고 거짓 - 공용 판독 계약 (2026-12-18)
+  if ($script:popupFail) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $false }
+  return $script:popupVisible
+}
+# 하단 버튼 판정 함수의 나머지 판독 대역 (2026-12-18): 기존 영역은 입장하기 클릭 확인이 -First party 라 불리면 안 됨(부른 수 셈),
+#   오른쪽 버튼 글자 영역은 사례마다 둘째 판독 글자(secondText) · 영역 인자 기록
+function Get-EnterButtonText { param($Game) $script:baseReads++; $script:events += 'base'; return '' }
+function Get-GameRegionOcrText { param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine, [switch]$BinaryWhiteText)
+  $script:secondReads++; $script:events += 'second'
+  $script:secondArgs += ('{0},{1},{2},{3},{4},{5}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, [object]::ReferenceEquals($Engine, $ocrKoreanEngine))
+  return $script:secondText
+}
 function Test-InDungeonQuest { param($Game) return $script:inDungeon }
 function Invoke-PurchasePopupSweep { param($Game) return $false }
 function Find-GameTextPoint { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $SearchText, $ExactText, $Scale, $Engine, [switch]$BinaryWhiteText)
@@ -153,9 +176,11 @@ function Find-GameTextPoint { param($Game, $ReferenceX, $ReferenceY, $RegionWidt
   if ($script:anchorWords -contains $SearchText) { return [pscustomobject]@{ X = $(if ($SearchText -eq '만남') { 732 } else { 660 }); Y = 617 } } else { return $null }
 }
 function Invoke-ClickUntil { param($Game, $Point, $Condition, $SourceCondition, $Description, $TimeoutSeconds, $ReclickEverySeconds, $FallbackPoint, $FallbackCondition)
-  # 실제 헬퍼 대신 조건 블록만 평가해 배선을 검사합니다 (입장하기 클릭 확인 단계)
+  # 실제 헬퍼 대신 조건 블록만 평가해 배선을 검사합니다 (입장하기 클릭 확인 단계) - 사건 'cond' · 'source' 로 판독이 어느 조건 안인지 가름 (2026-12-18)
   $script:clickUntilCalls++
+  $script:events += 'cond'
   $script:clickUntilCondition = [bool](& $Condition)
+  $script:events += 'source'
   $script:clickUntilSource = [bool](& $SourceCondition)
 }
 function Reset-Case {
@@ -175,6 +200,8 @@ function Reset-Case {
   $script:detailVisible = $true; $script:popupVisible = $false; $script:inDungeon = $false; $script:anchorWords = @('만남', '우연한'); $script:findWords = @()
   $script:abyssPartyPopupAnchorMissLogged = $false
   $script:clickUntilCalls = 0; $script:clickUntilCondition = $null; $script:clickUntilSource = $null
+  $script:abyssPartyButtonSecondHitKey = ''; $script:secondText = ''; $script:secondReads = 0; $script:secondArgs = @()   # 2026-12-18 하단 버튼 판정
+  $script:partyReads = 0; $script:baseReads = 0; $script:events = @(); $script:popupFail = $false
 }
 function Count-Log { param([string]$Pattern) @($script:logs | Where-Object { $_ -match $Pattern }).Count }
 function Run-Clause {
@@ -333,18 +360,56 @@ Check-Equal '게임 객체: 갈래 · 읽기 함수가 부른 대역이 모두 �
 Check-Equal '게임 객체: 확인한 대역 종류' (@($script:gameArgSeen.Keys | Sort-Object) -join ',') 'click,find,focus,park,probe,state,title,yield'
 
 # ── 5. 입장하기 클릭 확인 배선: 팝업이 뜨면 종료 조건 + 재클릭 금지 ──
+# 판독이 어느 조건 안인지는 사건 차례로 셉니다: 'cond' 뒤 ~ 'source' 앞 = 종료 조건, 'source' 뒤 = 재클릭 조건 (2026-12-18)
+function Get-PhaseReads { param([string]$Phase, [string]$Name)
+  $start = [Array]::LastIndexOf([string[]]@($script:events), $Phase)
+  if ($start -lt 0) { return -1 }
+  $count = 0
+  for ($i = $start + 1; $i -lt $script:events.Count; $i++) {
+    if (@('cond', 'source') -contains $script:events[$i]) { break }
+    if ($script:events[$i] -eq $Name) { $count++ }
+  }
+  return $count
+}
+# 출력 꼴: 종료/재클릭|파티 영역 판독(종료+재클릭)|둘째 판독(종료+재클릭)|기존 영역 판독|[진단] 줄
+function Get-EnterWiring {
+  '{0}/{1}|파티 {2}+{3}|둘째 {4}+{5}|기존 {6}|진단 {7}' -f $script:clickUntilCondition, $script:clickUntilSource, (Get-PhaseReads 'cond' 'party'), (Get-PhaseReads 'source' 'party'),
+    (Get-PhaseReads 'cond' 'second'), (Get-PhaseReads 'source' 'second'), $script:baseReads, (Count-Log '^\[진단\]')
+}
 Reset-Case -ToggleSeq @('on')
 $script:popupVisible = $true; $script:detailVisible = $true
 Run-Clause
 Check-Equal '팝업+상세 글자 동시 참: 종료 조건 참(복구로 이관), 원래 버튼 재클릭 조건 거짓' ("$($script:clickUntilCondition)/$($script:clickUntilSource)") 'True/False'
+Check-Equal '팝업+상세 글자 동시 참: 판독 수 (종료 조건은 팝업에서 단락 · 재클릭 조건은 파티 영역 첫 판독 적중 뒤 팝업)' (Get-EnterWiring) 'True/False|파티 0+1|둘째 0+0|기존 0|진단 0'
 Reset-Case -ToggleSeq @('on')
 $script:popupVisible = $false; $script:detailVisible = $true
 Run-Clause
 Check-Equal '팝업 없음+상세 남음: 종료 조건 거짓, 재클릭 조건 참 (기존 계약)' ("$($script:clickUntilCondition)/$($script:clickUntilSource)") 'False/True'
+Check-Equal '팝업 없음+상세 남음: 판독 수 (두 조건 모두 파티 영역 첫 판독 적중 - 둘째 판독 0)' (Get-EnterWiring) 'False/True|파티 1+1|둘째 0+0|기존 0|진단 0'
 Reset-Case -ToggleSeq @('on')
 $script:popupVisible = $false; $script:detailVisible = $false
 Run-Clause
 Check-Equal '상세 사라짐: 종료 조건 참' $script:clickUntilCondition $true
+Check-Equal "상세 사라짐: 판독 수 (두 조건 모두 파티 영역 거짓 → 둘째 판독 '' → 'enter' 아님)" (Get-EnterWiring) 'True/False|파티 1+1|둘째 1+1|기존 0|진단 0'
+#    150% 창 2버튼 '입장하기' (2026-12-18 오류 그림 - 파티 영역 첫 판독이 'Space' 표지에 깨져 거짓): 둘째 판독이 받아 재클릭 조건 참 · [진단] 1줄
+Reset-Case -ToggleSeq @('on')
+$script:popupVisible = $false; $script:detailVisible = $false; $script:secondText = '입장하기'
+Run-Clause
+Check-Equal "2버튼 '입장하기': 종료 조건 거짓 · 재클릭 조건 참(클릭 1) · [진단] 1줄" (Get-EnterWiring) 'False/True|파티 1+1|둘째 1+1|기존 0|진단 1'
+Check-Equal "2버튼 '입장하기': [진단] 문구 (자리 · 종류 · 둘째 판독 글자)" (@($script:logs | Where-Object { $_ -match '^\[진단\]' }) -join ' / ') "[진단] 함께하기 하단 버튼 둘째 판독 적중 - 우연한 만남 입장 클릭 '입장' (둘째 판독 '입장하기')"
+Check-Equal '2버튼 입장하기: 둘째 판독 영역 인자 (소스 상수 · 배율 4 · 한국어 엔진 자리 값)' (@($script:secondArgs | Select-Object -Unique) -join ' / ') ('{0},{1},{2},{3},4,True' -f $rgPartyRightBtnText[0], $rgPartyRightBtnText[1], $rgPartyRightBtnText[2], $rgPartyRightBtnText[3])
+#    우연한 만남 매칭 패널: 파티 영역 첫 판독 거짓 · 둘째 판독이 매칭 문구 → 좁은 꼴이라 '입장' 아님 → 종료 조건 참 · 재클릭 0.
+#    파티 영역 첫 판독이 매칭 문구를 '입장' 으로 읽는 그림은 지금(고치기 전)처럼 재클릭이 날 수 있어 이 꼴로만 둡니다 (좁은 꼴의 보장은 test_abyss_party_button_kind P5)
+Reset-Case -ToggleSeq @('on')
+$script:popupVisible = $false; $script:detailVisible = $false; $script:secondText = '입장합LI다•'
+Run-Clause
+Check-Equal '매칭 패널(파티 영역 첫 판독 거짓 + 둘째 판독 매칭 문구): 종료 조건 참 · 재클릭 0 · [진단] 0' (Get-EnterWiring) 'True/False|파티 1+1|둘째 1+1|기존 0|진단 0'
+#    팝업 판독 실패 (2버튼 - 파티 영역 거짓 · 둘째 판독 '입장하기'): 팝업 판독이 실패를 등록한 회전은 종료 조건 거짓(버튼 판독 없음),
+#    재클릭 조건은 플래그가 남아 판정 함수 게이트가 '' → 거짓 (지금은 뒤의 버튼 판독 성공이 플래그를 풀어 그 회전에 종료 · 클릭할 수 있었음)
+Reset-Case -ToggleSeq @('on')
+$script:popupVisible = $false; $script:detailVisible = $false; $script:secondText = '입장하기'; $script:popupFail = $true
+Run-Clause
+Check-Equal '팝업 판독 실패: 종료 조건 거짓 · 종료 조건 안 파티 영역 판독 0 · 재클릭 조건 거짓(둘째 판독 0)' (Get-EnterWiring) 'False/False|파티 0+1|둘째 0+0|기존 0|진단 0'
 
 # ── 6. 팝업 판정 순수 함수 진리표 ──
 Check-Equal "팝업 판정: 실측 원문 '취소 Space 우연한 만남으로 입장' → 참" (Test-AbyssPartyNeededPopupText -Text '취소 Space 우연한 만남으로 입장') $true
@@ -392,6 +457,25 @@ Check-Equal '구조: 켜기 루프 회전 서두에서 생략 사유 초기화 (
 Check-Equal '구조: 전송 뒤 확인은 elseif ($chanceOnSent) 아래 (else 와 결과가 같아 동작 행으로는 안 잡힘 - 설계 리뷰 3차 P3)' ($code -match "(?s)\} elseif \(\`$chanceOnSent\) \{\s*Start-Sleep -Milliseconds 900\s*\`$chanceRead = Read-AbyssChanceToggle -Game \`$game -Retries 0") $true
 Check-Equal '구조: 절 안 토글 읽기는 모두 Read-AbyssChanceToggle(-Game · -StopReason) 4곳 · 고정점 · 픽셀 판독 0' ("$([regex]::Matches($code, "Read-AbyssChanceToggle -Game \`$game [^\r\n]*-StopReason '오입장을 막기 위해'").Count)/$([regex]::Matches($code, 'Get-ChanceToggleState|Get-GamePixel|ptAbyssChanceToggle').Count)") '4/0'
 Check-Equal '구조: 토글 클릭은 앵커 점 (Click-GamePoint ... $chancePoint.X / .Y)' ($code -match 'Click-GamePoint -Game \$game -ReferenceX \$chancePoint\.X -ReferenceY \$chancePoint\.Y') $true
-Check-Equal '구조: 입장하기 클릭 확인의 종료 조건에 팝업, 재클릭 조건에 팝업 부정' ($code -match "-Condition \{ \(Test-AbyssPartyNeededPopup -Game \`$game\) -or -not \(Test-PartyDetailScreen -Game \`$game\) \}" -and $code -match "-SourceCondition \{ \(Test-PartyDetailScreen -Game \`$game\) -and -not \(Test-AbyssPartyNeededPopup -Game \`$game\) \}") $true
+# 입장하기 · 파티 찾기 클릭 확인 원문 (2026-12-18 - 주석 · 줄 이음을 뺀 정규화 글): 종료 조건은 팝업 판독 앞 일련번호 → 팝업 → 실패 등록이면 거짓 →
+#   팝업 -or 버튼 'enter' 아님, 재클릭 조건은 버튼 먼저. 파티 찾기는 버튼만 (팝업 없음). 버튼 판정은 모두 하단 버튼 판정 함수 -First party
+function Get-NormalizedCommandText { param($CommandAst)
+  $text = Remove-SourceComments -Text $CommandAst.Extent.Text
+  return (($text -replace '`\r?\n', ' ') -replace '\s+', ' ').Trim()
+}
+$enterClickCalls = @($chanceClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-ClickUntil' -and $n.Extent.Text.Contains('-Point $ptPartyEnter') }, $true))
+# 파티 찾기 클릭 확인은 같은 if 문의 else 절(파티 찾기) 안에서만 찾습니다 - 파일 전체에서 찾으면 절 밖으로 옮겨진 호출도 원문 일치로 통과 (구현 리뷰 1차 반영)
+$findClause = $(if ($chanceIfAst) { $chanceIfAst.ElseClause } else { $null })
+$findClickCalls = @(if ($findClause) { $findClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-ClickUntil' -and $n.Extent.Text.Contains('-Point $ptPartyFind') }, $true) })
+$expectedEnterCall = @'
+Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { $popupSerial = $script:captureFailSerial $popupShown = Test-AbyssPartyNeededPopup -Game $game if ($script:captureFailSerial -ne $popupSerial) { return $false } $popupShown -or ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -ne 'enter') } -SourceCondition { ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game $game) }
+'@
+$expectedFindCall = @'
+Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } -SourceCondition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter' }
+'@
+Check-Equal '구조: 입장하기 클릭 확인(우연한 만남 절 안 1곳) 원문 - 종료 조건 일련번호 → 팝업 → 실패 거짓 → 팝업 -or 버튼, 재클릭 조건 버튼 먼저' `
+  ('{0}|{1}' -f $enterClickCalls.Count, $(if ($enterClickCalls.Count -eq 1) { Get-NormalizedCommandText $enterClickCalls[0] } else { '' })) ('1|' + $expectedEnterCall)
+Check-Equal '구조: 파티 찾기 클릭 확인(파티 찾기 절 안 1곳) 원문 - 종료 · 재클릭 조건 모두 하단 버튼 판정 -First party' `
+  ('{0}|{1}' -f $findClickCalls.Count, $(if ($findClickCalls.Count -eq 1) { Get-NormalizedCommandText $findClickCalls[0] } else { '' })) ('1|' + $expectedFindCall)
 
 exit $fails
