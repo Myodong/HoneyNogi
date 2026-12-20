@@ -1943,14 +1943,32 @@ $rgRestartPopup    = @(430, 70, 410, 70)
 # 낮은 배치 본문을, 주간 전리품 영역(440,440,392,135)은 높은 배치를 못 덮어 따로 둡니다. config 좌표가 아니라 하드코딩 = coordsVersion 무관.
 # Get-UnplayableScreenKind
 $rgUnplayableDialog = @(400, 250, 470, 320)
-# 우하단 자동사냥 버튼의 아이콘 중심 좌표(클릭용 아님, 상태 판별용).
-# 꺼짐 = 나침반 아이콘(중심에 검은 점) / 켜짐 = 흰 사각형(정지 아이콘) → 픽셀로 구분합니다.
-$ptAutoHuntIcon    = @(Get-ConfigValue $config @('clickPoints', 'autoHuntIcon') @(1192, 637))
-# ASSIST(어시스트 모드) 자동 켜기 (2026-07-28 사용자 요청·실측): 전투 HUD 우측 ASSIST
-# 토글이 꺼져 있으면 H키로 켭니다. 좌표는 토글 필의 기준점(클릭용 아님, 상태 판별용).
+# ASSIST(어시스트 모드) 자동 켜기 (2026-07-28 사용자 요청): 전투 HUD 우측 ASSIST 토글이 꺼져 있으면 H키로 켭니다. 토글은 바로 아래 자리 묶음으로 찾습니다.
 $assistAutoOn      = Get-ConfigBoolean $config @('assist', 'autoEnable') $true
 $assistKey         = Get-ConfigInteger $config @('assist', 'key') 72 1 255   # 72 = H (ASSIST 토글)
-$ptAssistToggle    = @(Get-ConfigValue $config @('clickPoints', 'assistToggle') @(1216, 513))
+# 전투 HUD 오른쪽 아래 묶음(어시스트 스위치 · 자동사냥 버튼)의 자리 - 상태 판별용이고 누르지 않습니다.
+# 게임은 이 묶음을 안쪽 화면(테두리 · 제목줄을 뺀 화면)의 오른쪽 아래 모서리에 붙이고 배율로만 키웁니다. 창 크기 비율로 늘려 보면 큰 창에서
+# 스위치보다 30px 넘게 위를 보게 됩니다 (2026-12-20 1908 창에서 두 감시가 한 번도 돌지 않은 사고). 배율은 창 크기 · 화면 배율 · PC 마다
+# 달라(실측 0.797 ~ 1.524 - 1.524 는 1272 창을 늘려 그리는 배치) 외우지 않고 훑어 찾습니다. 아래 거리와 점 자리는 배율 1(1272x717 · DPI 96 창)의 px 입니다.
+$rgHudCorner       = @(1122, 467, 150, 250)   # 판독 영역(기준 좌표) - 훑는 배율의 상한에서도 모든 점이 듦
+$hudCornerScale    = 2
+$hudScaleRatioMin  = 0.00100                  # 훑는 배율 = 안쪽 화면 높이 x 이 범위 (실측 0.001176 ~ 0.001475)
+$hudScaleRatioMax  = 0.00170
+$hudScaleStep      = 0.005
+$hudAssistOffset   = @(47.6, 194.5)           # 모서리에서 스위치 가운데까지 (왼쪽으로, 위로)
+$hudHuntOffset     = @(72.9, 72.9)            # 모서리에서 자동사냥 버튼 가운데까지
+# 어시스트 스위치: 흰 점이 왼쪽이면 꺼짐(막대는 고른 회색), 오른쪽이면 켜짐(막대는 분홍 = 클래스 특화 / 초록 = 일반)
+$hudKnobShift      = 5.9                      # 스위치 가운데에서 흰 점 가운데까지
+$hudKnobPoints     = @(@(0, 0), @(-2, 0), @(2, 0), @(0, -2), @(0, 2))                                            # 흰 점 안
+$hudBarRightPoints = @(@(2, 0), @(4, 0), @(7, 0), @(10, 0), @(4, -4), @(4, 4), @(7.5, -3.5), @(7.5, 3.5))        # 흰 점이 왼쪽일 때 막대
+$hudBarLeftPoints  = @(@(-2, 0), @(-4, 0), @(-7, 0), @(-10, 0), @(-4, -4), @(-4, 4), @(-7.5, -3.5), @(-7.5, 3.5)) # 흰 점이 오른쪽일 때 막대
+# 자동사냥 버튼: 나침반(꺼짐 - 검은 점 둘레에 흰 원) / 흰 네모(켜짐 - 정지 그림). 네모는 늘 초록 원 안에 있고, 나침반의 테두리는 초록도 보라도 있음
+$hudDotPoints      = @(@(0, 0), @(-3, 0), @(3, 0), @(0, -3), @(0, 3))
+$hudDotRingPoints  = @(@(-9.3, 0), @(9.3, 0), @(0, -9.3), @(0, 9.3))
+$hudStopPoints     = @(@(-10, 0), @(10, 0), @(0, -10), @(0, 10), @(0, 0), @(-4, 0), @(4, 0), @(0, -4), @(0, 4))
+$hudStopRimPoints  = @(@(-24, 0), @(24, 0), @(0, -24), @(0, 24))                                                 # 네모 바로 바깥 - 말풍선 · 줍기 단추는 여기가 희거나 어두움
+$hudOuterRimPoints = @(@(-43.5, 0), @(0, -43.5), @(-30.8, -30.8), @(30.8, -30.8), @(-30.8, 30.8))                # 버튼의 테두리 - 다섯 곳 중 네 곳이면 됨 (마우스 커서가 한 곳을 덮은 실측)
+$script:hudShapeLogged = @{}                  # 모양마다 처음 알아본 순간 한 줄 (Write-HudShapeOnce)
 
 $refocusEverySeconds = Get-ConfigInteger $config @('focus', 'refocusEverySeconds') 8 0 3600
 $refocusIdleSeconds  = Get-ConfigInteger $config @('focus', 'onlyWhenUserIdleSeconds') 15 0 3600
@@ -2421,15 +2439,15 @@ public static class HoneyNogiInput {
   [DllImport("user32.dll")]
   public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
 
-  // Window-info diagnostics only (2026-09-20, never used for decisions). Missing entry points on old OS
-  // raise EntryPointNotFoundException at call time - the caller wraps each call in try/catch.
+  // Client size and origin: the notice board close point (2026-11-05, a click) and the battle HUD corner (2026-12-20) are measured from these two.
   [DllImport("user32.dll")]
   public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
 
-  // Client origin for the notice board close point (2026-11-05). This one is used for a click, not diagnostics.
   [DllImport("user32.dll")]
   public static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 
+  // Window-info diagnostics only (2026-09-20, never used for decisions). Missing entry points on old OS
+  // raise EntryPointNotFoundException at call time - the caller wraps each call in try/catch.
   [DllImport("user32.dll")]
   public static extern uint GetDpiForWindow(IntPtr hWnd);
 
@@ -4927,6 +4945,8 @@ function Wait-ForDungeonClearScreen {
   $reviveState = New-ReviveState # 자동 부활 상태 머신 (성공 확인 수·에피소드 전송 수·pending·거점 전환·생략 상한 - Resolve-ReviveSample 주석)
   $autoHuntPresses = 0           # 자동사냥 꺼짐 감시가 자동출발 키를 누른 횟수(로그 정리용)
   $assistPresses = 0             # ASSIST 꺼짐 감시가 H키를 누른 횟수(로그 정리용)
+  # 어시스트 스위치를 아직 한 번도 못 알아본 판독 수 (안내용 - 알아보면 -1 이 되어 더 세지 않음). 사냥터는 전투 그림이 없어 스위치가 늘 보이는지 모르므로 처음부터 세지 않습니다
+  $assistMissCount = $(if ($script:contentTag -eq '[사냥터]') { -1 } else { 0 })
   $pollCounter = 0               # 팝업(2회)/컷신(3회) 확인 주기 조절용
   $wipeButtonMisses = 0          # 전멸 감지 상태에서 '여신' 버튼 연속 미발견 횟수 (3회째 예비 좌표)
   $ambiguousOverlaySeen = $false # 어비스: 완료 증거 없는 선택 화면 오버레이를 본 적 (마감 시 코드 4 사유 - 설계 합의 A2)
@@ -4945,7 +4965,7 @@ function Wait-ForDungeonClearScreen {
   $extendLogged = $false
   while ($true) {
     # 캡처 실패 누적 시간(캡처 계층이 잼)의 차분만큼 전투 연장 절대 한도를 미룹니다 - 규칙 15 (구현 리뷰 P1: 회전 단위 표식은 첫 실패
-    # 회전의 부분 경과·복구 회전의 꼬리·같은 회전 안의 실패→복구를 놓쳤음). $deadline 은 아래 동결 블록이 통째로 되돌립니다.
+    # 회전의 부분 경과·복구 회전의 꼬리·같은 회전 안의 실패→복구를 놓쳤음). $deadline 은 아래 동결 블록이 통째로 되돌립니다(두 감시의 판독에서 시작된 실패는 그 회전만 뺌).
     $captureFailDelta = (Get-CaptureFailTotalMs) - $seenCaptureFailMs
     if ($captureFailDelta -gt 0) { $extendLimit = $extendLimit.AddMilliseconds($captureFailDelta); $seenCaptureFailMs += $captureFailDelta }
     # 마감/전투 연장 판정 (본문 최상단 - 2026-08-01 전수 점검: 기존 do-while 은 이 판정이
@@ -5253,6 +5273,9 @@ function Wait-ForDungeonClearScreen {
       if (Close-CoopMissionBoardScreen -Game $Game -LogPrefix "$($script:contentTag) ") { continue }
     }
 
+    # 두 감시(자동사냥 · ASSIST)의 판독에서 캡처 실패가 시작됐는지 - 바닥 동결이 마감을 되돌릴지 가릅니다
+    $watchReadFailed = $false
+
     # 행동불능(사망)/파티 전멸 감지 시 자동 부활:
     #  - 파티 전멸('전멸하였습니다')이면 '여신상에서 부활' 클릭 = 세이브 지점(캠프파이어)부터
     #    재도전 (2026-07-28 실기 오류 + 사용자 확정 스펙. Dead 보다 먼저 판정)
@@ -5533,6 +5556,7 @@ function Wait-ForDungeonClearScreen {
       # 'unknown'으로 판정되어 아무것도 누르지 않으므로 안전합니다. resumeKey = 0 이면 감시를 끕니다.
       if ($reviveResumeKey -gt 0 -and -not $script:screenCaptureFailing -and -not $unplayableReadFailed) {
         $huntState = Get-AutoHuntState -Game $Game
+        $watchReadFailed = [bool]$script:screenCaptureFailing
         if ($huntState -eq 'off') {
           # 전송 성공 시에만 횟수·로그 계상 (2026-08-11 ④ - 전면 미확인 키는 다른 창으로 새고,
           # 그때 카운트만 오르면 '15회째에도 안 켜짐' 경고가 허수로 찍힘)
@@ -5554,10 +5578,20 @@ function Wait-ForDungeonClearScreen {
 
     # ASSIST 자동 켜기 상시 감시 (2026-07-28 사용자 요청): 전투 HUD 우측 ASSIST 토글이
     # 꺼져 있으면 H키로 켭니다 (분홍=클래스 특화/초록=일반 모두 '켜짐'으로 인정).
-    # 픽셀 3점이 꺼짐 패턴과 정확히 일치할 때만 입력 - 다른 화면/전투 버튼은 unknown 으로
+    # 흰 점과 막대가 꺼진 스위치 모양과 모두 맞을 때만 입력 - 다른 화면/전투 버튼은 unknown 으로
     # 아무것도 누르지 않습니다 (자동사냥 꺼짐 감시와 동일 패턴, 입력 후 2초 대기).
     if ($assistAutoOn -and -not $script:screenCaptureFailing -and -not $unplayableReadFailed) {
       $assistState = Get-AssistState -Game $Game
+      $watchReadFailed = [bool]$script:screenCaptureFailing
+      # 스위치를 한 번도 못 찾은 채 판독 30번(던전 약 48초 · 어비스 약 70초)이면 한 줄 알립니다. 캡처 실패로 못 본 판독은 세지 않습니다
+      if ($assistState -ne 'unknown') {
+        $assistMissCount = -1
+      } elseif ($assistMissCount -ge 0 -and -not $script:screenCaptureFailing) {
+        $assistMissCount++
+        if ($assistMissCount -eq 30) {
+          Write-RunLog "[안내] 어시스트 스위치를 1분쯤 찾지 못했습니다 - 게임에서 켜져 있는지 봐 주세요 (어시스트를 쓰지 않으면 '어시스트 자동 켜기'를 꺼 두세요)"
+        }
+      }
       if ($assistState -eq 'off') {
         # 자동사냥 재개와 같은 계약 - 전송 성공 시에만 계상 (2026-08-11 ④)
         if (Press-KeyVerified -Game $Game -VirtualKey ([byte]$assistKey) -Label 'ASSIST 켜기') {
@@ -5618,7 +5652,9 @@ function Wait-ForDungeonClearScreen {
     if ($script:screenCaptureFailing) {
       # 원격 창 최소화 등으로 캡처가 안 되는 동안은 제한 시간을 멈춥니다.
       Test-SafeStopDuringCaptureFail
-      $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+      # 두 감시의 판독에서 시작된 실패는 마감을 그대로 둡니다 (2026-12-20 - 그 전에는 이 판독이 실패를 등록하지 않아 되돌림도 없었음. 한 번의 짧은 실패가 마감을
+      # 한 한도만큼 늦추지 않게). 실패가 다음 회전까지 이어지면 그 회전의 바닥이 예전처럼 되돌립니다
+      if (-not $watchReadFailed) { $deadline = (Get-Date).AddSeconds($TimeoutSeconds) }
       # 전투 연장의 절대 한도($extendLimit)는 회전 서두의 캡처 실패 누적 차분이 미룹니다 (규칙 15)
     }
     # 게임 창이 가려져 있으면 OCR이 계속 실패하므로 주기적으로 게임을 앞으로 가져옵니다.
@@ -5633,77 +5669,169 @@ function Wait-ForDungeonClearScreen {
   }
 }
 
+function Get-HudCornerFrame {
+  param([System.Diagnostics.Process]$Game)
+
+  # 화면 오른쪽 아래를 한 번 캡처해 픽셀 바이트와 '안쪽 화면 모서리' 의 자리를 돌려줍니다. 못 하면 $null (부르는 쪽은 '모름').
+  # 최소화 · 창 좌표 실패 · 검은 화면의 캡처 실패 등록은 공용 캡처가 합니다 (규칙 15 - 감시 루프의 바닥 동결이 이어받음)
+  #
+  # 900x500 보다 작은 창은 화면을 뜨기 전에 거릅니다 - 픽셀 판독(Get-ScaledScreenPoint)과 같은 한도이고 실패로 등록하지 않습니다. 클리어 대기 도중 RDP 가
+  # 끊겨 본체 화면으로 넘어가며 창이 852x480 · 848x478 로 준 일이 있는데(2026-12-02 · 12-04), 그 크기의 전투 그림이 없어 예전처럼 '모름' 으로 둡니다.
+  # 최소화된 창은 크기가 160x28 로 나오므로 여기서 가르지 않고 공용 캡처에 맡깁니다
+  $windowRect = New-Object HoneyNogiInput+RECT
+  if (-not [HoneyNogiInput]::IsIconic($Game.MainWindowHandle) -and [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$windowRect) -and
+      (($windowRect.Right - $windowRect.Left) -lt 900 -or ($windowRect.Bottom - $windowRect.Top) -lt 500)) { return $null }
+  $capture = Get-GameRegionCapture -Game $Game -ReferenceX $rgHudCorner[0] -ReferenceY $rgHudCorner[1] `
+    -RegionWidth $rgHudCorner[2] -RegionHeight $rgHudCorner[3] -Scale $hudCornerScale
+  if (-not $capture) { return $null }
+  try {
+    $clientRect = New-Object HoneyNogiInput+RECT
+    $clientOrigin = New-Object HoneyNogiInput+POINT
+    if (-not ([HoneyNogiInput]::GetClientRect($Game.MainWindowHandle, [ref]$clientRect) -and
+        [HoneyNogiInput]::ClientToScreen($Game.MainWindowHandle, [ref]$clientOrigin))) { return $null }
+    $clientHeight = $clientRect.Bottom - $clientRect.Top
+    $pixels = Get-BitmapBgraBytes -Bitmap $capture.Bitmap
+    return [pscustomobject]@{
+      Bytes = $pixels.Bytes; Stride = $pixels.Stride; Width = $pixels.Width; Height = $pixels.Height
+      CornerX = $clientOrigin.X + ($clientRect.Right - $clientRect.Left) - $capture.CropLeft   # 캡처 왼쪽 위에서 모서리까지 (화면 px)
+      CornerY = $clientOrigin.Y + $clientHeight - $capture.CropTop
+      RatioX = $capture.ScaledWidth / $capture.CropWidth                # 화면 px → 확대 그림 칸
+      RatioY = $capture.ScaledHeight / $capture.CropHeight
+      ClientHeight = $clientHeight
+    }
+  } finally {
+    $capture.Bitmap.Dispose()
+  }
+}
+
+function Get-HudScaleSteps {
+  param([double]$ClientHeight)
+
+  # 훑을 배율 목록 (순수). 조금씩 더해 가면 끝에서 어긋나므로 번호로 계산합니다
+  $first = $ClientHeight * $hudScaleRatioMin
+  $count = [int][Math]::Floor(($ClientHeight * $hudScaleRatioMax - $first) / $hudScaleStep) + 1
+  for ($index = 0; $index -lt $count; $index++) { $first + $index * $hudScaleStep }
+}
+
+function Test-HudPoints {
+  param($Frame, [double]$CenterX, [double]$CenterY, [double]$Scale, $Points, [string]$Color, [int]$Need = 0)
+
+  # 점들이 모두 그 색이면 참 ($Need 를 주면 그 수 이상). 캡처 밖의 점은 '아님' 으로 셉니다 (순수)
+  $bytes = $Frame.Bytes
+  $hits = 0
+  $lowest = @(255, 255, 255); $highest = @(0, 0, 0)   # 'grey' 전용 - 지금까지 본 점들의 채널별 최소 · 최대
+  foreach ($point in $Points) {
+    $x = [int][Math]::Round(($CenterX + $point[0] * $Scale) * $Frame.RatioX)
+    $y = [int][Math]::Round(($CenterY + $point[1] * $Scale) * $Frame.RatioY)
+    $hit = $false
+    if ($x -ge 0 -and $x -lt $Frame.Width -and $y -ge 0 -and $y -lt $Frame.Height) {
+      $byteIndex = $y * $Frame.Stride + $x * 4      # 바이트 순서 B, G, R, A
+      $b = $bytes[$byteIndex]; $g = $bytes[$byteIndex + 1]; $r = $bytes[$byteIndex + 2]
+      switch ($Color) {
+        'white' { $hit = ($r -gt 200 -and $g -gt 200 -and $b -gt 200) }
+        'dark'  { $hit = ($r -lt 100 -and $g -lt 100 -and $b -lt 100) }
+        'pink'  { $hit = ($r -gt 160 -and $g -lt 110 -and $b -lt 140) }                          # 실측 (206,64,96)
+        'green' { $hit = ($g -gt 140 -and $r -lt 80 -and $b -ge 60 -and $b -le 160) }            # 실측 (13,179,118)
+        'rim'   { $hit = ($g -gt 120 -and ($g - $r) -gt 25 -and ($g - $b) -gt 20) }              # 버튼의 초록 원
+        'bright' { $hit = ($r -gt 120 -or $g -gt 120 -or $b -gt 120) }                           # 나침반의 테두리 - 색은 안 봄
+        'grey'  {
+          # 꺼진 막대는 한 가지 색입니다 (실측 (85,93,100), 점끼리 차이 0 ~ 1). 말풍선 · 밝은 배경이 회색 범위에 우연히 든 그림은 차이가 26 · 30
+          $hit = $true
+          $channel = 0
+          foreach ($value in $r, $g, $b) {
+            $lowest[$channel] = [Math]::Min($lowest[$channel], [int]$value); $highest[$channel] = [Math]::Max($highest[$channel], [int]$value)
+            if ($value -lt 50 -or $value -gt 140 -or ($highest[$channel] - $lowest[$channel]) -gt 10) { $hit = $false }
+            $channel++
+          }
+        }
+      }
+    }
+    if ($hit) { $hits++ } elseif ($Need -le 0) { return $false }
+  }
+  return ($hits -ge $Need)
+}
+
+function Get-HudShapeResult {
+  param($OffScales, $OnScales)
+
+  # 꺼짐 · 켜짐 가운데 한쪽만 찾았을 때만 그 상태입니다. 둘 다이거나 둘 다 없으면 'unknown' = 아무것도 누르지 않음 (순수)
+  $offList = @($OffScales); $onList = @($OnScales)
+  if (($offList.Count -gt 0) -eq ($onList.Count -gt 0)) { return [pscustomobject]@{ State = 'unknown'; Scale = 0.0 } }
+  $state = 'on'; $scales = $onList
+  if ($offList.Count -gt 0) { $state = 'off'; $scales = $offList }
+  return [pscustomobject]@{ State = $state; Scale = [double]$scales[[int][Math]::Floor($scales.Count / 2)] }   # 맞은 배율들의 가운데 - 로그용
+}
+
+function Resolve-AssistSwitch {
+  param($Frame)
+
+  # 어시스트 스위치의 상태와 배율 (순수 - 진리표 tests\test_assist_toggle.ps1). 꺼짐은 H 를 누르는 조건이라 흰 점 5곳과 막대 8곳이 모두 맞아야 합니다
+  $offScales = @(); $onScales = @()
+  foreach ($scale in (Get-HudScaleSteps -ClientHeight $Frame.ClientHeight)) {
+    $centerX = $Frame.CornerX - $hudAssistOffset[0] * $scale
+    $centerY = $Frame.CornerY - $hudAssistOffset[1] * $scale
+    $shift = $hudKnobShift * $scale
+    if ((Test-HudPoints $Frame ($centerX - $shift) $centerY $scale $hudKnobPoints 'white') -and
+        (Test-HudPoints $Frame $centerX $centerY $scale $hudBarRightPoints 'grey')) { $offScales += $scale }
+    if ((Test-HudPoints $Frame ($centerX + $shift) $centerY $scale $hudKnobPoints 'white') -and
+        ((Test-HudPoints $Frame $centerX $centerY $scale $hudBarLeftPoints 'pink') -or
+         (Test-HudPoints $Frame $centerX $centerY $scale $hudBarLeftPoints 'green'))) { $onScales += $scale }
+  }
+  return (Get-HudShapeResult -OffScales $offScales -OnScales $onScales)
+}
+
+function Resolve-AutoHuntButton {
+  param($Frame)
+
+  # 자동사냥 버튼의 상태와 배율 (순수 - 같은 진리표). 꺼짐 = 나침반 / 켜짐 = 흰 네모. 전투 중 스킬 단추 · 말풍선 · 줍기 단추는 'unknown'
+  # 나침반의 테두리는 밝은지만 봅니다. 초록일 때만 받았더니 게임에 새로 생긴 보라 나침반(흰색 ~ 분홍 ~ 연보라로 반짝임)을 못 알아봐,
+  # 자동사냥이 꺼진 채 한도까지 서 있었습니다 (2026-12-20 16:42 판)
+  $offScales = @(); $onScales = @()
+  foreach ($scale in (Get-HudScaleSteps -ClientHeight $Frame.ClientHeight)) {
+    $centerX = $Frame.CornerX - $hudHuntOffset[0] * $scale
+    $centerY = $Frame.CornerY - $hudHuntOffset[1] * $scale
+    if ((Test-HudPoints $Frame $centerX $centerY $scale $hudDotRingPoints 'white') -and
+        (Test-HudPoints $Frame $centerX $centerY $scale $hudDotPoints 'dark') -and
+        (Test-HudPoints $Frame $centerX $centerY $scale $hudOuterRimPoints 'bright' 4)) { $offScales += $scale }
+    if ((Test-HudPoints $Frame $centerX $centerY $scale $hudStopPoints 'white') -and
+        (Test-HudPoints $Frame $centerX $centerY $scale $hudStopRimPoints 'rim') -and
+        (Test-HudPoints $Frame $centerX $centerY $scale $hudOuterRimPoints 'rim' 4)) { $onScales += $scale }
+  }
+  return (Get-HudShapeResult -OffScales $offScales -OnScales $onScales)
+}
+
+function Write-HudShapeOnce {
+  param([System.Diagnostics.Process]$Game, [string]$Name, $Found)
+
+  # 워커마다 모양별로 처음 알아본 순간을 한 줄 남깁니다 (GUI 는 [진단] 줄을 숨김). 켜진 채 시작하면 감시가 아무 줄도 안 남겨, 큰 창에서
+  # 한 번도 못 알아본 것을 다섯 달 가까이 로그로 알 수 없었습니다
+  if ($Found.State -eq 'unknown' -or $script:hudShapeLogged.ContainsKey($Name)) { return }
+  $script:hudShapeLogged[$Name] = $true
+  $stateText = '켜짐'
+  if ($Found.State -eq 'off') { $stateText = '꺼짐' }
+  Write-RunLog ('[진단] {0} 알아봄: {1} · 배율 {2:0.000} · 창 {3}' -f $Name, $stateText, $Found.Scale, (Get-GameWindowShapeText -Game $Game))
+}
+
 function Get-AutoHuntState {
   param([System.Diagnostics.Process]$Game)
 
-  # 우하단 자동사냥 버튼 아이콘을 픽셀 9곳(중심 5 + 반지름 10px 둘레 4)으로 판별합니다.
-  #  - 'off' = 꺼짐(나침반): 중심 검은 바늘 축(실측 0,0,0) + 둘레는 흰 원(실측 255) → Space를 눌러도 되는 상태
-  #  - 'on'  = 자동사냥 중(흰 사각형 정지 아이콘): 중심·둘레 모두 밝음 (실측 250+)
-  #  - 'unknown' = 그 외. 전투 중에는 이 자리에 스킬 버튼이 떠서 나침반 패턴과 일치하지 않으며,
-  #    이때 Space를 눌러도 게임이 받지 않으므로 '대기'로 처리해 헛입력을 막습니다.
-  $centerOffsets = @(@(0, 0), @(-4, 0), @(4, 0), @(0, -4), @(0, 4))
-  $ringOffsets = @(@(-10, 0), @(10, 0), @(0, -10), @(0, 10))
-  $centerBright = 0
-  $centerDark = 0
-  $ringBright = 0
-  foreach ($offset in $centerOffsets) {
-    try {
-      $color = Get-GamePixel -Game $Game -ReferenceX ($ptAutoHuntIcon[0] + $offset[0]) -ReferenceY ($ptAutoHuntIcon[1] + $offset[1])
-    } catch {
-      return 'unknown'
-    }
-    if ($color.R -gt 200 -and $color.G -gt 200 -and $color.B -gt 200) { $centerBright++ }
-    elseif ($color.R -lt 100 -and $color.G -lt 100 -and $color.B -lt 100) { $centerDark++ }
-  }
-  foreach ($offset in $ringOffsets) {
-    try {
-      $color = Get-GamePixel -Game $Game -ReferenceX ($ptAutoHuntIcon[0] + $offset[0]) -ReferenceY ($ptAutoHuntIcon[1] + $offset[1])
-    } catch {
-      return 'unknown'
-    }
-    if ($color.R -gt 200 -and $color.G -gt 200 -and $color.B -gt 200) { $ringBright++ }
-  }
-  if ($centerBright -eq $centerOffsets.Count -and $ringBright -eq $ringOffsets.Count) { return 'on' }
-  if ($centerDark -eq $centerOffsets.Count -and $ringBright -eq $ringOffsets.Count) { return 'off' }
-  return 'unknown'
-}
-
-function Get-AssistStateFromColors {
-  param($Left, $Mid, $Right)
-
-  # ASSIST 토글 상태 분류의 순수부 (진리표 테스트 대상 - Get-AssistState 가 픽셀 프로브 후 위임).
-  # 2026-07-28 실측 (1272x717, 토글 필 y=513 의 L=-7/M=0/R=+12 오프셋 3점):
-  #  - 꺼짐: 흰 점이 왼쪽 = L(255,255,255) + 필 회색 = M/R(78~100)
-  #  - 켜짐(분홍=클래스 특화 어시): L/M (206,64,96) - R채널 우세
-  #  - 켜짐(초록=일반 어시): L/M (13,179,118) - G채널 우세
-  #    (켜지면 흰 점이 오른쪽으로 이동 - R점은 점 위치 가변이라 켜짐 판정에서 제외)
-  # 꺼짐은 3점 전부 일치(보수적 - H 입력 조건), 켜짐은 L/M 이 '같은 색 계열'일 때만
-  # (혼합색 오탐 방지 - 설계 합의). 그 외 unknown = 다른 화면/전투 버튼 - 아무것도 안 누름.
-  $leftWhite = ($Left.R -gt 200 -and $Left.G -gt 200 -and $Left.B -gt 200)
-  $midGrey = ($Mid.R -ge 50 -and $Mid.R -le 140 -and $Mid.G -ge 50 -and $Mid.G -le 140 -and $Mid.B -ge 50 -and $Mid.B -le 140)
-  $rightGrey = ($Right.R -ge 50 -and $Right.R -le 140 -and $Right.G -ge 50 -and $Right.G -le 140 -and $Right.B -ge 50 -and $Right.B -le 140)
-  if ($leftWhite -and $midGrey -and $rightGrey) { return 'off' }
-  $leftPink = ($Left.R -gt 160 -and $Left.G -lt 110 -and $Left.B -lt 140)
-  $midPink = ($Mid.R -gt 160 -and $Mid.G -lt 110 -and $Mid.B -lt 140)
-  $leftGreen = ($Left.G -gt 140 -and $Left.R -lt 80 -and $Left.B -ge 60 -and $Left.B -le 160)
-  $midGreen = ($Mid.G -gt 140 -and $Mid.R -lt 80 -and $Mid.B -ge 60 -and $Mid.B -le 160)
-  if (($leftPink -and $midPink) -or ($leftGreen -and $midGreen)) { return 'on' }
-  return 'unknown'
+  # 'off' = 꺼짐(나침반 - Space 를 눌러도 되는 상태) / 'on' = 자동사냥 중(흰 네모) / 'unknown' = 그 외 · 캡처 실패 - 아무것도 누르지 않음
+  $frame = Get-HudCornerFrame -Game $Game
+  if (-not $frame) { return 'unknown' }
+  $found = Resolve-AutoHuntButton -Frame $frame
+  Write-HudShapeOnce -Game $Game -Name '자동사냥 버튼' -Found $found
+  return $found.State
 }
 
 function Get-AssistState {
   param([System.Diagnostics.Process]$Game)
 
-  # ASSIST 토글 3점 픽셀 프로브 (분류 규칙은 Get-AssistStateFromColors 참고).
-  # 캡처/픽셀 읽기 실패는 unknown = 아무것도 하지 않음 (오입력 방지).
-  try {
-    $assistLeft  = Get-GamePixel -Game $Game -ReferenceX ($ptAssistToggle[0] - 7)  -ReferenceY $ptAssistToggle[1]
-    $assistMid   = Get-GamePixel -Game $Game -ReferenceX $ptAssistToggle[0]        -ReferenceY $ptAssistToggle[1]
-    $assistRight = Get-GamePixel -Game $Game -ReferenceX ($ptAssistToggle[0] + 12) -ReferenceY $ptAssistToggle[1]
-  } catch {
-    return 'unknown'
-  }
-  return Get-AssistStateFromColors -Left $assistLeft -Mid $assistMid -Right $assistRight
+  # 'off' = 꺼짐(H 를 누르는 조건) / 'on' = 켜짐(분홍 · 초록) / 'unknown' = 그 외 · 캡처 실패 - 아무것도 누르지 않음
+  $frame = Get-HudCornerFrame -Game $Game
+  if (-not $frame) { return 'unknown' }
+  $found = Resolve-AssistSwitch -Frame $frame
+  Write-HudShapeOnce -Game $Game -Name '어시스트 스위치' -Found $found
+  return $found.State
 }
 
 function Get-DeathInfoFromText {

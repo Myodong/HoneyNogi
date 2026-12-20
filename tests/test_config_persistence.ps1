@@ -226,7 +226,25 @@ try {
     $toggleSecond = Update-ConfigToLatest
     Assert-Case "스키마 14(사용자 스키마 $toggleUserSchema + 옛 토글 키): 이전 실행 · 최신 스키마 · 키 둘 다 삭제 · 사용자 값 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3}/{4}/{5}' -f $toggleMigrated, [int]$toggleResult.configSchemaVersion, [bool]$toggleResult.clickPoints.PSObject.Properties['abyssChanceToggle'],
-        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/14/False/False/44/False'
+        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/15/False/False/44/False'
+  }
+  # 2026-12-20 스키마 15: 어시스트 스위치 · 자동사냥 버튼의 고정점 키 넷 삭제 (모양으로 찾게 되어 워커가 읽지 않음) - 같은 방법으로 옛 키를 실제로 넣고 봅니다.
+  #   12 = 마지막 배포본(v2.1.12)의 스키마
+  $hudOldKeys = @('_autoHuntIcon', 'autoHuntIcon', '_assistToggle', 'assistToggle')
+  foreach ($hudUserSchema in 12, 13, 14) {
+    $hudUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $hudUser.configSchemaVersion = $hudUserSchema
+    foreach ($hudOldKey in $hudOldKeys) {
+      $hudUser.clickPoints | Add-Member -NotePropertyName $hudOldKey -NotePropertyValue $(if ($hudOldKey.StartsWith('_')) { '옛 키 설명' } else { @(1200, 600) }) -Force
+    }
+    $hudUser.assist.autoEnable = $false           # 사용자가 끈 값 - 보존돼야 함
+    [System.IO.File]::WriteAllText($configPath, ($hudUser | ConvertTo-Json -Depth 20), $utf8Bom)
+    $hudMigrated = Update-ConfigToLatest
+    $hudResult = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $hudSecond = Update-ConfigToLatest
+    Assert-Case "스키마 15(사용자 스키마 $hudUserSchema + 옛 고정점 키 넷): 이전 실행 · 최신 스키마 · 남은 옛 키 0 · 어시스트 끔 보존 · 두 번째 기동은 이전 안 함" `
+      ('{0}/{1}/{2}/{3}/{4}' -f $hudMigrated, [int]$hudResult.configSchemaVersion, @($hudOldKeys | Where-Object { $hudResult.clickPoints.PSObject.Properties[$_] }).Count,
+        $hudResult.assist.autoEnable, $hudSecond) 'True/15/0/False/False'
   }
   # ★ 좌표 버전만 낮은 실배포 config (v15, 2026-09-15): 기존 좌표 키 값을 바꾸며 coordsVersion 만 올린 배포에서
   #   스키마가 같은 기존 사용자가 새 좌표를 실제로 받는지. 위 검증은 스키마만 낮춰서 이 경로를 보지 못했습니다.

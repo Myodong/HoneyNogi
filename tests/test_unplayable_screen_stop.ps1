@@ -16,7 +16,7 @@
 #   §2 화면 함수(Get-UnplayableScreenKind) - 모의 판독 · 대피의 호출 차례 · 판독 인자 · 무장 행 A1 ~ A11 · 창 좌표 throw 를 그대로 올림 A12 · A12b ·
 #      판정 안 대피 · 하단 판독이 받은 게임 A13
 #   §6 배선 - 스윕 · 클리어 대기의 문장 차례 · 본문 · 조건 글 · 허용 목록 · 판정 자리 수 · 스윕 호출의 회전 범위(24)
-#   §7 실행 행 - 원문 스윕 S1 ~ S11b(시작 반복 셋) · 클리어 대기 블록 C1 ~ C8b · 회전 구간 C9a ~ C9f(명령 · 하위 명령 · 변수 두 방향 준비 검사 · 실행 때 해석 대조)
+#   §7 실행 행 - 원문 스윕 S1 ~ S11b(시작 반복 셋) · 클리어 대기 블록 C1 ~ C8b · 회전 구간 C9a ~ C9j(명령 · 하위 명령 · 변수 두 방향 준비 검사 · 실행 때 해석 대조)
 #   §3 오프라인 재생(개발 PC) - 워커 캡처 본문의 화면 취득 한 줄만 그림 복사로 바꿔 실제 한국어 엔진으로 판정(판독문은 길이 · SHA1 만 출력)
 # 모의 판독의 실패는 실물 등록과 같은 효과로 흉내 냅니다: 일련번호 +1 · 플래그 참 · 빈 글. 복구(성공 캡처)는 플래그만 거짓(일련번호 그대로).
 # 고치기 전(새 함수 · 배선 없음)에는 절마다 준비 FAIL 줄을 내고 건너뜁니다 - 시험이 죽지 않고 FAIL 로 끝남.
@@ -646,8 +646,15 @@ Set-MockFunction -Name 'Get-DeathScreenInfo' -Fallback 'param($Game)' -Body {
   if (-not (Invoke-MockRead -Key 'death')) { return @{ Dead = $false; Remaining = $null; Wiped = $false; Blocked = $false } }
   return @{ Dead = [bool]$script:mockScreen.Dead; Remaining = $null; Wiped = $false; Blocked = $false }
 }
-Set-MockFunction -Name 'Get-AutoHuntState' -Fallback 'param($Game)' -Body { $script:mockEvents.Add('hunt'); return [string]$script:mockScreen.Hunt }
-Set-MockFunction -Name 'Get-AssistState' -Fallback 'param($Game)' -Body { $script:mockEvents.Add('assist'); return [string]$script:mockScreen.Assist }
+# 두 감시의 판독도 공용 캡처를 씁니다 (2026-12-20 모양 찾기 - 화면을 못 뜨면 실패를 등록하고 'unknown')
+Set-MockFunction -Name 'Get-AutoHuntState' -Fallback 'param($Game)' -Body {
+  if (-not (Invoke-MockRead -Key 'hunt')) { return 'unknown' }
+  return [string]$script:mockScreen.Hunt
+}
+Set-MockFunction -Name 'Get-AssistState' -Fallback 'param($Game)' -Body {
+  if (-not (Invoke-MockRead -Key 'assist')) { return 'unknown' }
+  return [string]$script:mockScreen.Assist
+}
 Set-MockFunction -Name 'Press-KeyVerified' -Fallback 'param($Game, $VirtualKey, $Label)' -Body { $script:mockEvents.Add(('key:{0}' -f [int]$VirtualKey)); return $true }
 Set-MockFunction -Name 'Test-SafeStopDuringCaptureFail' -Body { $script:mockEvents.Add('safecheck') }
 Set-MockFunction -Name 'Test-CaptureRecovered' -Fallback 'param($Game)' -Body { $script:mockEvents.Add('probe'); $script:screenCaptureFailing = $false; return $true }
@@ -1524,7 +1531,7 @@ try {
   }
 
   if (-not $canRunClearRows) {
-    Write-SectionFail '§7 준비: 새 함수 · 무장 · 보류 · 영역 · 클리어 대기 배선 가운데 없는 것이 있어 클리어 대기 행 C1 ~ C9f 를 건너뜁니다 (설계 5.2)'
+    Write-SectionFail '§7 준비: 새 함수 · 무장 · 보류 · 영역 · 클리어 대기 배선 가운데 없는 것이 있어 클리어 대기 행 C1 ~ C9j 를 건너뜁니다 (설계 5.2)'
   } else {
     # 클리어 대기 블록: 표식 되돌림 + 새 if 두 문장을 잘라 한 번짜리 foreach 안에서 점소싱(규칙 3 - 상태 대입이 보이게)
     $clearBlockText = Convert-ExitSentinel -Text ([string]$clearStatements[$serialIndex - 2].Extent.Text + "`r`n" + [string]$clearStatements[$serialIndex - 1].Extent.Text)
@@ -1661,7 +1668,7 @@ try {
       Check-Equal '§7 C9 준비 - 행 머리 이름 수 (구간 27 + 바깥 5)' $script:c9HeaderDefaults.Count 32
       $c9Ready = ($segmentExitCount -eq 0) -and ($c9CommandCheck -ceq '같음') -and ($c9Overlap -eq 0) -and ($c9Distinct -eq 32) -and ($c9CalleeCheck -ceq '같음') -and ($c9VariableCheck -ceq '같음')
       if (-not $c9Ready) {
-        Write-SectionFail '§7 C9 준비 검사가 어긋나 회전 구간 행 C9a ~ C9f 를 건너뜁니다 (모의 밖 명령이 실물로 돌거나 빈 값이 길을 몰래 바꿀 수 있음)'
+        Write-SectionFail '§7 C9 준비 검사가 어긋나 회전 구간 행 C9a ~ C9j 를 건너뜁니다 (모의 밖 명령이 실물로 돌거나 빈 값이 길을 몰래 바꿀 수 있음)'
       } else {
         $script:c9Block = [scriptblock]::Create($segmentText)
         function Get-C9Resolution {
@@ -1708,7 +1715,7 @@ try {
           # 시작 마감은 '지금 + 한도' 보다 5초 앞 - 동결 블록의 되돌림('지금 + 한도')이 이 줄과 같은 시계 눈금 안에 나면 두 값이 같아져 'reset' 이 'same' 으로
           # 읽혔음 (2026-12-07 변이 실행 67번 중 5번 흔들림 - C9c 3 · C9d 3, 4d 는 둘 다). 5초 앞이어도 남은 시간이 길어 회전 안의 마감 검사 길은 그대로
           $deadline = (Get-Date).AddSeconds($TimeoutSeconds - 5)
-          $autoHuntPresses = 0; $assistPresses = 0; $wipeButtonMisses = 0
+          $autoHuntPresses = 0; $assistPresses = 0; $assistMissCount = 0; $wipeButtonMisses = 0
           $reviveAnchorDiagDone = $false; $wipeAnchorDiagDone = $false; $deadlineDeathLogged = $false
           $c9Results = New-Object System.Collections.Generic.List[object]
           foreach ($c9Turn in $C9Turns) {
@@ -1783,6 +1790,28 @@ try {
         $c9Run = @(Invoke-C9Run -C9Turns @(@{ Poll = 6 }) -C9Overrides @{ 'script:unplayableArmSerial' = 4 })
         Check-Equal '§7 C9f 무장 아님(일련번호 = 무장 값 + 1 · 플래그 거짓) · 연결 끊김 · 사망 아님 → 보류 · 정지 0 · 그림 0 · 표식 거짓 · 입력 셋은 C9a 와 같음 (보류 회전을 지금 동작으로 흘림 - 5.2 ③)' `
           (Format-C9Turn $c9Run[0]) 'END | 종류 PENDING · 표식 False | 자동사냥 키 1 · ASSIST 키 1 · 넘기 탐색 1+ · 클릭 0 | 사망판독 1 · 판정 1 · 안전확인 0 · 마감 same · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 none'
+        # 두 감시의 판독이 화면을 못 뜬 회전 (2026-12-20 - 두 감시가 공용 캡처를 쓰게 되어 실패를 등록): 그 회전의 남은 감시와 컷신 찾기는 건너뛰고 바닥 동결이 안전 확인을
+        # 하되 마감은 그대로 둡니다 - 그 전에는 이 판독이 실패를 등록하지 않아 되돌림도 없었고, 한 번의 짧은 실패가 마감을 한 한도만큼 늦추지 않아야 합니다 (설계 리뷰 2차)
+        Start-C9Row
+        $c9Run = @(Invoke-C9Run -C9Turns @(@{ Poll = 6; FailPlan = @{ 'hunt' = @(1) } }))
+        Check-Equal '§7 C9g 자동사냥 감시의 판독 실패 → 누름 0 · ''넘기'' 탐색 0 · 안전 확인 1 · 마감 그대로' (Format-C9Turn $c9Run[0]) `
+          'END | 종류 (빈) · 표식 False | 자동사냥 키 0 · ASSIST 키 0 · 넘기 탐색 0 · 클릭 0 | 사망판독 1 · 판정 1 · 안전확인 1 · 마감 same · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 none'
+        Check-Equal '§7 C9g 그 회전의 판독 수: 자동사냥 1 · ASSIST 0 (다음 감시가 화면을 다시 떠 실패 표시를 풀지 않음)' `
+          ('{0}/{1}' -f (Get-ListCount -List $c9Run[0].Events -Pattern 'hunt'), (Get-ListCount -List $c9Run[0].Events -Pattern 'assist')) '1/0'
+        Start-C9Row
+        $c9Run = @(Invoke-C9Run -C9Turns @(@{ Poll = 6; FailPlan = @{ 'assist' = @(1) } }, @{ Poll = 7; FailPlan = @{ 'death' = @(1) } }))
+        Check-Equal '§7 C9h 회전 1: ASSIST 감시의 판독 실패 → ASSIST 키 0 · ''넘기'' 탐색 0 · 안전 확인 1 · 마감 그대로 (자동사냥 키는 그 앞 감시)' (Format-C9Turn $c9Run[0]) `
+          'END | 종류 (빈) · 표식 False | 자동사냥 키 1 · ASSIST 키 0 · 넘기 탐색 0 · 클릭 0 | 사망판독 1 · 판정 1 · 안전확인 1 · 마감 same · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 none'
+        Check-Equal '§7 C9h 회전 2: 실패가 이어져 사망 판독도 못 함 → 누름 0 · 안전 확인 1 · 마감 = 지금 + 한도 (감시에서 시작됐다는 표식은 회전마다 새로 정함)' (Format-C9Turn $c9Run[1]) `
+          'END | 종류 unset · 표식 False | 자동사냥 키 0 · ASSIST 키 0 · 넘기 탐색 0 · 클릭 0 | 사망판독 1 · 판정 0 · 안전확인 1 · 마감 reset · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 skip'
+        Start-C9Row
+        $c9Run = @(Invoke-C9Run -C9Turns @(@{ Poll = 6; FailPlan = @{ 'find:넘기' = @(1, 2) } }))
+        Check-Equal '§7 C9i 두 감시는 성공 · 컷신 찾기에서 실패 → 예전처럼 마감 = 지금 + 한도 (두 감시가 시작한 실패만 뺌)' (Format-C9Turn $c9Run[0]) `
+          'END | 종류 (빈) · 표식 False | 자동사냥 키 1 · ASSIST 키 1 · 넘기 탐색 1+ · 클릭 0 | 사망판독 1 · 판정 1 · 안전확인 1 · 마감 reset · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 none'
+        Start-C9Row
+        $c9Run = @(Invoke-C9Run -C9Turns @(@{ Poll = 6; FailPlan = @{ 'find:넘기' = @(1, 2) } }) -C9Overrides @{ 'assistAutoOn' = $false })
+        Check-Equal '§7 C9j 어시스트 자동 켜기를 끈 채 자동사냥 감시는 성공 · 컷신 찾기에서 실패 → 마감 = 지금 + 한도 (자동사냥 감시의 표식을 어시스트 감시가 덮지 않는 길)' (Format-C9Turn $c9Run[0]) `
+          'END | 종류 (빈) · 표식 False | 자동사냥 키 1 · ASSIST 키 0 · 넘기 탐색 1+ · 클릭 0 | 사망판독 1 · 판정 1 · 안전확인 1 · 마감 reset · 사망퇴장 0 · 그림 0 · 새는 출력 0 | 부활 판정 none'
       }
     }
   }
