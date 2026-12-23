@@ -556,6 +556,24 @@ Assert-Case "T4-e 10: 문단 내용 - 규칙·끝 모양·파티원 따라감·�
     [int]$manualValue.Contains(' - 파티원은 파티장이 다음 판을 이미 시작했으면 그 판까지 따라간 뒤 나옵니다.'),
     [int]$manualValue.Contains(' - 오늘 그 시각이 이미 지났으면 내일 그 시각으로 잡습니다.'),
     [int]$manualValue.Contains('2분'), [int]$manualValue.Contains('최대 한 판')) '1/1/1/1/0/0'
+# '고르면 지금 시각' 안내 줄 (2026-12-23) - '내일 그 시각' 규칙 바로 앞에 둡니다: 채워진 지금 시각을 그대로 두고 시작하면 내일이 된다는 것까지 이어서 읽히게
+# 한 줄로 붙이지 않습니다 - 설명서 상자는 글 폭이 321px 로 정해져 있어, 긴 줄은 낱말 가운데에서 끊깁니다 (2026-12-23 실측)
+$nowFillLine = " - '시간 지정'을 고르면 지금 시각이 들어갑니다.`n   끝낼 시각으로 바꿔 주세요."
+$nowFillPair = "${nowFillLine}`n - 오늘 그 시각이 이미 지났으면 내일 그 시각으로 잡습니다."
+# 전투는 그 문단(머리부터 빈 줄 전까지)만 떼어 봅니다 - 두 줄이 붙은 채 다른 문단으로 가도 드러나게
+$battleHeadAt = $manualValue.IndexOf('[반복 - 시간 지정]')
+$battleEndAt = $(if ($battleHeadAt -ge 0) { $manualValue.IndexOf("`n`n", $battleHeadAt) } else { -1 })
+$battleParagraph = $(if ($battleEndAt -gt $battleHeadAt) { $manualValue.Substring($battleHeadAt, $battleEndAt - $battleHeadAt) } else { '' })
+Assert-Case "T4-e 10: '고르면 지금 시각' 두 줄 - 전투 · 생활 문단에 한 번씩, '내일 그 시각' 줄 바로 앞 · 기타 설명서에는 없음" ('{0}/{1}/{2}/{3}/{4}' -f
+    (Get-TextCount $battleParagraph $nowFillPair), (Get-TextCount $manualValue $nowFillLine), (Get-TextCount $lifeParagraph $nowFillPair), (Get-TextCount $lifeManualValue $nowFillLine), (Get-TextCount $etcManualAssign.Right '지금 시각이 들어갑니다')) '1/1/1/1/0'
+# 가장 긴 두 설명서(어비스 · 생활)의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 실측으로 셈한 값, 그 화면에서 직접 보지는 않음).
+#   상자는 접은 높이가 작업 영역을 넘으면 넓어져 원문 한 줄이 한 줄로 보이고, 높이는 13px x 줄 수 + 127px 입니다. exe 에 배율 선언이 없어 그 화면의 작업 영역은 672px 입니다(41줄 = 660px).
+#   생활은 남은 줄이 없음(지금 41줄). 어비스는 공통 머리말에 줄을 더해도 여기서 드러납니다
+$abyssManualRights = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$manualText') -and $node.Right.Extent.Text.Contains('[어비스 사용법]') }, $true) | ForEach-Object { $_.Right.Extent.Text })
+$abyssManualLines = $(if ($abyssManualRights.Count -eq 1) { $manualCommon = $manualValue; @(([string](Invoke-Guarded { Invoke-Expression $abyssManualRights[0] })) -split "`n").Count } else { 0 })
+$lifeManualLines = @($lifeManualValue -split "`n").Count
+Assert-Case "T4-e 10: 어비스 · 생활 설명서는 41줄을 넘지 않음 (지금 ${abyssManualLines}줄 · ${lifeManualLines}줄)" ('{0}/{1}/{2}' -f $abyssManualRights.Count,
+    [int](($abyssManualLines -gt 20) -and ($abyssManualLines -le 41)), [int](($lifeManualLines -gt 20) -and ($lifeManualLines -le 41))) '1/1/1'
 
 # 11. 판단 워커 판정 본문 원문 (설계 2.5 · v11 R3 4.1 - 셋째 항은 어비스 콘텐츠 라디오, 매칭·역할 라디오는 보지 않음. 행동이 같은 다른 모양(예: 사냥터가 아님)은
 #     이 원문 단언만 잡습니다 - 변이 R3-M5)

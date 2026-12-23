@@ -86,4 +86,144 @@ Assert-Case '배선: 커스텀 중에는 상단 모드를 덮어쓰지 않는다
 Assert-Case '전제: 네 라디오가 같은 GroupBox 소속' `
   ([regex]::Matches($guiSource, '\$grpRepeat\.Controls\.Add\(\$rb(Infinite|Count|Time|CustomRepeat)\)').Count) 4
 
+# ── ③ '시간 지정'을 고르면 시각 칸이 지금 시각으로 채워지는가 (2026-12-23) ─────────────
+# 사용자 요청: 반복을 '시간 지정'으로 고르면 지난번에 쓰던 시각 대신 지금 시각이 들어가게. 지키는 약속 다섯 가지:
+#   (1) 무한 · 횟수 · 커스텀에서 '시간 지정'으로 바꾸면 지금 시각      (2) 이미 '시간 지정'인데 다시 누르면 맞춰 둔 시각 그대로
+#   (3) 창을 열 때 되살아난 '시간 지정'은 저장된 시각 그대로            (4) 대분류 · 콘텐츠 전환은 시각을 건드리지 않음
+#   (5) 실행 중에는 반복 묶음이 잠겨 바꿀 수 없음
+# 반복 묶음은 패널 소스의 최상위 문장(컨트롤 생성 · 배치 · 이벤트 처리기)을 그대로 떼어 만듭니다 - 사본으로 만들면 소스가 바뀌어도 시험이 안 움직입니다.
+# '지금'은 Get-Date 를 함수로 바꿔 고정합니다 - 초까지 정확히 같은지 보고, 시간이 흐른 뒤 다시 고르면 새 시각인지도 가릴 수 있습니다.
+Add-Type -AssemblyName System.Drawing
+$guiTokens = $null; $guiErrors = $null
+$guiAst = [System.Management.Automation.Language.Parser]::ParseFile($guiPath, [ref]$guiTokens, [ref]$guiErrors)
+$repeatStatements = @($guiAst.EndBlock.Statements | Where-Object { $_.Extent.Text -match '^\$(grpRepeat|rbInfinite|rbCount|numCount|rbTime|dtpUntil|rbCustomRepeat)\b' })
+$repeatGroupBlock = [scriptblock]::Create((@($repeatStatements | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+function Get-SourceNodes {
+  # 패널 AST 에서 조건에 맞는 노드 전부 (노드의 종류로 고르므로 주석이나 문자열에 든 같은 글자는 섞이지 않습니다)
+  param($Root, [scriptblock]$Predicate)
+  return $Root.FindAll($Predicate, $true)
+}
+function Get-OwnerFunctionName {
+  # 노드를 감싼 함수 이름 ('' = 함수 밖)
+  param($Node)
+  for ($parent = $Node.Parent; $null -ne $parent; $parent = $parent.Parent) {
+    if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $parent.Name }
+  }
+  return ''
+}
+# 창을 열 때의 복원 - Load-SettingsToUi 안의 두 문장 (저장된 시각 되살리기 · 저장된 방식 켜기)
+$loadFunctionAst = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Load-SettingsToUi') })[0]
+$restoreStatements = @($loadFunctionAst.Body.EndBlock.Statements | Where-Object {
+    (($_ -is [System.Management.Automation.Language.TryStatementAst]) -and $_.Extent.Text.Contains('$cfg.repeat.untilTime')) -or
+    (($_ -is [System.Management.Automation.Language.IfStatementAst]) -and $_.Extent.Text.Contains('$cfg.repeat.mode')) })
+$restoreBlock = [scriptblock]::Create((@($restoreStatements | ForEach-Object { $_.Extent.Text }) -join "`n"))
+# 콘텐츠 전환이 반복 라디오를 다루는 문장 - $updateCategoryPanels 안의 if ($supportsCustom …) 하나
+$switchStatements = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '-not $supportsCustom') })
+$switchBlock = [scriptblock]::Create((@($switchStatements | ForEach-Object { $_.Extent.Text }) -join "`n"))
+Assert-Case '③ 추출: 복원 문장 2 · 콘텐츠 전환 문장 1' ('{0}/{1}' -f $restoreStatements.Count, $switchStatements.Count) '2/1'
+
+$clockFirst = [datetime]::new(2026, 12, 23, 14, 5, 37)    # '시간 지정'을 처음 고르는 때
+$clockLater = [datetime]::new(2026, 12, 23, 16, 40, 12)   # 시간이 흐른 뒤
+$lastTimeUntil = [datetime]::new(2026, 12, 20, 7, 0, 0)   # 지난번에 쓰던 시각이 칸에 남아 있는 상태
+$pickedUntil = [datetime]::new(2026, 12, 23, 23, 30, 0)   # 사용자가 손으로 맞춘 끝낼 시각
+function Get-Date { return $script:repeatNow }
+function Add-GuiLog { param([string]$Message) $script:repeatLogs += $Message }
+function Save-CustomRepeatToConfig { }   # 커스텀 라디오 처리기가 부르는 저장 - 이 시험은 설정 파일을 쓰지 않습니다
+$radioOnClick = [System.Windows.Forms.RadioButton].GetMethod('OnClick', [System.Reflection.BindingFlags]'Instance, NonPublic')
+function Invoke-RadioPress {
+  # 라디오를 누른 것과 같은 길 - 실제로 눌렀을 때 WinForms 가 부르는 OnClick 을 직접 부릅니다 (Checked 를 켜고 Click 을 냄).
+  # PerformClick 은 보이지 않는 창에서 아무 일도 하지 않아 누른 것을 흉내 낼 수 없습니다
+  param($Radio)
+  [void]$radioOnClick.Invoke($Radio, @([System.EventArgs]::Empty))
+}
+function Invoke-RepeatRow {
+  # 반복 묶음을 새로 만들고 단계를 실행한 뒤 '고른 방식 | 시각 칸 | 시각 칸이 켜져 있는가' 를 돌려줍니다.
+  # 단계는 점소싱이라 $rbTime · $dtpUntil 같은 제품 변수를 그대로 씁니다
+  param([scriptblock]$Steps)
+  $script:repeatNow = $clockFirst
+  $script:repeatLogs = @()
+  $script:uiReady = $true
+  $script:crSwitching = $false
+  $script:crLoading = $false
+  $script:customEnabledWish = $false
+  $updateCategoryPanels = $null   # 커스텀 라디오 처리기가 부르는 화면 배치 - 없으면 건너뜀(제품의 창 만들기 도중과 같음)
+  $grpRepeat = $null
+  try {
+    . $repeatGroupBlock
+    $rbCustomRepeat.Enabled = $true
+    $dtpUntil.Value = $lastTimeUntil
+    . $Steps
+    $picked = @(@($rbInfinite, $rbCount, $rbTime, $rbCustomRepeat) | Where-Object { $_.Checked } | ForEach-Object { $_.Text.TrimEnd(':') }) -join '+'
+    return ('{0} | {1} | {2}' -f $picked, $dtpUntil.Value.ToString('MM-dd HH:mm:ss'), $dtpUntil.Enabled)
+  } catch {
+    return ('예외: ' + $_.Exception.Message)
+  } finally {
+    if ($null -ne $grpRepeat) { $grpRepeat.Dispose() }
+  }
+}
+
+# (1) 다른 방식에서 고르면 지금 시각
+Assert-Case '③ (1) 무한 → 시간 지정: 지금 시각' (Invoke-RepeatRow { Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 14:05:37 | True'
+Assert-Case '③ (1) 횟수 → 시간 지정: 지금 시각' (Invoke-RepeatRow { Invoke-RadioPress $rbCount; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 14:05:37 | True'
+Assert-Case '③ (1) 커스텀 → 시간 지정: 지금 시각 · 커스텀 동안 잠겼던 시각 칸이 다시 켜짐' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbCustomRepeat; if ($dtpUntil.Enabled) { throw '커스텀인데 시각 칸이 잠기지 않음' }; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 14:05:37 | True'
+Assert-Case '③ (1) 나갔다가 시간이 흐른 뒤 돌아오면 그때의 지금 시각' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; Invoke-RadioPress $rbInfinite; $script:repeatNow = $clockLater; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 16:40:12 | True'
+# (2) 이미 켜져 있는데 다시 누르거나, 다른 방식으로 나갈 때는 맞춰 둔 시각 그대로
+Assert-Case '③ (2) 이미 시간 지정인데 다시 누름: 맞춰 둔 시각 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; $script:repeatNow = $clockLater; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 23:30:00 | True'
+Assert-Case '③ (2) 시간 지정 → 무한: 시각 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; $script:repeatNow = $clockLater; Invoke-RadioPress $rbInfinite }) '무한 반복 | 12-23 23:30:00 | True'
+Assert-Case '③ (2) 시간 지정 → 횟수: 시각 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; $script:repeatNow = $clockLater; Invoke-RadioPress $rbCount }) '횟수 지정 | 12-23 23:30:00 | True'
+Assert-Case '③ (2) 시간 지정 → 커스텀: 시각 그대로 (칸은 잠김)' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; $script:repeatNow = $clockLater; Invoke-RadioPress $rbCustomRepeat }) '커스텀 반복 | 12-23 23:30:00 | False'
+# (3) 창을 열 때의 복원 - 창 준비가 끝나기 전(uiReady 거짓)에 제품의 복원 문장을 그대로 실행
+$savedTimeConfig = [pscustomobject]@{ repeat = [pscustomobject]@{ mode = 'time'; untilTime = '23:30' } }
+$pastTimeConfig = [pscustomobject]@{ repeat = [pscustomobject]@{ mode = 'time'; untilTime = '07:00' } }
+Assert-Case '③ (3) 창을 열 때 되살아난 시간 지정: 저장된 시각 그대로' (Invoke-RepeatRow {
+    $script:uiReady = $false; $cfg = $savedTimeConfig; . $restoreBlock }) '시간 지정 | 12-23 23:30:00 | True'
+Assert-Case '③ (3) 그 뒤 창이 준비되고 시간 지정을 다시 눌러도 그대로' (Invoke-RepeatRow {
+    $script:uiReady = $false; $cfg = $savedTimeConfig; . $restoreBlock; $script:uiReady = $true; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 23:30:00 | True'
+Assert-Case '③ (3) 저장된 시각이 이미 지나 무한으로 열린 뒤 시간 지정을 고르면 지금 시각' (Invoke-RepeatRow {
+    $script:uiReady = $false; $cfg = $pastTimeConfig; . $restoreBlock; if (-not $rbInfinite.Checked) { throw '무한으로 열리지 않음' }
+    $script:uiReady = $true; Invoke-RadioPress $rbTime }) '시간 지정 | 12-23 14:05:37 | True'
+# (4) 콘텐츠 전환 - 커스텀을 못 쓰는 콘텐츠(사냥터 · 생활 가공)로 갔다가 돌아와도 시간 지정과 그 시각은 그대로
+Assert-Case '③ (4) 시간 지정에서 콘텐츠 전환 왕복: 방식 · 시각 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbTime; $dtpUntil.Value = $pickedUntil; $script:repeatNow = $clockLater
+    $supportsCustom = $false; . $switchBlock; $supportsCustom = $true; . $switchBlock }) '시간 지정 | 12-23 23:30:00 | True'
+Assert-Case '③ (4) 커스텀에서 콘텐츠 전환 왕복: 커스텀 없는 콘텐츠에서는 무한 · 돌아오면 커스텀 · 시각 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbCustomRepeat; $script:repeatNow = $clockLater
+    $supportsCustom = $false; . $switchBlock; if (-not $rbInfinite.Checked) { throw '커스텀 없는 콘텐츠인데 무한으로 바뀌지 않음' }
+    $supportsCustom = $true; . $switchBlock }) '커스텀 반복 | 12-20 07:00:00 | False'
+# 커스텀을 고른 의도(customEnabledWish)는 콘텐츠를 옮겨도 남습니다 - 커스텀을 못 쓰는 콘텐츠에서 시간 지정을 골라도 돌아오면 커스텀이 되살아납니다(이 기능 전부터의 규칙)
+Assert-Case '③ (4) 커스텀 → 커스텀 없는 콘텐츠에서 시간 지정을 고르고 돌아옴: 커스텀으로 돌아오고 채운 시각은 그대로' (Invoke-RepeatRow {
+    Invoke-RadioPress $rbCustomRepeat; $supportsCustom = $false; . $switchBlock; Invoke-RadioPress $rbTime; $script:repeatNow = $clockLater
+    $supportsCustom = $true; . $switchBlock }) '커스텀 반복 | 12-23 14:05:37 | False'
+
+# (3) · (4) · (5) 의 전제 - 소스에서 개수 · 자리 · 차례로 고정합니다 (AST 노드라 주석에 남은 글자는 세지 않음)
+$timeHandlers = @($repeatStatements | Where-Object { $_.Extent.Text.StartsWith('$rbTime.Add_') })
+Assert-Case '③ 배선: 시간 지정 라디오의 처리기는 CheckedChanged 하나' ('{0}/{1}' -f $timeHandlers.Count, @($timeHandlers | Where-Object { $_.Extent.Text.StartsWith('$rbTime.Add_CheckedChanged(') }).Count) '1/1'
+$timeChecks = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$rbTime.Checked') })
+Assert-Case '③ 배선: 프로그램이 시간 지정을 켜는 자리는 복원 한 곳' (@($timeChecks | ForEach-Object { '{0}:{1}' -f (Get-OwnerFunctionName $_), $_.Right.Extent.Text }) -join ' , ') 'Load-SettingsToUi:$true'
+$untilWrites = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$dtpUntil.Value') })
+Assert-Case '③ (4) 배선: 시각 칸에 값을 넣는 자리는 둘 - 고를 때의 처리기 · 창을 열 때의 복원 (대분류 · 콘텐츠 전환에는 없음)' (@($untilWrites | ForEach-Object {
+      $writeAt = $_.Extent.StartOffset
+      $inHandler = @($timeHandlers | Where-Object { ($_.Extent.StartOffset -lt $writeAt) -and ($writeAt -lt $_.Extent.EndOffset) }).Count -eq 1
+      if ($inHandler) { '처리기' } else { '함수 ' + (Get-OwnerFunctionName $_) } }) -join ' , ') '처리기 , 함수 Load-SettingsToUi'
+$readyAssigns = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$script:uiReady') })
+$loadCalls = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Load-SettingsToUi') })
+$startOrder = @(@($readyAssigns | ForEach-Object { [pscustomobject]@{ At = $_.Extent.StartOffset; What = '준비=' + $_.Right.Extent.Text } }) +
+  @($loadCalls | ForEach-Object { [pscustomobject]@{ At = $_.Extent.StartOffset; What = '복원' + (Get-OwnerFunctionName $_) } }) | Sort-Object At | ForEach-Object { $_.What })
+Assert-Case '③ 배선: 창을 열 때의 차례 - 준비 거짓 → 복원 → 준비 참 (각각 한 곳)' ($startOrder -join ' → ') '준비=$false → 복원 → 준비=$true'
+$groupLocks = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$grpRepeat.Enabled') })
+Assert-Case '③ (5) 배선: 반복 묶음은 실행 중에 잠김' (@($groupLocks | ForEach-Object { '{0}:{1}' -f (Get-OwnerFunctionName $_), $_.Right.Extent.Text }) -join ' , ') 'Set-UiRunning:-not $IsRunning'
+# 잠그는 함수만 보면 아무도 부르지 않게 되어도 통과하므로, 시작할 때 첫 워커를 띄우기 전에 부르는지도 봅니다
+$startFunctionAst = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-StartAutomation') })[0]
+$lockCalls = @(Get-SourceNodes $guiAst { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.Extent.Text -eq 'Set-UiRunning $true') })
+$firstWorkerCalls = @(Get-SourceNodes $startFunctionAst { param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Start-NextCycle') })
+Assert-Case '③ (5) 배선: 시작하면 첫 워커를 띄우기 전에 잠금 (부르는 자리 한 곳)' ('{0} · 잠근 뒤에 띄움 {1}/{2}' -f (@($lockCalls | ForEach-Object { Get-OwnerFunctionName $_ }) -join ' , '),
+    @($firstWorkerCalls | Where-Object { ($lockCalls.Count -eq 1) -and ($_.Extent.StartOffset -gt $lockCalls[0].Extent.EndOffset) }).Count, $firstWorkerCalls.Count) 'Invoke-StartAutomation · 잠근 뒤에 띄움 2/2'
+
 exit $fails
