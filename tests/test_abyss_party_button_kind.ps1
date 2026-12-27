@@ -16,6 +16,8 @@
 #   W  이동 갈래 판독 함수 - 진짜 Read-AbyssMoveBranchKind (동결 · 탐침 뒤 회전 · 같은 회전 복구 · 판독 전 마감 · 창 좌표 throw)
 #   D  함께하기 도착 대기 - 소스의 도착 대기 문장 그대로 · 진짜 Wait-ForScreen · 진짜 판독 사슬, 공용 판독 하나만 대역
 #   E  혼자하기 도착 대기 - 소스의 두 문장(클릭 0회 throw if · 도착 대기) 그대로 · 진짜 Wait-ForScreen, 대피는 커서 가림과 양보 시간만 흉내 낸 대역
+#   LM 파티장의 시작 화면 판독 (구현 단위 ⑥d - 2026-12, 명세 8.3) - LM8 = 진짜 Read-AbyssLeaderStartScreen 혼자 / LM6 · LM7 = 본류의 시작 판독 갈래부터 입장 방식 탭
+#      클릭까지 소스 그대로(exit 만 표지 예외) · 진짜 Invoke-ClickUntil · 진짜 제목 판독 사슬, 공용 판독 · 선택 화면 판정 · 클릭만 대역
 #   R  그림 재생 - 개발 PC. 그림 56장을 워커 캡처 본문 그대로(화면 취득 한 줄만 그림 복사) · 진짜 판독으로 세 차례(party · base · party-base) 판정하고,
 #      모든 그림에서 도착 조건의 옛 값(시험 안 고정)과 새 값(소스에서 자른 조건)을 견줍니다.
 #      재생 전제(바꿀 자리 · 적재 글 전체의 화면 취득 0)가 깨지면 그 행 FAIL 뒤 적재 전에 SKIP, 던전이미지 루트가 없으면 SKIP,
@@ -559,6 +561,7 @@ function Get-SessionStationName { return 'Console' }
 $recoveryMessage = '[안내] 시험 복구 문구'
 function Get-CaptureRecoveryMessage { param([string]$FailCause) return $recoveryMessage }
 $rectMessage = 'OCR용 게임 창 좌표를 읽지 못했습니다.'
+$rectClickMessage = '게임 창 좌표를 읽지 못했습니다.'   # 클릭 경로(Click-GamePoint 의 좌표 환산)의 문구 - 제한 catch 가 함께 받는 두 문구
 Check-Equal 'C·W 셋업: 공용 캡처의 창 좌표 throw 문구 1곳 (대역 <rect> 가 같은 문구를 던짐)' `
   ([regex]::Matches((Remove-SourceComments -Text (Get-WorkerFunctionText 'Get-GameRegionCapture')), [regex]::Escape("throw '$rectMessage'")).Count) 1
 $script:regionByX = @{}
@@ -591,6 +594,7 @@ function Get-GameRegionOcrText {
   # 통합 공용 판독 대역 - 영역은 ReferenceX 로 가름. 차례 → 비면 단계(클릭 전 · 뒤) 기본값 → 없으면 대역 소진 throw
   # 항목: '<+N>글' = 판독이 가상 N초 걸림 · '<fail>' = 진짜 실패 등록 뒤 '' · '<rect>' = 창 소실 등록 뒤 공용 판독 문구 throw ·
   #   '<rect-other>' = 같은 등록 뒤 다른 문구 · '<min-rect>' = 최소화 등록 뒤 공용 판독 문구 · '<bare-rect>' = 등록 없이 공용 판독 문구 ·
+  #   '<rect-click>' = 창 소실 등록 뒤 클릭 경로 문구(LM 만 씀 - 판독은 이 문구를 내지 않아 제한 catch 의 문구 목록만 보는 합성 입력) ·
   #   '<cover>글' = 성공 등록 뒤 그 글을 돌려주고 커서가 다시 글자 위로(단계를 before 로 - E 만 씀) · 그 밖 = 진짜 성공 등록 뒤 그 값
   param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine, [switch]$BinaryWhiteText)
   Note-CaseGame $Game
@@ -607,6 +611,7 @@ function Get-GameRegionOcrText {
   if ($clockMatch.Success) { $script:vnow = $script:vnow.AddTicks([long]$clockMatch.Groups[1].Value * [TimeSpan]::TicksPerSecond); $item = $clockMatch.Groups[2].Value }
   if ($item -ceq '<fail>') { Register-CaptureFailure; Add-CaseEvent "$regionName!"; return '' }
   if ($item -ceq '<rect>') { Register-CaptureFailure -GameWindowIssue 'rect-failed'; Add-CaseEvent "$regionName!"; throw $rectMessage }
+  if ($item -ceq '<rect-click>') { Register-CaptureFailure -GameWindowIssue 'rect-failed'; Add-CaseEvent "$regionName!"; throw $rectClickMessage }
   if ($item -ceq '<rect-other>') { Register-CaptureFailure -GameWindowIssue 'rect-failed'; Add-CaseEvent "$regionName!"; throw '시험용 다른 예외 (창 좌표와 무관)' }
   if ($item -ceq '<min-rect>') { Register-CaptureFailure -GameWindowIssue 'minimized'; Add-CaseEvent "$regionName!"; throw $rectMessage }
   if ($item -ceq '<bare-rect>') { Add-CaseEvent "$regionName!"; throw $rectMessage }
@@ -964,6 +969,168 @@ Check-Equal 'E7 이동 클릭 0회: 예전 예외로 곧바로 끝남 · 대피 
 $e8 = Invoke-SoloArriveCase -Block $soloArriveBlock -ParkEmits -UncoveredText ''
 Check-Equal 'E8 대피가 값을 내도 도착으로 보지 않음: 필드가 이어지면 180초 시간 초과 (조건 블록의 출력이 곧 판정이라 대피의 출력은 버림)' $e8.Row "$soloTimeoutText|대피=450|기존=450|안전=0|180.0초"
 Check-Equal 'E 대역이 받은 게임 객체가 모두 같은 객체 (행 합계)' ((@($e0, $e1, $e2, $e2b, $e3, $e3b, $e4, $e5, $e6, $e6b, $e7, $e8) | ForEach-Object { $_.WrongGame } | Measure-Object -Sum).Sum) 0
+
+# ── LM. 파티장의 시작 화면 판독 (구현 단위 ⑥d · 명세 8.3 - 파티 없이 시작해 멈춘 판을 그 화면 그대로 다시 시작하면 '<' · 카드 · 탭을 누르기 전에 같은 안내로 멈춤) ──
+foreach ($functionName in @('Get-DetailTitleText', 'Test-AbyssKnownDetailScreen', 'Test-DetailTitleMatches', 'Invoke-AbyssBackRefocus', 'Test-AbyssPartyLeaderRun')) { Invoke-Expression (Get-WorkerFunctionText $functionName) }
+# 새 판독 함수는 본문 그대로 새 이름으로 싣고, 원래 이름은 부른 수만 세는 얇은 감싸개로 둡니다 (우연한 만남 · 파티 찾기 · 혼자하기는 부르지 않아야 함)
+$leaderStartText = Get-WorkerFunctionText 'Read-AbyssLeaderStartScreen'
+$leaderStartHead = 'function Read-AbyssLeaderStartScreen {'
+Check-Equal 'LM 셋업: 시작 화면 판독 함수 머리 1곳 (새 이름으로 바꿀 자리)' ([regex]::Matches($leaderStartText, [regex]::Escape($leaderStartHead)).Count) 1
+Invoke-Expression ($leaderStartText.Replace($leaderStartHead, 'function Invoke-WorkerLeaderStartScreen {'))
+function Read-AbyssLeaderStartScreen { param($Game) $script:leaderStartCalls++; return (Invoke-WorkerLeaderStartScreen -Game $Game) }
+foreach ($constantName in @('$rgDetailTitle', '$ptDetailBack', '$ptPartyTab', '$ptSoloTab', '$timeoutAbyssSelect', '$timeoutDetail', '$ptAbyssCard')) {
+  $sourceAssignments = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $constantName) })
+  if ($sourceAssignments.Count -ne 1) { "FAIL LM 셋업: 워커 최상위의 $constantName 대입문이 1곳이 아닙니다 ($($sourceAssignments.Count)곳)"; exit 1 }
+  Invoke-Expression $sourceAssignments[0].Extent.Text
+}
+$script:regionByX[[int]$rgDetailTitle[0]] = '제목'
+Check-Equal 'LM 셋업: 제목 영역의 x 가 앞 네 영역과 다름' $script:regionByX.Count 5
+$leaderPopupBottom = '취소 Space 우연한 만남으로 입장'     # '같이 할 동료가 필요합니다' 팝업의 하단 판독 (2026-09-16 01:21 실측 원문)
+$leaderTimeoutMessage = '파티장 시작 화면 판독 대기 시간이 초과됐습니다.'
+$leaderStopLine = '[완료] 파티 없이 파티장으로 시작했습니다 - 게임에서 파티를 짠 뒤 다시 시작해 주세요'   # 명세 9절 M4 (고정 사본)
+
+# LM8 - 판독 함수 혼자. 행 출력 꼴: <제목|팝업> 또는 THROW<문구>|제목 판독 수|하단 판독 수|탐침|안전 검사|입력|가상 벽시계 (W 와 같은 꼴)
+function Invoke-LeaderReadCase {
+  param([hashtable]$Queues = @{}, [hashtable]$Defaults = @{}, [string[]]$Probes = @(), [int]$SafeStopThrowAt = 0, [int]$EventLimit = 400, [switch]$EnterFailing)
+  Reset-CaseState
+  foreach ($key in @($Defaults.Keys)) { $script:regionDefaults["before|$key"] = $Defaults[$key] }
+  foreach ($name in @($Queues.Keys)) { Set-RegionQueue $name $Queues[$name] }
+  foreach ($probe in $Probes) { $script:probeQueue.Add($probe) }
+  $script:safeStopThrowAt = $SafeStopThrowAt
+  $script:readEnterFailing = [bool]$EnterFailing
+  $run = Invoke-VirtualCase -EventLimit $EventLimit -Body {
+    if ($script:readEnterFailing) { Register-CaptureFailure }   # 들어올 때 실패 중
+    Read-AbyssLeaderStartScreen -Game $script:caseGame
+  }
+  $resultText = $(if ($null -ne $run.Error) { "THROW<$($run.Error)>" } elseif ($run.Value -isnot [hashtable]) { '<모양 다름>' } else { '<{0}|{1}>' -f $run.Value.Title, $run.Value.PartyNeeded })
+  return [pscustomobject]@{
+    Row       = '{0}|제목={1}|하단={2}|탐침={3}|안전={4}|입력={5}|{6}초' -f $resultText, [int]$script:regionReadCount['제목'], $script:regionReadCount['하단'], $script:probeCount, $script:safeStopCount, $script:inputCalls,
+      ($script:vnow - $script:vbase).TotalSeconds.ToString('F1', [System.Globalization.CultureInfo]::InvariantCulture)
+    Keys      = $(if ($run.Value -is [hashtable]) { Join-Ordinal @($run.Value.Keys) } else { '' })
+    Events    = ($script:events -join ',')
+    WrongGame = $script:wrongGameCalls
+  }
+}
+$lm8a = Invoke-LeaderReadCase -Defaults @{ '제목' = ''; '하단' = '' }
+Check-Equal 'LM8 (가) 제목 빈 글자 · 하단에 두 낱말 없음 → 그대로 · 팝업 거짓 · 한 회전(제목 → 하단)' ('{0}|{1}|{2}' -f $lm8a.Row, $lm8a.Keys, $lm8a.Events) '<|False>|제목=1|하단=1|탐침=0|안전=0|입력=0|0.0초|PartyNeeded,Title|제목,하단'
+$lm8a2 = Invoke-LeaderReadCase -Defaults @{ '제목' = '!힌 어비스'; '하단' = 'Space 우연한 만남' }
+Check-Equal "LM8 (가) 제목 = 선택 화면 글자(공백만 뺌) · 하단에 '만남' 만('입장' 없음) → 그대로 · 팝업 거짓" $lm8a2.Row '<!힌어비스|False>|제목=1|하단=1|탐침=0|안전=0|입력=0|0.0초'
+$lm8b = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지' } -Queues @{ '하단' = @('<fail>') } -Probes @('fail') -SafeStopThrowAt 2
+Check-Equal 'LM8 (나) 동결 중 안전 확인이 끝냄(게임 종료) → 그 종료가 그대로 나감 (제한 catch 밖) · 판독 회전 1' $lm8b.Row 'THROW<EXIT4>|제목=1|하단=1|탐침=1|안전=2|입력=0|0.4초'
+$lm8c1 = Invoke-LeaderReadCase -Defaults @{ '하단' = '' } -Queues @{ '제목' = @(@('<fail>') * 25) } -Probes @(@('ok') * 25)
+Check-Equal 'LM8 (다) 제목 실패 ↔ 탐침 복구가 번갈아 이어짐 → 조정 10초(비실패 10초 · 실패 누적 10초)에 오류 문구 · 하단 판독 0' $lm8c1.Row "THROW<$leaderTimeoutMessage>|제목=25|하단=0|탐침=25|안전=25|입력=0|20.0초"
+$lm8c2 = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지' } -Queues @{ '하단' = @(@('<fail>') * 25) } -Probes @(@('ok') * 25)
+Check-Equal 'LM8 (다) 하단 실패 ↔ 탐침 복구가 번갈아 이어짐 → 조정 10초에 오류 문구' $lm8c2.Row "THROW<$leaderTimeoutMessage>|제목=25|하단=25|탐침=25|안전=25|입력=0|20.0초"
+$lm8c3 = Invoke-LeaderReadCase -Queues @{ '제목' = @('<+11>허상의 정박지'); '하단' = @('<fail>') } -Probes @('ok')
+Check-Equal 'LM8 (다) 느린 제목(가상 11초) 뒤 하단 실패 → 동결(탐침 ok) → 되살린 다음 회전이 새 판독 없이 조정 마감(10 + 실패 0.4초)에서 오류 문구 - 11.4초' $lm8c3.Row `
+  "THROW<$leaderTimeoutMessage>|제목=1|하단=1|탐침=1|안전=1|입력=0|11.4초"
+foreach ($lm8Pass in @(@('제목', '<rect-other>', $otherMessage, 0), @('제목', '<min-rect>', $rectMessage, 0), @('제목', '<bare-rect>', $rectMessage, 0), @('하단', '<rect-other>', $otherMessage, 1), @('하단', '<min-rect>', $rectMessage, 1), @('하단', '<bare-rect>', $rectMessage, 1))) {
+  $lm8d = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지'; '하단' = '' } -Queues @{ $lm8Pass[0] = @($lm8Pass[1]) }
+  Check-Equal "LM8 (라) $($lm8Pass[0]) 판독의 $($lm8Pass[1]) - 그 밖의 예외 · 원인이 창 좌표가 아닌 같은 문구 · 등록 없는 같은 문구는 그대로 밖으로" $lm8d.Row "THROW<$($lm8Pass[2])>|제목=1|하단=$($lm8Pass[3])|탐침=0|안전=0|입력=0|0.0초"
+}
+$LM8_CATCH_NAMES = @{ '<rect>' = '창 좌표 예외(판독 경로 문구 - 운영에서 나는 꼴)'; '<rect-click>' = '창 좌표 예외(클릭 경로 문구 - 합성: catch 의 문구 목록 확인)' }
+foreach ($lm8Catch in @(@('제목', '<rect>', 0), @('제목', '<rect-click>', 0), @('하단', '<rect>', 1), @('하단', '<rect-click>', 1))) {
+  $lm8r = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지'; '하단' = $leaderPopupBottom } -Queues @{ $lm8Catch[0] = @($lm8Catch[1]) } -Probes @('ok')
+  Check-Equal "LM8 (라) $($lm8Catch[0]) 판독의 $($LM8_CATCH_NAMES[$lm8Catch[1]]) → 받아 동결 → 되살린 다음다음 회전의 새 판독으로 판정" $lm8r.Row "<허상의정박지|True>|제목=2|하단=$(1 + $lm8Catch[2])|탐침=1|안전=1|입력=0|0.8초"
+}
+$lm8e = Invoke-LeaderReadCase -Defaults @{ '제목' = '<+11>허상의 정박지'; '하단' = $leaderPopupBottom }
+Check-Equal 'LM8 (마) 첫 판독이 10초 넘게 걸림 · 유효 → 그 판정을 돌려줌 (마감은 판독 앞에서만 봄)' $lm8e.Row '<허상의정박지|True>|제목=1|하단=1|탐침=0|안전=0|입력=0|11.0초'
+$lm8f = Invoke-LeaderReadCase -EnterFailing -Probes @('fail', 'ok') -Defaults @{ '제목' = '광기의 동굴'; '하단' = $leaderPopupBottom }
+Check-Equal 'LM8 (바) 들어올 때 이미 캡처 실패 중 → 탐침이 되살리기 전 판독 0 → 되살린 다음다음 회전의 판독으로 판정' ('{0}|{1}' -f $lm8f.Row, $lm8f.Events) `
+  '<광기의동굴|True>|제목=1|하단=1|탐침=2|안전=2|입력=0|1.2초|safestop,probe:fail,safestop,probe:ok,제목,하단'
+$lm8g = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지'; '하단' = $leaderPopupBottom } -Queues @{ '제목' = @('<fail>') } -Probes @('ok')
+Check-Equal 'LM8 (사) 제목의 캡처만 실패 · 하단에는 팝업 글자 → 그 회전의 하단 캡처 0 · 판정 안 돌려줌 → 복구 뒤 새 판독으로 참' ('{0}|{1}' -f $lm8g.Row, $lm8g.Events) `
+  '<허상의정박지|True>|제목=2|하단=1|탐침=1|안전=1|입력=0|0.8초|제목!,safestop,probe:ok,제목,하단'
+
+# LM6 · LM7 - 본류 조각: 시작 판독 갈래(바로 앞 $needCardClick 대입 포함)부터 입장 방식 탭 if 까지 소스 그대로. 탭 클릭에 닿으면 대역이 세고 거기서 끝냅니다
+$leaderBranchIfs = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq 'Test-AbyssPartyLeaderRun') -and
+        (@(Find-CommandAsts -Root $node.Clauses[0].Item2 -Name 'Read-AbyssLeaderStartScreen').Count -eq 1) }, $true))
+if ($leaderBranchIfs.Count -ne 1) { "FAIL LM 셋업: 시작 판독 갈래 if 문이 1곳이 아닙니다 ($($leaderBranchIfs.Count)곳)"; exit 1 }
+$leaderBlockStatements = @($leaderBranchIfs[0].Parent.Statements)
+$leaderBranchIndex = [Array]::IndexOf($leaderBlockStatements, $leaderBranchIfs[0])
+$leaderTabIndex = [Array]::IndexOf($leaderBlockStatements, $partyIfs[0])
+Check-Equal 'LM 셋업: 시작 판독 갈래 바로 앞 문장 = $needCardClick 대입 · 입장 방식 탭 if 는 같은 문장 열의 뒤' ('{0}|{1}' -f (Get-NormalizedCode $leaderBlockStatements[$leaderBranchIndex - 1].Extent.Text), ($leaderTabIndex -gt $leaderBranchIndex)) '$needCardClick = $true|True'
+$leaderCutStart = $leaderBlockStatements[$leaderBranchIndex - 1].Extent.StartOffset
+$leaderCutText = $workerText.Substring($leaderCutStart, $partyIfs[0].Extent.EndOffset - $leaderCutStart)
+$leaderCutBlock = [scriptblock]::Create(($leaderCutText -replace '\bexit (\d+)\b', "throw 'EXIT`$1'"))
+# 화면마다 영역 글자: 제목 · 하단 · 기존(혼자하기 입장 버튼 자리 - 제목이 목표가 아닐 때만 읽음). 선택 화면의 제목 자리는 빈 글자
+$LEADER_SCREENS = @{
+  '목표'      = @{ '제목' = '허상의 정박지'; '하단' = '파티 찾기 입장하기'; '기존' = '' }
+  '다른'      = @{ '제목' = '광기의 동굴'; '하단' = '파티 찾기 입장하기'; '기존' = '' }
+  '목표+팝업' = @{ '제목' = '허상의 정박지'; '하단' = $leaderPopupBottom; '기존' = '' }
+  '다른+팝업' = @{ '제목' = '광기의 동굴'; '하단' = $leaderPopupBottom; '기존' = '' }
+  '선택'      = @{ '제목' = ''; '하단' = ''; '기존' = '' }
+}
+function Set-LeaderScreen {
+  param([string]$Name)
+  $script:leaderScreen = $Name
+  $script:regionDefaults = @{}
+  foreach ($regionKey in @($LEADER_SCREENS[$Name].Keys)) { $script:regionDefaults["before|$regionKey"] = $LEADER_SCREENS[$Name][$regionKey] }
+}
+function Invoke-LeaderStartCase {
+  # 행 출력 꼴: 끝(EXIT4 · __TAB__ · 그 밖 예외)|클릭 자리|새 판독 함수 부름|정지 줄|진단|사건 차례(판독 · 클릭 · 안전 확인 · 탐침). 사건에 '제목' 이 처음 나온 것이 시작 판독이고,
+  #   클릭 바로 앞의 '제목' 은 공용 클릭 헬퍼가 누르기 전에 화면을 다시 확인하는 판독입니다
+  param([string]$Screen, [string]$Mode = 'party', [string]$Matching = '파티장', [hashtable]$Queues = @{}, [string[]]$Probes = @())
+  Reset-CaseState
+  Set-LeaderScreen $Screen
+  foreach ($name in @($Queues.Keys)) { Set-RegionQueue $name $Queues[$name] }
+  foreach ($probe in $Probes) { $script:probeQueue.Add($probe) }
+  $script:leaderStartCalls = 0; $script:leaderDiagnostics = 0
+  # 본류가 쓰는 이름들 (이 함수의 지역 변수 - 점소싱한 글과 그 안에서 부르는 함수들에만 보임)
+  $dungeonMode = $Mode; $abyssMatching = $Matching
+  $selectedDungeon = '허상의 정박지'; $dungeonMatch = '정박'; $allDungeonKeywords = @('정박', '광기', '물길'); $dungeonStage = 'full'; $dungeonCard = $ptAbyssCard; $dungeonDifficulty = ''
+  function Test-AbyssSelectionScreen { param($Game) Note-CaseGame $Game; return ($script:leaderScreen -ceq '선택') }
+  function Write-LifeDiagnostics { $script:leaderDiagnostics++ }
+  function Click-GamePoint {
+    param($Game, [int]$ReferenceX, [int]$ReferenceY)
+    Note-CaseGame $Game
+    $pointText = '{0},{1}' -f $ReferenceX, $ReferenceY
+    $script:clicks.Add($pointText); Add-CaseEvent 'click'
+    $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''
+    if ($pointText -ceq ($ptDetailBack -join ',')) { Set-LeaderScreen '선택' }
+    elseif ($pointText -ceq ($ptAbyssCard -join ',')) { Set-LeaderScreen '목표' }
+    else { throw '__TAB__' }
+  }
+  $run = Invoke-VirtualCase -Body { . $leaderCutBlock }
+  return [pscustomobject]@{
+    Row       = '{0}|{1}|새 {2}|정지 {3}|진단 {4}|{5}' -f $(if ($null -ne $run.Error) { $run.Error } else { '끝' }), (@($script:clicks) -join ' '), $script:leaderStartCalls, @($script:logLines | Where-Object { $_ -ceq $leaderStopLine }).Count, $script:leaderDiagnostics, ($script:events -join ',')
+    DoneLines = @($script:logLines | Where-Object { $_.StartsWith('[완료]') }).Count
+    WrongGame = $script:wrongGameCalls
+  }
+}
+$leaderBackText = $ptDetailBack -join ','; $leaderCardText = $ptAbyssCard -join ','; $leaderTabText = $ptPartyTab -join ','; $leaderSoloTabText = $ptSoloTab -join ','
+$leaderFreeze = '하단!,safestop,probe:fail,safestop,probe:ok'                          # 첫 회전의 하단 실패 → 동결 두 회전 → 탐침이 되살림 (그다음 회전은 판독 없음)
+$leaderOtherPath = '제목,click,제목,기존,click,제목,click'                              # '<' 앞 재확인 → '<' → 카드 앞 확인(제목 · 기존) → 카드 → 상세 확인 → 탭
+$leaderStartRows = @(
+  @('LM6 (가) 파티장 · 목표 던전 상세 화면 + 동료 필요 팝업 → 클릭 0 · M4 · 코드 4', @{ Screen = '목표+팝업' }, 'EXIT4||새 1|정지 1|진단 0|제목,하단'),
+  @('LM6 (나) 파티장 · 다른 던전 상세 화면 + 같은 팝업 → 클릭 0 · M4 · 코드 4', @{ Screen = '다른+팝업' }, 'EXIT4||새 1|정지 1|진단 0|제목,하단'),
+  @('LM6 (다) 파티장 · 팝업 없는 목표 던전 → 정지 0 · 바로 탭 · 시작 판독의 제목 1', @{ Screen = '목표' }, "__TAB__|$leaderTabText|새 1|정지 0|진단 0|제목,하단,click"),
+  @("LM6 (다) 파티장 · 팝업 없는 다른 던전 → 정지 0 · '<' → 카드 → 탭 · 시작 판독의 제목 1", @{ Screen = '다른' }, "__TAB__|$leaderBackText $leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,하단,$leaderOtherPath"),
+  @('LM6 (라) 하단 판독 캡처 실패(빈 값) · 복구 뒤 (가) → 복구 전 클릭 · 종료 0 → M4 · 코드 4', @{ Screen = '목표+팝업'; Queues = @{ '하단' = @('<fail>') }; Probes = @('fail', 'ok') }, "EXIT4||새 1|정지 1|진단 0|제목,$leaderFreeze,제목,하단"),
+  @('LM6 (라) 하단 판독의 창 좌표 예외(판독 경로 문구) · 복구 뒤 (가) → 같음', @{ Screen = '목표+팝업'; Queues = @{ '하단' = @('<rect>') }; Probes = @('fail', 'ok') }, "EXIT4||새 1|정지 1|진단 0|제목,$leaderFreeze,제목,하단"),
+  @('LM6 (라) 하단 판독의 창 좌표 예외(클릭 경로 문구 - 합성) · 복구 뒤 (가) → 같음', @{ Screen = '목표+팝업'; Queues = @{ '하단' = @('<rect-click>') }; Probes = @('fail', 'ok') }, "EXIT4||새 1|정지 1|진단 0|제목,$leaderFreeze,제목,하단"),
+  @("LM6 (마) 하단 판독 캡처 실패(빈 값) · 멈춘 동안 팝업 없는 다른 던전으로 바뀜 → 새로 읽은 제목으로 '<' → 카드 → 탭", @{ Screen = '다른'; Queues = @{ '제목' = @('허상의 정박지'); '하단' = @('<fail>') }; Probes = @('fail', 'ok') },
+    "__TAB__|$leaderBackText $leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,$leaderFreeze,제목,하단,$leaderOtherPath"),
+  @('LM6 (마) 창 좌표 예외(판독 경로 문구) · 같은 바뀜 → 같음', @{ Screen = '다른'; Queues = @{ '제목' = @('허상의 정박지'); '하단' = @('<rect>') }; Probes = @('fail', 'ok') },
+    "__TAB__|$leaderBackText $leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,$leaderFreeze,제목,하단,$leaderOtherPath"),
+  @('LM6 (마) 창 좌표 예외(클릭 경로 문구 - 합성) · 같은 바뀜 → 같음', @{ Screen = '다른'; Queues = @{ '제목' = @('허상의 정박지'); '하단' = @('<rect-click>') }; Probes = @('fail', 'ok') },
+    "__TAB__|$leaderBackText $leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,$leaderFreeze,제목,하단,$leaderOtherPath"),
+  @('LM6 (바) 팝업이 떠 있는데 첫 제목 판독만 빈 글자(캡처는 성공) → 클릭 0 · M4 · 코드 4', @{ Screen = '목표+팝업'; Queues = @{ '제목' = @('') } }, 'EXIT4||새 1|정지 1|진단 0|제목,하단'),
+  @('LM7 (가) 우연한 만남 · 같은 팝업 화면 → 새 함수 0 · 시작 판독은 제목 1 · 하단 0 · 탭', @{ Screen = '목표+팝업'; Matching = '우연한 만남' }, "__TAB__|$leaderTabText|새 0|정지 0|진단 0|제목,click"),
+  @('LM7 (가) 파티 찾기 · 같은 팝업 화면 → 같음', @{ Screen = '목표+팝업'; Matching = '파티찾기' }, "__TAB__|$leaderTabText|새 0|정지 0|진단 0|제목,click"),
+  @('LM7 (가) 혼자하기(매칭 값은 파티장으로 남아 있음) · 같은 팝업 화면 → 새 함수 0 · 혼자하기 탭', @{ Screen = '목표+팝업'; Mode = 'solo' }, "__TAB__|$leaderSoloTabText|새 0|정지 0|진단 0|제목,click"),
+  @('LM7 (나) 파티장이 선택 화면에서 시작 → 시작 판독은 제목 1 · 하단 1 · 정지 0 → 카드 → 탭', @{ Screen = '선택' }, "__TAB__|$leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,하단,제목,기존,click,제목,click")
+)
+$leaderWrongGame = 0; $leaderExtraDone = 0
+foreach ($leaderRow in $leaderStartRows) {
+  $leaderArguments = $leaderRow[1]
+  $leaderRun = Invoke-LeaderStartCase @leaderArguments
+  Check-Equal $leaderRow[0] $leaderRun.Row $leaderRow[2]
+  $leaderWrongGame += $leaderRun.WrongGame
+  if ($leaderRun.DoneLines -ne $(if ($leaderRow[2].StartsWith('EXIT4')) { 1 } else { 0 })) { $leaderExtraDone++ }
+}
+Check-Equal "LM6 · LM7 정지 줄은 멈춘 행에 하나 · 이어 간 행에 0 (어긋난 행 수) · 대역이 받은 게임 객체가 모두 같은 객체 (LM 행 합계)" `
+  ('{0} · {1}' -f $leaderExtraDone, ($leaderWrongGame + (@($lm8a, $lm8a2, $lm8b, $lm8c1, $lm8c2, $lm8c3, $lm8d, $lm8r, $lm8e, $lm8f, $lm8g) | ForEach-Object { $_.WrongGame } | Measure-Object -Sum).Sum)) '0 · 0'
 
 # ── R. 그림 재생 (개발 PC) ──
 # 행: @(무리, party 기대, base 기대, party-base 기대, 경로) - 기대 꼴 '종류/둘째 판독 여부'. 기대값은 넓은 표본 재생 원문에서 새 함수 흉내로 계산했습니다(명세 8.1 R 표)

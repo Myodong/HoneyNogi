@@ -871,14 +871,17 @@ try {
         #   고치며 봅니다(같은 리뷰가 과고정으로 든 꼴이지만 받지 않음 - 변수 흐름을 따라가는 셈은 이 행의 몫을 넘음).
         #   고칠 때: 비교 자리를 더하거나 빼거나, 그 비교를 담은 조건 · 대입 글을 고치면(다른 항 포함 - 디스패치의 $contentCategory · $deepMode 항, 동료 필요
         #   팝업 호출 등) 이 행을 함께 고칩니다. 디스패치 대입은 test_abyss_party_member 의 디스패치 정규식도 앞 · 끝을 봅니다
+        #   2026-12-21(구현 명세 ⑥d 8.1 · 8.3): '이 실행이 파티장 판인가'(Test-AbyssPartyLeaderRun 의 return - 방식 항까지 네 칸은 test_abyss_party_leader LR0)가
+        #   늘었고, 파티장은 첫 입장 함수가 입장 확인까지 맡아 공용 매칭 대기 앞 안내가 '파티장이 아닐 때만' 으로 바뀌었습니다(4 → 5곳)
         $comparisonContexts = @(Get-MatchingComparisonContexts -RootAst $workerModel.Ast -CodeText $workerModel.CodeText)
         $expectedComparisonContexts = @(
+            '기타 $abyssMatching -eq ''파티장'''
             '대입 $abyssPartyMemberRun = $abyssMatching -eq ''파티원'' -and $contentCategory -ne ''dungeon'' -and $contentCategory -ne ''hunting'' -and $dungeonMode -eq ''party'' -and -not $deepMode -and -not $script:customMode -and -not $script:customSpecInvalid'
             'if 사슬 if [$abyssMatching -eq ''파티장''] · elseif [$abyssMatching -eq ''우연한 만남''] · else'
-            'if 사슬 if [$abyssMatching -eq ''파티장''] · else'
+            'if 사슬 if [$abyssMatching -ne ''파티장'']'
             'if 사슬 if [$abyssMatching -eq ''우연한 만남'' -and (Test-AbyssPartyNeededPopup -Game $game)]'
         )
-        Check-Equal '§4 W-h $abyssMatching 비교 자리: 워커 전체에서 비교마다 그 비교를 담은 if 사슬(절 구성 · else) · 대입 글 (주석 뺀 · 호출 없는 -and 항은 정렬 · 리터럴 밖 공백만 접음 · 문서 차례 - 파티원 디스패치 · 입장 갈래 if 사슬 · 매칭 대기 안내 · 동료 필요 팝업 복구)' `
+        Check-Equal '§4 W-h $abyssMatching 비교 자리: 워커 전체에서 비교마다 그 비교를 담은 if 사슬(절 구성 · else) · 대입 글 (주석 뺀 · 호출 없는 -and 항은 정렬 · 리터럴 밖 공백만 접음 · 문서 차례 - 파티장 판 판정 · 파티원 디스패치 · 입장 갈래 if 사슬 · 매칭 대기 안내 · 동료 필요 팝업 복구)' `
             ('{0}: {1}' -f $comparisonContexts.Count, ($comparisonContexts -join ' | ')) ('{0}: {1}' -f $expectedComparisonContexts.Count, ($expectedComparisonContexts -join ' | '))
         # W-h 표본 1 ~ 5(2026-12-11 구현 리뷰 ③ P2 · 5 는 반영 뒤 점검) - 위 정규화가 같게 · 다르게 보는 꼴을 표본으로 고정(실물 워커는 꼴마다 한 자리뿐이라 판정의 다른 갈래는
         #   표본으로만 돎). 표본마다 자리 글을 ' | ' 로, 표본끼리는 ' ¦ ' 로 이음

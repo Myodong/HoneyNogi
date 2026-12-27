@@ -66,7 +66,7 @@ Check-Equal "버튼: '준비취소'(파티장·누른 뒤 12/12) → ready-done 
 Check-Equal "버튼: '준비 완료 취소' 같이 둘 다 → ready-done ('취소' 가 이김)" (Get-AbyssReadyButtonState -Text '준비완료취소') 'ready-done'
 Check-Equal "버튼: 상세 'space입장하기'·재매칭 '피어가모이면자동입장합니다.'·'(표가'(B3')·'' → none" ((@('space입장하기', '피어가모이면자동입장합니다.', '(표가', '') | ForEach-Object { Get-AbyssReadyButtonState -Text $_ }) -join '/') 'none/none/none/none'
 Check-Equal "버튼: '완료' 만('협동미션완료') → none ('준비' 조각 요구 - 2026-08-01 전수 점검)" (Get-AbyssReadyButtonState -Text '협동미션완료') 'none'
-# 파티장 첫 입장 버튼 (같은 영역 - 설계 4.1 C-F7, 배선은 ⑥d): 순서 고정 ①준비+취소 → ready-done ②준비+완료 → ready-available ③그 외 취소 → cancel ④입장하기·장하기 → enter ⑤ none
+# 파티장 첫 입장 버튼 (같은 영역 - 설계 4.1 C-F7, 배선은 첫 입장 루프 Invoke-AbyssPartyEnterClick - 행은 test_abyss_party_leader §7e WA-E): 순서 고정 ①준비+취소 → ready-done ②준비+완료 → ready-available ③그 외 취소 → cancel ④입장하기·장하기 → enter ⑤ none
 Check-Equal "첫 입장 버튼: 상세 'space입장하기'(E2x)·'입장하기'(E3x) → enter / '입장취소'(07-17 실사고) → cancel / '' → none" ((@('space입장하기', '입장하기', '입장취소', '') | ForEach-Object { Get-AbyssPartyEnterButtonState -Text $_ }) -join '/') 'enter/enter/cancel/none'
 Check-Equal "첫 입장 버튼: 패널 버튼 '준비취소' → ready-done (cancel 아님 - 순서 ①) / '준비완료' → ready-available / '장하기' 깨짐 → enter" ((@('준비취소', '준비완료', '장하기') | ForEach-Object { Get-AbyssPartyEnterButtonState -Text $_ }) -join '/') 'ready-done/ready-available/enter'
 Check-Equal "첫 입장 버튼: '입장하기'+'취소' 가 함께 → cancel (취소가 이김 - 이미 누른 입장을 다시 누르지 않음)" (Get-AbyssPartyEnterButtonState -Text '입장하기취소') 'cancel'

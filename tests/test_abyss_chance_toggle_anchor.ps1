@@ -13,7 +13,8 @@
 #   B' 목표 확인 함수의 끊기 스위치(-StopOnCaptureFailure)
 #   B'' 실제 창 좌표 실패 경로 - GetWindowRect 만 실패시키고 공용 캡처 · 실패 등록 · 원인 판별 · 판독 함수는 소스 그대로 (2026-12-18 구현 리뷰 P3)
 #   C  끄기 함수 진리표 - leader · find 각각 (사용자 결정 1-나 · 12-13 ② (가): 꺼짐을 확정하지 못하면 모두 코드 4 - find 의 '끈 뒤에도 켜짐' 만 옛 throw)
-#   A  그림 재생 - 개발 PC. 그림 30장(on 11 · off 9 · 앵커만 1 · 음성 9)을 워커 캡처 본문 그대로(화면 취득 한 줄만 그림 복사) · 진짜 단어 판독 ·
+#   M  파티장 이동 앞의 토글 끄기 - 본류의 두 if 문(켜져 있으면 먼저 끔 → 이동 갈래)을 원문으로 이어 돌림 (구현 명세 ⑥d 17절 · 행 LM1 ~ LM5)
+#   A  그림 재생 - 개발 PC. 그림 32장(on 11 · off 9 · 앵커만 1 · 음성 11)을 워커 캡처 본문 그대로(화면 취득 한 줄만 그림 복사) · 진짜 단어 판독 ·
 #      진짜 탐색 · 진짜 상태로 돌림. 던전이미지 루트가 없으면 SKIP, 루트가 있는데 그림이 없으면 FAIL, OCR 엔진이 없으면 그 단만 SKIP
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
@@ -50,7 +51,8 @@ $config = $null
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 function Get-ConfigInteger { param([object]$Root, [string[]]$Path, $Default, $Minimum, $Maximum) return $Default }
 $constantAssignments = @{}
-foreach ($constantName in @('$referenceWidth', '$referenceHeight', '$rgAbyssChanceLabel', '$rgDetailTitle')) {
+foreach ($constantName in @('$referenceWidth', '$referenceHeight', '$rgAbyssChanceLabel', '$rgDetailTitle', '$rgPartyEnterBtn', '$rgPartyRightBtnText', '$ptPartyEnter', '$abyssPartyEnterLimitSeconds',
+    '$abyssPartyEnterReclickSeconds', '$memberSweepStreakLimit')) {
   $sourceAssignments = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $constantName) })
   if ($sourceAssignments.Count -ne 1) { "FAIL 셋업: 워커 최상위의 $constantName 대입문이 1곳이 아닙니다 ($($sourceAssignments.Count)곳)"; exit 1 }
   $constantAssignments[$constantName] = $sourceAssignments[0]
@@ -85,7 +87,7 @@ Check-Equal 'D 파티장 갈래의 첫 문장 = 끄기 함수(leader) - 꺼짐 �
 Check-Equal 'D 파티 찾기 갈래의 첫 문장 = 끄기 함수(find) - 꺼짐 확정 전에는 파티 찾기로 가지 않음' $findBody.Statements[0].Extent.Text 'Invoke-AbyssChanceToggleOff -Game $game -Purpose find'
 Check-Equal 'D 우연한 만남 갈래의 첫 문장 = 읽기 함수' $chanceBody.Statements[0].Extent.Text "`$chanceRead = Read-AbyssChanceToggle -Game `$game -StopReason '오입장을 막기 위해'"
 $offCallCount = @($workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Invoke-AbyssChanceToggleOff' }, $true)).Count
-Check-Equal 'D 끄기 함수 호출은 워커 전체에서 2곳 (파티장 · 파티 찾기)' $offCallCount 2
+Check-Equal 'D 끄기 함수 호출은 워커 전체에서 3곳 (파티장 이동 앞 · 파티장 입장 앞 · 파티 찾기)' $offCallCount 3
 
 # 어비스 토글 경로에는 픽셀 판독 · 던전 탐색이 없음 (상태는 읽기 함수로만)
 $abyssToggleNodes = @()
@@ -124,7 +126,25 @@ $readCallsMissing = @($readCallAsts | Where-Object {
     $parameterNames = @($_.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
     -not (($parameterNames -contains 'Game') -and ($parameterNames -contains 'StopReason'))
   })
-Check-Equal 'D 어비스 토글 읽기 호출 8곳(우연한 만남 4 · 끄기 함수 4) 모두 -Game · -StopReason 을 넘김 (빠진 곳 수)' ('{0}/{1}' -f $readCallAsts.Count, $readCallsMissing.Count) '8/0'
+Check-Equal 'D 어비스 토글 읽기 호출 9곳(우연한 만남 4 · 끄기 함수 4 · 파티장 이동 앞 1) 모두 -Game · -StopReason 을 넘김 (빠진 곳 수)' ('{0}/{1}' -f $readCallAsts.Count, $readCallsMissing.Count) '9/0'
+
+# 파티장 이동 앞의 토글 끄기 (구현 명세 ⑥d 17절): 이동 갈래 뒤로 가면 켜진 토글의 먼 자리에서 이동을 놓치고, 탭 확인 앞으로 가면 다른 탭의 화면을 읽습니다
+$moveToggleIfs = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and $node.Clauses[0].Item1.Extent.Text.Contains('Read-AbyssChanceToggle') }, $true))
+Check-Equal 'D 조건에서 토글을 읽는 if 는 워커 전체에서 1곳 (파티장 이동 앞)' $moveToggleIfs.Count 1
+if ($moveToggleIfs.Count -ne 1) { 'FAIL 셋업: 파티장 이동 앞의 토글 if 를 하나로 정하지 못해 뒤 행을 돌릴 수 없습니다'; exit 1 }
+$moveToggleIf = $moveToggleIfs[0]
+$moveToggleSiblings = @($moveToggleIf.Parent.Statements)
+$moveToggleIndex = [array]::IndexOf($moveToggleSiblings, $moveToggleIf)
+$moveTabIf = $(if ($moveToggleIndex -ge 1) { $moveToggleSiblings[$moveToggleIndex - 1] } else { $null })
+$moveBranchIf = $(if ($moveToggleIndex + 1 -lt $moveToggleSiblings.Count) { $moveToggleSiblings[$moveToggleIndex + 1] } else { $null })
+function Get-IfConditionText { param($Statement) if ($Statement -is [System.Management.Automation.Language.IfStatementAst]) { return [string]$Statement.Clauses[0].Item1.Extent.Text } return '(if 아님)' }
+Check-Equal 'D 파티장 이동 앞 토글 끄기: 조건 = 파티장 판 · 토글 켜짐 (못 알아보면 지나감)' (Get-IfConditionText $moveToggleIf) `
+  "(Test-AbyssPartyLeaderRun) -and ((Read-AbyssChanceToggle -Game `$game -StopReason '모르는 사람이 빈자리를 채우지 않게').State -eq 'on')"
+Check-Equal 'D 파티장 이동 앞 토글 끄기: 갈래 1 · else 없음 · 본문 = 끄기 함수(leader) 한 문장' `
+  ('{0}/{1}/{2}/{3}' -f $moveToggleIf.Clauses.Count, [bool]$moveToggleIf.ElseClause, $moveToggleIf.Clauses[0].Item2.Statements.Count, $moveToggleIf.Clauses[0].Item2.Statements[0].Extent.Text) `
+  '1/False/1/Invoke-AbyssChanceToggleOff -Game $game -Purpose leader'
+Check-Equal 'D 파티장 이동 앞 토글 끄기의 자리: 바로 앞 문장 = 함께하기 탭 확인 if · 바로 다음 문장 = 이동 갈래 if' ((Get-IfConditionText $moveTabIf) + ' | ' + (Get-IfConditionText $moveBranchIf)) `
+  "-not (Confirm-TabSelected -Game `$game -Point `$ptPartyTab -Label '함께하기') | (Read-AbyssMoveBranchKind -Game `$game) -eq 'move'"
 
 # 게임 객체: 비어 있지 않은 것을 넘겨 대역마다 같은 객체를 받는지 봅니다 (구현 리뷰 P3 - $null 이면 호출부가 인자를 빠뜨려도 통과)
 $script:caseGame = [System.Diagnostics.Process]::GetCurrentProcess()
@@ -546,9 +566,87 @@ Check-Equal "C-find 원문: `$toggleAfterOff -ne 'off' 2곳 (확인 반복 조�
 Check-Equal 'C-find 원문: 양보 중 꺼짐 문구' ($offCode.Contains("[어비스] '우연한 만남' 토글 꺼짐 확인 (양보 중 전환됨 - 파티찾기 준비)")) $true
 Check-Equal 'C-find 원문: 한 줄 user-active elseif 1곳' ([regex]::Matches($offCode, "elseif \(\`$script:lastClickSkipReason -eq 'user-active'\) \{ \`$abyssToggleRecheck = \`$true \}").Count) 1
 
-# 게임 객체 전달 (A' ~ C 의 모든 행): 대역마다 시험이 넘긴 그 객체를 받음 (구현 리뷰 P3)
+# ── M. 파티장 이동 앞의 토글 끄기 (구현 명세 ⑥d 17절 - LM1 ~ LM5) ──
+# 켜진 토글은 먼 자리여도 넓은 '입장하기' 한 버튼이라 이동 갈래가 알아보지 못합니다(2026-09-16 그림 · 2026-12-12 2인 판). 본류의 두 if 문을 원문 그대로 이어 돌려
+# 켜져 있을 때만 이동 갈래 판독 앞에서 끄는지 봅니다. 이동 갈래 판독은 모의('move' 아님)라 그 본문(이동 클릭)은 돌지 않고, 끄기 함수는 호출을 적은 뒤 위 C 에서 본 원문을 부릅니다
+Invoke-Expression (Get-WorkerFunctionText 'Test-AbyssPartyLeaderRun')
+Invoke-Expression $offSource.Replace('function Invoke-AbyssChanceToggleOff', 'function Invoke-SourceToggleOff').Replace('exit 4', "throw 'EXIT4'")
+$moveToggleBlock = [scriptblock]::Create($moveToggleIf.Extent.Text)
+$moveBranchBlock = [scriptblock]::Create($moveBranchIf.Extent.Text)
+function Invoke-MoveToggleCase {
+  # -ThenEntry: 이동 갈래를 지나간 판의 파티장 첫 입장(Invoke-AbyssPartyLeaderEntry 원문)까지 작은 가상 시계로 이어 돌립니다 - 버튼은 끝까지 '이동하기'.
+  #   첫 입장 루프의 행 전부는 test_abyss_party_leader 몫이고, 여기서는 '이동하기' 앞에서 아무것도 누르지 않고 안내 뒤 멈추는지만 봅니다
+  param([string]$MatchingValue, [object[]]$Reads, [object[]]$Clicks = @(), [string]$BranchKind = '', [switch]$ThenEntry)
+  # 이 함수 안에서 정의한 것은 이 호출에서만 보입니다 (부른 함수들은 부모 스코프로 찾아 씀) - 바깥 대역은 그대로 남음
+  function Invoke-AbyssChanceToggleOff { param($Game, [string]$Purpose) Note-Game 'off' $Game; $script:order += 'off'; $script:offPurposes += , $Purpose; Invoke-SourceToggleOff -Game $Game -Purpose $Purpose }
+  function Read-AbyssMoveBranchKind { param($Game) Note-Game 'branch' $Game; $script:order += 'branch'; return $BranchKind }
+  $dungeonMode = 'party'; $abyssMatching = $MatchingValue; $game = $script:caseGame
+  $script:readQueue = @($Reads); $script:clickQueue = @($Clicks); $script:activeQueue = @()
+  $script:readCalls = @(); $script:readReasons = @(); $script:clickTries = @(); $script:clicksSent = 0; $script:offPurposes = @()
+  $script:logs = @(); $script:order = @(); $script:entryDiags = @(); $script:entryTurns = 0; $script:entrySeconds = [double]0
+  $outcome = 'pass'
+  try {
+    [void]@(. $moveToggleBlock)
+    [void]@(. $moveBranchBlock)
+    if ($ThenEntry) {
+      foreach ($functionName in @('Invoke-AbyssPartyLeaderEntry', 'Invoke-AbyssPartyEnterClick', 'Get-AbyssPartyEnterButtonState', 'New-AbyssMemberClock', 'Set-AbyssMemberClock', 'Update-AbyssMemberClockFreeze',
+          'Test-AbyssMemberClockExpired', 'Get-FreezeAdjustedDeadline', 'Get-YieldAdjustedDeadline', 'Get-CaptureFailTotalMs', 'Resolve-AbyssHandoffStartScreen', 'Test-AbyssPartyNeededPopupText',
+          'Test-AbyssFewMembersPopupText', 'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText')) {
+        Invoke-Expression ((Get-WorkerFunctionText $functionName) -replace '(?m)^(\s*)exit 4\s*$', '$1throw ''EXIT4''')
+      }
+      $refocusEverySeconds = 0
+      $script:userYieldTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null
+      $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = ''
+      $entryStart = [datetime]'2026-12-20T12:00:00'
+      function Get-Date { return $entryStart.AddSeconds($script:entrySeconds) }
+      function Start-Sleep { param([int]$Milliseconds = 0, [double]$Seconds = 0) $script:entrySeconds += ($Milliseconds / 1000.0) + $Seconds }
+      function Invoke-PurchasePopupSweep { param($Game) $script:entryTurns++; if ($script:entryTurns -gt 1000) { throw '모의 회전 1000회 초과 (끝나지 않는 고리)' }; return $false }
+      function Get-GameRegionOcrText {
+        # 1908 · 150% 창의 2버튼 - 파티 영역은 깨지고(2026-12-18 ~ 19 실측문) 표지를 피한 영역은 '이동하기'
+        param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine)
+        if ($ReferenceX -eq $rgPartyEnterBtn[0]) { return 'Space0`동6\기' }
+        return '이동하기'
+      }
+      function Get-GameOcrText { param($Game) return '파티 찾기 Space 이동하기' }
+      function Test-HomeEndEscHud { param($Game) return $false }
+      function Get-AbyssPanelKind { param($Game) return 'none' }
+      function Write-LifeDiagnostics { param($Game, [string]$Context, [switch]$CaptureOnly) $script:entryDiags += , ('{0}/{1}' -f $Context, [bool]$CaptureOnly) }
+      [void]@(Invoke-AbyssPartyLeaderEntry -Game $script:caseGame)
+    }
+  } catch { $outcome = [string]$_.Exception.Message }
+  return [pscustomobject]@{
+    Outcome = $outcome; Order = ($script:order -join ' '); Purposes = ($script:offPurposes -join ','); Tries = ($script:clickTries -join ' ')
+    Reasons = (@($script:readReasons | Select-Object -Unique) -join ','); Left = ($script:readQueue.Count + $script:clickQueue.Count)
+    Log = $(if ($script:logs.Count) { $script:logs[-1] } else { '' }); Diags = ($script:entryDiags -join ','); Seconds = $script:entrySeconds
+  }
+}
+$leaderToggleReason = '모르는 사람이 빈자리를 채우지 않게'
+$r = Invoke-MoveToggleCase '파티장' -Reads @((New-ReadResult $P1 'on'), (New-ReadResult $P1 'on'), (New-ReadResult $P1 'off')) -Clicks @('sent')
+Check-Equal 'M LM1 파티장 · 토글 켜짐 → 끄기 함수(leader) 1 → 그다음 이동 갈래 판독 (읽기 사유 = 파티장 사유)' ('{0}|{1}|{2}|{3}|{4}|{5}' -f $r.Outcome, $r.Order, $r.Purposes, $r.Tries, $r.Reasons, $r.Left) `
+  "pass|read off read focus click sleep900 read branch|leader|1197,342|$leaderToggleReason|0"
+$r = Invoke-MoveToggleCase '파티장' -Reads @((New-ReadResult $P1 'on'), (New-ReadResult $P1 'on')) -Clicks @('cursor')
+Check-Equal 'M LM1 (끄지 못함) 끄기 함수의 정지가 이동 갈래 앞에서 남 - 이동 갈래 판독 0' ('{0}|{1}|{2}' -f $r.Outcome, $r.Order, $r.Purposes) 'EXIT4|read off read focus click|leader'
+$r = Invoke-MoveToggleCase '파티장' -Reads @('target-stop')
+Check-Equal 'M LM1 (목표 미확인) 읽기 함수의 정지가 이동 갈래 앞에서 남 - 끄기 0 · 이동 갈래 판독 0' ('{0}|{1}|{2}' -f $r.Outcome, $r.Order, $r.Purposes) 'EXIT4:target|read|'
+$r = Invoke-MoveToggleCase '파티장' -Reads @((New-ReadResult $P1 'off'))
+Check-Equal 'M LM2 파티장 · 토글 꺼짐 → 끄기 0 → 이동 갈래 판독' ('{0}|{1}|{2}|{3}' -f $r.Outcome, $r.Order, $r.Purposes, $r.Reasons) "pass|read branch||$leaderToggleReason"
+foreach ($unknownCase in @(@{ Name = '라벨 미검출'; Point = $null }, @{ Name = '앵커 있음'; Point = $P1 })) {
+  $r = Invoke-MoveToggleCase '파티장' -Reads @((New-ReadResult $unknownCase.Point 'unknown'))
+  Check-Equal "M LM3 파티장 · 토글 못 알아봄($($unknownCase.Name)) → 끄기 0 · 정지 0 → 이동 갈래 판독 (난이도 뒤의 끄기 함수가 확정)" ('{0}|{1}|{2}' -f $r.Outcome, $r.Order, $r.Purposes) 'pass|read branch|'
+}
+foreach ($otherMatching in '우연한 만남', '파티찾기') {
+  $r = Invoke-MoveToggleCase $otherMatching -Reads @((New-ReadResult $P1 'on'))
+  Check-Equal "M LM4 $otherMatching · 토글 켜짐 → 이 자리의 토글 읽기 0 · 끄기 0" ('{0}|{1}|{2}' -f $r.Outcome, $r.Order, $r.Purposes) 'pass|branch|'
+}
+$r = Invoke-MoveToggleCase '파티장' -Reads @((New-ReadResult $P1 'on'), (New-ReadResult $P1 'on'), (New-ReadResult $P1 'off')) -Clicks @('sent') -BranchKind 'enter' -ThenEntry
+Check-Equal "M LM5 끈 직후 이동 갈래가 옛 배치를 읽어 지나감 → 버튼 '이동하기' → 첫 입장 루프 클릭 0(누른 것은 토글뿐) · 진단 1 · 60초 안내 · 코드 4" `
+  ('{0}|{1}|{2}|{3}|{4}' -f $r.Outcome, $r.Order, $r.Tries, $r.Diags, $r.Log) `
+  ("EXIT4|read off read focus click sleep900 read branch|1197,342|파티장 첫 입장 준비 화면 미확인/True|[완료] ${abyssPartyEnterLimitSeconds}초 안에 '입장하기' 를 눌러도 되는 화면을 확인하지 못해 누르지 않고 정지합니다 - 화면을 확인하고 던전 앞에서 다시 시작해 주세요")
+Check-Equal "M LM5 끝난 때 = 첫 입장 한도(가상 초) - 실제 $($r.Seconds)" (($r.Seconds -ge $abyssPartyEnterLimitSeconds) -and ($r.Seconds -lt ($abyssPartyEnterLimitSeconds + 1))) $true
+
+# 게임 객체 전달 (A' ~ M 의 모든 행): 대역마다 시험이 넘긴 그 객체를 받음 (구현 리뷰 P3)
 Check-Equal '인자: 대역이 받은 게임 객체가 모두 시험이 넘긴 것 (틀린 대역)' (@($script:wrongGameCallers | Select-Object -Unique) -join ',') ''
-Check-Equal '인자: 확인한 대역 종류' (@($script:gameArgSeen.Keys | Sort-Object) -join ',') 'capture,click,find,focus,park,probe,read,state,title,titletext,words,yield'
+Check-Equal '인자: 확인한 대역 종류' (@($script:gameArgSeen.Keys | Sort-Object) -join ',') 'branch,capture,click,find,focus,off,park,probe,read,state,title,titletext,words,yield'
 
 # ── A. 그림 재생 (개발 PC) ──
 # 정답 = 렌더별 토글 상자 안 토글 초록(13,179,118 ±25) 비율 0.3 초과를 on 으로 잰 값(판정 함수와 다른 방법 - 2026-12-12 23:45 측정).
@@ -585,11 +683,14 @@ $replayRows = @(
   @('null', '', '어비스\20260918_다시하기_02_4명모임_1272x717.png'),
   @('null', '', '어비스\20260918_다른던전가기_01_어비스선택오버레이_3카드_X_1272x717.png'),
   @('null', '', '어비스\20260918_다른던전가기_03_매칭중_3of4_1272x717.png'),
-  @('null', '', '어비스\20260918_다시하기_00_보상화면_3버튼_1272x717.png')
+  @('null', '', '어비스\20260918_다시하기_00_보상화면_3버튼_1272x717.png'),
+  # 혼자하기 탭 - '우연한 만남' 토글이 없음. 파티장 첫 입장의 누르기 전 재확정(Confirm-AbyssPartyEnterTarget)이 이것으로 탭을 거릅니다 (구현 명세 ⑥d 5.1)
+  @('null', '', '어비스\20260916_어비스상세_제목판독_탭별\3_혼자하기.png'),
+  @('null', '', '어비스\20261026_⑤_다시하기\1차\frames\cap_182128_584_1272x717.png')
 )
-Check-Equal 'A 목록: 30장 = on 11 · off 9 · 앵커만 1 · 음성 9' `
+Check-Equal 'A 목록: 32장 = on 11 · off 9 · 앵커만 1 · 음성 11' `
   ('{0} = {1} · {2} · {3} · {4}' -f $replayRows.Count, @($replayRows | Where-Object { $_[0] -eq 'on' }).Count, @($replayRows | Where-Object { $_[0] -eq 'off' }).Count,
-    @($replayRows | Where-Object { $_[0] -eq 'anchor' }).Count, @($replayRows | Where-Object { $_[0] -eq 'null' }).Count) '30 = 11 · 9 · 1 · 9'
+    @($replayRows | Where-Object { $_[0] -eq 'anchor' }).Count, @($replayRows | Where-Object { $_[0] -eq 'null' }).Count) '32 = 11 · 9 · 1 · 11'
 $imageRoot = Join-Path $root '던전이미지'
 if (-not (Test-Path -LiteralPath $imageRoot)) {
   "SKIP A 그림 재생: 던전이미지 폴더가 없어 건너뜁니다 (로컬 전용 - 개발 PC 외): $imageRoot"

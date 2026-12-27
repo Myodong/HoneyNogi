@@ -1331,7 +1331,7 @@ try {
   Check-Equal '§6 바닥 동결 if (조건 정확히 플래그 · 안전 확인 포함) 1곳 - 회전 구간 C9 의 끝' $freezeIndexes.Count 1
   Check-Equal '§6 판정 자리 수: 워커 전체 Get-UnplayableScreenKind 호출 둘 (스윕 · 클리어 대기 - 한 회전에 판정 둘이 되지 않게)' `
     @($workerAst.FindAll({ param($node) ($node -is $T_Command) -and ($node.GetCommandName() -eq 'Get-UnplayableScreenKind') }, $true)).Count 2
-  # 스윕 호출의 회전 범위 (v1.3 P3-e): 가장 가까운 바깥 반복문 또는 스크립트 블록 식. 총 24 · 범위마다 1 · 중첩 0 · 기대 표(줄 번호 없음)
+  # 스윕 호출의 회전 범위 (v1.3 P3-e): 가장 가까운 바깥 반복문 또는 스크립트 블록 식. 총 26(2026-12-21 ⑥d 파티장 클릭 루프 둘 +2) · 범위마다 1 · 중첩 0 · 기대 표(줄 번호 없음)
   function Get-ScopeKindName {
     param($Scope)
     if ($null -eq $Scope) { return 'none' }
@@ -1364,12 +1364,13 @@ try {
       $ancestorAst = $ancestorAst.Parent
     }
   }
-  Check-Equal '§6 스윕 호출 회전 범위: 총 · 범위당 1 아님 · 중첩' ('총 {0} · 범위당 1 아님 {1} · 중첩 {2}' -f $scopeRows.Count, $scopesNotOne, $nestedScopes) '총 24 · 범위당 1 아님 0 · 중첩 0'
+  Check-Equal '§6 스윕 호출 회전 범위: 총 · 범위당 1 아님 · 중첩' ('총 {0} · 범위당 1 아님 {1} · 중첩 {2}' -f $scopeRows.Count, $scopesNotOne, $nestedScopes) '총 26 · 범위당 1 아님 0 · 중첩 0'
   $SWEEP_SCOPE_EXPECTED = @(
     'Invoke-NormalDungeonCycle|For', 'Invoke-NormalDungeonCycle|SB', 'Invoke-NormalDungeonCycle|SB', 'Invoke-NormalDungeonCycle|While', 'Invoke-NormalDungeonCycle|While', 'Invoke-NormalDungeonCycle|While',
     'Invoke-HuntingGroundCycle|For', 'Invoke-HuntingGroundCycle|SB', 'Invoke-HuntingGroundCycle|While',
     'Invoke-AbyssMemberLeave|While', 'Invoke-AbyssPartyMemberCycle|While', 'Invoke-AbyssHandoffStart|While', 'Wait-AbyssReentry|While',
     'Wait-AbyssOtherSelection|While', 'Invoke-AbyssRetryClick|While', 'Invoke-AbyssPromptTimeoutClearTouch|While', 'Invoke-AbyssClearRetouch|While',
+    'Invoke-AbyssPartyEnterClick|While', 'Invoke-AbyssReadyCancelClick|While',
     'Invoke-LifeGatherCycle|While', 'Invoke-LifeGatherCycle|While', 'Invoke-LifeGatherCycle|While',
     '<top>|For', '<top>|While', '<top>|SB', '<top>|SB'
   )
@@ -1377,7 +1378,7 @@ try {
   [Array]::Sort($actualScopeLabels, [StringComparer]::Ordinal)
   $expectedScopeLabels = [string[]]$SWEEP_SCOPE_EXPECTED
   [Array]::Sort($expectedScopeLabels, [StringComparer]::Ordinal)
-  Check-Equal '§6 스윕 호출 회전 범위 기대 표 (소속 함수 | 범위 꼴 - for 3 · while 16 · 스크립트 블록 5 · 자리가 늘거나 옮겨지면 회전마다 판정 한 번인지 다시 봄)' `
+  Check-Equal '§6 스윕 호출 회전 범위 기대 표 (소속 함수 | 범위 꼴 - for 3 · while 18 · 스크립트 블록 5 · 자리가 늘거나 옮겨지면 회전마다 판정 한 번인지 다시 봄)' `
     ($actualScopeLabels -join ' ; ') ($expectedScopeLabels -join ' ; ')
 
   # ── §7 실행 행 ──

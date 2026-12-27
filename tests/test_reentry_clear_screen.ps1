@@ -605,10 +605,10 @@ foreach ($callRow in @(
   $owners = @(Get-CommandCalls $callRow[0] | ForEach-Object { Get-OwnerName $_ } | Sort-Object -CaseSensitive)
   Check-Equal ('§8 {0} 호출 자리' -f $callRow[0]) ($owners -join ',') $callRow[1]
 }
-# 시간 초과 갈래 - B 조건 if 가 Stop-AbyssReentryTimeout 바로 앞
+# 시간 초과 갈래 - B 조건 if → 파티장 if(2026-12-21 구현 명세 ⑥d 8.4 - 파티원 무응답 끝) → Stop-AbyssReentryTimeout 차례. 파티장 if 가 B 조건보다 앞이면 새 판을 깬 파티장 판이 시간 초과로 끝남
 $retryCode = Get-CodeOnly (Get-WorkerFunctionText 'Complete-AbyssRetrySelection')
-$timeoutBranch = "if (`$reentryResult -eq 'timeout') { if (([string]`$reentry.LastKind -eq 'prompt') -and ([int]`$reentry.PromptStreak -ge 2)) { Complete-AbyssPromptTimeoutHandoff -Game `$Game -Nonce `$Nonce } Stop-AbyssReentryTimeout -Game `$Game }"
-Check-Equal '§8 시간 초과 갈래(원 워커 호출 B · 재개 워커 호출 D - 같은 함수, 역할 조건 없음 · 설계 8.9) = (끝 분류 prompt ∧ 엄격 연속 2 이상 → 추론 재입장 끝) 뒤 시간 초과 정지' ([regex]::Matches($retryCode, [regex]::Escape($timeoutBranch)).Count) 1
+$timeoutBranch = "if (`$reentryResult -eq 'timeout') { if (([string]`$reentry.LastKind -eq 'prompt') -and ([int]`$reentry.PromptStreak -ge 2)) { Complete-AbyssPromptTimeoutHandoff -Game `$Game -Nonce `$Nonce } if (Test-AbyssPartyLeaderRun) { Complete-AbyssLeaderNoResponse -Game `$Game -Stage 'retry' -LastKind ([string]`$reentry.LastKind) -Nonce `$Nonce } Stop-AbyssReentryTimeout -Game `$Game }"
+Check-Equal '§8 시간 초과 갈래(원 워커 호출 B · 재개 워커 호출 D - 같은 함수, 역할 조건 없음 · 설계 8.9) = (끝 분류 prompt ∧ 엄격 연속 2 이상 → 추론 재입장 끝) → (파티장 → 파티원 무응답 끝) 뒤 시간 초과 정지' ([regex]::Matches($retryCode, [regex]::Escape($timeoutBranch)).Count) 1
 # 재입장 대기 - 결과 키 · 연속 끊김 자리 수
 $waiterNode = $functionAsts['Wait-AbyssReentry']
 $waiterReturns = @($waiterNode.FindAll({ param($node) $node -is [System.Management.Automation.Language.ReturnStatementAst] }, $true))

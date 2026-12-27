@@ -810,8 +810,12 @@ $config = ([pscustomobject]@{ afterEntry = [pscustomobject]@{ keyDelayMs = 500 }
 # 0초로 돌아 시작 줄 예산이 0 으로 찍히고 유예만으로 끝납니다. 재입장 대기의 중간 진단 시각($abyssReentryDiagSeconds - 재입장대기_클리어화면 A3)이 빠지면 0초 시계라
 # 대기의 첫 회전에 진단 캡처·집계 줄이 찍힙니다. 위치 표본 분류 상수 여섯($abyssLocation… - 필드 표본 분류기 C 호출부 단계 2 · 설계 v1.2 1.1)이 빠지면 분류 함수가
 # 틀린 분류로 돌 수 있습니다 - 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음)
+# 파티장 '다시 하기' 관문($script:abyssPartyLeaderRetryEnabled - 구현 명세 ⑥d 3절)이 빠지면 본류의 경로 술어 호출이 $null → [bool] 변환 예외로 죽습니다. 파티장 첫 입장 · 준비 취소 ·
+# 권장 인원 '도전하기' 의 숫자 상수 다섯도 같이 올립니다('준비 취소' 뒤 확인 창은 $memberFieldSettleSeconds 로 만든 값이라 그 뒤에 둠)
 foreach ($settingLeft in @('$timeoutClear', '$timeoutExit', '$timeoutHud', '$timeoutAbyssMenu', '$timeoutAbyssSelect', '$timeoutPartyMatch',
         '$memberFieldSettleSeconds', '$memberUnknownOverlaySeconds', '$memberSweepStreakLimit', '$ptClearCenter', '$afterEntryDelayMs', '$abyssReclickQuietSeconds',
+        '$script:abyssPartyLeaderRetryEnabled', '$abyssPartyEnterLimitSeconds', '$abyssPartyEnterReclickSeconds', '$abyssChallengeResendSeconds',
+        '$abyssReadyCancelLimitSeconds', '$abyssReadyCancelConfirmSeconds',
         '$abyssReentryDiagSeconds', '$abyssReturnTotalLimitSeconds', '$timeoutEntry',
         '$abyssLocationMarkers', '$abyssLocationNameFragments', '$abyssLocationClearTokens', '$abyssLocationClearSkipPrefixes', '$abyssLocationClearProgressPattern',
         '$abyssLocationTimerPattern')) {
@@ -3607,8 +3611,9 @@ function Test-StaticRows {
         (J @(2, 2, "if (`$LeaveEntryReason) { Close-AbyssKeyEntryOnLeave -Reason `$LeaveEntryReason -Screen 'selection-proven' }",
                 "if (`$LeaveEntryReason) { Close-AbyssKeyEntryOnLeave -Reason `$LeaveEntryReason -Screen 'field' }", "String = ''"))
     # S2 - -LeaveEntryReason 을 넘기는 호출부 = 정확히 4 ('left' · 본류 끝 · 보상 시작 · S 시작) - 'left' 는 'abandoned-death-exit', 뒤 셋은 같은 정리 전용 식 / 넘기지 않는
-    #   호출 4(ESC 메뉴 · 필드 시작 - 입장 전 · '다른 던전 가기' 끝 함수의 폴백 ② - 구현 명세 ⑤b3 3.4: 정상 판은 cleared 가 열쇠 항목을 이미 닫아 빈 값 ·
-    #   기록 실패 판의 열린 항목은 ⑤b2 어-46 '수용' · 재개 멈춤 끝 Complete-AbyssResumeStop - 구현 명세 ⑤c 2.11, -LeaveEntryReason 0 은 ⑲ 5C-S5 가 고정)
+    #   호출 5(ESC 메뉴 · 필드 시작 - 입장 전 · '다른 던전 가기' 끝 함수의 폴백 ② - 구현 명세 ⑤b3 3.4: 정상 판은 cleared 가 열쇠 항목을 이미 닫아 빈 값 ·
+    #   기록 실패 판의 열린 항목은 ⑤b2 어-46 '수용' · 재개 멈춤 끝 Complete-AbyssResumeStop - 구현 명세 ⑤c 2.11, -LeaveEntryReason 0 은 ⑲ 5C-S5 가 고정 · 파티장 무응답 끝
+    #   Complete-AbyssLeaderNoResponse 의 '준비 취소' 뒤 보상 화면 갈래 - 구현 명세 ⑥d 8.1: 다시 하기 판은 cleared 가 열쇠 항목을 이미 닫았고, 첫 입장은 키를 아직 누르지 않음)
     $returnCallNodes = @(Get-CommandAsts -Root $workerAst -Name 'Return-ToAbyssSelection')
     $withLeave = @($returnCallNodes | Where-Object { Test-CommandHasParameter -CommandAst $_ -ParameterName 'LeaveEntryReason' })
     $withoutLeave = @($returnCallNodes | Where-Object { -not (Test-CommandHasParameter -CommandAst $_ -ParameterName 'LeaveEntryReason') })
@@ -3630,7 +3635,8 @@ function Test-StaticRows {
     Assert-Case 'R2-S2 -LeaveEntryReason 호출부(자리=원문 - 정렬) · 넘기지 않는 호출 원문' `
         (J @((@($placeTexts | Sort-Object) -join ' || '), (@($withoutLeave | ForEach-Object { Get-NormalizedCode -Node $_ } | Sort-Object) -join ' || '))) `
         (J @((@($expectedPlaces | Sort-Object) -join ' || '), ((@('Return-ToAbyssSelection -Game $game -SafeStopExitCode 10', 'Return-ToAbyssSelection -Game $game -SafeStopExitCode 10',
-                    'Return-ToAbyssSelection -Game $Game -SafeStopExitCode $returnExitCode', 'Return-ToAbyssSelection -Game $Game -SafeStopExitCode 0') | Sort-Object) -join ' || ')))
+                    'Return-ToAbyssSelection -Game $Game -SafeStopExitCode $returnExitCode', 'Return-ToAbyssSelection -Game $Game -SafeStopExitCode 0',
+                    'Return-ToAbyssSelection -Game $Game -SafeStopExitCode 4') | Sort-Object) -join ' || ')))
     # S3 - 닫기 함수 문자열에 [완료]·'선택 화면 복귀 확인' 0 · 성공 줄 문자열 1 · 그것이 'changed' 갈래 안
     $closeStrings = @()
     if ($null -ne $closeAst) { $closeStrings = @($closeAst.FindAll({ param($node) ($node -is [StringConstantExpressionAst]) -or ($node -is [ExpandableStringExpressionAst]) }, $true)) }

@@ -728,7 +728,7 @@ $rgPartyEnterBtn     = @(Get-ConfigValue $config @('ocrRegions', 'partyEnterButt
 $memberReadyLimitSeconds     = 300         # 준비 시계 - 준비 패널 첫 관측부터 입장까지 한도 (설계 3.6)
 $memberLeaveLimitSeconds     = 60          # P 필드 확인 한도 (관측: 나가기 → 필드 확인 7초 - 09-29 1·2·6판(로딩 3.1~4.2초 포함), 09-21 4인 로딩 5.2초, 퇴장 로딩 최장 10초 - 09-21 관측 6 21:20:31→41)
 $memberUnknownOverlaySeconds = 30          # 알 수 없는 화면이 이만큼 이어지면 이벤트 화면 정리 1회 (순위 9)
-$memberFieldSettleSeconds    = 12          # 나가기 없는 필드 모양의 'stayed' 확정 폭 W (11-29 6 → 12: 분류기 C 실기 1908 에서 전투 중 깨진 추적기 판독이 inside 없이 필드 후보 4표본 · 안쪽 6.7초 · 바깥 11.5초 이어짐 - 관측 최대 바깥 폭을 넘는 값 · 복귀 루프 기본 예산은 $abyssReturnReproofAllowanceSeconds 로 맞춤) - 입장 과도 오독(09-21 185241~185243 2.1초 이상 4.2초 미만, 09-29 211242 1프레임)·보스 이펙트 오독(inside 와 교대)이 이 안에 끝나 committed 로 이어지게. 잠정 - 실기 7·15 의 입장 과도 계측 s 최대 < W · 분류기 C 실기 ① 의 끊김 없는 연속 바깥 폭 최대 < W 가 승인 조건(㉷). 어비스 복귀 루프의 필드 확정(2.14)도 같은 값 - 같은 오독이 근거라 값·승인 조건을 함께 움직임. 이어받기 선분기(next·own·resume)와 2.8 첫 입장 timeout 의 필드 확정도 같은 값 - 승인 조건(㉷)을 함께 받는다(resume 의 필드 확정은 구현 단위 ⑤, 2.8 첫 입장 timeout 은 ⑥d 에서 배선). 우연한 만남 '다시 하기' 재입장 대기(원 워커 호출 B · 재개 호출 C · D)의 필드 취소(재매칭 패널 ESC → 'field-cancelled' → 입력 없이 코드 4 - 구현 단위 5b-8 · ⑤c)도 같은 값 - 승인 조건(㉷)을 함께 받는다
+$memberFieldSettleSeconds    = 12          # 나가기 없는 필드 모양의 'stayed' 확정 폭 W (11-29 6 → 12: 분류기 C 실기 1908 에서 전투 중 깨진 추적기 판독이 inside 없이 필드 후보 4표본 · 안쪽 6.7초 · 바깥 11.5초 이어짐 - 관측 최대 바깥 폭을 넘는 값 · 복귀 루프 기본 예산은 $abyssReturnReproofAllowanceSeconds 로 맞춤) - 입장 과도 오독(09-21 185241~185243 2.1초 이상 4.2초 미만, 09-29 211242 1프레임)·보스 이펙트 오독(inside 와 교대)이 이 안에 끝나 committed 로 이어지게. 잠정 - 실기 7·15 의 입장 과도 계측 s 최대 < W · 분류기 C 실기 ① 의 끊김 없는 연속 바깥 폭 최대 < W 가 승인 조건(㉷). 어비스 복귀 루프의 필드 확정(2.14)도 같은 값 - 같은 오독이 근거라 값·승인 조건을 함께 움직임. 이어받기 선분기(next·own·resume)와 2.8 첫 입장 timeout 의 필드 확정도 같은 값 - 승인 조건(㉷)을 함께 받는다(resume 의 필드 확정은 구현 단위 ⑤, 2.8 첫 입장 timeout 의 필드 확정은 '준비 취소' 뒤 확인 대기 - 구현 단위 ⑥d). 함께하기 '다시 하기' 재입장 대기(원 워커 호출 B · 재개 호출 C · D)의 필드 취소(재매칭 패널 ESC → 'field-cancelled' → 입력 없이 코드 4 - 구현 단위 5b-8 · ⑤c)도 같은 값 - 승인 조건(㉷)을 함께 받는다
 $memberSweepStreakLimit      = 3           # 스윕 참 연속 한도 - 유효 표본 없이 전송·커서 미확인 스윕이 3회째면 굶김 회전(판독 없이 마감만, ㉺). 관측된 겹친 팝업 2개(2026-08-01 - 시작부 스윕 2회 예산의 근거)를 넘는 연속만
 $ptMemberPanelCollapse       = @(492, 654) # 보상 위 펼친 준비 패널 밖 '나가기' 자리 = 접기 (09-26 파티장 L4·파티원 23:16:39 관측 - 펼친 패널 아래 '나가기' 판독 4/8 프레임이 정확히 이 자리). 필드 위 펼친 패널에서는 누르지 않음(미관측)
 
@@ -764,12 +764,20 @@ $abyssClearRetouchSeconds = 3
 $abyssClearBlindTouchSeconds = 6
 $abyssClearHeavySpacingSeconds = 3
 
+# 파티장 '다시 하기' (구현 명세 R8 - 구현 단위 ⑥d). config 가 아닌 스크립트 상수라 coordsVersion·configSchemaVersion 은 그대로입니다
+$script:abyssPartyLeaderRetryEnabled = $true    # 파티장 '다시 하기' 관문 - 거짓이면 파티장은 옛 나가기 경로입니다(첫 입장의 새 흐름은 이 값과 무관). 컨트롤 패널의 재입장 재개 관문과는 다른 값입니다
+$abyssPartyEnterLimitSeconds = 60               # 첫 입장 '입장하기' → 준비 대기 확인 한도 (설계 v10 2.8)
+$abyssPartyEnterReclickSeconds = 5              # '입장하기' 가 그대로 보일 때 다시 누르는 간격 (설계 v10 2.8)
+$abyssChallengeResendSeconds = 3                # 권장 인원 팝업 '도전하기' 를 다시 누르는 간격 (옛 3초 Space 반복과 같은 박자)
+$abyssReadyCancelLimitSeconds = 15              # '준비 취소' 를 누르기 전까지의 안전 상한
+$abyssReadyCancelConfirmSeconds = $memberFieldSettleSeconds + 9   # '준비 취소' 뒤 보상 화면 · 필드 확인 창 (필드 확정 시간 + 여유 9초)
+
 # 입장 방식: solo = 혼자하기 / party = 함께하기 (우연한 만남 매칭 자동화 지원)
 $dungeonMode = [string](Get-ConfigValue $config @('dungeons', 'mode') 'solo')
 if ($dungeonMode -ne 'party') { $dungeonMode = 'solo' }
 # 함께하기 매칭 방식: '우연한 만남'(토글 켜고 입장 - 모이면 자동 입장) / '파티찾기'(토글 끄고
 # 파티 찾기 클릭) / '파티장'(직접 짠 파티로 입장하기 클릭 주도 - 전원 준비되면 자동 입장,
-# 인원이 부족해도 채우지 않고 도전 확인 팝업을 Space 로 확인) / '파티원'(필드 대기 →
+# 인원이 부족해도 채우지 않고 권장 인원 팝업의 '도전하기' 글자를 클릭, 클리어 뒤에는 '다시 하기') / '파티원'(필드 대기 →
 # 파티장이 입장 시작하면 '준비 완료' 클릭 → 따라 입장, 전용 사이클)
 # config 에는 매칭 '파티' + 역할 dungeons.partyRole(leader/member)로 적고, Resolve-AbyssPartyConfig 가 둘을 위 네 값 하나로 접습니다(2026-12-10 ⑥b).
 # 옛 값('파티(파티장)' · '파티(파티원)' · 과도기 dungeons.partyState)도 이 함수가 읽습니다 - 그 갈래는 [시작] 직전 저장이 늘 새 쌍을 쓰는 GUI 경유
@@ -1950,7 +1958,7 @@ $assistKey         = Get-ConfigInteger $config @('assist', 'key') 72 1 255   # 7
 # 게임은 이 묶음을 안쪽 화면(테두리 · 제목줄을 뺀 화면)의 오른쪽 아래 모서리에 붙이고 배율로만 키웁니다. 창 크기 비율로 늘려 보면 큰 창에서
 # 스위치보다 30px 넘게 위를 보게 됩니다 (2026-12-20 1908 창에서 두 감시가 한 번도 돌지 않은 사고). 배율은 창 크기 · 화면 배율 · PC 마다
 # 달라(실측 0.797 ~ 1.524 - 1.524 는 1272 창을 늘려 그리는 배치) 외우지 않고 훑어 찾습니다. 아래 거리와 점 자리는 배율 1(1272x717 · DPI 96 창)의 px 입니다.
-$rgHudCorner       = @(1122, 467, 150, 250)   # 판독 영역(기준 좌표) - 훑는 배율의 상한에서도 모든 점이 듦
+$rgHudCorner       = @(1122, 467, 150, 250)   # 판독 영역(기준 좌표) - 1272:717 비율 창에서는 훑는 배율의 상한에서도 모든 점이 듦
 $hudCornerScale    = 2
 $hudScaleRatioMin  = 0.00100                  # 훑는 배율 = 안쪽 화면 높이 x 이 범위 (실측 0.001176 ~ 0.001475)
 $hudScaleRatioMax  = 0.00170
@@ -4771,6 +4779,50 @@ function Read-AbyssMoveBranchKind {
   }
 }
 
+function Read-AbyssLeaderStartScreen {
+  # 파티장의 시작 화면을 캡처 실패가 끼지 않은 첫 회전으로 읽습니다 (구현 명세 R8 8.3).
+  # 반환: @{ Title = 상세 화면 제목(Get-DetailTitleText 값); PartyNeeded = 하단에 '같이 할 동료가 필요합니다' 팝업이 떠 있음 }
+  # 캡처 실패를 '팝업 없음' 으로 받으면 본류가 '<' 나 함께하기 탭을 누르고, 창 좌표 예외면 안내 없이 코드 1 이 됩니다(규칙 15).
+  # 팝업은 제목이 던전 이름으로 읽혔는지와 상관없이 봅니다 - 제목이 한 번 비면 본류의 카드 갈래가 첫 확인에서(상세 화면이 이미 보이므로) 누르지 않고
+  # 지나가, 팝업을 띄운 채 함께하기 탭까지 가기 때문입니다.
+  # 골격(동결 · 탐침이 되살린 다음 회전은 조정 마감만 · 마감은 판독 앞에서만 · 제한 catch)은 Read-AbyssMoveBranchKind 와 같고 까닭도 그 주석에 있습니다. 판독만 합니다
+  param([System.Diagnostics.Process]$Game)
+  $deadline = (Get-Date).AddSeconds(10)
+  $seenYieldMs = [double]$script:userYieldTotalMs
+  $seenFailMs = Get-CaptureFailTotalMs
+  $probeRecovered = $false
+  while ($true) {
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Milliseconds 400
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    if ((Get-Date) -ge (Get-FreezeAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs))) {
+      throw '파티장 시작 화면 판독 대기 시간이 초과됐습니다.'
+    }
+    if ($probeRecovered) {
+      $probeRecovered = $false
+      Start-Sleep -Milliseconds 400
+      continue
+    }
+    $turnSerial = $script:captureFailSerial
+    try {
+      $title = Get-DetailTitleText -Game $Game
+      $partyNeeded = Test-AbyssPartyNeededPopup -Game $Game
+    } catch {
+      # 창 좌표 throw 제한 catch - Read-AbyssMoveBranchKind 와 같은 조건 (두 문구만 정확 일치로 받아 다음 회전 서두의 동결로 보냄)
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailSerial -ne $turnSerial) -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
+      continue
+    }
+    # 한 회전의 캡처는 제목 → 하단 둘이고, 제목의 캡처가 실패하면 팝업 판정은 캡처 없이 거짓을 돌려줍니다. 실패했다가 같은 회전에 되살아나는 일이 없어 실패 표시만 봅니다
+    if (-not $script:screenCaptureFailing) { return @{ Title = $title; PartyNeeded = $partyNeeded } }
+  }
+}
+
 function Get-DetailTitleText {
   param([System.Diagnostics.Process]$Game)
 
@@ -6823,7 +6875,7 @@ function Get-AbyssPartyEnterButtonState {
   # 취소)를 'enter' 로 보면 안 됩니다:
   #  ① '준비'+'취소' → 'ready-done'  ② '준비'+'완료' → 'ready-available'  ③ 그 외 '취소' → 'cancel'
   #  ④ ('입장하기' 또는 '장하기') 이고 '취소' 없음 → 'enter' (상세 화면 실측 'space입장하기'·'입장하기')  ⑤ 'none'
-  # 클릭은 'enter' 만 합니다. 배선(첫 입장 조건 - 설계 2.8)은 파티장 '다시 하기' 커밋(⑥d)에서 합니다.
+  # 첫 입장 루프(Invoke-AbyssPartyEnterClick)는 'enter' 만 누르고, '준비 취소' 클릭(Invoke-AbyssReadyCancelClick)은 'ready-done' 일 때만 누릅니다 (구현 단위 ⑥d)
   if ([string]::IsNullOrEmpty($Text)) { return 'none' }
   $normalized = $Text -replace '\s', ''
   if ($normalized.Contains('준비') -and $normalized.Contains('취소')) { return 'ready-done' }
@@ -6867,6 +6919,63 @@ function Test-AbyssFewMembersPopupText {
   if ([string]::IsNullOrEmpty($Text)) { return $false }
   $normalized = $Text -replace '\s', ''
   return ($normalized.Contains('취소') -and $normalized.Contains('도전하'))
+}
+
+function Select-AbyssChallengeAnchor {
+  param([object[]]$Words)
+
+  # 권장 인원 팝업 '[Space] 도전하기' 의 글자 위치 (순수 판정 - 진리표 대상, 구현 명세 R8 4.3). 낱말이 '도' + '전하기' 로 쪼개진 꼴과 꼬리가
+  # 깨진 꼴('도전하')까지 봅니다. '도' 가 아예 빠진 전환 프레임은 부르는 쪽의 팝업 서명이 거짓이라 여기 오지 않습니다(다음 판독에 맡김).
+  foreach ($piece in @('도전하기', '전하기', '도전하')) {
+    foreach ($word in $Words) {
+      if (([string]$word.Text).Contains($piece)) { return $word }
+    }
+  }
+  return $null
+}
+
+function Find-AbyssChallengePoint {
+  param([System.Diagnostics.Process]$Game)
+
+  # 권장 인원 팝업의 '도전하기' 글자 자리를 찾습니다 (구현 명세 R8 4.3 - 실측 자리 (742, 618 ~ 631)). 고정 좌표와 Space 예비는 두지 않습니다.
+  # 반환: @{ Text = 공백 뺀 판독문; Point = @{ X; Y } 또는 $null }. 점은 팝업 서명이 참이고 '나가기' 가 없고 글자 자리가 있을 때만 나옵니다 -
+  # '나가기' 가 함께 읽히면 팝업이 사라지는 중입니다(2026-09-26 관측 '…취소나가기도전하기'). 캡처 실패면 빈 목록 → 점 없음(호출부가 플래그 · 일련번호로 가림).
+  $words = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] `
+      -RegionWidth $rgClearExit[2] -RegionHeight $rgClearExit[3] -Scale 3 -Engine $ocrKoreanEngine)
+  $joined = (($words | ForEach-Object { [string]$_.Text }) -join '') -replace '\s', ''
+  $point = $null
+  if ((Test-AbyssFewMembersPopupText -Text $joined) -and (-not $joined.Contains('나가기'))) {
+    $selected = Select-AbyssChallengeAnchor -Words $words
+    if ($selected) { $point = @{ X = [int]$selected.X; Y = [int]$selected.Y } }
+  }
+  return @{ Text = $joined; Point = $point }
+}
+
+function Select-AbyssReadyCancelAnchor {
+  param([object[]]$Words)
+
+  # 준비 패널 '준비 취소' 버튼의 글자 위치 (순수 판정 - 진리표 대상, 구현 명세 R8 4.4) - '취소' 를 담은 단어('취소' · '준비취소'). 고정 좌표 예비 없음
+  foreach ($word in $Words) {
+    if (([string]$word.Text).Contains('취소')) { return $word }
+  }
+  return $null
+}
+
+function Find-AbyssReadyCancelPoint {
+  param([System.Diagnostics.Process]$Game)
+
+  # 준비 패널의 '준비 취소' 글자 자리를 찾습니다 (구현 명세 R8 4.4 - 실측 자리 (990, 655)). Get-AbyssReadyButtonState 와 같은 영역 · 배율입니다.
+  # 반환: @{ Text; State = Get-AbyssReadyButtonState 값; Point = @{ X; Y } 또는 $null }. 점은 상태가 'ready-done'('준비 취소')일 때만 나옵니다.
+  $words = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] `
+      -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine)
+  $joined = (($words | ForEach-Object { [string]$_.Text }) -join '') -replace '\s', ''
+  $state = Get-AbyssReadyButtonState -Text $joined
+  $point = $null
+  if ($state -eq 'ready-done') {
+    $selected = Select-AbyssReadyCancelAnchor -Words $words
+    if ($selected) { $point = @{ X = [int]$selected.X; Y = [int]$selected.Y } }
+  }
+  return @{ Text = $joined; State = $state; Point = $point }
 }
 
 function Select-AbyssExitWord {
@@ -14772,19 +14881,19 @@ function Resolve-AbyssReentryVerdict {
     [string]$Kind,               # 그 유효 회전의 분류 (Resolve-AbyssHandoffStartScreen 키)
     [int]$InsideStreak,          # 던전 안 연속 (그 회전까지)
     [bool]$PanelSeen,            # 패널 관측 (그 회전까지 - 호출 창 + 호출부가 넘긴 직전 자기 관측)
-    [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',   # 대기 목표 - waiter 는 구현 단위 ⑥d 전까지 늘 'entry'
+    [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',   # 대기 목표 - 파티장 '준비 취소' 뒤 확인만 'reward'(보상 화면) · 'field'(필드 확정), 그 밖은 'entry' (구현 단위 ⑥d)
     [bool]$ReportRewardReturn,   # 3버튼 귀환을 결과로 돌려받는 호출
-    [bool]$ReportFieldReturn,    # 필드 확정을 사용자 취소 결과로 돌려받는 호출 (우연한 만남 '다시 하기' 재입장 대기만 - 원 워커 호출 B · 재개 호출 C · D, 구현 단위 5b-8 · ⑤c)
+    [bool]$ReportFieldReturn,    # 필드 확정을 사용자 취소 결과로 돌려받는 호출 (함께하기(우연한 만남 · 파티장) '다시 하기' 재입장 대기만 - 원 워커 호출 B · 재개 호출 C · D, 구현 단위 5b-8 · ⑤c)
     [bool]$QuietExpired,         # 무변화 창(호출부터 조정 $abyssReclickQuietSeconds) 만료
-    [bool]$FieldSettled          # 필드 확정(W) - 대기 함수는 필드 결과 켬(-ReportFieldReturn)에서만 계산 · 그 밖은 거짓
+    [bool]$FieldSettled          # 필드 확정(W) - 대기 함수는 필드 결과 켬(-ReportFieldReturn)과 목표 'field' 에서만 계산 · 그 밖은 거짓
   )
 
   # 어비스 재입장 대기의 결론 (순수 판정 - 진리표 대상, 구현 명세 ④ 1.6 · 설계 v11 R5 3.3). 화면을 읽지 않고 대기 함수가 그 유효 회전에 넘긴 값만 받습니다.
   # 위 조건이 이깁니다 - 순서가 곧 계약입니다:
   #  1 던전 안 연속 2 이상 → 'entered' - 다른 결론과 겹쳐도 입장이 이깁니다(설계 v10 - 취소 뒤라도 던전 안 2연속이면 입장)
-  #  2 목표 'field' · 분류 'field'(필드 모양) · 필드 확정 → 'field' - 확정 전 필드 모양은 던전 밖의 증거가 아닙니다(설계 v11 R4 3.6 - 구현 단위 ⑥d 몫)
-  #  3 목표 'reward' · 분류 'reward3'(3버튼) → 'reward' - 보상 화면 재확인(구현 단위 ⑥d 몫). 2·3 은 대기 함수가 목표 'entry' 를 넘겨
-  #     대기 함수에서는 아직 닿지 않습니다
+  #  2 목표 'field' · 분류 'field'(필드 모양) · 필드 확정 → 'field' - 확정 전 필드 모양은 던전 밖의 증거가 아닙니다(설계 v11 R4 3.6). 파티장 첫 입장의
+  #     '준비 취소' 뒤 확인이 씁니다 (구현 단위 ⑥d)
+  #  3 목표 'reward' · 분류 'reward3'(3버튼) → 'reward' - 보상 화면 재확인. 파티장 '다시 하기' 판의 '준비 취소' 뒤 확인이 씁니다 (구현 단위 ⑥d)
   #  4 목표 'entry' · 필드 결과 켬 · 분류 'field'(필드 모양) · 필드 확정 → 'field-cancelled' - 재매칭 패널에서 ESC 로 매칭을 끊으면 게임이 필드로 내보냅니다
   #     (2026-10-28 관측 2 · 구현 단위 5b-8). 패널 관측과 무관합니다(사용자 결정 2026-11-01 - ESC 가 첫 판독보다 빨라 패널을 못 본 판이 있었음).
   #     분류가 'field' 라 5·6 과 겹치지 않습니다
@@ -14839,7 +14948,8 @@ function Test-AbyssRetryRoute {
   param(
     [bool]$CleanupOnly,          # 정리 전용 판 - 손으로 들어간 판 (커스텀이고 $script:customCleanupOnly)
     [string]$Mode,               # 입장 방식 $dungeonMode ('solo' / 'party' - 커스텀은 항목 값)
-    [string]$Matching            # 매칭 $abyssMatching (커스텀은 항목 값 - 혼자하기 항목은 '없음')
+    [string]$Matching,           # 매칭 $abyssMatching (커스텀은 항목 값 - 혼자하기 항목은 '없음')
+    [bool]$PartyLeaderRetry = $false   # 파티장 관문 ($script:abyssPartyLeaderRetryEnabled - 본류 호출만 넘김)
   )
 
   # 이 판의 보상 화면이 '다시 하기' 경로인지 (순수 판정 - 진리표 대상, 구현 명세 ⑤b1 1.1 · 설계 v11 R3 6.6 '다시 하기 분기 술어' · R6 3.5 ③ · R4 U1).
@@ -14847,11 +14957,16 @@ function Test-AbyssRetryRoute {
   # 위 조건이 이깁니다 - 순서가 곧 계약입니다:
   #  1 정리 전용 판 → 거짓 - '다시 하기' 도 '다른 던전 가기' 도 쓰지 않고 지금처럼 나가기 → 선택 화면 → 코드 10 (설계 v11 R6 3.5 ③)
   #  2 혼자하기 → 참 - 매칭 값은 보지 않습니다(혼자하기에도 config 의 매칭 라디오 값이 남아 있음)
-  #  3 함께하기 · 우연한 만남 → 참
-  #  4 그 밖(함께하기의 파티 찾기 · 파티장 · 모르는 매칭) → 거짓 - 파티 찾기는 마지막 판도 나가기(사용자 결정 2026-10-12), 파티장은 구현 단위 ⑥d 까지 옛 경로
+  #  3 함께하기 · 우연한 만남 → 참. 함께하기 · 파티장은 관문(-PartyLeaderRetry)이 켜져 있을 때 참 (구현 단위 ⑥d)
+  #  4 그 밖(함께하기의 파티 찾기 · 모르는 매칭 · 관문이 꺼진 파티장) → 거짓 - 파티 찾기는 마지막 판도 나가기(사용자 결정 2026-10-12)
   if ($CleanupOnly) { return $false }
   if ($Mode -eq 'solo') { return $true }
-  return (($Mode -eq 'party') -and ($Matching -eq '우연한 만남'))
+  return (($Mode -eq 'party') -and (($Matching -eq '우연한 만남') -or ($PartyLeaderRetry -and ($Matching -eq '파티장'))))
+}
+
+function Test-AbyssPartyLeaderRun {
+  # 이 워커가 파티장 판인지 - 혼자하기 항목에도 매칭 값이 남아 있어 입장 방식과 함께 봅니다
+  return (($dungeonMode -eq 'party') -and ($abyssMatching -eq '파티장'))
 }
 
 function Resolve-AbyssRewardDecision {
@@ -14876,7 +14991,8 @@ function Resolve-AbyssRewardDecision {
   # 다르거나 모를 때(③~⑤ - 이어 감: 컨트롤 패널이 코드 0 뒤 다음 항목을 그 선택 화면에서 시작)입니다.
   # 던전 안 선택 화면('다른 던전 가기')에서는 혼자하기 ↔ 함께하기 탭이 바뀌지 않으므로(2026-10-26 실기 관측) 입장 방식(방식 · 매칭) 비교가 경계 · 항목 바뀜보다
   # 먼저입니다 - 그래서 'other' 의 다음 판은 늘 같은 입장 방식입니다. 커스텀 리스트는 혼자하기와 함께하기·우연한 만남을 섞을 수 있습니다(파티 찾기·파티장
-  # 항목이 있으면 리스트 전체가 한 방식 - GUI Get-AbyssListLock · 시작 게이트, 사용자 결정 2026-10-26). 위 조건이 이깁니다 - 순서가 곧 계약입니다:
+  # 항목이 있으면 리스트 전체가 한 방식 - GUI Get-AbyssListLock · 시작 게이트, 사용자 결정 2026-10-26 - 그래서 파티장 리스트의 항목 전환 · 바퀴 경계는
+  # 늘 ⑥ · ⑦ 이 받아 '다른 던전 가기' 입니다, 구현 단위 ⑥d). 위 조건이 이깁니다 - 순서가 곧 계약입니다:
   #  ① 안전 중지 'safe-stop' > 마무리 실행 'finish-only' > 마지막 판 'last-run' > 지정 시각 'time' → exit. 동작은 같고 사유(로그)만 갈립니다(설계 v11 R3 2.3 -
   #     GUI 의 안전 중지 > 횟수 > 시간 순서). 마무리 실행 기동은 마지막 판 신호를 함께 받으므로(GUI 가 둘 다 '1') 마무리가 마지막 판보다 먼저입니다.
   #     시간은 판단값 'last'(지정 시각 이후 - 같은 시각 포함)일 때만 서고, 'continue'·''(시간 지정 아님·해석 실패)는 서지 않습니다
@@ -17153,7 +17269,8 @@ function Invoke-AbyssHandoffStart {
   #    이벤트 화면 정리를 한 번 하고(굶김·복구 회전 제외 - 파티원 관측 루프와 같은 규칙), 결론 없이 조정 $timeoutPartyMatch 가 지나면 미결 마감 코드 4
   #    입니다(사유 끝 ' (start-unknown)' - 안·밖 불명이라 넘긴 기록을 보존하는 재전달 표지)
   #  - B2 단계(own·next): 준비·재매칭 패널·권장 인원 팝업·접힌 준비 패널의 첫 표본에서 들어갑니다(own 은 그 순간 받은 항목 닫기를 시도하고 - 성공·실패와 무관하게 -
-  #    정리 전용 표지를 비움). B2 단계 = 재입장 대기 Wait-AbyssReentry(보고 끔 - 결론은 입장 2연속뿐, 그 밖의 화면은 누르지 않고 관측. own 은 새 자기 항목 =
+  #    정리 전용 표지를 비움). B2 단계 = 재입장 대기 Wait-AbyssReentry(보고 끔 - 결론은 입장 2연속뿐, 그 밖의 화면은 누르지 않고 관측 - 파티장이면 권장 인원 팝업의
+  #    '도전하기' 하나만 그 함수가 누름, 구현 단위 ⑥d. own 은 새 자기 항목 =
   #    ownFreshEntry, next 는 같은 항목). 마감은 첫 패널류 표본부터 조정 $timeoutPartyMatch 이고, 미결 마감·이벤트 정리는 보지 않습니다(시작 패널 입장 대기와 같은 결론 집합)
   #    Role resume 은 패널류·3버튼 첫 표본에서 같은 대기를 재개 시계 · 보고 켬 · 유예 켬으로 부릅니다(호출 C - 구현 단계 ⑤c · 설계 v11 R5 3.1)
   #  - 정지 출구: 선택 화면·ESC 메뉴·상세 화면 1회 → Stop-AbyssHandoffOverlay(재전달 표지) / next 3버튼(S 는 ⑤d 부터 결론 'prompt') · B2 마감 · ownFreshEntry 생성 실패 → 사유 끝
@@ -17161,7 +17278,7 @@ function Invoke-AbyssHandoffStart {
   # 회전 순서 (구현 명세 ② 2.5 회전 골격 = 시작 패널 입장 대기 + 파티원 관측 루프의 스윕 굶김·분류): 서두(메타 비움·필드 연속 이어받기) → ① 동결 → ② 조작
   # 양보 → ③ 탐침 복구 뒤 회전 → ④ 팝업 스윕 → ⑤ 판독 → ⑥ 간접 양보 리셋 → ⑦ 유효성 → ⑧ 분류·연속 수·필드 확정·계측·알 수 없음 시계 → ⑨ 결론·출구 →
   # ⑩ 마감·이벤트 정리 → ⑪ 대기(700ms). 마감은 파티원 시계(양보·캡처 실패 시간 차분을 더함 - 동결 회전은 마감을 되돌리지 않음)이고, 조작 생략·아직 캡처
-  # 실패 중인 회전은 마감·정지를 확정하지 않습니다(규칙 4·15). 이 함수는 직접 누르지 않습니다(Role resume 의 재클릭 · '다른 던전 가기' · 나가기는 끝 함수 몫) - 클릭은 팝업 스윕과 이벤트 정리 1회 안의 것뿐이고, 둘 다 다음
+  # 실패 중인 회전은 마감·정지를 확정하지 않습니다(규칙 4·15). 이 함수는 직접 누르지 않습니다(Role resume 의 재클릭 · '다른 던전 가기' · 나가기는 끝 함수 몫, 파티장의 '도전하기' 는 재입장 대기 몫) - 클릭은 팝업 스윕과 이벤트 정리 1회 안의 것뿐이고, 둘 다 다음
   # 회전의 새 판독으로 이어집니다. 안전 중지 예약은 보지도 소비하지도 않습니다(캡처 실패 중의 F9 만 동결 블록의 Test-SafeStopDuringCaptureFail 이 받음 · Role resume 의 재평가는 끝 함수 몫).
   $ownRole = ($script:handoff.Role -eq 'own')
   $resumeRole = ($script:handoff.Role -eq 'resume')
@@ -17329,15 +17446,15 @@ function Invoke-AbyssHandoffStart {
         # ⑨ 결론·출구 - 결론이 같은 회전의 마감보다 먼저입니다
         if ($resumeRole -and (@('popup', 'ready', 'matching', 'entry-waiting', 'reward3') -contains $screen)) {
           # Role resume 패널류·권장 인원 팝업·3버튼 첫 표본 → 재입장 대기(재개 시계를 그대로 넘김). 패널류 표본은 이 워커의 패널 관측입니다(설계 v11 R5 3.4). 필드 결과는 함께하기만 - 원 워커 호출과
-          # 같은 식이고 콜론 꼴이어야 합니다(띄어 쓰면 스위치가 늘 켜짐). 클릭 0 - 권장 인원 팝업도 관측만입니다(구현 단위 ⑥d 몫)
+          # 같은 식이고 콜론 꼴이어야 합니다(띄어 쓰면 스위치가 늘 켜짐). 여기서는 클릭 0 - 권장 인원 팝업은 파티장일 때만 대기 함수가 '도전하기' 를 누릅니다(구현 단위 ⑥d)
           $resumeLabel = $(if ($screen -eq 'reward3') { '3버튼 보상' } elseif ($screen -eq 'popup') { '권장 인원 팝업' } elseif ($screen -eq 'matching') { '재매칭 패널' } elseif ($screen -eq 'ready') { '준비 패널' } else { '접힌 준비 패널' })
           Write-RunLog "[어비스] 재입장 재개: ${resumeLabel} 감지 - 재입장 대기로 넘어갑니다"
-          $resumeWait = Wait-AbyssReentry -Game $Game -Clock $resumeClock -Context '이어받기 시작' -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -PanelSeen ($screen -ne 'reward3') -ResumeGrace
+          $resumeWait = Wait-AbyssReentry -Game $Game -Clock $resumeClock -Context '이어받기 시작' -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -PanelSeen ($screen -ne 'reward3') -ResumeGrace -ChallengeFewMembers:(Test-AbyssPartyLeaderRun)
           Complete-AbyssResumeWait -Game $Game -Reentry $resumeWait
         } elseif ($resumeRole -and ($screen -eq 'prompt')) {
           # Role resume 클리어 S → 클릭 0 · 관측 지속 - 마감은 아래 ⑩ 입니다 (뒤의 3버튼·S 갈래는 own·next 몫)
         } elseif (@('popup', 'ready', 'matching', 'entry-waiting') -contains $screen) {
-          # 패널·팝업·접힌 패널 첫 표본 → B2 단계(취소·나가기·준비·도전 클릭 없이 입장을 기다림). own 은 받은 항목 닫기를 시도하고 - 성공·실패와 무관하게 -
+          # 패널·팝업·접힌 패널 첫 표본 → B2 단계(취소·나가기·준비 클릭 없이 입장을 기다림 - 도전 클릭은 파티장만). own 은 받은 항목 닫기를 시도하고 - 성공·실패와 무관하게 -
           # 정리 전용 표지를 비웁니다(그 뒤의 입장은 자동화가 확인한 새 판). next 는 닫지 않습니다(그 항목으로 재입장을 기다림)
           $b2Label = $(if ($screen -eq 'popup') { '권장 인원 팝업' } elseif ($screen -eq 'matching') { '재매칭 패널' } elseif ($screen -eq 'ready') { '준비 패널' } else { '접힌 준비 패널' })
           if ($ownRole) {
@@ -17347,7 +17464,7 @@ function Invoke-AbyssHandoffStart {
           Write-RunLog "[어비스] 이어받기 시작: ${b2Label} 감지 - 입장을 기다립니다 (최대 ${timeoutPartyMatch}초)"
           # B2 단계 = 재입장 대기(설계 v11 R5 2.5 - 보고 끔): 결론은 입장 2연속('entered' - 입장 계측 줄은 대기 함수가 씀)과 첫 패널류 표본부터 조정
           # $timeoutPartyMatch 마감('timeout')뿐이고 미결 마감·이벤트 정리는 보지 않습니다. 대기 판독 중 창 좌표 실패는 대기 함수의 제한 catch 가 동결로 받습니다
-          $b2 = Wait-AbyssReentry -Game $Game -LimitSeconds $timeoutPartyMatch -Context '이어받기 시작'
+          $b2 = Wait-AbyssReentry -Game $Game -LimitSeconds $timeoutPartyMatch -Context '이어받기 시작' -ChallengeFewMembers:(Test-AbyssPartyLeaderRun)
           if ($b2.Result -ne 'entered') {
             Write-LifeDiagnostics -Game $Game -Context '이어받기 시작 입장 대기 초과' -CaptureOnly
             Write-RunLog "[완료] ${b2Label} 에서 시작해 ${timeoutPartyMatch}초 안에 입장을 확인하지 못했습니다 - 취소·나가기 없이 정지합니다. 화면을 확인하고 다시 시작해 주세요. (release)"
@@ -17510,22 +17627,24 @@ function Wait-AbyssReentry {
     $Clock = $null,                    # 이미 흐르는 파티원 시계(New-AbyssMemberClock) - 주면 그 hashtable 을 그대로 씀 (타입 없이 $null 허용 - 규칙 3)
     [string]$Context = '재입장 대기',   # 양보 안내 문맥 (Wait-UserYieldEnd)
     [switch]$ReportRewardReturn,       # 3버튼 귀환을 'cancelled'/'reclick' 으로 돌려줌 + 권장 인원 팝업 관측 안내 1회 · 재매칭 패널 확인 안내 1회
-    [switch]$ReportFieldReturn,        # 필드 확정(W)을 'field-cancelled' 로 돌려줌 - 우연한 만남 '다시 하기' 재입장 대기만(원 워커 호출 B · 재개 호출 C · D) (구현 단위 5b-8 · ⑤c · 패널 관측과 무관)
+    [switch]$ReportFieldReturn,        # 필드 확정(W)을 'field-cancelled' 로 돌려줌 - 함께하기(우연한 만남 · 파티장) '다시 하기' 재입장 대기만(원 워커 호출 B · 재개 호출 C · D) (구현 단위 5b-8 · ⑤c · 패널 관측과 무관)
     [bool]$PanelSeen = $false,         # 패널 관측의 초기값 - 호출부가 그 판에서 이미 본 패널류 자기 표본
-    [switch]$ResumeGrace               # resume 유예 - 시계가 지난 회전에서도 던전 안 1표본(한 연속 · 조작 양보로 끊기면 다시)·3버튼 무변화 창·첫 유효 회전 전·조작 양보가 연속을 끊은 뒤 새 표본 전 회전(유예 시계 안)을 미룸
-    # (구현 단위 ⑥d 자리) -Target 'reward'·'field' · -ChallengeFewMembers (명시한 호출만 팝업 도전 - ⑪)
+    [switch]$ResumeGrace,              # 마감 유예 - 시계가 지난 회전에서도 던전 안 1표본(한 연속 · 조작 양보로 끊기면 다시)·3버튼 무변화 창·첫 유효 회전 전·조작 양보가 연속을 끊은 뒤 새 표본 전 회전(유예 시계 안)을 미룸. 재개 워커와 파티장의 대기 셋이 씀
+    [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',   # 대기 목표 - 'entry' = 던전 안 2연속 / 'reward' = 3버튼 보상 화면 / 'field' = 필드 확정(W). 뒤의 둘은 파티장 '준비 취소' 뒤 확인만 (구현 단위 ⑥d)
+    [switch]$ChallengeFewMembers       # 파티장의 준비 대기 - 권장 인원 팝업 '도전하기' 클릭(⑪) · 파티장 안내 글 · 가려진 창 전면화 (구현 단위 ⑥d)
   )
 
   # 어비스 재입장 대기 (구현 명세 ④ · 설계 v11 R5 2·3절). 머리 주석 여섯 항목(설계 v11 R5 12절):
   #  ① 회전 순서: 서두(메타 비움 · 필드 모양 연속 이어받기) → ① 동결 → ② 조작 양보 → ③ 탐침 복구 뒤 회전 → ④ 팝업 스윕 → ⑤ 판독(하단 → 패널 → HUD →
   #     추적기 → (필드 결과 켬 · 필드 모양 회전만) 선택 화면 → ESC 메뉴 · 상세는 읽지 않음. 하단이 클리어 화면이고 확신 단계 weak 인 회전만 하단 다음에
   #     점수표 - 재입장대기_클리어화면 7.4) → ⑥ 간접 양보 리셋 → ⑦ 유효성 → ⑧ 분류·던전 안 연속·
-  #     패널 관측·필드 확정·계측 → ⑨ 결론(같은 회전의 마감보다 먼저) → ⑩ 마감(파티원 시계 - 양보·캡처 실패 차분, 되돌림 없음) → (⑪ 클릭 - 구현 단위
-  #     ⑥d 의 팝업 도전 자리) → ⑫ 대기(굶김 0 · 복구 2초 · 그 밖 700ms). 조작 생략·아직 캡처 실패 중인 회전은 마감을 확정하지 않습니다(규칙 4·15).
+  #     패널 관측·필드 확정·계측 → ⑨ 결론(같은 회전의 마감보다 먼저) → ⑩ 마감(파티원 시계 - 양보·캡처 실패 차분, 되돌림 없음) → ⑪ 팝업 도전 클릭 ·
+  #     가려진 창 전면화(둘 다 -ChallengeFewMembers 호출만) → ⑫ 대기(굶김 0 · 복구 2초 · 그 밖 700ms). 조작 생략·아직 캡처 실패 중인 회전은 마감을 확정하지 않습니다(규칙 4·15).
   #     동결 블록은 여러 줄·단독 줄 continue 입니다(동결 지점 계수 규칙)
   #  ② 결과: @{ Result; LastKind; PanelSeen; PromptStreak } 하나 - Result 'entered'(던전 안 2연속) / 'timeout'(조정 마감 - LastKind = 마지막 유효 분류) /
   #     (보고 켬) 'cancelled'(패널류를 본 뒤의 3버튼) · 'reclick'(패널류 없이 무변화 창이 지난 3버튼) / (필드 결과 켬) 'field-cancelled'(필드 확정 W -
-  #     재매칭 패널에서 ESC 로 매칭을 끊으면 게임이 필드로 내보냄, 2026-10-28 관측 2 · 구현 단위 5b-8). 재클릭·이어받기·정지 문구는 호출부.
+  #     재매칭 패널에서 ESC 로 매칭을 끊으면 게임이 필드로 내보냄, 2026-10-28 관측 2 · 구현 단위 5b-8) / (목표 'reward') 'reward'(3버튼) /
+  #     (목표 'field') 'field'(필드 확정 W). 재클릭·이어받기·정지 문구는 호출부.
   #     PromptStreak = 끝의 엄격 클리어 화면 연속(분류 prompt ∧ 하단 확신 단계 strong, 또는 weak ∧ 점수표 - Get-AbyssClearPromptTextLevel). 결론에는 쓰지
   #     않고(prompt 는 지금처럼 관측 지속), Complete-AbyssRetrySelection 의 시간 초과 갈래(원 워커 호출 B · 재개 워커의 재클릭 뒤 호출 D - 같은 함수)가
   #     '새 판이 클리어까지 끝났다' 는 추론에만 씁니다(재입장대기_클리어화면 설계 7.1 · 8.9).
@@ -17534,15 +17653,18 @@ function Wait-AbyssReentry {
   #     자체가 유효하게 읽은 엄격 클리어 화면 회전입니다(설계 6.1)
   #  ③ 패널 관측 창: 이 호출 1회 + -PanelSeen(호출부가 그 판에서 이미 본 자기 표본). 동결·양보·스윕을 넘어 유지합니다 - 양보 중 사용자가 매칭을
   #     취소해도 그 전에 본 패널이 증거입니다. journal 에 쓰지 않습니다
-  #  ④ resume 유예의 근거: 재개 시계가 이미 지났어도 설계 v10 재개 표의 던전 안(다음 유효 표본 하나 더)·3버튼(무변화 창) 행이 서야 수동 재개가
-  #     'none' 정지로 끝나지 않습니다. 기다리는 화면(패널류·팝업·S·알 수 없음·확정 전 필드 모양·위치 표본 미정)은 미루지 않습니다. 던전 안은 그 호출의 한 연속에만
+  #  ④ 마감 유예(-ResumeGrace)의 근거: 재개 시계가 이미 지났어도 설계 v10 재개 표의 던전 안(다음 유효 표본 하나 더)·3버튼(무변화 창) 행이 서야 수동 재개가
+  #     'none' 정지로 끝나지 않습니다. 파티장의 대기 셋(첫 입장 · '다시 하기' 뒤 · '준비 취소' 뒤 확인)도 켭니다 - 첫 던전 안 표본이 마감 회전에 걸리면 이미 들어간
+  #     판을 멈추게 되므로 그다음 유효 표본까지만 더 봅니다(구현 단위 ⑥d). 다른 두 창(3버튼 · 첫 유효 회전 전)은 대기 시작부터 재는 $abyssReclickQuietSeconds(10초)라 한도가 그보다 길면
+  #     마감 때 이미 닫혀 있습니다(기본 300초 · 취소 뒤 확인 21초). 설정 partyMatching 을 10초 아래로 줄인 판만 3버튼이거나 유효 판독이 아직 없으면 대기 시작 10초까지 더 보고, 그 뒤 유효 회전이 3버튼이고 패널류를 본 적이 없으면 여느 재클릭으로 이어집니다.
+  #     기다리는 화면(패널류·팝업·S·알 수 없음·확정 전 필드 모양·위치 표본 미정)은 미루지 않습니다. 던전 안은 그 호출의 한 연속에만
   #     (스윕 전송·커서 미확인·캡처 실패·다른 화면으로 끊긴 뒤 새 연속은 미루지 않음. 사용자 조작 양보 - ② 게이트 · ④ 스윕 'yield' · ⑥ 간접 양보 - 가
   #     끊은 연속은 그 연속에 쓴 유예를 되돌려(아직 안 썼으면 그대로) 조작 뒤 표본이 다시 받음 - 양보는 판정을 늦출 뿐, 규칙 4. 끊은 뒤 새 유효 표본이
   #     오기 전의 동결·복구 회전도 미룸) - 첫 표본의 한 번은 상한 없이, 그 연속을 잇는 동결·복구 회전과 끊은 뒤 새 표본 전 회전은 던전 안 유예가 처음
   #     미룬 회전부터 무변화 창 길이 안에서만(판독 실패 ↔ 탐침 복구가 이어져도 끝나게 - 되돌림은 표식만이라 이 길이는 호출당 하나). 3버튼과 첫 유효
   #     회전 전(캡처 실패로 아직 한 번도 못 읽은 회전)은 무변화 창 안에서만 - 판정식은 Resolve-AbyssResumeGrace 한 곳입니다
-  #  ⑤ 관찰 전용: 클릭·키·이벤트 정리·journal·exit 가 없습니다. 권장 인원 팝업 도전은 구현 단위 ⑥d 가 -ChallengeFewMembers 를 명시한 호출에만 더합니다
-  #     (클릭 직전 새 판독의 팝업 서명 + '나가기' 없음 + 조정 3초 재도전 - HEAD 의 3초 Space 반복을 대신함). 진단(재입장대기_클리어화면 A - 로그 전용 · 판정 무관):
+  #  ⑤ 관찰 전용: 키·이벤트 정리·journal·exit 가 없고, 클릭은 -ChallengeFewMembers 를 명시한 호출(파티장의 준비 대기)의 권장 인원 팝업 '도전하기' 하나뿐입니다
+  #     (클릭 직전 새 판독의 팝업 서명 + '나가기' 없음 + 조정 3초 재도전 - 옛 3초 Space 반복을 대신함). 진단(재입장대기_클리어화면 A - 로그 전용 · 판정 무관):
   #     분류별 수·판독 없는 회전 수를 세어 시간 초과 때 집계 1줄, 결론 없이 조정 $abyssReentryDiagSeconds 초가 지나면 진단 캡처 1장 + 집계 1줄(Format-AbyssReentryDiagSummary)
   #  ⑥ 창 좌표 throw: 창 좌표를 못 읽은 캡처 실패(원인 gameWindowGone) 중의 두 문구 - 공용 판독(캡처 실패를 등록한 뒤 던짐)과 스윕 예비 좌표
   #     클릭(방어선 - 스윕의 주간 리셋 경로는 캡처 실패 게이트(구현 단위 ④′)가 클릭 전에 끊음) - 만 catch 하나에서 정확 일치로 받아 다음 회전 동결로 보냅니다. 그 밖의 예외는 그대로 다시 던집니다 -
@@ -17560,7 +17682,7 @@ function Wait-AbyssReentry {
   $insideGraceReverted = $false      # 조작 양보가 던전 안 연속을 끊은 뒤 새 유효 표본 전 (그 사이 동결·복구 회전은 ⑩ 이 유예 시계 안에서 미룸)
   $popupNoticed = $false
   $panelNoticed = $false             # 재매칭 패널 확인 안내 1회 (보고 켬 - 구현 단위 5b-8)
-  $settleState = $null               # 필드 확정 상태 (Step-AbyssFieldSettle - 필드 결과 켬에서만 걸음)
+  $settleState = $null               # 필드 확정 상태 (Step-AbyssFieldSettle - 필드 결과 켬 · 목표 'field' 에서만 걸음)
   $settleNext = $false               # 이 회전이 필드 확정 대기로 끝나면 참 - 다음 회전 서두만 이어받음
   $sweepStreak = 0
   $probeRecovered = $false
@@ -17577,11 +17699,18 @@ function Wait-AbyssReentry {
   $diagCaptured = $false
   # 끝의 엄격 클리어 화면 연속 (결과 PromptStreak - 위 ② 의 끊김 규칙)
   $promptStreak = 0
+  # 파티장의 대기 (구현 명세 R8 7절 - 구현 단위 ⑥d): '도전하기' 간격 시계(첫 전송 때부터 흐름) · 전송 수 · 커서 미확인 수 · 필드 확정을 세는 호출 · 가려진 창 전면화 주기
+  $challengeClock = New-AbyssMemberClock -LimitSeconds $abyssChallengeResendSeconds -Paused
+  $challengeSends = 0
+  $challengeMisses = 0
+  $wantField = [bool]$ReportFieldReturn -or ($Target -eq 'field')
+  $lastFocus = Get-Date
   while ($true) {
     # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타가 남아 스윕 분류가 오발동하지 않게 비웁니다
     $turnSerial = $script:captureFailSerial
     $script:lastClickSkipReason = ''
     $settleAlive = $settleNext; $settleNext = $false   # 직전 회전이 필드 확정 대기로 끝났을 때만 필드 모양 연속이 이어짐 (그 밖의 회전은 모두 끊음 - 설계 v11 R5 2.2)
+    $screen = ''                         # 이 회전의 분류 - ⑧ 이 유효 회전에만 채움 (⑪ 의 도전 클릭 · 전면화가 앞 회전의 분류를 보지 않게. ⑩ 마감 · 유예는 $lastKind 를 봄)
     $turnYieldMs = [double]$script:userYieldTotalMs
     $turnStart = Get-Date
     $fieldAt = $turnStart                # 필드 표본 시각 - ⑥ 간접 양보 회전에서만 양보 뒤 새 시각으로 덮음
@@ -17633,7 +17762,7 @@ function Wait-AbyssReentry {
         $sweepStarved = ($sweepTurn.Action -eq 'starved')
         $turnRecovered = ($sweepTurn.Action -eq 'recovered')
       }
-      # ⑤ 판독 (순서 고정) - 선택 화면·ESC 메뉴는 필드 결과 켬의 필드 모양 회전만 더 읽습니다('field' 가 정지 결론 - 구현 단위 5b-8). 상세는 읽지 않습니다
+      # ⑤ 판독 (순서 고정) - 선택 화면·ESC 메뉴는 필드 확정을 세는 호출(필드 결과 켬 · 목표 'field')의 필드 모양 회전만 더 읽습니다('field' 가 정지 결론 - 구현 단위 5b-8). 상세는 읽지 않습니다
       #    (필드 모양은 HUD 참이라 분류기의 상세 행에 닿지 않음). 'unknown' 회전도 읽지 않습니다 - 결론에 닿지 않고 이미 필드 연속을 끊습니다
       if ((-not $sweepStarved) -and (-not $turnRecovered)) {
         $promptNow = Test-DungeonClearPrompt -Game $Game
@@ -17647,7 +17776,7 @@ function Wait-AbyssReentry {
         $questNow = $(if ($hudNow) { Test-InDungeonQuest -Game $Game } else { $false })
         $trackerTextNow = $(if ($hudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (분류기 C 설계 v1.2 1.3 · 진단용 $lastTrackerText(⑧)와 따로)
         $selectionNow = $false; $menuNow = $false
-        if ($ReportFieldReturn) {
+        if ($wantField) {
           # 메뉴가 열린 채 공지사항 'Home' 배지가 HUD 로 읽힌 관측(Test-AbyssMenu 의 2차 신호 주석 - 2026-07-17) - 그 화면을 필드 모양으로 세지 않게
           $earlyScreen = Resolve-AbyssHandoffStartScreen -PromptVisible $promptNow -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow
           if ($earlyScreen -eq 'field') {
@@ -17704,17 +17833,25 @@ function Wait-AbyssReentry {
         # 추적기는 이 회전에 HUD 가 읽혀 Test-InDungeonQuest 가 돌았을 때만 받습니다 - 전역은 이 대기 밖(직전 판 클리어 대기 등)의 옛 판독일 수 있습니다
         if ($hudNow) { $lastTrackerText = [string]$script:lastQuestTrackerText }
         if (@('popup', 'ready', 'matching', 'entry-waiting') -contains $screen) { $panelObserved = $true }
-        if ($ReportRewardReturn -and ($screen -eq 'popup') -and (-not $popupNoticed)) {
+        if (($ReportRewardReturn -or $ChallengeFewMembers) -and ($screen -eq 'popup') -and (-not $popupNoticed)) {
           $popupNoticed = $true
-          Write-RunLog '[안내] 권장 인원 팝업 관측(클릭 없음)'
+          if ($ChallengeFewMembers) {
+            Write-RunLog '[안내] 파티 인원이 권장 인원보다 적습니다 - 짠 인원 그대로 도전합니다'
+          } else {
+            Write-RunLog '[안내] 권장 인원 팝업 관측(클릭 없음)'
+          }
         }
-        if ($ReportRewardReturn -and (-not $panelNoticed) -and (@('ready', 'matching', 'entry-waiting') -contains $screen)) {
+        if (($ReportRewardReturn -or $ChallengeFewMembers) -and (-not $panelNoticed) -and (@('ready', 'matching', 'entry-waiting') -contains $screen)) {
           # 관측 보강(판정 무관 - 구현 단위 5b-8): 이 대기가 재매칭 패널을 봤는지 남깁니다 (ESC 취소 판에서 확인하지 못했던 공백)
           $panelNoticed = $true
-          Write-RunLog '[어비스] 재매칭 패널 확인 - 매칭이 끝나면 입장합니다'
+          if ($ChallengeFewMembers) {
+            Write-RunLog '[어비스] 파티 준비 패널 확인 - 파티원이 모두 준비하면 입장합니다'
+          } else {
+            Write-RunLog '[어비스] 재매칭 패널 확인 - 매칭이 끝나면 입장합니다'
+          }
         }
         $fieldSettled = $false
-        if ($ReportFieldReturn -and ($screen -eq 'field')) {
+        if ($wantField -and ($screen -eq 'field')) {
           # 필드 모양 표본 - 직전 회전이 필드 확정 대기로 끝났을 때만 앞 표본에 이어 셉니다 (W - 확정 전 필드 모양은 던전 밖의 증거가 아님)
           $settlePrevious = $(if ($settleAlive) { $settleState } else { $null })
           $settleState = Step-AbyssFieldSettle -State $settlePrevious -IsFieldSample $true -TurnStart $fieldAt -SettleSeconds $memberFieldSettleSeconds
@@ -17739,14 +17876,14 @@ function Wait-AbyssReentry {
         }
         # 무변화 판정 → ⑨ 결론 (같은 회전의 마감보다 먼저 - 마감 경계의 성공이 이김)
         $quietExpired = Test-AbyssMemberClockExpired -Clock $quietClock
-        $result = Resolve-AbyssReentryVerdict -Kind $screen -InsideStreak $insideStreak -PanelSeen $panelObserved -Target 'entry' `
+        $result = Resolve-AbyssReentryVerdict -Kind $screen -InsideStreak $insideStreak -PanelSeen $panelObserved -Target $Target `
           -ReportRewardReturn ([bool]$ReportRewardReturn) -ReportFieldReturn ([bool]$ReportFieldReturn) -QuietExpired $quietExpired -FieldSettled $fieldSettled
         if ($result -eq 'entered') {
           $entryUnknown = $runUnknown; $entryField = $runField; $entryUndecided = $runUndecided; $entryBreaks = $runBreaks
           $entryFieldPart = (@($runFieldSince) | Where-Object { $null -ne $_ } | ForEach-Object { ", 첫 필드 모양 표본부터 던전 안 $([Math]::Round(($insideSince - $_).TotalSeconds, 1))초" }) -join ''
           Write-RunLog "[어비스] 입장 계측 - 던전 안 2연속 앞 로딩(알 수 없음) ${entryUnknown}표본, 필드 모양 ${entryField}표본${entryFieldPart}, 미정 ${entryUndecided}표본, 관측 끊김 ${entryBreaks}회 (필드 확정 폭 ${memberFieldSettleSeconds}초 계측 - 판정에 쓰지 않음)"
         }
-        if ($result -eq 'field-cancelled') {
+        if (($result -eq 'field-cancelled') -or ($result -eq 'field')) {
           # 필드 확정 실측 (W 자료 - 이어받기 선분기의 확정 줄과 같은 꼴)
           $settleSpan = [Math]::Round(($fieldAt - [datetime]$settleState.Since).TotalSeconds, 1)
           $settleCount = [int]$settleState.Count
@@ -17788,7 +17925,32 @@ function Wait-AbyssReentry {
         break
       }
     }
-    # (⑪ 클릭 - 구현 단위 ⑥d 가 -ChallengeFewMembers 호출의 팝업 도전을 이 자리에 더합니다)
+    # ⑪ 권장 인원 팝업 도전 - -ChallengeFewMembers 를 명시한 호출(파티장)만. 마감 뒤라 마감 회전은 누르지 않습니다
+    if ($ChallengeFewMembers -and ($screen -eq 'popup') -and ($challengeMisses -lt 3) -and (($challengeSends -eq 0) -or (Test-AbyssMemberClockExpired -Clock $challengeClock))) {
+      # 하단 판독 뒤 1 ~ 2초가 지나 팝업이 닫히는 중일 수 있어 누르기 직전에 한 번 더 읽습니다
+      $challengeRead = Find-AbyssChallengePoint -Game $Game
+      if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial)) {
+        continue          # 새 판독 실패 - 클릭 0 · 예산 0, 실패 중이면 다음 회전 ① 동결
+      }
+      if ($null -ne $challengeRead.Point) {
+        Focus-Game -Game $Game
+        Click-GamePoint -Game $Game -ReferenceX $challengeRead.Point.X -ReferenceY $challengeRead.Point.Y
+        if ($script:lastClickPerformed) {
+          $challengeSends++
+          Write-RunLog "[어비스] 권장 인원 팝업 '도전하기' 클릭 - 글자 탐색 기준좌표 ($($challengeRead.Point.X),$($challengeRead.Point.Y))"
+          Set-AbyssMemberClock -Clock $challengeClock
+        } elseif ($script:lastClickSkipReason -eq 'user-active') {
+          Wait-UserYieldEnd -Game $Game -Context $Context
+          continue
+        } else {
+          $challengeMisses++
+        }
+      }
+    }
+    # 다른 창이 게임을 덮고 있으면 앞으로 가져옵니다 - 파티장의 준비 대기만(옮겨 오기 전 공용 대기가 하던 것 · 사용자가 쉬고 있고 실제로 가려졌을 때만). 유효 회전에서만 - 굶김 · 복구 회전은 마감만 봅니다
+    if ($ChallengeFewMembers -and ($screen -ne '') -and ($refocusEverySeconds -gt 0) -and (((Get-Date) - $lastFocus).TotalSeconds -ge $refocusEverySeconds)) {
+      if (Invoke-AutoRefocus -Game $Game) { $lastFocus = Get-Date }
+    }
     # ⑫ 대기 - 굶김 회전은 스윕이 이미 기다렸고, 복구 회전은 2초, 그 밖은 700ms
     if ($sweepStarved) { continue }
     if ($turnRecovered) {
@@ -18003,7 +18165,7 @@ function Wait-AbyssOtherSelection {
 function Complete-AbyssOtherSelection {
   param(
     [System.Diagnostics.Process]$Game,
-    [ValidateSet('ready', 'rematch-cancelled')][string]$Ending = 'ready',   # 'ready' = 선택 화면에서 회차 완료(ReadySelection) / 'rematch-cancelled' = 재매칭 손 취소 뒤 정지(설계 v11 R6 3.5 ①)
+    [ValidateSet('ready', 'rematch-cancelled')][string]$Ending = 'ready',   # 'ready' = 선택 화면에서 회차 완료(ReadySelection) / 'rematch-cancelled' = 재매칭 · 파티 준비(파티장) 손 취소 뒤 정지(설계 v11 R6 3.5 ① · 파티장은 글만 다름)
     [string]$Nonce = '',                                                     # 재입장 요청 판의 기록 nonce - 폴백 ② 의 패널 → 재입장 대기 갈래(호출 E)만 씀
     [switch]$ExitOnly                                                        # 재개의 재입장 요청 기록 실패 - '다른 던전 가기' 대기 없이 곧바로 폴백 ②(맥락 A)로 갑니다 (구현 명세 ⑤b2 C-3)
   )
@@ -18020,7 +18182,11 @@ function Complete-AbyssOtherSelection {
   $otherResult = [string]$otherWait.Result
   if ($otherResult -eq 'confirmed') {
     if ($Ending -eq 'rematch-cancelled') {
-      Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+      if (Test-AbyssPartyLeaderRun) {
+        Write-RunLog "[완료] 파티 준비가 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+      } else {
+        Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+      }
       exit 4
     }
     if (Test-Path -LiteralPath $safeStopFlagPath) {
@@ -18068,7 +18234,11 @@ function Complete-AbyssOtherSelection {
   }
   Return-ToAbyssSelection -Game $Game -SafeStopExitCode $returnExitCode
   if ($Ending -eq 'rematch-cancelled') {
-    Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+    if (Test-AbyssPartyLeaderRun) {
+      Write-RunLog "[완료] 파티 준비가 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+    } else {
+      Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+    }
     exit 4
   }
   Write-RunLog '[완료] 어비스 선택 화면 복귀 완료'
@@ -18077,7 +18247,7 @@ function Complete-AbyssOtherSelection {
 
 function Get-AbyssReentryLimitSeconds {
   # '다시 하기' 뒤 재입장 대기의 모드 예산 (구현 명세 ⑤b4 1.4 · 설계 v11 R5 4.2) - 원 워커 재입장 대기 · 폴백 ② 의 패널 갈래 재입장 대기 · 재개 시계(New-AbyssResumeClock) ·
-  # 재개의 재클릭 뒤 대기가 이 한 함수를 씁니다. 혼자하기 = 입장 대기 한도($timeoutEntry - 매칭 없이 로딩만) / 함께하기(우연한 만남 · 구현 단위 ⑥d 의 파티장) = 매칭 대기 한도($timeoutPartyMatch).
+  # 재개의 재클릭 뒤 대기가 이 한 함수를 씁니다. 혼자하기 = 입장 대기 한도($timeoutEntry - 매칭 없이 로딩만) / 함께하기(우연한 만남 · 파티장) = 매칭 대기 한도($timeoutPartyMatch).
   # 모드는 워커가 읽은 입장 방식($dungeonMode - 커스텀은 항목 값으로 덮인 값)입니다
   if ($dungeonMode -eq 'solo') { return $timeoutEntry }
   return $timeoutPartyMatch
@@ -18257,6 +18427,336 @@ function Invoke-AbyssRetryClick {
   }
 }
 
+function Confirm-AbyssPartyEnterTarget {
+  param([System.Diagnostics.Process]$Game)
+
+  # 파티장 첫 입장 루프의 누르기 전 재확정 (구현 명세 R8 5.1). 참 = 이 호출 안에서 목표 던전 제목과 '우연한 만남' 꺼짐을 둘 다 봄.
+  # 거짓 = 못 봄 · 켜져 있음 · 못 읽음(캡처 실패) - 못 읽은 것은 부르는 루프가 실패 일련번호로 가립니다.
+  # 판독만 합니다 - 누르지도, 정지하지도, 조작이 끝나기를 기다리지도 않습니다. 막 접수돼 상세 화면이 닫힌 판일 수 있어 결론은 부르는 루프가 새로 읽어
+  #   냅니다. 그래서 토글 읽기 · 끄기 함수(Read-AbyssChanceToggle · Invoke-AbyssChanceToggleOff - 조작 · 캡처 실패가 끼면 안에서 기다렸다가 목표를 못 보면
+  #   코드 4)가 아니라 그 함수들이 쓰는 탐색 · 상태 판독을 한 번씩 부릅니다.
+  # 탭을 따로 보지 않습니다 - '우연한 만남' 라벨은 함께하기 탭에만 있어(2026-09-16 탭별 그림) '꺼짐' 으로 읽히면 탭 확인을 겸합니다.
+  # 켜져 있어도 끄지 않습니다 - 부르기 직전에 끄기 함수가 꺼짐을 확정했으므로 그 뒤에 켜진 것은 사용자가 손으로 켠 것으로 봅니다(안내하고 꺼질 때까지 안 누름).
+  try {
+    $targetConfirmed = Test-AbyssDetailTargetConfirmed -Game $Game -StopOnCaptureFailure
+  } catch {
+    # 창 좌표 throw 제한 catch - 캡처 실패(원인 gameWindowGone) 중의 두 문구만 정확 일치로 받아 부르는 루프의 동결로 보냅니다
+    if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+      throw
+    }
+    $targetConfirmed = $false
+  }
+  if (-not $targetConfirmed) { return $false }
+  $togglePoint = Find-AbyssChanceTogglePoint -Game $Game
+  if ($null -eq $togglePoint) { return $false }
+  return ((Get-AbyssChanceToggleState -Game $Game -Point $togglePoint) -eq 'off')
+}
+
+function Get-AbyssPartyEnterEvidenceLabel {
+  param(
+    [string]$Screen,        # 그 회전의 분류 (Resolve-AbyssHandoffStartScreen 키)
+    [string]$ButtonState    # 그 회전의 버튼 판정 (Get-AbyssPartyEnterButtonState 값)
+  )
+
+  # '준비 대기 시작 확인' 줄의 근거 이름 (순수 판정 - 진리표 대상, 구현 명세 R8 5절). 화면 값이 버튼 값보다 먼저입니다
+  switch ($Screen) {
+    'ready' { return '준비 패널' }
+    'matching' { return '재매칭 패널' }
+    'popup' { return '권장 인원 팝업' }
+    'entry-waiting' { return '접힌 준비 패널' }
+    'inside' { return '던전 안' }
+  }
+  if ($ButtonState -eq 'ready-done') { return '준비 패널' }
+  if ($ButtonState -eq 'cancel') { return "버튼 '입장 취소'" }
+  return ''
+}
+
+function Invoke-AbyssPartyEnterClick {
+  param([System.Diagnostics.Process]$Game)
+
+  # 파티장 첫 입장 '입장하기' 클릭 루프 (구현 명세 R8 5절 · 설계 v10 2.8). 머리 주석 다섯:
+  #  ① 회전 순서는 Invoke-AbyssRetryClick 과 같은 골격 - 서두 → ① 동결 → ② 조작 양보 → ③ 탐침 복구 뒤 → ④ 팝업 스윕 → ⑤ 판독(버튼(못 맞추면 표지를 피한
+  #     영역 한 번 더) → 하단 → HUD → (HUD 일 때) 추적기 → 패널) → ⑦ 유효성 → ⑧ 분류 → ⑨ 결론(같은 회전의 마감보다 먼저) → ⑩ 마감 → ⑪ 클릭 → 전면화 → ⑫ 대기
+  #  ② 결과 @{ Result; Sends } - 'party-needed'(동료 필요 팝업 - 더 누르지 않음) / 'confirmed'(준비 대기 시작 확인) / 'unconfirmed'(조정
+  #     $abyssPartyEnterLimitSeconds 동안 확인 못 함) / 'skipped'(첫 전송 전 커서 미확인 3회). 정지 · 안내는 부르는 쪽(Invoke-AbyssPartyLeaderEntry)
+  #  ③ 동료 필요 팝업 판정이 '입장하기' 판정과 클릭보다 앞입니다 - 팝업 뒤의 흐린 '입장하기' 가 같은 자리에 읽힙니다(2026-09-16 그림).
+  #     버튼은 'enter' 일 때만 누릅니다 - '입장 취소' · '준비 취소' 는 이미 접수된 입장이라 누르면 취소됩니다(2026-07-17 사고)
+  #  ④ 판정 · 클릭 · 전면화는 유효 회전($screen 을 ⑧ 이 채운 회전)에서만 합니다 - 판독 하나가 실패했다가 같은 회전에 풀린 복구 회전은 마감만 봅니다(규칙 15)
+  #  ⑤ 마지막 확정 뒤로 조작 · 팝업 정리 · 캡처 실패 · 전송이 끼었으면 누르기 전에 목표를 다시 확정하고(Confirm-AbyssPartyEnterTarget), 그 회전은 누르지
+  #     않습니다 - 혼자하기 탭 · 다른 던전 · 켜진 토글이어도 버튼 글자는 같습니다. 못 봐도 여기서 정지하지 않습니다('입장하기' 가 접수되면 상세 화면이 닫혀
+  #     제목이 사라지므로 막 접수된 판일 수 있음 - 결론은 다음 회전의 ⑨ 와 ⑩ 마감)
+  $context = '파티장 입장하기 클릭'
+  $enterClock = New-AbyssMemberClock -LimitSeconds $abyssPartyEnterLimitSeconds
+  $reclickClock = New-AbyssMemberClock -LimitSeconds $abyssPartyEnterReclickSeconds -Paused   # 첫 전송 때부터 흐름
+  $enterSends = 0
+  $cursorMisses = 0        # 첫 전송 전에만 셈 (⑪)
+  $sweepStreak = 0
+  $probeRecovered = $false
+  $lastFocus = Get-Date    # 가려진 창을 앞으로 가져오는 주기 (공용 대기 Wait-ForScreen 과 같은 뜻)
+  # 누를 화면의 확정 - 부르기 바로 앞의 난이도 선택이 목표 화면을, 끄기 함수가 꺼짐을 확정했으므로 참에서 시작합니다. 조작 · 팝업 정리 · 캡처 실패 · 전송이 끼면 누르기 전에 다시 확정합니다 (⑪)
+  $targetVerified = $true
+  $verifiedYieldMs = [double]$script:userYieldTotalMs
+  $verifiedSerial = $script:captureFailSerial
+  $targetNoticed = $false
+  while ($true) {
+    # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타와 직전 회전의 판독값을 비웁니다(복구 회전이 옛 분류·옛 버튼으로 누르지 않게)
+    $turnSerial = $script:captureFailSerial
+    $script:lastClickSkipReason = ''
+    $sweepStarved = $false
+    $turnRecovered = $false
+    $buttonState = ''      # 이 회전의 판독값 - 앞 회전 값으로 누르지 않게 서두에서 비움
+    $panelKind = ''
+    $screen = ''           # ⑧ 이 유효 회전에만 채움 - 빈 값이면 판정 · 클릭이 없는 회전
+    # ① 동결 (규칙 15) - 마감은 되돌리지 않습니다(시계가 캡처 실패 차분을 더함)
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    # ② 조작 양보 (규칙 4) - 시간 상한 없음. 양보 대기는 들어간 순간 조작이 끝나 있으면 누적이 늘지 않은 채 돌아오므로 확정은 표식으로 무효로 합니다
+    if (Test-UserRecentlyActive) {
+      $targetVerified = $false
+      Wait-UserYieldEnd -Game $Game -Context $context
+      continue
+    }
+    if ($probeRecovered) {
+      # ③ 탐침 복구 뒤 회전 - 스윕·판독 없이 마감만 보고 2초 뒤 다음 회전
+      $probeRecovered = $false
+      $turnRecovered = $true
+    }
+    try {
+      # ④ 팝업 스윕 (순위 1 - 판독 전 커서를 창 밖으로 뺌). 참이면 이 회전은 판독·클릭하지 않고 생략 사유로 가릅니다
+      if ((-not $turnRecovered) -and (Invoke-PurchasePopupSweep -Game $Game)) {
+        $targetVerified = $false
+        $sweepTurn = Resolve-AbyssMemberSweepTurn -CaptureFailingNow $script:screenCaptureFailing -CaptureFailedInTurn ($script:captureFailSerial -ne $turnSerial) `
+          -Performed $script:lastClickPerformed -SkipReason $script:lastClickSkipReason -Streak $sweepStreak -Limit $memberSweepStreakLimit
+        $sweepStreak = [int]$sweepTurn.Streak
+        if ($sweepTurn.Action -eq 'freeze' -or $sweepTurn.Action -eq 'yield' -or $sweepTurn.Action -eq 'counted') {
+          continue
+        }
+        $sweepStarved = ($sweepTurn.Action -eq 'starved')
+        $turnRecovered = ($sweepTurn.Action -eq 'recovered')
+      }
+      if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+        # ⑤ 판독 (순서 고정 - 패널이 클릭 앞 마지막)
+        $buttonState = Get-AbyssPartyEnterButtonState -Text (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] `
+            -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine)
+        if ($buttonState -eq 'none') {
+          # 1908 · 150% 창 2버튼은 왼쪽 위 'Space' 표지가 이 영역의 글자를 깨뜨립니다(2026-12-18 ~ 19 실기) - 표지를 피한 영역을 한 번 더 읽어 같은 판정에 넣습니다
+          $buttonState = Get-AbyssPartyEnterButtonState -Text (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyRightBtnText[0] -ReferenceY $rgPartyRightBtnText[1] `
+              -RegionWidth $rgPartyRightBtnText[2] -RegionHeight $rgPartyRightBtnText[3] -Scale 4 -Engine $ocrKoreanEngine)
+        }
+        $bottomText = [string](Get-GameOcrText -Game $Game)
+        $hudNow = Test-HomeEndEscHud -Game $Game
+        $questNow = $false
+        if ($hudNow) { $questNow = Test-InDungeonQuest -Game $Game }
+        $panelKind = Get-AbyssPanelKind -Game $Game
+      }
+    } catch {
+      # 창 좌표 throw 제한 catch - 캡처 실패(원인 gameWindowGone) 중의 두 문구(공용 판독 · 스윕 예비 좌표 클릭)만 정확 일치로 받습니다(아래 ⑦ 이 다음 회전 동결로 보냄)
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
+    }
+    if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+      # ⑦ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전(판정·클릭 없이 마감만)
+      if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
+        $turnRecovered = -not $script:screenCaptureFailing
+        if (-not $turnRecovered) {
+          continue
+        }
+      } else {
+        $sweepStreak = 0
+        # ⑧ 분류 (유효 회전만) - 재입장 대기와 같은 분류기. S 는 읽지 않아 거짓으로 넘깁니다
+        $screen = Resolve-AbyssHandoffStartScreen -PromptVisible $false -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow
+        # ⑨ 결론 - 같은 회전의 마감보다 먼저
+        if (Test-AbyssPartyNeededPopupText -Text $bottomText) {
+          return @{ Result = 'party-needed'; Sends = $enterSends }
+        }
+        if ((@('ready', 'matching', 'popup', 'entry-waiting', 'inside') -contains $screen) -or (@('ready-done', 'cancel') -contains $buttonState)) {
+          Write-RunLog "[어비스] 준비 대기 시작 확인 ($(Get-AbyssPartyEnterEvidenceLabel -Screen $screen -ButtonState $buttonState))"
+          return @{ Result = 'confirmed'; Sends = $enterSends }
+        }
+      }
+    }
+    # ⑩ 마감 - 마감 회전은 누르지 않음 (조정 시간, 경계 -ge)
+    if (Test-AbyssMemberClockExpired -Clock $enterClock) {
+      return @{ Result = 'unconfirmed'; Sends = $enterSends }
+    }
+    # ⑪ 클릭 - 유효 회전(⑧ 이 분류를 채운 회전)에 '입장하기' 로 읽혔고 패널이 없을 때만. 판독 하나가 실패했다가 같은 회전에 풀린 회전은 $screen 이 빈 값이라 누르지 않습니다
+    if (($screen -ne '') -and ($buttonState -eq 'enter') -and ($panelKind -eq 'none') -and (($enterSends -eq 0) -or (Test-AbyssMemberClockExpired -Clock $reclickClock))) {
+      if ((-not $targetVerified) -or ([double]$script:userYieldTotalMs -ne $verifiedYieldMs) -or ($script:captureFailSerial -ne $verifiedSerial)) {
+        # 마지막 확정 뒤로 조작 · 캡처 실패 · 전송이 있었습니다 - 혼자하기 탭 · 다른 던전 · 켜진 토글로 바뀌었어도 버튼 글자는 같아 다시 확정합니다. 이 회전은 누르지 않습니다
+        $targetVerified = Confirm-AbyssPartyEnterTarget -Game $Game
+        if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial)) {
+          # 확정하는 동안 캡처가 실패했습니다 - '못 본 것' 이 아니라 '못 읽은 것' 이라 안내도 전면화도 없이 넘깁니다 (다음 회전 ① 이 동결)
+          $targetVerified = $false
+          continue
+        }
+        $verifiedYieldMs = [double]$script:userYieldTotalMs
+        $verifiedSerial = $script:captureFailSerial
+        if ($targetVerified) { continue }        # 확정하는 동안 화면이 바뀌었을 수 있어 새 회전의 새 판독으로 누릅니다
+        if (-not $targetNoticed) {
+          $targetNoticed = $true
+          Write-RunLog "[안내] 목표 던전의 '함께하기' 화면과 '우연한 만남' 꺼짐을 다시 확인하지 못했습니다 - 확인될 때까지 '입장하기' 를 누르지 않습니다"
+        }
+      } else {
+        Focus-Game -Game $Game
+        Click-GamePoint -Game $Game -ReferenceX $ptPartyEnter[0] -ReferenceY $ptPartyEnter[1]
+        if ($script:lastClickPerformed) {
+          if ($enterSends -eq 0) {
+            Write-RunLog '[어비스] 입장하기 클릭 (파티장) - 파티원 준비 대기'
+          } else {
+            Write-RunLog '[어비스] 입장하기가 눌리지 않은 것 같아 다시 클릭합니다'
+          }
+          $enterSends++
+          $targetVerified = $false                       # 누른 것이 이동을 시작했을 수 있습니다 - 다시 누르기 전에 확정부터
+          Set-AbyssMemberClock -Clock $reclickClock      # 전송마다 간격을 다시 셈 (본 마감은 건드리지 않음)
+        } elseif ($script:lastClickSkipReason -eq 'user-active') {
+          # 조작 생략은 예산 미소모 - 양보 뒤 목표부터 다시 확정합니다(규칙 4)
+          $targetVerified = $false
+          Wait-UserYieldEnd -Game $Game -Context $context
+          continue
+        } elseif ($enterSends -eq 0) {
+          # 커서 미확인은 첫 전송 전에만 셉니다 - 이미 누른 뒤의 다시 누르기 실패는 결론을 바꾸지 않고 60초 마감에 맡깁니다 (클리어 화면 터치 루프와 같은 계약)
+          $cursorMisses++
+          if ($cursorMisses -ge 3) {
+            return @{ Result = 'skipped'; Sends = $enterSends }
+          }
+        }
+      }
+    }
+    # 다른 창이 게임을 덮고 있으면 앞으로 가져옵니다 - 공용 대기(Wait-ForScreen)와 같은 주기 · 조건(사용자가 쉬고 있고 실제로 가려졌을 때만). 유효 회전에서만 - 굶김 · 복구 회전은 마감만 봅니다
+    if (($screen -ne '') -and ($refocusEverySeconds -gt 0) -and (((Get-Date) - $lastFocus).TotalSeconds -ge $refocusEverySeconds)) {
+      if (Invoke-AutoRefocus -Game $Game) { $lastFocus = Get-Date }
+    }
+    # ⑫ 대기 - 굶김 회전은 스윕이 이미 기다렸고, 복구 회전은 2초, 그 밖은 700ms
+    if ($sweepStarved) { continue }
+    if ($turnRecovered) {
+      Start-Sleep -Seconds 2
+      continue
+    }
+    Start-Sleep -Milliseconds 700
+  }
+}
+
+function Invoke-AbyssReadyCancelClick {
+  param([System.Diagnostics.Process]$Game)
+
+  # 파티 준비 패널의 '준비 취소' 클릭 루프 (구현 명세 R8 6절). 골격은 Invoke-AbyssRetryClick · Invoke-AbyssPartyEnterClick 과 같습니다.
+  # 결과 @{ Result } - 'sent'(전송) / 'changed'(누르기 전에 보상 화면 · 던전 안 · 필드로 바뀜) / 'skipped'(커서 미확인 3회) / 'unsent'(조정
+  # $abyssReadyCancelLimitSeconds 동안 누르지 못함). 취소된 것을 확인하는 일은 부르는 쪽의 재입장 대기(Complete-AbyssLeaderNoResponse)입니다.
+  # 누르는 조건은 '이 회전에 준비 패널 + 준비 취소 글자가 함께 보임' 하나입니다. 글자 자리를 못 찾았거나 무슨 화면인지 모르는 회전은 누르지 않고 더
+  # 봅니다 - 한 번 깨진 판독으로 끝내면 준비 요청이 게임에 남습니다.
+  $context = "'준비 취소' 클릭"
+  $cancelClock = New-AbyssMemberClock -LimitSeconds $abyssReadyCancelLimitSeconds
+  $cursorMisses = 0
+  $sweepStreak = 0
+  $probeRecovered = $false
+  while ($true) {
+    # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타와 직전 회전의 판독값을 비웁니다(복구 회전이 옛 분류·옛 글자 자리로 누르지 않게)
+    $turnSerial = $script:captureFailSerial
+    $script:lastClickSkipReason = ''
+    $sweepStarved = $false
+    $turnRecovered = $false
+    $screen = ''
+    $cancelRead = $null
+    # ① 동결 (규칙 15) - 마감은 되돌리지 않습니다(시계가 캡처 실패 차분을 더함)
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    # ② 조작 양보 (규칙 4) - 시간 상한 없음
+    if (Test-UserRecentlyActive) {
+      Wait-UserYieldEnd -Game $Game -Context $context
+      continue
+    }
+    if ($probeRecovered) {
+      # ③ 탐침 복구 뒤 회전 - 스윕·판독 없이 마감만 보고 2초 뒤 다음 회전
+      $probeRecovered = $false
+      $turnRecovered = $true
+    }
+    try {
+      # ④ 팝업 스윕 (순위 1 - 판독 전 커서를 창 밖으로 뺌). 참이면 이 회전은 판독·클릭하지 않고 생략 사유로 가릅니다
+      if ((-not $turnRecovered) -and (Invoke-PurchasePopupSweep -Game $Game)) {
+        $sweepTurn = Resolve-AbyssMemberSweepTurn -CaptureFailingNow $script:screenCaptureFailing -CaptureFailedInTurn ($script:captureFailSerial -ne $turnSerial) `
+          -Performed $script:lastClickPerformed -SkipReason $script:lastClickSkipReason -Streak $sweepStreak -Limit $memberSweepStreakLimit
+        $sweepStreak = [int]$sweepTurn.Streak
+        if ($sweepTurn.Action -eq 'freeze' -or $sweepTurn.Action -eq 'yield' -or $sweepTurn.Action -eq 'counted') {
+          continue
+        }
+        $sweepStarved = ($sweepTurn.Action -eq 'starved')
+        $turnRecovered = ($sweepTurn.Action -eq 'recovered')
+      }
+      if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+        # ⑤ 판독 (순서 고정 - 패널이 클릭 앞 마지막)
+        $cancelRead = Find-AbyssReadyCancelPoint -Game $Game
+        $bottomText = [string](Get-GameOcrText -Game $Game)
+        $hudNow = Test-HomeEndEscHud -Game $Game
+        $questNow = $false
+        if ($hudNow) { $questNow = Test-InDungeonQuest -Game $Game }
+        $panelKind = Get-AbyssPanelKind -Game $Game
+      }
+    } catch {
+      # 창 좌표 throw 제한 catch - 캡처 실패(원인 gameWindowGone) 중의 두 문구(공용 판독 · 스윕 예비 좌표 클릭)만 정확 일치로 받습니다(아래 ⑦ 이 다음 회전 동결로 보냄)
+      if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+        throw
+      }
+    }
+    if ((-not $sweepStarved) -and (-not $turnRecovered)) {
+      # ⑦ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전(판정·클릭 없이 마감만)
+      if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
+        $turnRecovered = -not $script:screenCaptureFailing
+        if (-not $turnRecovered) {
+          continue
+        }
+      } else {
+        $sweepStreak = 0
+        # ⑧ 분류 (유효 회전만) - 재입장 대기와 같은 분류기. S 는 읽지 않아 거짓으로 넘깁니다
+        $screen = Resolve-AbyssHandoffStartScreen -PromptVisible $false -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow
+        # ⑨ 결론 - 같은 회전의 마감보다 먼저: 이미 다른 화면(보상 화면 · 던전 안 · 필드)으로 바뀐 판은 누르지 않고 끝냅니다(확인 대기가 이어받음)
+        if (($panelKind -eq 'none') -and ([string]$cancelRead.State -ne 'ready-done') -and (@('reward3', 'inside', 'field') -contains $screen)) {
+          return @{ Result = 'changed' }
+        }
+      }
+    }
+    # ⑩ 마감 - 마감 회전은 누르지 않음 (조정 시간, 경계 -ge)
+    if (Test-AbyssMemberClockExpired -Clock $cancelClock) {
+      return @{ Result = 'unsent' }
+    }
+    # ⑪ 클릭 - 이 회전 분류가 준비 패널이고 같은 회전의 '준비 취소' 글자 자리가 있을 때만 (분류가 빈 복구 회전은 누르지 않음)
+    if (($screen -eq 'ready') -and ($null -ne $cancelRead.Point)) {
+      Focus-Game -Game $Game
+      Click-GamePoint -Game $Game -ReferenceX $cancelRead.Point.X -ReferenceY $cancelRead.Point.Y
+      if ($script:lastClickPerformed) {
+        Write-RunLog "[어비스] '준비 취소' 클릭 - 글자 탐색 기준좌표 ($($cancelRead.Point.X),$($cancelRead.Point.Y))"
+        return @{ Result = 'sent' }
+      }
+      if ($script:lastClickSkipReason -eq 'user-active') {
+        # 조작 생략은 예산 미소모 - 양보 뒤 새 판독의 자리로만 누릅니다(옛 좌표 재클릭 금지 - 규칙 4)
+        Wait-UserYieldEnd -Game $Game -Context $context
+        continue
+      }
+      $cursorMisses++
+      if ($cursorMisses -ge 3) {
+        return @{ Result = 'skipped' }
+      }
+    }
+    # ⑫ 대기 - 굶김 회전은 스윕이 이미 기다렸고, 복구 회전은 2초, 그 밖은 700ms
+    if ($sweepStarved) { continue }
+    if ($turnRecovered) {
+      Start-Sleep -Seconds 2
+      continue
+    }
+    Start-Sleep -Milliseconds 700
+  }
+}
+
 function Complete-AbyssRetrySelection {
   param(
     [System.Diagnostics.Process]$Game,
@@ -18266,9 +18766,10 @@ function Complete-AbyssRetrySelection {
 
   # '다시 하기' 경로의 끝 (구현 명세 ⑤b4 1.3 · 설계 v11 R5 2.7·3.1 · R1 2.2 · R6 3.1 ①·3.5 ①②). 클릭 루프 결과와 재입장 대기(원 워커 호출 B · 재개 호출 D - 보고 켬 · 모드 예산)로 끝을 가릅니다:
   #  'sent' → 재입장 대기: 'entered' → 재입장 완료 끝(11/0) / 'reclick' → 그 판의 전송(-PriorSends 포함)이 2 미만이면 클릭 루프 다시(commit 뒤 - 재검사 없음), 2 면 폴백 ① /
-  #     'cancelled' → '다른 던전 가기' 끝 rematch-cancelled(코드 4) / 'field-cancelled' → 입력 없이 정지(코드 4 - 우연한 만남만, 구현 단위 5b-8) /
+  #     'cancelled' → '다른 던전 가기' 끝 rematch-cancelled(코드 4) / 'field-cancelled' → 입력 없이 정지(코드 4 - 함께하기만, 구현 단위 5b-8) /
   #     'timeout' → 시간 초과 정지(코드 4) - 단 끝 분류 prompt ∧ PromptStreak 2 이상이면 추론 재입장 끝(Complete-AbyssPromptTimeoutHandoff - 표지 저장 성공 시
-  #     재입장 완료 끝 11/0, 실패 시 이 시간 초과 정지 · 재입장대기_클리어화면 설계 7.1)
+  #     재입장 완료 끝 11/0, 실패 시 이 시간 초과 정지 · 재입장대기_클리어화면 설계 7.1). 파티장의 시간 초과는 그다음에 파티원 무응답 끝(Complete-AbyssLeaderNoResponse)이
+  #     받습니다 - 준비 패널이면 '준비 취소' 뒤 던전에서 나와 멈추고, 그 밖의 화면은 거기서 이 시간 초과 정지로 옵니다 (구현 단위 ⑥d)
   #  'no-pair'·'skipped' → 폴백 ① '다른 던전 가기'(ready - 다음 판은 같은 항목이라 같은 입장 방식) / 'unconfirmed' → 진단 · 코드 4 /
   #  'record-failed'·'safe-stop'·'last' → 그 값을 돌려줍니다(부르는 쪽이 지금 끝 줄 = 옛 나가기 - 구현 명세 ⑤b2 1.4 legacy-exit · 멈출 때는 '나가기' 로 필드, ⑤b6 ·
   #     사용자 결정 2026-10-26 ①. 'safe-stop'·'last' 는 commit 전 첫 시도에서만 나옵니다). 재개는 Complete-AbyssResumeWait 가 받습니다
@@ -18291,8 +18792,9 @@ function Complete-AbyssRetrySelection {
       Complete-AbyssOtherSelection -Game $Game -Ending 'ready' -Nonce $Nonce
     }
     $retrySends++
-    # 필드 결과는 함께하기(우연한 만남)만 - 혼자하기는 재매칭 패널이 없고 '다시 하기' 뒤 필드 관측 0/27 (사용자 결정 2026-11-01 · 모드 판단은 Get-AbyssReentryLimitSeconds 와 같은 식)
-    $reentry = Wait-AbyssReentry -Game $Game -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo')
+    # 필드 결과는 함께하기(우연한 만남 · 파티장)만 - 혼자하기는 재매칭 패널이 없고 '다시 하기' 뒤 필드 관측 0/27 (사용자 결정 2026-11-01 · 모드 판단은 Get-AbyssReentryLimitSeconds 와 같은 식)
+    # 권장 인원 팝업 도전과 마감 유예는 파티장만 (구현 단위 ⑥d) - 콜론 꼴이어야 합니다(띄어 쓰면 스위치가 늘 켜짐)
+    $reentry = Wait-AbyssReentry -Game $Game -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -ChallengeFewMembers:(Test-AbyssPartyLeaderRun) -ResumeGrace:(Test-AbyssPartyLeaderRun)
     $reentryResult = [string]$reentry.Result
     if ($reentryResult -eq 'entered') {
       Complete-AbyssInsideHandoff -Nonce $Nonce
@@ -18309,6 +18811,10 @@ function Complete-AbyssRetrySelection {
       # 실패면 [경고] 뒤 돌아와 아래 지금의 시간 초과 정지로 끝납니다
       if (([string]$reentry.LastKind -eq 'prompt') -and ([int]$reentry.PromptStreak -ge 2)) {
         Complete-AbyssPromptTimeoutHandoff -Game $Game -Nonce $Nonce
+      }
+      # 파티장: 준비 패널이면 '준비 취소' 를 누르고 던전에서 나와 멈춥니다 (구현 명세 R8 8.1 - 돌아오지 않음)
+      if (Test-AbyssPartyLeaderRun) {
+        Complete-AbyssLeaderNoResponse -Game $Game -Stage 'retry' -LastKind ([string]$reentry.LastKind) -Nonce $Nonce
       }
       Stop-AbyssReentryTimeout -Game $Game
     }
@@ -18806,13 +19312,18 @@ function Stop-AbyssReentryTimeout {
   param([System.Diagnostics.Process]$Game)
 
   # '다시 하기' 뒤 재입장 대기 시간 초과의 끝 (구현 명세 ⑤b4 1.4 · 설계 v11 R6 3.5 ② · v10 R4 표 'none' 행): 클릭 0(매칭 취소·나가기 없음) · 진단 캡처 · 모드별 문구 ·
-  # 코드 4(직전 판은 컨트롤 패널이 그 판의 기록으로 계상). 초 값은 그 대기의 모드 예산(Get-AbyssReentryLimitSeconds 와 같은 갈래)입니다
+  # 코드 4(직전 판은 컨트롤 패널이 그 판의 기록으로 계상). 초 값은 그 대기의 모드 예산(Get-AbyssReentryLimitSeconds 와 같은 갈래)입니다. 파티장은 글만 다릅니다 -
+  # 준비 패널 · 접힌 준비 패널 · 권장 인원 팝업은 앞의 파티원 무응답 끝(Complete-AbyssLeaderNoResponse)이 받고, 여기에는 그 밖의 화면과 폴백 ② 의 재입장 대기가 옵니다 (구현 단위 ⑥d)
   Write-LifeDiagnostics -Game $Game -Context "'다시 하기' 뒤 입장 대기 초과" -CaptureOnly
   if ($dungeonMode -eq 'solo') {
     Write-RunLog "[완료] '다시 하기' 뒤 ${timeoutEntry}초 안에 입장을 확인하지 못해 정지합니다 (누르지 않음 - 늦게 입장하면 입장 직후 키 없이 던전에 들어갈 수 있으니 화면을 확인해 주세요)"
     exit 4
   }
-  Write-RunLog "[완료] '다시 하기' 뒤 ${timeoutPartyMatch}초 안에 입장을 확인하지 못했습니다 - 매칭 취소·나가기 없이 정지합니다 (매칭이 끝나면 입장 직후 키 없이 던전에 들어갈 수 있으니 화면을 확인해 주세요)"
+  if (Test-AbyssPartyLeaderRun) {
+    Write-RunLog "[완료] '다시 하기' 뒤 ${timeoutPartyMatch}초 안에 입장을 확인하지 못했습니다 - 누르지 않고 정지합니다 (파티원이 모두 준비하면 입장 직후 키 없이 던전에 들어갈 수 있으니 화면을 확인해 주세요)"
+  } else {
+    Write-RunLog "[완료] '다시 하기' 뒤 ${timeoutPartyMatch}초 안에 입장을 확인하지 못했습니다 - 매칭 취소·나가기 없이 정지합니다 (매칭이 끝나면 입장 직후 키 없이 던전에 들어갈 수 있으니 화면을 확인해 주세요)"
+  }
   exit 4
 }
 
@@ -18820,7 +19331,12 @@ function Stop-AbyssReentryFieldCancelled {
   # 재입장 대기의 필드 취소 끝 (구현 단위 5b-8 · ⑤c): 재매칭 패널에서 ESC 로 매칭을 끊어 게임이 필드로 내보냄(2026-10-28 관측 2 · 사용자 결정 U-⑤-4 (나)) - 사용자 취소라 입력 없이 멈춥니다.
   # 기록(journal·마커)은 그대로 둡니다 - 직전 판은 GUI 가 코드 4 규칙으로 계상(비커스텀 = retry-* 기록 · 커스텀 = 완료 마커)하고, 안전 중지 예약도 GUI 가 코드 4 정지에서 지웁니다
   # (아이콘 취소 끝과 같음). 다음 시작은 필드 → 준비 실행 → 선택 화면. 부르는 곳 = 끝(retry)의 재입장 대기 · 재개 끝
-  Write-RunLog "[완료] 재매칭이 취소돼 필드로 나왔습니다 - '다시 하기'를 다시 누르지 않고 멈춥니다"
+  # 파티장은 재매칭이 아니라 파티 준비 대기라 글만 다릅니다 - 필드로 나온 까닭은 단정하지 않습니다 (구현 단위 ⑥d)
+  if (Test-AbyssPartyLeaderRun) {
+    Write-RunLog "[완료] '다시 하기' 뒤 던전 밖(필드)으로 나온 것이 확인돼 다시 누르지 않고 멈춥니다"
+  } else {
+    Write-RunLog "[완료] 재매칭이 취소돼 필드로 나왔습니다 - '다시 하기'를 다시 누르지 않고 멈춥니다"
+  }
   exit 4
 }
 
@@ -18836,6 +19352,104 @@ function Complete-AbyssResumeStop {
   exit 0
 }
 
+function Complete-AbyssLeaderNoResponse {
+  param(
+    [System.Diagnostics.Process]$Game,
+    [ValidateSet('first', 'retry')][string]$Stage,   # 'first' = 첫 입장('입장하기' 뒤) / 'retry' = '다시 하기' 판
+    [string]$LastKind,                               # 준비 대기가 시간 초과로 끝난 순간의 마지막 유효 분류 (Wait-AbyssReentry 의 LastKind)
+    [string]$Nonce = ''                              # 그 판 기록의 nonce - 'retry' 만 (취소 순간 입장이 확인되면 재입장 완료 끝에 넘김)
+  )
+
+  # 파티장이 준비 대기 한도($timeoutPartyMatch) 안에 입장하지 못한 판의 끝 (구현 명세 R8 8.1 · 사용자 결정 2026-12-12 ②). 첫 입장과 '다시 하기' 판이 같이 씁니다:
+  #  준비 패널 → '준비 취소' → 확인 대기(목표: 'retry' = 보상 화면 · 'first' = 필드 확정). 보상 화면이면 복귀 함수로 '나가기' → 필드 → 코드 4 / 필드면 코드 4 /
+  #     던전 안 2연속이면 취소와 입장이 겹친 판입니다 - 'retry' 는 재입장 완료 끝(코드 11/0), 'first' 는 돌아가 본류가 새 판으로 이어 감 / 그 밖은 진단 · 코드 4
+  #  접힌 준비 패널 · 권장 인원 팝업 · 그 밖의 화면 → 누르지 않고 진단 · 코드 4 (접힌 패널의 '나가기' 는 던전 퇴장이고, 펼치기는 파티원 쪽에서만 실측했습니다)
+  #  - 'sent'(누름)와 'changed'(누르기 전에 화면이 바뀜)는 같은 길입니다 - 그래서 뒤의 글은 눌렀다고 말하지 않습니다(눌렀는지는 '준비 취소' 클릭 줄이 말해 줍니다)
+  #  - 나가기 헬퍼를 직접 부르지 않고 복귀 함수만 부릅니다: 확인 대기의 마지막 표본 뒤로 화면이 바뀌어도, 복귀 함수는 3버튼 보상 화면을 새로 본 회전에만 헬퍼로 들어가고
+  #    준비 · 접힌 준비 패널이면 누르지 않고 기다립니다(그 자리의 '나가기' 는 패널 닫기 · 던전 퇴장)
+  #  - 계상은 지금 규칙 그대로입니다: 'retry' 는 그 판의 기록(retry-clicked)이 남은 채 코드 4 라 컨트롤 패널이 1회(커스텀은 전진 1) 세고, 'first' 는 기록이 없어 세지 않습니다
+  #  - 돌아오는 길은 'first' 의 입장 확인 하나뿐입니다
+  if ($LastKind -eq 'ready') {
+    Write-RunLog "[어비스] 파티원 준비 응답이 ${timeoutPartyMatch}초 안에 없어 '준비 취소' 를 누릅니다"
+    $cancelClick = Invoke-AbyssReadyCancelClick -Game $Game
+    if (@('sent', 'changed') -contains [string]$cancelClick.Result) {
+      $afterCancel = Wait-AbyssReentry -Game $Game -LimitSeconds $abyssReadyCancelConfirmSeconds -Context "'준비 취소' 뒤 확인" `
+        -Target $(if ($Stage -eq 'retry') { 'reward' } else { 'field' }) -ResumeGrace
+      $afterResult = [string]$afterCancel.Result
+      if ($afterResult -eq 'entered') {
+        if ($Stage -eq 'retry') { Complete-AbyssInsideHandoff -Nonce $Nonce }
+        return
+      }
+      if (($afterResult -eq 'reward') -or (($afterResult -eq 'timeout') -and ([string]$afterCancel.LastKind -eq 'reward3'))) {
+        Write-RunLog "[어비스] 보상 화면으로 돌아왔습니다 - '나가기'로 던전 밖에 나와 마칩니다"
+        Return-ToAbyssSelection -Game $Game -SafeStopExitCode 4
+        if ($Stage -eq 'retry') {
+          Write-RunLog "[완료] 파티원 응답 없음 - 준비 응답이 ${timeoutPartyMatch}초 안에 없어 던전에서 나와 정지합니다 (파티원 PC 의 자동화 상태를 확인해 주세요 - 파티원 PC 의 지정 시간·횟수가 먼저 끝났을 수 있습니다)"
+        } else {
+          Write-RunLog "[완료] 파티원 응답 없음 - 첫 입장 준비 응답이 ${timeoutPartyMatch}초 안에 없어 정지합니다 (파티원 PC 의 자동화 상태를 확인해 주세요 - 파티원 PC 의 지정 시간·횟수가 먼저 끝났을 수 있습니다)"
+        }
+        exit 4
+      }
+      if ($afterResult -eq 'field') {
+        Write-RunLog "[완료] 파티원 응답 없음 - 첫 입장 준비 응답이 ${timeoutPartyMatch}초 안에 없어 정지합니다 (파티원 PC 의 자동화 상태를 확인해 주세요 - 파티원 PC 의 지정 시간·횟수가 먼저 끝났을 수 있습니다)"
+        exit 4
+      }
+      Write-LifeDiagnostics -Game $Game -Context "'준비 취소' 뒤 확인 초과" -CaptureOnly
+      Write-RunLog "[완료] 파티원 응답 없음 - 준비 요청이 취소된 것을 ${abyssReadyCancelConfirmSeconds}초 안에 확인하지 못해 정지합니다 (게임 화면을 확인해 주세요 - 준비 화면이 남아 있으면 '준비 취소' 를 눌러 주세요. 파티원이 모두 준비하면 입장 직후 키 없이 던전에 들어갑니다)"
+      exit 4
+    }
+    Write-LifeDiagnostics -Game $Game -Context "'준비 취소' 를 누르지 못함" -CaptureOnly
+    Write-RunLog "[완료] 파티원 응답 없음 - '준비 취소' 를 누르지 못해 그대로 정지합니다 (게임 화면을 확인해 주세요 - 준비 화면이 남아 있으면 '준비 취소' 를 눌러 주세요. 파티원이 모두 준비하면 입장 직후 키 없이 던전에 들어갑니다)"
+    exit 4
+  }
+  if ($LastKind -eq 'entry-waiting') {
+    Write-LifeDiagnostics -Game $Game -Context '파티원 응답 없음 - 접힌 준비 패널' -CaptureOnly
+    Write-RunLog "[완료] 파티원 응답 없음 - 준비 패널이 접혀 있어 취소하지 않고 정지합니다 (준비 요청이 남아 있습니다 - 게임에서 '입장 대기 중' 을 눌러 패널을 펼친 뒤 '준비 취소' 를 눌러 주세요. '나가기' 를 누르면 던전에서 나갑니다)"
+    exit 4
+  }
+  if ($LastKind -eq 'popup') {
+    Write-LifeDiagnostics -Game $Game -Context '권장 인원 팝업 초과' -CaptureOnly
+    Write-RunLog "[완료] 권장 인원 팝업을 ${timeoutPartyMatch}초 안에 넘기지 못해 정지합니다 (게임 화면을 확인해 주세요)"
+    exit 4
+  }
+  if ($Stage -eq 'retry') { Stop-AbyssReentryTimeout -Game $Game }
+  Write-LifeDiagnostics -Game $Game -Context '파티장 첫 입장 대기 초과' -CaptureOnly
+  Write-RunLog "[완료] 파티장 첫 입장을 ${timeoutPartyMatch}초 안에 확인하지 못해 누르지 않고 정지합니다 (게임 화면을 확인하고 다시 시작해 주세요 - 준비 화면이 남아 있으면 '준비 취소' 를 눌러 주세요. 파티원이 모두 준비하면 입장 직후 키 없이 던전에 들어갑니다)"
+  exit 4
+}
+
+function Invoke-AbyssPartyLeaderEntry {
+  param([System.Diagnostics.Process]$Game)
+
+  # 파티장 첫 입장 (구현 명세 R8 8.2): '입장하기' 클릭 루프 → 파티원 준비 대기(권장 인원 팝업은 '도전하기') → 던전 안 2연속. 입장이 확인됐을 때만 돌아옵니다.
+  # 준비 화면 미확인과 파티원 무응답에 따른 조건 정지는 이 안에서 코드 4 입니다 - 코드 1 이면 커스텀 반복이 같은 항목을 다시 시작해 파티원이 기다리는 자리에서 한 번 더 누릅니다.
+  # (받지 않는 예외는 여느 흐름처럼 코드 1 입니다. 취소 뒤 보상 화면에서 던전 밖으로 나가다 복귀 마감이 지난 판은 안전 중지가 걸려 있으면 코드 4, 아니면 코드 1 입니다 - 준비 요청은 이미 취소된 뒤입니다)
+  # 동료 필요 팝업은 닫지 않고 남겨 둔 채 멈춥니다(사용자 결정 2026-12-12 ③ - 버튼 넷 모두 누르지 않음). 그대로 다시 시작한 판은 본류의 시작 판독(Read-AbyssLeaderStartScreen)이 같은 글로 멈춥니다
+  $enterClick = Invoke-AbyssPartyEnterClick -Game $Game
+  $enterResult = [string]$enterClick.Result
+  if ($enterResult -eq 'party-needed') {
+    Write-RunLog '[완료] 파티 없이 파티장으로 시작했습니다 - 게임에서 파티를 짠 뒤 다시 시작해 주세요'
+    exit 4
+  }
+  if ($enterResult -ne 'confirmed') {
+    Write-LifeDiagnostics -Game $Game -Context '파티장 첫 입장 준비 화면 미확인' -CaptureOnly
+    if ($enterResult -eq 'skipped') {
+      Write-RunLog "[완료] 커서를 확인하지 못해 '입장하기' 를 누르지 못했습니다 - 정지합니다. 화면을 확인하고 다시 시작해 주세요"
+    } elseif ([int]$enterClick.Sends -ge 1) {
+      Write-RunLog "[완료] '입장하기' 를 눌렀지만 ${abyssPartyEnterLimitSeconds}초 안에 파티 준비 화면이 뜨지 않아 정지합니다 - 파티를 짠 상태로 던전 앞에서 시작해 주세요"
+    } else {
+      Write-RunLog "[완료] ${abyssPartyEnterLimitSeconds}초 안에 '입장하기' 를 눌러도 되는 화면을 확인하지 못해 누르지 않고 정지합니다 - 화면을 확인하고 던전 앞에서 다시 시작해 주세요"
+    }
+    exit 4
+  }
+  Write-RunLog '[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
+  $entryWait = Wait-AbyssReentry -Game $Game -LimitSeconds $timeoutPartyMatch -Context '파티장 첫 입장 대기' -ChallengeFewMembers -ResumeGrace
+  if ([string]$entryWait.Result -ne 'entered') {
+    # 돌아오는 것은 '준비 취소' 순간에 입장이 확인된 판뿐입니다 - 본류가 새 판으로 이어 갑니다
+    Complete-AbyssLeaderNoResponse -Game $Game -Stage 'first' -LastKind ([string]$entryWait.LastKind)
+  }
+}
+
 function Complete-AbyssResumeWait {
   param(
     [System.Diagnostics.Process]$Game,
@@ -18845,6 +19459,7 @@ function Complete-AbyssResumeWait {
   # 재개 시작 대기의 끝 (구현 명세 ⑤c · 설계 v11 R5 3.1 ⑤ resume 행 · R3 3.2 ③④ · R6 3.5). 돌아오지 않습니다 - 모든 길이 안에서 exit 입니다(재개는 본류로 돌아가지 않음).
   #  ① 승계: stage retry-clicked ∨ 이 워커가 본 패널류·팝업 ∨ 입장 - 혼자하기는 패널이 없어 입장이 곧 commit 증거입니다. 'cancelled' 뒤 폴백 ② 의 재입장 끝도 이 값을 읽습니다
   #  ② 결과: 'entered' → 재입장 완료 끝(11/0) / 'cancelled' → 재클릭 0 · '다른 던전 가기' 정지 끝 / 'field-cancelled' → 입력 없이 정지 / 'timeout' → 시간 초과 정지
+  #     (파티장은 파티원 무응답 끝 Complete-AbyssLeaderNoResponse 가 먼저 받습니다 - 준비 패널이면 '준비 취소' 뒤 던전에서 나와 멈춤, 구현 단위 ⑥d)
   #  ③ 'reclick' 이고 commit 전(stage retry-attempt)이면 재평가 - 보상 결정 순위 ① 만 다시 봅니다(커스텀 순위는 보지 않음 - 다시 하기 결정은 다시 내리지 않습니다). 멈춤이면 사유 줄 → 나가기
   #  ④ 재클릭: 끝(retry)이 시작값 retryClicks 로 클릭 · 재입장 대기(호출 D) · 끝을 잇습니다. 돌아오는 값 셋 중 기록 실패는 그 판 항목이 이미 retry-* 라 폴백 ② 맥락 A, 안전 중지 · 지정 시각은 멈춤 끝입니다
   $resumeNonce = [string]$script:handoff.Nonce
@@ -18862,6 +19477,9 @@ function Complete-AbyssResumeWait {
     Stop-AbyssReentryFieldCancelled
   }
   if ($reentryResult -eq 'timeout') {
+    if (Test-AbyssPartyLeaderRun) {
+      Complete-AbyssLeaderNoResponse -Game $Game -Stage 'retry' -LastKind ([string]$Reentry.LastKind) -Nonce $resumeNonce
+    }
     Stop-AbyssReentryTimeout -Game $Game
   }
   if (-not $script:abyssRetryCommitted) {
@@ -22726,7 +23344,7 @@ try {
   }
 
   # 어비스 '다시 하기' 시간 판단의 지정 시각 - 워커당 한 번 읽습니다(설계 v11 R3 4.3 · S4 · 구현 명세 ⑤b5). 파티원은 위 디스패치에서 갈라져 자기 읽기를 쓰고
-  # 던전·심층·사냥터는 콘텐츠 조건으로 거릅니다. 모드는 보지 않습니다 - '다시 하기' 판단을 쓰지 않는 모드(파티 찾기 · 구현 단위 ⑥d 전 파티장)는 읽기만 하고
+  # 던전·심층·사냥터는 콘텐츠 조건으로 거릅니다. 모드는 보지 않습니다 - '다시 하기' 판단을 쓰지 않는 모드(파티 찾기)는 읽기만 하고
   # 보상 화면의 경로 술어(Test-AbyssRetryRoute)가 시간 판단을 부르지 않습니다(받기만 - 설계 v11 R3 K21·K22). 아래 이어받기 블록 앞 최상위인 이유는 재개 워커의
   # 승계·재평가가 이 값을 쓰기 때문입니다(재개 워커는 본류 보상 결정에 닿지 않습니다)
   if ($contentCategory -eq 'abyss') { $script:abyssUntil = Get-AbyssUntilTime }
@@ -23160,7 +23778,18 @@ try {
     # (혼자하기/함께하기 어느 탭이든 제목은 항상 표시되므로 탭 상태와 무관하게 동작)
     # 다른 던전의 상세 화면이면 뒤로가기(<)로 선택 화면에 나간 뒤 올바른 카드부터 다시 진행합니다.
     $needCardClick = $true
-    $currentTitle = Get-DetailTitleText -Game $game
+    if (Test-AbyssPartyLeaderRun) {
+      # 파티장: 제목과 '같이 할 동료가 필요합니다' 팝업을 한 회전에 읽습니다. 팝업이 보이면 앞 실행이 멈춘 화면 그대로 다시 시작한 판입니다 -
+      # 이 팝업이 보이면 더 누르지 않기로 해서(2026-12-12 결정) 같은 안내로 멈춥니다
+      $leaderStart = Read-AbyssLeaderStartScreen -Game $game
+      if ($leaderStart.PartyNeeded) {
+        Write-RunLog '[완료] 파티 없이 파티장으로 시작했습니다 - 게임에서 파티를 짠 뒤 다시 시작해 주세요'
+        exit 4
+      }
+      $currentTitle = [string]$leaderStart.Title
+    } else {
+      $currentTitle = Get-DetailTitleText -Game $game
+    }
     $isKnownDetail = $false
     foreach ($titleKeyword in $allDungeonKeywords) {
       if ($currentTitle.Contains($titleKeyword)) { $isKnownDetail = $true; break }
@@ -23297,12 +23926,20 @@ try {
         exit 4
       }
 
+      # 파티장: '우연한 만남' 토글이 켜진 화면은 먼 자리여도 넓은 '입장하기' 한 버튼이라 아래 이동 갈래가 알아보지 못합니다
+      # (2026-09-16 그림 · 2026-12-12 2인 판은 던바튼에서 시작해 이동만 하고 멈춤). 켜져 있을 때만 먼저 끕니다 - 못 알아보면 지나가고,
+      # 난이도 선택 뒤의 끄기 함수가 지금처럼 확정합니다
+      if ((Test-AbyssPartyLeaderRun) -and ((Read-AbyssChanceToggle -Game $game -StopReason '모르는 사람이 빈자리를 채우지 않게').State -eq 'on')) {
+        Invoke-AbyssChanceToggleOff -Game $game -Purpose leader
+      }
+
       # 캐릭터가 멀리 있으면: 이동하기 클릭 → 자동 이동 → 도착하면 상세 화면이 다시 열림 ('반드시 한 번은 클릭' 포함)
       # 혼자하기 탭의 이동 처리와 클릭 · 양보 계약은 같지만 버튼 판독은 일부러 갈라 둡니다(2026-12-18): 함께하기 2버튼('파티 찾기' + '이동하기')은
       # 1908 창(창 DPI 96) · 150% 창(창 DPI 144)에서 오른쪽 버튼의 'Space' 표지가 기존 영역에 들어와 글자가 깨져 둘째 판독(Get-AbyssPartyButtonKind)을 거칩니다.
       # 혼자하기는 넓은 버튼이라 표지가 영역 밖이고, 1908 혼자하기의 클릭 전 판독(첫 대기 · 이동 갈래) 실패는 관측 0 이며 08-13 에는 읽고 누르고 입장까지 갔습니다(22:11 판).
       # 클릭 뒤 커서가 글자를 덮은 회전은 지금 영역으로도 못 읽었고(08-13 - 이동 루프가 사라짐으로 셈) 새 영역도 못 읽어, 혼자하기는 기존 판독 그대로입니다.
-      # 이동 갈래 판독은 앞 대기(①)의 결과를 쓰지 않고 새로 읽습니다 - 사이의 탭 확인(Confirm-TabSelected)이 탭을 다시 누르거나 양보할 수 있습니다.
+      # 이동 갈래 판독은 앞 대기(①)의 결과를 쓰지 않고 새로 읽습니다 - 사이의 탭 확인(Confirm-TabSelected)이 탭을 다시 누르거나 양보할 수 있고,
+      # 파티장은 바로 앞에서 토글을 꺼 하단 배치(넓은 한 버튼 → 두 버튼)가 바뀌었을 수 있습니다.
       # 캡처 실패가 낀 회전의 판정은 받지 않습니다(Read-AbyssMoveBranchKind - 규칙 15, 2026-12-18 설계 리뷰).
       if ((Read-AbyssMoveBranchKind -Game $game) -eq 'move') {
         Write-RunLog '[어비스] 이동하기 클릭 - 던전까지 자동 이동'
@@ -23399,49 +24036,16 @@ try {
       # 그래서 매칭 방식에 맞게 토글부터 확정한 뒤 해당 버튼을 클릭합니다.
       if ($abyssMatching -eq '파티장') {
         # 파티장: 직접 짠 파티 그대로 입장합니다 (빈자리를 매칭으로 채우지 않음 - 사용자 결정).
-        # 파티가 가득 차면(4/4) '우연한 만남' 토글이 비활성화되지만(실측), 인원이 부족한
-        # 상태에서 토글이 켜져 있으면 모르는 사람이 채워지므로 꺼짐을 확정하고 입장합니다.
+        # 파티가 가득 차도(4/4) '우연한 만남' 토글은 회색이 되지 않고 켜진 채이며, 흐려지는 것은 넓은 '입장하기' 입니다 - 눌러서 끕니다(2026-09-21 그림).
+        # 인원이 부족한 상태에서 토글이 켜져 있으면 모르는 사람이 채워지므로 꺼짐을 확정하고 입장합니다.
         # 꺼짐을 확정하지 못하면 입장하기로 가지 않고 정지합니다 (2026-12 사용자 결정 - 2026-08-01 3차 점검의 '정지 없이 경고 유지'를
         # 바꿈: 라벨로 읽게 된 뒤 판별 실패는 드문 이상 상황만 남고, 그때 멈춰야 '짠 파티 그대로' 를 지킴). 파티 찾기와 같은 공용 끄기 함수.
         Invoke-AbyssChanceToggleOff -Game $game -Purpose leader
 
-        # 입장하기 클릭. 접수되면 상세 화면이 닫히고 파티 패널의 버튼이 '입장 취소'로
-        # 바뀝니다 (실측). '입장 취소'에도 '입장' 글자가 있어 그 자리를 다시 누르면 준비
-        # 요청이 취소되므로(17:00 로그 실측 사고), '취소'가 보이면 성공으로 판정하고
-        # 재클릭은 버튼이 여전히 '입장하기'로 남아 있을 때(클릭 빗나감)만 합니다.
-        # 인원이 부족한 채 토글 없이 입장하면 '권장 인원보다 적은 인원으로 도전합니다'
-        # 확인 팝업이 뜨는데(실측), 확인(도전하기)이 Space 조작이라 Space 로 넘깁니다.
-        Focus-Game -Game $game
-        Click-GamePoint -Game $game -ReferenceX $ptPartyEnter[0] -ReferenceY $ptPartyEnter[1]
-        Write-RunLog '[어비스] 입장하기 클릭 (파티장) - 파티원 준비 대기'
-        $enterConfirmed = $false
-        $enterDeadline = (Get-Date).AddSeconds(30)
-        while ((Get-Date) -lt $enterDeadline) {
-          Start-Sleep -Seconds 3
-          if (Test-InDungeonQuest -Game $game) { $enterConfirmed = $true; break }
-          $challengeText = (Get-GameOcrText -Game $game) -replace '\s', ''
-          if ($challengeText -match '도전하') {
-            Focus-Game -Game $game
-            Press-KeyOnce -VirtualKey ([byte]32)   # Space = 도전하기 확인
-            Write-RunLog '[어비스] 인원 부족 도전 확인 팝업 - Space로 도전하기'
-            continue
-          }
-          $partyBtnText = (Get-GameRegionOcrText -Game $game -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] `
-            -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
-          if ($partyBtnText -match '취소') {
-            Write-RunLog "[어비스] 준비 대기 시작 확인 (버튼: 입장 취소)"
-            $enterConfirmed = $true
-            break
-          }
-          if ($partyBtnText -match '입장하기|장하기') {
-            Write-RunLog '[어비스] 입장하기가 눌리지 않은 것 같아 다시 클릭합니다'
-            Focus-Game -Game $game
-            Click-GamePoint -Game $game -ReferenceX $ptPartyEnter[0] -ReferenceY $ptPartyEnter[1]
-          }
-        }
-        if (-not $enterConfirmed) {
-          Write-RunLog "[경고] '입장 취소' 버튼(준비 대기 시작)을 확인하지 못했습니다 - 그대로 입장 대기를 진행합니다"
-        }
+        # '입장하기' 클릭 → 파티원 준비 대기 → 던전 안 확인 (구현 명세 R8 8.2). 버튼이 '입장하기' 로 읽힐 때만 누르고('입장 취소' 를 누르면 접수된 요청이
+        # 취소됨 - 2026-07-17 로그 실측 사고), 권장 인원 팝업은 '도전하기' 글자를 눌러 넘기며, 동료 필요 팝업(파티 없이 시작)이면 더 누르지 않고 멈춥니다.
+        # 입장이 확인됐을 때만 돌아오므로 아래 공용 매칭 대기는 지나지 않습니다
+        Invoke-AbyssPartyLeaderEntry -Game $game
       } elseif ($abyssMatching -eq '우연한 만남') {
         # '우연한 만남' 토글 확인 - 꺼져 있으면 켭니다 (초록 = 켜짐). 토글은 라벨 자기앵커로 찾습니다(Read-AbyssChanceToggle - 2026-12:
         # 옛 고정점 (1208,339)은 1908 · 1914 창과 타 PC 작은 UI 에서 토글 밖 배경을 읽어 'off' 오판 → 배경 클릭 → 확인 경고가 매번 남았음)
@@ -23571,21 +24175,20 @@ try {
 
       # 매칭 완료 → 자동 입장 감지: 매칭 중에는 캐릭터가 필드에 있어 HUD로는 구분이
       # 안 되므로, 던전 안에서만 퀘스트 추적기에 뜨는 '<던전 이름> 클리어' 목표로 판정합니다.
-      if ($abyssMatching -eq '파티장') {
-        Write-RunLog '[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
-      } else {
+      # 파티장은 위 첫 입장 함수가 준비 대기와 입장 확인(던전 안 2연속)까지 마치고 돌아오므로 지나지 않습니다 (구현 단위 ⑥d)
+      if ($abyssMatching -ne '파티장') {
         Write-RunLog '[어비스] 파티 매칭 대기 중... (끝나면 자동 입장)'
-      }
-      Wait-ForScreen -Game $game -TimeoutSeconds $timeoutPartyMatch -Description '파티 매칭 완료 후 던전 입장' -Condition {
-        if (Invoke-PurchasePopupSweep -Game $game) { return $false }
-        # "같이 할 동료가 필요합니다" 팝업 복구 (2026-09-16 관측 - 우연한 만남 모드에서 스위치가 꺼진 채 입장하기를 누른 경우):
-        # 설정이 '우연한 만남'이면 팝업의 '우연한 만남으로 입장' 버튼이 곧 원하는 동작이라 글자 앵커로 눌러 매칭을 시작시킵니다.
-        # 처리한 회전은 같은 프레임으로 판정하지 않고 재판독 (스윕과 같은 계약).
-        if ($abyssMatching -eq '우연한 만남' -and (Test-AbyssPartyNeededPopup -Game $game)) {
-          [void](Invoke-AbyssPartyNeededPopupEnter -Game $game)
-          return $false
+        Wait-ForScreen -Game $game -TimeoutSeconds $timeoutPartyMatch -Description '파티 매칭 완료 후 던전 입장' -Condition {
+          if (Invoke-PurchasePopupSweep -Game $game) { return $false }
+          # "같이 할 동료가 필요합니다" 팝업 복구 (2026-09-16 관측 - 우연한 만남 모드에서 스위치가 꺼진 채 입장하기를 누른 경우):
+          # 설정이 '우연한 만남'이면 팝업의 '우연한 만남으로 입장' 버튼이 곧 원하는 동작이라 글자 앵커로 눌러 매칭을 시작시킵니다.
+          # 처리한 회전은 같은 프레임으로 판정하지 않고 재판독 (스윕과 같은 계약).
+          if ($abyssMatching -eq '우연한 만남' -and (Test-AbyssPartyNeededPopup -Game $game)) {
+            [void](Invoke-AbyssPartyNeededPopupEnter -Game $game)
+            return $false
+          }
+          Test-InDungeonQuest -Game $game
         }
-        Test-InDungeonQuest -Game $game
       }
       Write-RunLog '[어비스] 던전 입장 완료 감지'
     } else {
@@ -23766,10 +24369,11 @@ try {
   $script:abyssRetryTimeVerdict = ''
   $script:abyssRetryCommitted = $false
   $script:abyssRetryAttemptRecorded = $false
-  # '다시 하기' 경로 - 클리어·보상 문맥이고 혼자하기·우연한 만남이며 정리 전용이 아닌 판. 거짓(파티 찾기 · 구현 단위 ⑥d 전 파티장 · 정리 전용)이면 시간 판단·
+  # '다시 하기' 경로 - 클리어·보상 문맥이고 혼자하기·우연한 만남·파티장이며 정리 전용이 아닌 판. 거짓(파티 찾기 · 정리 전용 · 관문이 꺼진 파티장)이면 시간 판단·
   # 보상 결정을 부르지 않고 옛 나가기입니다(받기만 - 설계 v11 R3 K21·K22 · R4 U1 · R6 3.5 ③)
   $retryRoute = ($clearOutcome -eq 'clear' -or $clearOutcome -eq 'reward') -and
-    (Test-AbyssRetryRoute -CleanupOnly ([bool]($script:customMode -and $script:customCleanupOnly)) -Mode $dungeonMode -Matching $abyssMatching)
+    (Test-AbyssRetryRoute -CleanupOnly ([bool]($script:customMode -and $script:customCleanupOnly)) -Mode $dungeonMode -Matching $abyssMatching `
+      -PartyLeaderRetry $script:abyssPartyLeaderRetryEnabled)
   $rewardDecision = $null
   $nextOwnerParsed = $null
   if ($retryRoute) {
@@ -23862,7 +24466,7 @@ try {
       Write-RunLog "[어비스] 완료 기록을 남기지 못해 '다시 하기' 대신 '나가기' 로 선택 화면에 돌아갑니다"
     }
   }
-  # 옛 나가기 경로 - 경로 거짓(파티 찾기 · 구현 단위 ⑥d 전 파티장 · 정리 전용)과 위 '다시 하기' 경로의 결정 exit(멈출 때 · 다음 판 입장 방식이 다르거나 모를 때) ·
+  # 옛 나가기 경로 - 경로 거짓(파티 찾기 · 정리 전용 · 관문이 꺼진 파티장)과 위 '다시 하기' 경로의 결정 exit(멈출 때 · 다음 판 입장 방식이 다르거나 모를 때) ·
   # 기록 실패 두 갈래(legacy-exit · record-failed) · '다시 하기' 직전 재검사의 안전 중지·지정 시각이 지납니다(구현 명세 ⑤b6)
   # 2026-09-18 3버튼 개편('[ESC] 나가기' / '[Space] 다시 하기' / '다른 던전 가기'): 옛 고정 좌표 (636,655) 는
   # '다시 하기' 자리라 글자 위치로 클릭합니다 (미검출은 재판독 후 코드 4 - 재입장 오클릭 방지). 'matching'(재매칭 패널)이면

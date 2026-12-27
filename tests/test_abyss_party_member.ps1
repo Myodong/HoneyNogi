@@ -3911,13 +3911,19 @@ Check-True '§5 Start-NextCycle: UNTIL 을 매 회차 먼저 지우고, 생활 �
   ((Get-TextCount $guiCode 'HONEYNOGI_CYCLE_ESTIMATE_SEC') -eq 0)) "사이클 추정치 env 참조 $(Get-TextCount $guiCode 'HONEYNOGI_CYCLE_ESTIMATE_SEC')곳"
 Check-True '§5 Test-AbyssMemberRunActive = 전투 대분류 + 어비스 + 함께하기 + 매칭 파티 + 역할 파티원 + 비커스텀' (
   $memberActiveCode -match 'return \(\(\$script:mainCategory -eq ''battle''\) -and \$rbCatAbyss\.Checked -and \$rbModeParty\.Checked -and\s+\$rbAbyssParty\.Checked -and \$rbAbyssRoleMember\.Checked -and \(-not \$script:customActive\)\)') ''
-$leaderLines = @('"※ 매칭 ''파티'' · 역할 ''파티장'': 파티를 먼저 짠 상태에서 시작하세요.`n" +', '"   입장하기 후 파티원 전원이 준비되면 자동 입장됩니다.`n" +', '"   (인원이 부족해도 채우지 않고 확인 팝업을 넘겨 그대로 도전합니다)`n" +')
+# 파티장 문단은 2026-12-21 구현 명세 ⑥d 14절 문안입니다('다시 하기' 로 이어 감 · 멈출 때 '나가기' · 300초 무응답)
+$leaderLines = @('"※ 매칭 ''파티'' · 역할 ''파티장'': 파티를 먼저 짠 상태에서 시작하세요.`n" +', '"   입장하기 뒤 파티원 전원이 준비되면 입장하고, 클리어 뒤에는 ''다시 하기''로 이어 갑니다.`n" +',
+  '"   (인원이 부족해도 채우지 않고 ''도전하기''로 그대로 들어갑니다)`n" +',
+  '"   마지막 회차·안전 중지·지정 시간이면 ''나가기''로 던전 밖에 나온 뒤 멈춥니다 (''다시 하기''를 누른 뒤의`n" +',
+  '"   안전 중지는 그 판까지 마치고 멈춥니다). 파티원이 300초(기본값) 안에 준비하지 않으면 멈춥니다.`n" +')
 $memberLines = @('"※ 매칭 ''파티'' · 역할 ''파티원'': 파티를 짠 상태에서 시작하세요 (필드·보상 화면 어디서든).`n" +', '"   파티장이 입장을 요청하면 ''준비 완료''를 누르고 따라 들어가며, 클리어 뒤에는`n" +',
-  '"   보상 화면에서 다음 요청을 기다렸다가 ''준비 완료''를 누르고 이어 갑니다`n" +', '"   (준비 패널을 접어 두면 다시 펼침).`n" +',
-  '"   마지막 회차·안전 중지·지정 시간, 그리고 파티장 요청이 ''클리어 대기(초)'' 동안 없으면`n" +', '"   ''나가기''로 필드에 나온 뒤 멈춥니다 - 마지막 회차는 파티장 PC 를 먼저 멈추세요."')
-$manualOrder = @(Get-OrderIndices $guiCode @(@($leaderLines[0], 'first'), @($leaderLines[1], 'after'), @($leaderLines[2], 'after'), @($memberLines[0], 'after'), @($memberLines[1], 'after'), @($memberLines[2], 'after'), @($memberLines[3], 'after'), @($memberLines[4], 'after'), @($memberLines[5], 'after')))
-Check-Equal "§5 설명서: 파티장 문단 3줄 그대로 → 파티원 새 문구 6줄(D1 - 요청마다 '준비 완료' 를 누르고 이어 감, 정지 사유에서만 나가기) 순서대로, 옛 '나가기만 반복' 0건" (
-  J @([int](Test-Increasing $manualOrder), (Get-TextCount $guiCode '나가기만 반복'), (Get-TextCount $guiCode '파티를 짠 상태로 캐릭터를 필드에 두고'))) '1/0/0'
+  '"   보상 화면에서 다음 요청을 기다렸다가 ''준비 완료''를 누르고 이어 갑니다 (준비 패널을 접어 두면 다시 펼침).`n" +',
+  '"   마지막 회차·안전 중지·지정 시간, 그리고 파티장 요청이 ''클리어 대기(초)'' 동안 없으면`n" +', '"   ''나가기''로 필드에 나온 뒤 멈춥니다 - 마지막 회차는 파티장 PC 를 먼저 멈추세요.`n" +',
+  '"   파티원 PC 의 반복 조건(횟수·지정 시각)은 파티장과 같거나 더 길게 두세요 -`n" +', '"   파티원이 먼저 멈추면 파티장은 다음 판 준비를 300초 기다린 뒤 멈춥니다."')   # 끝 두 줄 = 2026-12-12 사용자 결정 5
+$manualSteps = @(, @($leaderLines[0], 'first')) + @(@($leaderLines | Select-Object -Skip 1) + $memberLines | ForEach-Object { , @($_, 'after') })
+$manualOrder = @(Get-OrderIndices $guiCode $manualSteps)
+Check-Equal "§5 설명서: 파티장 문단 5줄(⑥d) → 파티원 문구 7줄(D1 - 요청마다 '준비 완료' 를 누르고 이어 감, 정지 사유에서만 나가기 · 결정 5 반복 조건) 순서대로, 옛 '나가기만 반복' · 옛 파티장 문구 0건" (
+  J @($manualOrder.Count, [int](Test-Increasing $manualOrder), (Get-TextCount $guiCode '나가기만 반복'), (Get-TextCount $guiCode '파티를 짠 상태로 캐릭터를 필드에 두고'), (Get-TextCount $guiCode '확인 팝업을 넘겨 그대로 도전합니다'))) '12/1/0/0/0'
 $noticePattern = 'if \(Test-AbyssMemberRunActive\) \{ Add-GuiLog "\[안내\] 파티원: 파티장의 입장 요청마다 ''준비 완료''를 누르고 따라 들어갑니다\(클리어 뒤 다음 요청도 같음\)\. 마지막 회차·안전 중지·지정 시간·대기 한도\(클리어 대기 \$\(\[int\]\$numClearWait\.Value\)초\) 초과 때는 ''나가기''로 필드에 나온 뒤 멈춥니다 - 파티장 PC 도 함께 정지해 주세요" \}'
 Check-Equal "§5 시작 안내 1줄(반복 설정 뒤, D4 확정 문안 - '준비 완료'를 누르고 따라 들어감) · GUI 전체에 파티원 안내 1곳" (
   J @([regex]::Matches($startAutomationCode, $noticePattern).Count, [int]($startAutomationCode.IndexOf('if ($script:customActive) { $script:targetCycles = 0; $script:targetTime = $null }') -lt $startAutomationCode.IndexOf('if (Test-AbyssMemberRunActive) { Add-GuiLog')),

@@ -511,13 +511,20 @@ $workerParseErrors = $null
 $workerAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$workerParseErrors)
 if ($workerParseErrors.Count -gt 0) { throw ('워커 파서 오류: ' + $workerParseErrors[0].Message) }
 # 워커 함수 - 기록 셋(마커 · 소유자 해석 · 클리어 기록) · 경로 술어(경로 거짓 행은 이것만 지남) · ⑤b5 경로 참 행의 보상 결정 · 기록 확인 · 재판단과 그 의존(시간 판단 ·
-# 지정 시각 읽기 · 항목 토큰 해석 · 모드 예산) · 재입장 단계 기록 셋(클릭 루프 모의가 원문 기록 함수를 부르고 재입장 완료 끝이 reentered 를 씀)
+# 지정 시각 읽기 · 항목 토큰 해석 · 모드 예산) · 재입장 단계 기록 셋(클릭 루프 모의가 원문 기록 함수를 부르고 재입장 완료 끝이 reentered 를 씀) · 파티장 판 판정(구현 단위 ⑥d - 두 끝이 읽음)
 foreach ($workerFunctionName in @('Write-CustomClearMarker', 'ConvertTo-AbyssJournalOwner', 'Add-AbyssJournalClearedEntry', 'Test-AbyssRetryRoute',
         'Resolve-AbyssRewardDecision', 'Resolve-AbyssRewardBranch', 'Update-AbyssRetryTimeVerdict', 'Get-DgTimeVerdict', 'Get-AbyssUntilTime', 'Get-LifeUntilDeadline',
-        'ConvertFrom-AbyssCustomItemSpec', 'Get-AbyssReentryLimitSeconds', 'Set-AbyssJournalRetryAttempt', 'Set-AbyssJournalRetryClicked', 'Set-AbyssJournalReentered')) {
+        'ConvertFrom-AbyssCustomItemSpec', 'Get-AbyssReentryLimitSeconds', 'Set-AbyssJournalRetryAttempt', 'Set-AbyssJournalRetryClicked', 'Set-AbyssJournalReentered',
+        'Test-AbyssPartyLeaderRun')) {
     $workerFunctionAsts = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($_.Name -eq $workerFunctionName) })
     if ($workerFunctionAsts.Count -ne 1) { throw ('워커 최상위 함수 정의가 1개가 아닙니다: {0} ({1}개)' -f $workerFunctionName, $workerFunctionAsts.Count) }
     Invoke-Expression $workerFunctionAsts[0].Extent.Text
+}
+# 본류 꼬리의 경로 술어가 받는 파티장 관문 · 파티원 무응답 끝의 '준비 취소' 뒤 확인 창(구현 단위 ⑥d) = 워커 원문의 스크립트 수준 대입 그대로(값을 다시 박지 않음)
+foreach ($workerConstantName in @('$script:abyssPartyLeaderRetryEnabled', '$memberFieldSettleSeconds', '$abyssReadyCancelConfirmSeconds')) {
+    $workerConstantAssigns = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -ceq $workerConstantName) })
+    if ($workerConstantAssigns.Count -ne 1) { throw ('워커 상수의 스크립트 수준 대입이 1개가 아닙니다: {0} ({1}개)' -f $workerConstantName, $workerConstantAssigns.Count) }
+    . ([scriptblock]::Create($workerConstantAssigns[0].Extent.Text))
 }
 function Convert-WorkerExitText {
     # 워커 원문 조각의 exit 토큰을 뒤에서부터 가로채는 함수(Stop-WorkerTailExit - 종료 코드를 실은 예외)로 바꿉니다. 파서 오류 · 바꾼 뒤 남은 exit 문이 있으면 멈춥니다
@@ -535,8 +542,9 @@ function Convert-WorkerExitText {
 }
 # ⑤b5 - 본류 보상 화면 꼬리의 두 끝과 그 끝이 부르는 재입장 완료 끝 · 대기 초과 끝 · 필드 취소 끝(원문 · exit 가로챔 - 필드 취소 끝은 ⑤c 5c-2 의 공유 정지 함수). 그 안의 대기 둘('다른 던전 가기' 대기 · 재입장 대기) · 클릭 루프 ·
 # 진단 캡처는 아래 워커 쪽 모의입니다(구현 명세 ⑤b5 3.1 ⑯ '두 끝 함수 모의' 를 끝 함수 원문 + 대기 모의로 둠 - 3.3 의 R6-M13 · R6-M19 가 ⑯ FB4 · FB10 에서 잡히려면
-# 폴백 ② 갈래 · 취소 끝이 원문이어야 함)
-$WORKER_END_FUNCTION_NAMES = @('Complete-AbyssOtherSelection', 'Complete-AbyssRetrySelection', 'Complete-AbyssInsideHandoff', 'Stop-AbyssReentryTimeout', 'Stop-AbyssReentryFieldCancelled')
+# 폴백 ② 갈래 · 취소 끝이 원문이어야 함). 파티원 무응답 끝(구현 단위 ⑥d)도 원문이고, 그 안의 '준비 취소' 클릭 루프만 모의입니다
+$WORKER_END_FUNCTION_NAMES = @('Complete-AbyssOtherSelection', 'Complete-AbyssRetrySelection', 'Complete-AbyssInsideHandoff', 'Stop-AbyssReentryTimeout', 'Stop-AbyssReentryFieldCancelled',
+    'Complete-AbyssLeaderNoResponse')
 foreach ($workerFunctionName in $WORKER_END_FUNCTION_NAMES) {
     $workerFunctionAsts = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($_.Name -eq $workerFunctionName) })
     if ($workerFunctionAsts.Count -ne 1) { throw ('워커 최상위 함수 정의가 1개가 아닙니다: {0} ({1}개)' -f $workerFunctionName, $workerFunctionAsts.Count) }
@@ -595,6 +603,10 @@ $workerMarkerTailBlock = [scriptblock]::Create((Get-WorkerTailText -Until $worke
 $WORKER_EXIT_PREFIX = 'WORKER-EXIT:'
 $workerFullTailBlock = [scriptblock]::Create((Convert-WorkerExitText -Text (Get-WorkerTailText -Until ($workerRecordSiblings.Count - 1) -SkipMarker) -Label '워커 본류 꼬리'))
 $workerWholeTailBlock = [scriptblock]::Create((Convert-WorkerExitText -Text (Get-WorkerTailText -Until ($workerRecordSiblings.Count - 1)) -Label '워커 본류 꼬리(완료 마커 포함)'))
+# 파티원 무응답 끝만 한 번(구현 단위 ⑥d LN11) - 첫 입장(완료 기록 없음)과 재개 워커(이어받은 항목 = 기동 env 의 nonce). 거기 닿기까지의 흐름은 test_abyss_party_leader(첫 입장 함수) ·
+# test_abyss_resume_reentry(재개 끝)가 원문으로 봅니다. Invoke-WorkerClearedRecord 안에서 점소싱되어 그 지역 변수를 읽습니다
+$workerLeaderFirstBlock = { Complete-AbyssLeaderNoResponse -Game $game -Stage 'first' -LastKind 'ready' }
+$workerLeaderResumeBlock = { Complete-AbyssLeaderNoResponse -Game $game -Stage 'retry' -LastKind 'ready' -Nonce ([string]$env:HONEYNOGI_HANDOFF_NONCE) }
 # ⑤b5 경로 참 행의 기동 env 읽기 - 워커 원문 문장 그대로: 어비스 항목 미리 해석(본류 앞 if 안 대입) · 항목 값의 입장 방식·매칭 덮어쓰기(if) · 커스텀 항목 · 다음 항목 ·
 # 마지막 판 · 마무리 실행 · 자리7 지정 시각 읽기(본류 try 의 if)
 function Get-WorkerAssignBlock {
@@ -807,7 +819,10 @@ function Stop-WorkerTailExit {
 # (큐)대로 돌려주고 비면 TEST-UNREACHABLE(행이 정하지 않은 호출 = 그 행이 그 갈래에 닿지 않아야 함). 대기 · 클릭 루프 자체의 판독 · 클릭 · 마감은
 # test_abyss_party_leader §9 · §10 이 원문으로 봅니다
 $script:otherWaitPlan = New-Object System.Collections.ArrayList     # '다른 던전 가기' 대기 결과 @{ Result; Sends }
-$script:reentryPlan = New-Object System.Collections.ArrayList       # 재입장 대기 결과 'entered' / 'cancelled' / 'timeout' / 'reclick' / 'field-cancelled'(구현 단위 5b-8)
+$script:reentryPlan = New-Object System.Collections.ArrayList       # 재입장 대기 결과 'entered' / 'cancelled' / 'timeout' / 'reclick' / 'field-cancelled'(구현 단위 5b-8) / 'reward' · 'field'(준비 취소 뒤 확인 - ⑥d) /
+#   @{ Result; LastKind }(마지막 분류까지 정하는 행) / 'crash'(대기 도중 워커가 끊김)
+$script:reentryTargets = New-Object System.Collections.ArrayList    # 재입장 대기가 받은 '목표@한도/도전 스위치/마감 유예'(호출마다 - 구현 단위 ⑥d)
+$script:readyCancelPlan = New-Object System.Collections.ArrayList   # '준비 취소' 클릭 루프 결과 'sent' / 'changed' / 'skipped' / 'unsent'(구현 단위 ⑥d)
 $script:reentryFieldFlags = New-Object System.Collections.ArrayList # 재입장 대기가 받은 -ReportFieldReturn 값(호출마다 - 끝(retry) 호출 B 배선을 GUI 결합 행이 봄. List[object] 감싸기 예외 대신 ArrayList)
 $script:retryClickPlan = New-Object System.Collections.ArrayList    # 클릭 루프 결과 'sent' / 'skipped' / 'safe-stop' / 'no-pair' / 'last' / 'unconfirmed'
 $script:safeStopOnRetryClick = $false                               # 클릭 루프가 결과를 돌려주기 직전에(전송이면 commit 뒤) 안전 중지 예약을 만듦(보상 결정 뒤 F9 - ⑤b6 SS3 · SS11)
@@ -815,6 +830,7 @@ $script:safeStopOnOtherWait = $false                                # '다른 �
 $script:otherWaitCalls = 0
 $script:reentryCalls = 0
 $script:retryClickCalls = 0
+$script:readyCancelCalls = 0
 $script:diagCalls = 0
 function Get-WorkerPlanNext {
     # 큐의 첫 원소를 꺼냅니다(비면 TEST-UNREACHABLE: <이름>)
@@ -845,11 +861,25 @@ function Wait-AbyssReentry {
         [switch]$ReportRewardReturn,
         [switch]$ReportFieldReturn,
         [bool]$PanelSeen = $false,
-        [switch]$ResumeGrace
+        [switch]$ResumeGrace,
+        [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',
+        [switch]$ChallengeFewMembers
     )
     $script:reentryCalls++
     [void]$script:reentryFieldFlags.Add([string][bool]$ReportFieldReturn)
-    return @{ Result = [string](Get-WorkerPlanNext -Plan $script:reentryPlan -Name 'Wait-AbyssReentry'); LastKind = ''; PanelSeen = $true }
+    [void]$script:reentryTargets.Add(('{0}@{1}/{2}/{3}' -f $Target, $LimitSeconds, [int][bool]$ChallengeFewMembers, [int][bool]$ResumeGrace))
+    $reentryHead = Get-WorkerPlanNext -Plan $script:reentryPlan -Name 'Wait-AbyssReentry'
+    if ($reentryHead -is [hashtable]) { return @{ Result = [string]$reentryHead.Result; LastKind = [string]$reentryHead.LastKind; PanelSeen = $true } }
+    if ([string]$reentryHead -eq 'crash') { throw $WORKER_CRASH_MESSAGE }
+    return @{ Result = [string]$reentryHead; LastKind = ''; PanelSeen = $true }
+}
+function Invoke-AbyssReadyCancelClick {
+    # 파티장 '준비 취소' 클릭 루프(워커 실제 서명) - 행이 정한 결과 @{ Result }. 'sent' 면 원문 루프처럼 클릭 줄을 남깁니다
+    param([System.Diagnostics.Process]$Game)
+    $script:readyCancelCalls++
+    $cancelResult = [string](Get-WorkerPlanNext -Plan $script:readyCancelPlan -Name 'Invoke-AbyssReadyCancelClick')
+    if ($cancelResult -eq 'sent') { Write-RunLog "[어비스] '준비 취소' 클릭 - 글자 탐색 기준좌표 (990,656)" }
+    return @{ Result = $cancelResult }
 }
 function Invoke-AbyssRetryClick {
     # '다시 하기' 클릭 루프(워커 실제 서명) - 행이 정한 결과. 원문 클릭 루프의 기록 계약만 따릅니다(구현 명세 ⑤b4 1.2 ②): 짝 점을 잡은 시도('sent' · 'skipped' ·
@@ -3751,14 +3781,15 @@ function Invoke-WorkerClearedRecord {
     # 순서가 다르면 커스텀 판정을 읽는 실행 id 변이를 커스텀 행이 못 봄). 저장소 작성자 표지는 워커 원문 값으로 잠시 바꿔 씁니다(저장 감시가 GUI 사본으로
     # 넘김 - 두 사본 같은 토큰, 회귀 ㉑ J14).
     # -Run: 'record' = [완료 기록 if → 나가기 헬퍼] / 'marker' = [완료 마커 if → 완료 기록 if → 나가기 헬퍼](마커 쓰기를 실제로 - 경로는 기동 env) /
-    #       'tail' = 꼬리 전체 [완료 기록 if → … → 본류 try 끝](exit 는 가로챔)
+    #       'tail' = 꼬리 전체 [완료 기록 if → … → 본류 try 끝](exit 는 가로챔) /
+    #       'leader-first' · 'leader-resume' = 파티원 무응답 끝만 한 번(구현 단위 ⑥d LN11 - 첫 입장 · 재개 워커)
     # -HoldLock = 기록하는 동안 다른 기록 주체가 잠금을 쥠(저장 실패 주입 - 기록이 끝나면 놓음) · -UpdateThrows = 저장 함수가 던짐(저장소 밖 예외 = 구현 결함
     # 주입 - 저장 감시의 첫 저장 예외). 지역 변수 이름은 워커 문장이 읽는 이름($clearOutcome·$game·$timeout*·$dungeonMode·$abyssMatching·$contentCategory·
     # $safeStopFlagPath)만 쓰고 $abyssJournalPath 는 두지 않습니다(기록 함수가 스크립트 수준 값을 이름 그대로 읽음 - 동적 스코프로 가려짐)
     # ⑤b5(구현 명세 ⑤b5 3.1 ⑯ 결합): -RetryRoute 면 보상 결정 입력을 워커 원문 읽기 문장으로 받습니다 - 어비스 항목 미리 해석 → (커스텀) 항목 · 다음 항목 · 항목 값의
     #   입장 방식·매칭 덮어쓰기 → 마지막 판 · 마무리 실행 → 자리7 지정 시각 읽기. 비커스텀의 입장 방식·매칭은 -Mode · -Matching(= config 값)이고, -RetryRoute 가 없으면 둘 다
     #   빈 값이라 경로 술어가 거짓입니다(결합 1~8 = 옛 나가기). 'whole' = 꼬리 전체 [⓪ ~ 본류 try 끝](완료 마커 if 포함 · exit 가로챔). -SafeStop = 안전 중지 예약 파일이
-    #   있음(행 폴더의 safe_stop.flag) · -Plan = 끝 함수 안 모의의 결과 차례(OtherWait · Reentry · RetryClick · ExitClick · SafeStopOnClick · CrashBeforeDone) ·
+    #   있음(행 폴더의 safe_stop.flag) · -Plan = 끝 함수 안 모의의 결과 차례(OtherWait · Reentry · RetryClick · ReadyCancel · ExitClick · SafeStopOnClick · CrashBeforeDone) ·
     #   -HandoffRole = 이 워커의 이어받기 역할(폴백 ② 의 재개 판 판정이 읽음 - 기본 none)
     # ⑤b6(구현 명세 ⑤b6 3.4 ⑯ · B-8): -Plan 에 결정 뒤 예약을 만드는 모의 둘(SafeStopOnOtherWait = '다른 던전 가기' 대기 · SafeStopOnExitClick = 나가기 헬퍼 - SafeStopOnClick 은
     #   클릭 루프)과 복귀 루프의 코드 4(ReturnInside = '복귀 중 던전 안 2연속' · ReturnExpired = 안전 중지 소비를 마감 만료 출구의 줄로 - 구현 단위 복귀 연장)를 더했고, 꼬리 전체('whole')가 exit · 예외 없이 끝나면 종료 코드 0 입니다(워커는 본류 try 뒤
@@ -3811,7 +3842,7 @@ function Invoke-WorkerClearedRecord {
         . $workerUntilBlock
     }
     # 끝 함수 안 모의의 결과 차례(비면 TEST-UNREACHABLE) · 주입
-    foreach ($planList in @(@($script:otherWaitPlan, 'OtherWait'), @($script:reentryPlan, 'Reentry'), @($script:retryClickPlan, 'RetryClick'))) {
+    foreach ($planList in @(@($script:otherWaitPlan, 'OtherWait'), @($script:reentryPlan, 'Reentry'), @($script:retryClickPlan, 'RetryClick'), @($script:readyCancelPlan, 'ReadyCancel'))) {
         $planList[0].Clear()
         foreach ($planItem in @($Plan[$planList[1]])) { if ($null -ne $planItem) { [void]$planList[0].Add($planItem) } }
     }
@@ -3825,6 +3856,8 @@ function Invoke-WorkerClearedRecord {
     $script:otherWaitCalls = 0
     $script:reentryCalls = 0
     $script:reentryFieldFlags.Clear()
+    $script:reentryTargets.Clear()
+    $script:readyCancelCalls = 0
     $script:retryClickCalls = 0
     $script:diagCalls = 0
     $noncesBefore = @()
@@ -3839,6 +3872,8 @@ function Invoke-WorkerClearedRecord {
     if ($Run -eq 'marker') { $workerBlock = $workerMarkerTailBlock }
     elseif ($Run -eq 'tail') { $workerBlock = $workerFullTailBlock }
     elseif ($Run -eq 'whole') { $workerBlock = $workerWholeTailBlock }
+    elseif ($Run -eq 'leader-first') { $workerBlock = $workerLeaderFirstBlock }
+    elseif ($Run -eq 'leader-resume') { $workerBlock = $workerLeaderResumeBlock }
     $recordError = ''
     $tailExit = ''
     try {
@@ -3876,6 +3911,8 @@ function Invoke-WorkerClearedRecord {
         OtherWaits  = $script:otherWaitCalls
         Reentries   = $script:reentryCalls
         ReentryField = (@($script:reentryFieldFlags) -join ',')
+        ReentryTargets = (@($script:reentryTargets) -join ',')
+        ReadyCancels = $script:readyCancelCalls
         RetryClicks = $script:retryClickCalls
         Diags       = $script:diagCalls
         FlagAfter   = [IO.File]::Exists($safeStopFlagPath)
@@ -3891,8 +3928,8 @@ function Get-WindowLineCount {
 function Test-CaseCode4Coupling {
     # 결합 0 하니스: 워커 쪽 모의 서명 = 워커 실제 서명 (복귀 루프 모의는 결합 7 의 꼬리 사본이 부름 · 대기 둘 · 클릭 루프 · 진단은 ⑤b5 결합의 끝 함수 원문이 부름)
     $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
-    $workerMockNames = @('Write-RunLog', 'Invoke-AbyssExitClick', 'Return-ToAbyssSelection', 'Wait-AbyssOtherSelection', 'Wait-AbyssReentry', 'Invoke-AbyssRetryClick', 'Write-LifeDiagnostics')
-    Assert-Case '결합 0 워커 모의 Write-RunLog·Invoke-AbyssExitClick·Return-ToAbyssSelection·Wait-AbyssOtherSelection·Wait-AbyssReentry·Invoke-AbyssRetryClick·Write-LifeDiagnostics 서명 = 워커 실제 서명' `
+    $workerMockNames = @('Write-RunLog', 'Invoke-AbyssExitClick', 'Return-ToAbyssSelection', 'Wait-AbyssOtherSelection', 'Wait-AbyssReentry', 'Invoke-AbyssRetryClick', 'Invoke-AbyssReadyCancelClick', 'Write-LifeDiagnostics')
+    Assert-Case '결합 0 워커 모의 Write-RunLog·Invoke-AbyssExitClick·Return-ToAbyssSelection·Wait-AbyssOtherSelection·Wait-AbyssReentry·Invoke-AbyssRetryClick·Invoke-AbyssReadyCancelClick·Write-LifeDiagnostics 서명 = 워커 실제 서명' `
         ((@($workerMockNames) | ForEach-Object { '{0}({1})' -f $_, (Get-ParamSignature $selfAst $_) }) -join ' / ') `
         ((@($workerMockNames) | ForEach-Object { '{0}({1})' -f $_, (Get-ParamSignature $workerAst $_) }) -join ' / ')
     # 결합 0′ 하니스 자기 검사(구현 명세 ② J9 · ⑤b5 3.4 · 구현 단위 ⑤d): 조건식에 $clearOutcome 이 든 완료 기록 if = 1(본류 - 하니스가 고른 if) · 나가기 헬퍼 바로 앞의
@@ -4688,6 +4725,66 @@ function Test-CaseRewardTailCoupling {
         ('{0} || 계상 {1} · 기록 {2} · 정지 [{3}] · 사유 [{4}]' -f (Get-RewardWorkerText $worker), $tick.Row.Completed, (Get-EntryText $tick.Row.Journal $workerNonce), ((Get-StopEvents $tick.Row) -join ' / '), $tick.Reason) `
         ('{0} || 계상 1 · 기록 retry-clicked/pending/1 · 정지 [stop|조건 정지: {1}|False] · 사유 [{1}]' -f
             (Get-RewardWorkerWant -Exit '4' -Entry 'retry-clicked/retry/run' -Waits 'o0/r1/c1' -Flag 1 -Done $fieldCancelledDone), $fieldCancelledDone)
+
+    # ── 구현 단위 ⑥d - 파티원 무응답 끝의 계상 LN11 (구현 명세 R8 8.1 · 11절 - 비커스텀 / 커스텀 각각). 세 끝 모두 코드 4 정지이고, 세는 수는 그 판의 완료 기록(클리어 이상)이 남았는지로만
+    #    갈립니다. 파티장 커스텀 목록은 전부 파티장 항목입니다(방식 섞기는 혼자하기 ↔ 우연한 만남만 - 사용자 결정 2026-10-26) ──
+    $leaderItems = @(
+        [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '어려움'; dungeon = '광기의 동굴'; matching = '파티장' },
+        [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '어려움'; dungeon = '광기의 동굴'; matching = '파티장' },
+        [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '입문'; dungeon = '흩어진 물길'; matching = '파티장' })
+    $leaderRetryDone = Get-WorkerDoneReason -Fragment '안에 없어 던전에서 나와 정지합니다' -Values @{ timeoutPartyMatch = $GUI_TICK_TPM } -InFunction 'Complete-AbyssLeaderNoResponse'
+    $leaderFirstDone = (Get-WorkerDistinctDoneReason -Fragment '첫 입장 준비 응답이' -InFunction 'Complete-AbyssLeaderNoResponse').Replace('${timeoutPartyMatch}', [string]$GUI_TICK_TPM)
+    $leaderRewardNodes = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+                ([string]$node.Value).StartsWith('[어비스] 보상 화면으로 돌아왔습니다') }, $true))
+    $leaderRewardLine = $(if ($leaderRewardNodes.Count -eq 1) { [string]$leaderRewardNodes[0].Value } else { '(캡처 {0}개)' -f $leaderRewardNodes.Count })
+    $leaderConfirmLimit = [int]$abyssReadyCancelConfirmSeconds
+    $leaderWaitArguments = 'entry@{0}/1/1' -f $GUI_TICK_TPM                  # '다시 하기' 뒤 대기 = 매칭 대기 한도 · 권장 인원 도전 · 마감 유예
+    # LN11 (LF4) 첫 입장 무응답: '준비 취소' 뒤 필드 확정 → 코드 4 · 완료 기록 0 → (GUI 틱) 0회 · 전진 0 · 정상 정지 · 다음 기동 0
+    $leaderTexts = @(foreach ($leaderCustom in @($false, $true)) {
+            $leaderSetup = $(if ($leaderCustom) { @{ Custom = $true; DiskContext = (New-AbyssContext -Index 0 -Generation $H_GENERATION -Items $leaderItems) } } else { @{ DecisionMode = 'real'; Mode = 'party'; Matching = 'lead' } })
+            $null = Start-RewardRow -Setup $leaderSetup
+            $worker = Invoke-WorkerClearedRecord -Custom $leaderCustom -Run 'leader-first' -RetryRoute -Mode 'party' -Matching '파티장' -Plan @{ ReadyCancel = @('sent'); Reentry = @('field') }
+            $tick = Invoke-RewardTick $worker
+            '{0}: {1} · 취소 {2} · 대기 [{3}] || 계상 {4} · 전진 {5} · 정지 [{6}] · 기동 {7} · 사유 원문 {8}' -f $(if ($leaderCustom) { '커스텀' } else { '비커스텀' }), (Get-RewardWorkerText $worker), $worker.ReadyCancels,
+                $worker.ReentryTargets, $tick.Row.Completed, $tick.Row.Steps, (Get-StopFlags $tick.Row), $tick.Row.Launches, [int]($tick.Reason -ceq $leaderFirstDone)
+        })
+    Assert-Case 'LN11 (LF4 · GUI 틱) 파티장 첫 입장 무응답 → 준비 취소 · 필드 확정 · 코드 4 · 완료 기록 0 → 0회 · 전진 0 · 정상 정지 · 다음 기동 0 (비커스텀 ## 커스텀)' ($leaderTexts -join ' ## ') `
+        ((@('비커스텀', '커스텀') | ForEach-Object { '{0}: {1} · 취소 1 · 대기 [field@{2}/0/1] || 계상 0 · 전진 0 · 정지 [False] · 기동 0 · 사유 원문 1' -f $_,
+                    (Get-RewardWorkerWant -Exit '4' -Entry '(기록 없음)' -Waits 'o0/r1/c0' -Done $leaderFirstDone), $leaderConfirmLimit }) -join ' ## ')
+    # LN11 (LN1) '다시 하기' 판 무응답: 재입장 대기 초과(마지막 분류 준비 패널) → '준비 취소' → 보상 화면 → 복귀 함수(안전 중지 코드 4 · 나가기 헬퍼 직접 호출 0) → 코드 4 → (GUI 틱) 직전 판 1회 ·
+    #      커스텀 전진 1 · 그 기록 소비 · 정상 정지
+    $leaderTexts = @(foreach ($leaderCustom in @($false, $true)) {
+            $leaderSetup = $(if ($leaderCustom) { @{ Custom = $true; DiskContext = (New-AbyssContext -Index 0 -Generation $H_GENERATION -Items $leaderItems) } } else { @{ DecisionMode = 'real'; Mode = 'party'; Matching = 'lead' } })
+            $null = Start-RewardRow -Setup $leaderSetup
+            $worker = Invoke-WorkerClearedRecord -Custom $leaderCustom -Run 'whole' -RetryRoute -Mode 'party' -Matching '파티장' `
+                -Plan @{ RetryClick = @('sent'); Reentry = @(@{ Result = 'timeout'; LastKind = 'ready' }, 'reward'); ReadyCancel = @('sent') }
+            $workerNonce = $(if ($null -ne $worker.Entry) { [string]$worker.Entry.nonce } else { '' })
+            $tick = Invoke-RewardTick $worker
+            '{0}: {1} · 취소 {2} · 대기 [{3}] || 계상 {4} · 전진 {5} · 기록 {6} · 정지 [{7}] · 기동 {8} · 사유 원문 {9}' -f $(if ($leaderCustom) { '커스텀' } else { '비커스텀' }), (Get-RewardWorkerText $worker), $worker.ReadyCancels,
+                $worker.ReentryTargets, $tick.Row.Completed, $tick.Row.Steps, (Get-EntryText $tick.Row.Journal $workerNonce), (Get-StopFlags $tick.Row), $tick.Row.Launches, [int]($tick.Reason -ceq $leaderRetryDone)
+        })
+    Assert-Case "LN11 (LN1 · GUI 틱) 파티장 '다시 하기' 판 무응답 → 준비 취소 · 보상 화면 · 복귀 함수 · 코드 4 → 직전 판 1회 · 커스텀 전진 1 · 기록 소비 · 정상 정지 · 다음 기동 0 (비커스텀 ## 커스텀)" ($leaderTexts -join ' ## ') `
+        ((@(@{ N = '비커스텀'; Next = 'run'; Steps = 0 }, @{ N = '커스텀'; Next = '1/1'; Steps = 1 }) | ForEach-Object {
+                    '{0}: {1} · 취소 1 · 대기 [{2},reward@{3}/0/1] || 계상 1 · 전진 {4} · 기록 retry-clicked/pending/1 · 정지 [False] · 기동 0 · 사유 원문 1' -f $_.N,
+                    (Get-RewardWorkerWant -Exit '4' -Entry ('retry-clicked/retry/' + $_.Next) -Waits 'o0/r2/c1' -Returns '4' -Decision $leaderRewardLine -Done $leaderRetryDone), $leaderWaitArguments, $leaderConfirmLimit, $_.Steps }) -join ' ## ')
+    # LN11 (LN6) 재개 워커의 무응답: 원 워커가 '다시 하기' 를 보낸 뒤 대기 도중 끊김(코드 1) → (GUI 틱) 계상 0 · 재개 기동(같은 nonce) → 재개 워커의 무응답 끝(원문 · 이어받은 nonce) 코드 4 →
+    #      (GUI 틱) 1회 · 커스텀 전진 1. 두 틱을 합쳐 한 번만 셉니다
+    $leaderTexts = @(foreach ($leaderCustom in @($false, $true)) {
+            $leaderSetup = $(if ($leaderCustom) { @{ Custom = $true; DiskContext = (New-AbyssContext -Index 0 -Generation $H_GENERATION -Items $leaderItems) } } else { @{ DecisionMode = 'real'; Mode = 'party'; Matching = 'lead' } })
+            $null = Start-RewardRow -Setup $leaderSetup
+            $worker = Invoke-WorkerClearedRecord -Custom $leaderCustom -Run 'whole' -RetryRoute -Mode 'party' -Matching '파티장' -Plan @{ RetryClick = @('sent'); Reentry = @('crash') }
+            $workerNonce = $(if ($null -ne $worker.Entry) { [string]$worker.Entry.nonce } else { '' })
+            $tick = Invoke-RewardTick $worker
+            $resumeWorker = Invoke-WorkerClearedRecord -Custom $leaderCustom -Run 'leader-resume' -RetryRoute -Mode 'party' -Matching '파티장' -HandoffRole 'resume' -Plan @{ ReadyCancel = @('sent'); Reentry = @('reward') }
+            $resumeTick = Invoke-RewardTick $resumeWorker
+            '{0}: 예외 [{1}] → 계상 {2} · 전진 {3} · {4}/{5} · 같은 nonce {6} → {7} || 합계 계상 {8} · 전진 {9} · 기록 {10} · 정지 [{11}] · 기동 {12} · 사유 원문 {13}' -f $(if ($leaderCustom) { '커스텀' } else { '비커스텀' }), $worker.Error,
+                $tick.Row.Completed, $tick.Row.Steps, $tick.Row.Launches, $tick.Row.Kind, [int]([string]$tick.Row.LaunchEnv['HONEYNOGI_HANDOFF_NONCE'] -ceq $workerNonce), (Get-RewardWorkerText $resumeWorker), $resumeTick.Row.Completed,
+                ([int]$tick.Row.Steps + [int]$resumeTick.Row.Steps), (Get-EntryText $resumeTick.Row.Journal $workerNonce), (Get-StopFlags $resumeTick.Row), $resumeTick.Row.Launches, [int]($resumeTick.Reason -ceq $leaderRetryDone)
+        })
+    Assert-Case 'LN11 (LN6 · GUI 틱) 파티장 재개 워커 무응답 → 끊긴 원 워커 0회 · 재개 기동 → 재개 워커 코드 4 → 합쳐 1회 · 커스텀 전진 1 · 정상 정지 · 다음 기동 0 (비커스텀 ## 커스텀)' ($leaderTexts -join ' ## ') `
+        ((@(@{ N = '비커스텀'; Steps = 0 }, @{ N = '커스텀'; Steps = 1 }) | ForEach-Object {
+                    '{0}: 예외 [{1}] → 계상 0 · 전진 0 · 1/resume · 같은 nonce 1 → {2} || 합계 계상 1 · 전진 {3} · 기록 retry-clicked/done/1 · 정지 [False] · 기동 0 · 사유 원문 1' -f $_.N, $WORKER_CRASH_MESSAGE,
+                    (Get-RewardWorkerWant -Exit '4' -Entry '(기록 없음)' -Waits 'o0/r1/c0' -Returns '4' -Decision $leaderRewardLine -Done $leaderRetryDone), $_.Steps }) -join ' ## ')
 }
 
 # ===== S 정적 (단계 2.7 - 주석 뺀 GUI 사본) =====

@@ -65,6 +65,7 @@
 #        catch → 동결 → 결론 inside. HEAD 는 예외 = 코드 1 경로 - 고치기 전 재현) · B2W-3(B2 앞 선분기 자신의 판독 throw 는 그대로 예외) · B2W-4~6(B2 안
 #        3버튼·S 관측 지속 · 양보 문맥 · Tpm 마감) · WA-F7 own·next(간접 양보 시간이 필드 확정 W 에 드는 HEAD 동작 고정 - 이슈 목록 카드). 정적 R5-P5(선분기
 #        S2 0)·R5-P9(호출 역할별 2 - Role resume 호출 C · own·next B2 의 인자 · 가장 가까운 갈래 조건)는 Test-StaticFlow 에 있습니다
+#        LW2 own·next(구현 명세 ⑥d 7절 · 11절 - 시작 화면이 권장 인원 팝업): B2 대기가 파티장 판일 때만 '도전하기' 를 누릅니다(1 / 우연한 만남 0). 선분기 자신은 클릭 0 그대로
 #   [⑤c] 구현 단계 ⑤c 5c-2(구현 명세 ⑤c 3.2 (나) · 3.6 · 3.7): RS0(재개 → 선분기 던전 안 2연속 → 승계 → 재입장 완료 끝 - 옛 S19 정지 행) · RS0c(손상) ·
 #        RS0l(사용 중) · 정적 R5c-P1~P5(Role resume 열의 선분기 형상 - 전용 이름 자리 · $fieldAt · ⑨ · ⑩ · ④ 차례). own·next 행은 기대 그대로입니다.
 #        재개 워커가 끝 exit 까지 가는 나머지 행은 ⑲ test_abyss_resume_reentry.ps1 몫입니다
@@ -806,6 +807,16 @@ $abyssLocationTimerPattern = Get-SourceAssignmentValue 'abyssLocationTimerPatter
 $abyssReclickQuietSeconds = Get-SourceAssignmentValue 'abyssReclickQuietSeconds'
 # 재입장 대기의 중간 진단 시각(재입장대기_클리어화면 A3 - B2 단계 대기가 이 시각을 넘기면 진단 캡처 1회) - 빠지면 0초 시계라 첫 회전에 진단이 찍혀 모형이 소스와 달라집니다
 $abyssReentryDiagSeconds = Get-SourceAssignmentValue 'abyssReentryDiagSeconds'
+# 파티장 첫 입장 · 준비 취소 · 권장 인원 '도전하기' 의 숫자 상수 다섯(구현 명세 ⑥d 3절) - 재입장 대기가 의존으로 끌고 옵니다. 빠지면 도전 간격이 조용히 0초가 됩니다
+#   ('준비 취소' 뒤 확인 창은 $memberFieldSettleSeconds 로 만든 값이라 그 캡처 뒤에 둠)
+$abyssPartyEnterLimitSeconds = Get-SourceAssignmentValue 'abyssPartyEnterLimitSeconds'
+$abyssPartyEnterReclickSeconds = Get-SourceAssignmentValue 'abyssPartyEnterReclickSeconds'
+$abyssChallengeResendSeconds = Get-SourceAssignmentValue 'abyssChallengeResendSeconds'
+$abyssReadyCancelLimitSeconds = Get-SourceAssignmentValue 'abyssReadyCancelLimitSeconds'
+$abyssReadyCancelConfirmSeconds = Get-SourceAssignmentValue 'abyssReadyCancelConfirmSeconds'
+# 권장 인원 팝업 '도전하기' 글자 자리의 판독 영역 · 엔진 - 파티장 행(LW2)만 실제 Find-AbyssChallengePoint 까지 갑니다(글자는 그 행의 단어 모의가 줌 · 엔진 값은 쓰이지 않음)
+$rgClearExit = @(Get-SourceAssignmentValue 'rgClearExit')
+$ocrKoreanEngine = $null
 # B2 단계 대기가 중간 진단 시각을 넘긴 뒤 마감하면 진단이 둘 - 중간 캡처('<문맥> N초 경과(입장 미확정)') 다음에 마감 캡처($DIAG_B2). 문맥은 B2 단계가 재입장 대기에 넘기는 '이어받기 시작'
 $DIAG_B2_WITH_MID = ('이어받기 시작 {0}초 경과(입장 미확정),{1}' -f $abyssReentryDiagSeconds, $DIAG_B2)
 $capturedTimeoutPartyMatch = $timeoutPartyMatch
@@ -3714,6 +3725,22 @@ function Test-RowRS0 {
         (J @('4', $LINE_LOCKED, 0, 'True', 0, '(미대입)', ''))
 }
 
+function Invoke-PopupStartRow {
+    # LW2 전용 - 공용 단어 판독만 이 함수 안에서 덮습니다(그 순간 화면의 하단 글이 권장 인원 팝업이면 저장 그림의 단어와 자리, 아니면 빈 목록 · 판독 스텁 한 번 = 캡처 한 번). 스텁 엔진은
+    #   ⑲ HS0 가 글자째 대조하므로 그대로 둡니다. 파티장 판 판정(Test-AbyssPartyLeaderRun)이 읽는 두 값도 이 함수 범위에 둡니다(다른 행에는 없어 파티장이 아님)
+    param([hashtable]$FlowRow, [string]$Matching)
+    $dungeonMode = 'party'
+    $abyssMatching = $Matching
+    function Get-GameRegionOcrWords {
+        param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+        $script:rawRegionReads++
+        $wordScreen = Invoke-StubRead -Name 'Get-GameRegionOcrWords'
+        if (($null -eq $wordScreen) -or (-not (Test-AbyssFewMembersPopupText -Text ([string]$wordScreen.Bottom)))) { return @() }
+        return @(@{ Text = '㉬'; X = 486; Y = 618 }, @{ Text = '취소'; X = 529; Y = 618 }, @{ Text = 'Space'; X = 655; Y = 594 }, @{ Text = '도전하기'; X = 742; Y = 618 })
+    }
+    return (Invoke-FlowRow -FlowRow $FlowRow -FlowLayer 'selector')
+}
+
 function Test-RowB2Waiter {
     # B2Waiter (구현 명세 ⑤a 3.4 · 설계 v11 R5 2.5) - 선분기 B2 단계 = 재입장 대기 Wait-AbyssReentry(보고 끔 · 새 시계 = 첫 패널류 표본부터 조정 Tpm · 양보
     #   문맥 '이어받기 시작'). 층 ① · 가상 초(판독 시간 0). B2W-0 은 스텁 자신, B2W-1·2 는 HEAD 와 갈리는 행(HEAD 는 B2 판독의 창 좌표 throw 를 받지 않아
@@ -3769,6 +3796,22 @@ function Test-RowB2Waiter {
     $r = Invoke-FlowRow -FlowRow (New-NextFlowRow -Name 'B2W-6' -Scenario @{ Timeline = @(New-Timeline -Pairs @(0, 'U', 10.0, 'matching')) } -Extra @{ Tpm = 20 }) -FlowLayer 'selector'
     Assert-Case 'B2W-6 next · Tpm 20 · matching@10 지속 → S18(재매칭 패널 · 20) · 끝 = 10 + 20 무렵' `
         (J @((Get-StopLines $r), (($r.EndT -ge (30 - $TIME_EPSILON)) -and ($r.EndT -lt 32)))) (J @(($S18_B2_TIMEOUT_FORMAT -f $B2_LABELS.matching, 20), 'True'))
+
+    # LW2 (구현 명세 ⑥d 7절 · 11절) - 이어받기 시작 화면이 권장 인원 팝업(0~2초) → 준비 패널 → 던전 안(10초): 파티장 판만 B2 대기 안에서 '도전하기' 를 한 번 누르고(2초 안이라 재도전 간격
+    #   전에 팝업이 사라짐), 우연한 만남은 지금처럼 누르지 않고 글자 자리도 찾지 않습니다(단어 판독 0). 변이: B2 호출의 스위치를 떼거나 늘 켬 → 파티장 행 / 우연한 만남 행
+    foreach ($role in @('own', 'next')) {
+        foreach ($popupMatching in @('파티장', '우연한 만남')) {
+            $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'popup', 2.0, 'ready', 10.0, 'I')) }
+            $popupName = "LW2 $role · $popupMatching"
+            $row = $(if ($role -eq 'own') { New-OwnFlowRow -Name $popupName -Scenario $scenario } else { New-NextFlowRow -Name $popupName -Scenario $scenario })
+            $r = Invoke-PopupStartRow -FlowRow $row -Matching $popupMatching
+            $popupLeader = ($popupMatching -eq '파티장')
+            Assert-Case "$popupName · 시작 화면이 권장 인원 팝업 → 도전 클릭 $([int]$popupLeader) · B2 시작 줄(권장 인원 팝업) 1 · 결론 inside · 예외 0 · exit 없음" `
+                (J @($r.InputList, $r.RawRegionReads, @(Get-PatternLines -Result $r -Pattern "^\[어비스\] 권장 인원 팝업 '도전하기' 클릭 - 글자 탐색 기준좌표 \(742,618\)$").Count,
+                    (Get-LineCount -Result $r -Line ($S7_B2_START_FORMAT -f $B2_LABELS.popup, $Tpm)), $r.StartScreen, $r.Thrown, $r.ExitCode)) `
+                (J @($(if ($popupLeader) { 'Focus-Game / Click-GamePoint 742,618' } else { '' }), [int]$popupLeader, [int]$popupLeader, 1, 'inside', '', ''))
+        }
+    }
 
     # WA-F7 own·next - 선분기 ⑥ 간접 양보(스윕 커서 대피 · 1초 = 스텁 고정 값)는 필드 모양 연속을 끊지 않아 양보 시간이 W 에 듭니다(HEAD 동작 그대로 고정 - 이슈 목록
     #   '선분기 own·next 간접 양보 필드 연속' 카드가 닫히면 기대가 바뀜). 양보 누적(= 스텁 1초)도 함께 봅니다 - 끝 시각 창 [W, W+0.7) 은 양보가 비켜 가
@@ -4391,8 +4434,8 @@ function Test-StaticFlow {
 
     # R5-P9(⑤a · ⑤c 5c-2) - 선분기의 재입장 대기 호출 = 역할별 2(소스 차례: Role resume 패널류·팝업·3버튼 첫 표본 갈래(호출 C) < own·next 패널류 갈래(B2 단계)) · 호출마다
     #   인자 이름(그 밖 0) · -LimitSeconds · -Context '이어받기 시작' · 호출을 품은 가장 가까운 if 갈래 조건(주석 뺀 사본 정규화 글자 정확 일치 - 집합에 하나를 더하거나 빼면
-    #   다른 글자) · $b2Stage·$b2Clock 참조 0 · S7 줄 1(own·next 만). 호출 C 의 필드 결과 콜론 꼴 · 모드 식은 ④ FC-S13 · ⑲ 5C-S7 몫. ⑥d 가 파티장 판에 -ChallengeFewMembers 를
-    #   더하면 own·next 칸을 갱신합니다
+    #   다른 글자) · $b2Stage·$b2Clock 참조 0 · S7 줄 1(own·next 만). 호출 C 의 필드 결과 콜론 꼴 · 모드 식은 ④ FC-S13 · ⑲ 5C-S7 몫. 두 호출 모두 끝 인자 = 권장 인원 '도전하기'
+    #   스위치(구현 명세 ⑥d 7절 - 값은 파티장 판일 때만 참: -ChallengeFewMembers:(Test-AbyssPartyLeaderRun). 값 글자는 test_abyss_party_leader 가 호출 넷을 한 번에 고정)
     $panelBranchCondition = "@('popup', 'ready', 'matching', 'entry-waiting') -contains `$screen"
     $resumeBranchCondition = "`$resumeRole -and (@('popup', 'ready', 'matching', 'entry-waiting', 'reward3') -contains `$screen)"   # 구현 명세 ⑤c 2.6-8 첫 줄
     $waitCalls = @(Get-CommandNodes -Node $selectorNode -Name 'Wait-AbyssReentry')
@@ -4403,8 +4446,8 @@ function Test-StaticFlow {
         })
     $b2Vars = @($selectorNode.FindAll({ param($node) ($node -is [VariableExpressionAst]) -and (@('b2Stage', 'b2Clock') -contains $node.VariablePath.UserPath) }, $true)).Count
     $s7Lines = @(Get-CommandNodes -Node $selectorNode -Name 'Write-RunLog' | Where-Object { (@($_.CommandElements).Count -ge 2) -and ([string]$_.CommandElements[1].Extent.Text).Contains(' 감지 - 입장을 기다립니다 (최대 ') }).Count
-    $waitWant = @(("[Game,Clock,Context,ReportRewardReturn,ReportFieldReturn,PanelSeen,ResumeGrace] (없음) '이어받기 시작' [{0}]" -f $resumeBranchCondition),
-        ("[Game,LimitSeconds,Context] `$timeoutPartyMatch '이어받기 시작' [{0}]" -f $panelBranchCondition))
+    $waitWant = @(("[Game,Clock,Context,ReportRewardReturn,ReportFieldReturn,PanelSeen,ResumeGrace,ChallengeFewMembers] (없음) '이어받기 시작' [{0}]" -f $resumeBranchCondition),
+        ("[Game,LimitSeconds,Context,ChallengeFewMembers] `$timeoutPartyMatch '이어받기 시작' [{0}]" -f $panelBranchCondition))
     Assert-Case "R5-P9(⑤a · ⑤c) 선분기 재입장 대기 호출 역할별 2(resume < own·next) · 호출마다 인자 이름 · -LimitSeconds · -Context · 가장 가까운 갈래 조건 · b2Stage·b2Clock 0 · S7 줄 1" `
         (J @($waitCalls.Count, ($waitRows -join ' / '), $b2Vars, $s7Lines)) (J @(2, ($waitWant -join ' / '), 0, 1))
 

@@ -774,8 +774,9 @@ Assert-Case '토글: 켬 확인 실패는 경고 진행이 아니라 정지 (오
 #   2026-12 측정 26장). 고정점 변수 · config 키는 남기지 않고, 세 매칭 갈래는 읽기 함수 · 공용 끄기 함수로만 토글을 다룹니다.
 Assert-Case '토글: 어비스 고정점 사용 0곳 (라벨 자기앵커 전환 - 2026-12)' `
   ([regex]::Matches($workerSource, '\$ptAbyssChanceToggle').Count) 0
-Assert-Case '토글: 어비스 세 갈래 배선 - 파티장 · 파티 찾기는 공용 끄기 함수, 우연한 만남은 읽기 함수 (4곳)' `
-  ("$([regex]::Matches($workerSource, 'Invoke-AbyssChanceToggleOff -Game \$game -Purpose (leader|find)').Count)/$([regex]::Matches($workerSource, "Read-AbyssChanceToggle -Game \`$game ").Count)") '2/4'
+# 2026-12-21 구현 명세 ⑥d 17절: 파티장이 이동 갈래 앞에서 켜진 토글을 끄는 한 곳(읽기 1 · 끄기 1)이 늘어 2/4 → 3/5. 첫 입장 루프의 누르기 전 재확정(5.1)은 두 함수를 부르지 않습니다
+Assert-Case '토글: 어비스 세 갈래 배선 - 파티장(이동 앞 · 입장 앞) · 파티 찾기는 공용 끄기 함수, 우연한 만남은 읽기 함수 (4곳 + 이동 앞 확인 1)' `
+  ("$([regex]::Matches($workerSource, 'Invoke-AbyssChanceToggleOff -Game \$game -Purpose (leader|find)').Count)/$([regex]::Matches($workerSource, "Read-AbyssChanceToggle -Game \`$game ").Count)") '3/5'
 Assert-Case 'config: 어비스 토글 고정점 키 없음 (스키마 14 에서 삭제)' `
   ($null -eq $auditConfigJson.clickPoints.PSObject.Properties['abyssChanceToggle'] -and $null -eq $auditConfigJson.clickPoints.PSObject.Properties['_abyssChanceToggle']) $true
 # 판독 영역은 '광고 없음(어비스 y387)' 과 '광고 있음(y531)' 을 모두 덮어야 합니다.

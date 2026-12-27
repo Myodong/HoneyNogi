@@ -550,7 +550,7 @@ Assert-Case "T4-e 10: 생활 문단 - [설정] 뒤·[커스텀 반복] 앞 · �
     [int]$lifeManualValue.Contains('권장 1200초')) '1/1/1/0/0/1/1/0/0'
 Assert-Case 'T4-e 10: 문단은 단축키 줄 뒤 · 생활·기타 설명서는 공통 머리말보다 앞에서 반환' ('{0}/{1}' -f [int]($manualValue.IndexOf('(게임 화면에서도 동작합니다)') -ge 0 -and $manualValue.IndexOf('(게임 화면에서도 동작합니다)') -lt $manualValue.IndexOf('[반복 - 시간 지정]')),
     [int](($guiCode.IndexOf("'생활 설명서'") -ge 0) -and ($guiCode.IndexOf("'기타 설명서'") -ge 0) -and ($guiCode.IndexOf("'생활 설명서'") -lt $guiCode.IndexOf('$manualCommon = ')) -and ($guiCode.IndexOf("'기타 설명서'") -lt $guiCode.IndexOf('$manualCommon = ')))) '1/1'
-Assert-Case "T4-e 10: 문단 내용 - 규칙·끝 모양·파티원 따라감·내일 처리 줄 있음, '2분'(두 PC 안내 - 10-02 결정 Q1)·'최대 한 판'(이월 예외와 어긋남) 없음" ('{0}/{1}/{2}/{3}/{4}/{5}' -f
+Assert-Case "T4-e 10: 문단 내용 - 규칙·끝 모양·파티원 따라감·내일 처리 줄 있음, '2분'(두 PC 지정 시각 차이 안내 - 10-02 결정 Q1. 파티원 PC 의 반복 조건 문장은 2026-12-12 결정으로 어비스 설명서의 파티원 문단에만 있음 - test_abyss_party_member §5)·'최대 한 판'(이월 예외와 어긋남) 없음" ('{0}/{1}/{2}/{3}/{4}/{5}' -f
     [int]$manualValue.Contains("[반복 - 시간 지정]`n - 지정한 시각이 지나면 새 판을 시작하지 않습니다. 그 전에 시작한 판은`n   끝까지 하고 멈추므로 지정 시각보다 늦게 끝납니다."),
     [int]$manualValue.Contains(" - 멈추는 모습은 횟수 지정의 마지막 판과 같습니다: 던전·심층·파티원은`n   '나가기'로 필드에 나와 멈추고, 어비스 혼자하기·파티장은 선택 화면,`n   사냥터는 첫 화면에서 멈춥니다."),
     [int]$manualValue.Contains(' - 파티원은 파티장이 다음 판을 이미 시작했으면 그 판까지 따라간 뒤 나옵니다.'),

@@ -275,7 +275,7 @@ Check-Equal 'GUI: 괄호가 줄 끝에서 닫히지 않는 기준좌표는 보�
   (Convert-WorkerLogLineForGui '12:00:00 [파티원] 다시 펼침 (1/2, 기준좌표 (1,2)) 후속문구' $false) `
   '12:00:00 [파티원] 다시 펼침 (1/2, 기준좌표 (1,2)) 후속문구'
 
-# 워커 소스 전수 가드: '기준좌표' 를 담은 워커 문자열을 AST 로 모두 찾아 정확히 아래 5곳의 Write-RunLog 첫 인자인지,
+# 워커 소스 전수 가드: '기준좌표' 를 담은 워커 문자열을 AST 로 모두 찾아 정확히 아래 8곳의 Write-RunLog 첫 인자인지,
 # 소속 함수와 템플릿이 그대로인지 고정하고, 표본 값으로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 둘 다 정확
 # 일치로 단언합니다 - 실측이 없는 모양(퇴장 절차의 패널 다시 펼침)도 소스에서 잡고, 새 정적 '기준좌표' 문자열이
 # 생기거나 문구·따옴표·변수 이름이 바뀌면 여기서 실패합니다 (그때는 화면 표시를 다시 확인한 뒤 기대값을 갱신할 것).
@@ -299,6 +299,11 @@ $coordExpected = @(
   # 2026-10-24 구현 명세 ⑤b4 3.4: '다시 하기' 클릭 루프의 클릭 줄 (본류 배선은 5b-5 - 그 뒤 화면에 보임 · 꼬리는 GUI 가 지움)
   @{ Function = 'Invoke-AbyssRetryClick'
      Template = '[어비스] ''다시 하기'' 클릭 - 글자 탐색 기준좌표 ($($pairRead.Retry.X),$($pairRead.Retry.Y))' }
+  # 2026-12-21 구현 명세 ⑥d 9절 M10 · M13: 파티장의 권장 인원 팝업 '도전하기'(재입장 대기 ⑪) · 준비 패널 '준비 취소'(클릭 루프) 클릭 줄 - 꼬리는 파일에만 남고 창에서는 지움
+  @{ Function = 'Wait-AbyssReentry'
+     Template = '[어비스] 권장 인원 팝업 ''도전하기'' 클릭 - 글자 탐색 기준좌표 ($($challengeRead.Point.X),$($challengeRead.Point.Y))' }
+  @{ Function = 'Invoke-AbyssReadyCancelClick'
+     Template = '[어비스] ''준비 취소'' 클릭 - 글자 탐색 기준좌표 ($($cancelRead.Point.X),$($cancelRead.Point.Y))' }
 )
 $coordNodes = @($workerAst.FindAll({ param($node)
       ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
@@ -317,9 +322,9 @@ $coordActual = @(foreach ($coordNode in $coordNodes) {
     '{0}|{1}|{2}' -f $isFirstArg, $ownerName, $coordNode.Extent.Text
   })
 # 소스 토큰 원문(Extent.Text)으로 비교합니다 - .Value 는 바깥 따옴표("…"/'…')나 `$ 이스케이프가 달라도 같게 나와
-# 확장 여부가 바뀐 변이를 놓칩니다 (구현 리뷰 P2). 여섯 곳 모두 큰따옴표 확장 문자열입니다.
+# 확장 여부가 바뀐 변이를 놓칩니다 (구현 리뷰 P2). 여덟 곳 모두 큰따옴표 확장 문자열입니다.
 $coordWant = @(foreach ($coordItem in $coordExpected) { 'True|{0}|"{1}"' -f $coordItem.Function, $coordItem.Template })
-Check-Equal "워커: '기준좌표' 문자열 = Write-RunLog 첫 인자 6곳 (소속 함수·템플릿 그대로)" `
+Check-Equal "워커: '기준좌표' 문자열 = Write-RunLog 첫 인자 8곳 (소속 함수·템플릿 그대로)" `
   ((@($coordActual) | Sort-Object) -join "`n") ((@($coordWant) | Sort-Object) -join "`n")
 $read = @{ Point = @{ X = 491; Y = 662 } }
 $leaveWord = @{ X = 515; Y = 654 }
@@ -328,6 +333,8 @@ $probeAnchor = @{ X = 743; Y = 654 }
 $reexpandSends = 2
 $reexpandAnchor = @{ X = 0; Y = 0 }   # 좌표는 0 이상 정수 - (0,0) 도 지워져야 함
 $pairRead = @{ Other = @{ X = 778; Y = 654 }; Retry = @{ X = 636; Y = 654 } }   # '다른 던전 가기' 점 - 09-18 보관 프레임의 3버튼 점 (구현 명세 ⑤b3 3.4 펼침 표본) · '다시 하기' 점 - 관측 0 3버튼 점 (구현 명세 ⑤b4 3.4)
+$challengeRead = @{ Point = @{ X = 742; Y = 620 } }   # '도전하기' 점 - 09-26 준비패널4인 · 09-21 파티장2인 보관 프레임의 팝업 점 (구현 명세 ⑥d 12절)
+$cancelRead = @{ Point = @{ X = 990; Y = 656 } }      # '준비 취소' 점 - 같은 두 세트의 준비 패널 점
 $coordRenderCases = @(
   @{ Index = 0; LogPrefix = '[어비스]'; Context = '나가기 클릭'
      Raw = '[어비스] 나가기 클릭 - 글자 탐색 기준좌표 (491,662)'
@@ -350,6 +357,12 @@ $coordRenderCases = @(
   @{ Index = 5; LogPrefix = ''; Context = ''
      Raw = '[어비스] ''다시 하기'' 클릭 - 글자 탐색 기준좌표 (636,654)'
      Shown = '[어비스] ''다시 하기'' 클릭' }
+  @{ Index = 6; LogPrefix = ''; Context = ''
+     Raw = '[어비스] 권장 인원 팝업 ''도전하기'' 클릭 - 글자 탐색 기준좌표 (742,620)'
+     Shown = '[어비스] 권장 인원 팝업 ''도전하기'' 클릭' }
+  @{ Index = 7; LogPrefix = ''; Context = ''
+     Raw = '[어비스] ''준비 취소'' 클릭 - 글자 탐색 기준좌표 (990,656)'
+     Shown = '[어비스] ''준비 취소'' 클릭' }
 )
 foreach ($coordCase in $coordRenderCases) {
   $LogPrefix = $coordCase.LogPrefix
@@ -361,7 +374,7 @@ foreach ($coordCase in $coordRenderCases) {
 }
 
 # 어비스 복귀 'ESC 클릭' 줄의 꼬리 (2026-11-04 구현 명세 ESC탐색 1절 로그 · 3.3): 접두 '[어비스] ESC 클릭' 은 그대로이고 꼬리는 ' (글자 탐색 …)' 로 시작해 GUI 의 진단 꼬리 규칙이 화면에서 지웁니다
-# ('기준좌표' 낱말을 쓰지 않아 위 전수 6곳과 무관). 꼬리 글자가 $escClickTail 대입 둘과 FoundBy 문자열 둘에 나뉘어 있어 표본 줄을 손으로 적으면 소스가 바뀌어도 안 움직입니다 - 워커 AST 에서
+# ('기준좌표' 낱말을 쓰지 않아 위 전수 8곳과 무관). 꼬리 글자가 $escClickTail 대입 둘과 FoundBy 문자열 둘에 나뉘어 있어 표본 줄을 손으로 적으면 소스가 바뀌어도 안 움직입니다 - 워커 AST 에서
 # Write-RunLog 인자 · 대입 둘의 우변 · FoundBy 문자열 둘을 캡처해, 표본 값으로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 정확 일치로 단언합니다. 꼬리를 다른 말로 시작하게 바꾸면 화면에 좌표가 남습니다
 $escFinderAst = $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Find-AbyssEscButtonPoint') }, $true)
 $escLoopAst = $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Return-ToAbyssSelection') }, $true)
@@ -619,7 +632,7 @@ W2|게임 창 정보: |log|(최상위)|'[준비] 게임 창 정보: 측정 불�
 W3|게임 창 정보: |log|(최상위)|"[준비] 게임 창 정보: 측정 불가 ($($_.Exception.Message))"
 W4|게임 창 정렬(|log|(최상위)|"[준비] 게임 창 정렬($windowMode): ${currentWidth}x${currentHeight}@($currentX,$currentY) -> ${targetWidth}x${targetHeight}@($targetX,$targetY)"
 A1|자동 입장)|log|(최상위)|'[어비스] 입장하기 클릭 - 파티원 대기 (모이면 자동 입장)'
-A2|자동 입장)|log|(최상위)|'[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
+A2|자동 입장)|log|Invoke-AbyssPartyLeaderEntry|'[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
 A3|자동 입장)|log|(최상위)|'[어비스] 파티 매칭 대기 중... (끝나면 자동 입장)'
 P1|(입장 대기 중|log|Invoke-PurchasePopupSweep|'[안내] 구매 팝업 감지 - 닫기 클릭 (입장 대기 중)'
 P2|(입장 대기 중|log|Invoke-PurchasePopupSweep|'[안내] 구매 팝업 감지 - 커서 확인 실패로 닫기 클릭을 건너뜀 (입장 대기 중, 다음 감지에서 재시도)'
@@ -1125,10 +1138,15 @@ function Get-WorkerStringSlotNames {
 }
 
 function Get-WorkerLogArgumentNodes {
-  # 워커 함수 하나의 Write-RunLog 첫 인자 문자열(상수·확장) 중 머리(-Prefix)·조각(-Fragment)이 맞는 것 → 목록 (열거용 - 호출부 @())
+  # 워커 함수 하나의 Write-RunLog 첫 인자 문자열(상수·확장) 중 머리(-Prefix)·조각(-Fragment)이 맞는 것 → 목록 (열거용 - 호출부 @()).
+  # 함수 이름 '(최상위)' 는 함수 밖 본류의 줄만 봅니다 (2026-12-21 ⑥d - 같은 글이 함수와 본류 두 자리에 있는 M4)
   param([string]$FunctionName, [string]$Prefix = '', [string]$Fragment = '')
-  $functionAst = $workerAst.Find({ param($node)
-      $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $FunctionName }, $true)
+  if ($FunctionName -eq '(최상위)') {
+    $functionAst = $workerAst
+  } else {
+    $functionAst = $workerAst.Find({ param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $FunctionName }, $true)
+  }
   if ($null -eq $functionAst) { return @() }
   $foundNodes = @()
   foreach ($logCall in @($functionAst.FindAll({ param($node)
@@ -1139,6 +1157,7 @@ function Get-WorkerLogArgumentNodes {
     $argumentValue = [string]$logArgument.Value
     if ($Prefix -and -not $argumentValue.StartsWith($Prefix)) { continue }
     if ($Fragment -and -not $argumentValue.Contains($Fragment)) { continue }
+    if (($FunctionName -eq '(최상위)') -and ((Get-WorkerOwnerFunctionName $logArgument) -ne '(최상위)')) { continue }
     $foundNodes += $logArgument
   }
   return $foundNodes
@@ -1399,6 +1418,19 @@ if ($hideLeaveSamples.Count -eq 1) {
   }
 }
 
+# 파티장 '준비 대기 시작 확인 (근거)' 줄의 근거 이름은 워커 함수의 반환 문자열을 그대로 씁니다 (2026-12-21 구현 명세 ⑥d 9절 M3 - 이름이 바뀌면 표본도 함께 바뀜)
+$enterLabelAst = $workerAst.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-AbyssPartyEnterEvidenceLabel' }, $true)
+$enterLabels = @(@($enterLabelAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.ReturnStatementAst] }, $true)) |
+    ForEach-Object { $_.Pipeline.Find({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) } |
+    Where-Object { $_ -and $_.Value } | ForEach-Object { [string]$_.Value } | Select-Object -Unique)
+Check-Equal "워커: 준비 대기 시작 확인의 근거 이름 = 화면 다섯 + 버튼 '입장 취소' (구현 명세 ⑥d 5절 ⑨)" ($enterLabels -join ' | ') `
+  "준비 패널 | 재매칭 패널 | 권장 인원 팝업 | 접힌 준비 패널 | 던전 안 | 버튼 '입장 취소'"
+# 파티장 문구의 표본 값 (구현 명세 ⑥d 9절): 준비 대기 한도 · 첫 입장 확인 한도 · 준비 취소 확인 한도
+$leaderFill = @{ timeoutPartyMatch = '300' }
+$leaderEnterFill = @{ abyssPartyEnterLimitSeconds = '60' }
+$leaderConfirmFill = @{ abyssReadyCancelConfirmSeconds = '21' }
+
 # ③ 보존 줄 - 그대로 보여야 하는 워커 줄(함수 · 머리/조각 · 개수)과 표본 값. 실패 낱말 = 설계 R2 3.6 의 셋 · 키 라벨 = config.json afterEntry 의 두 키
 $keepSpecs = @(
   @{ Label = '[경고] R2 닫기 실패'; Function = 'Close-AbyssKeyEntryOnLeave'; Prefix = '[경고]'; Want = 2
@@ -1443,6 +1475,30 @@ $keepSpecs = @(
   #   미정 집계는 그 뒤 [진단] 한 줄로 따로 남습니다(아래 숨김 행). 선분기 · 재입장 대기의 W 확정 줄은 위 S3 · 'field-cancelled' 행이 봅니다
   @{ Label = '필드 확정 결과 줄(복귀 루프 - 분류기 C 호출부 단계 2)'; Function = 'Return-ToAbyssSelection'; Prefix = '[어비스] 던전 밖(HUD) 확인 - '; Want = 1
      Fills = @(@{ memberFieldSettleSeconds = $hideSettleSeconds }) }
+  # 2026-12-21 구현 명세 ⑥d 9절 - 파티장 '다시 하기' 의 새 안내 · 정지 줄(M3 ~ M7 · M9 · M11 · M12 · M14 ~ M25): 앞 단위들과 같이 패널 창에 그대로 보여야 합니다
+  #   (M8 은 위 '자동 입장)' 전수 A2 · M10 과 M13 은 위 좌표 꼬리 전수). M4 · M16 · M24 는 같은 글이 두 자리입니다
+  @{ Label = '파티장 준비 대기 시작 확인(M3)'; Function = 'Invoke-AbyssPartyEnterClick'; Prefix = '[어비스] 준비 대기 시작 확인 ('; Want = 1
+     Fills = @(@{}); SubValues = $enterLabels }
+  @{ Label = '파티 없이 파티장으로 시작 - 첫 입장(M4)'; Function = 'Invoke-AbyssPartyLeaderEntry'; Prefix = '[완료] 파티 없이 파티장으로 시작했습니다'; Want = 1; Fills = @(@{}) }
+  @{ Label = '파티 없이 파티장으로 시작 - 시작 판독(M4)'; Function = '(최상위)'; Prefix = '[완료] 파티 없이 파티장으로 시작했습니다'; Want = 1; Fills = @(@{}) }
+  @{ Label = '입장하기를 눌렀지만 준비 화면 없음(M5)'; Function = 'Invoke-AbyssPartyLeaderEntry'; Prefix = "[완료] '입장하기' 를 눌렀지만 "; Want = 1; Fills = @($leaderEnterFill) }
+  @{ Label = '눌러도 되는 화면을 확인하지 못함(M6)'; Function = 'Invoke-AbyssPartyLeaderEntry'; Fragment = "초 안에 '입장하기' 를 눌러도 되는 화면을 확인하지 못해"; Want = 1; Fills = @($leaderEnterFill) }
+  @{ Label = '커서를 확인하지 못해 누르지 못함(M7)'; Function = 'Invoke-AbyssPartyLeaderEntry'; Prefix = '[완료] 커서를 확인하지 못해'; Want = 1; Fills = @(@{}) }
+  @{ Label = '권장 인원보다 적음 안내(M9)'; Function = 'Wait-AbyssReentry'; Prefix = '[안내] 파티 인원이 권장 인원보다 적습니다'; Want = 1; Fills = @(@{}) }
+  @{ Label = '파티 준비 패널 확인 안내(M11)'; Function = 'Wait-AbyssReentry'; Prefix = '[어비스] 파티 준비 패널 확인'; Want = 1; Fills = @(@{}) }
+  @{ Label = '준비 취소를 누릅니다(M12)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[어비스] 파티원 준비 응답이 '; Want = 1; Fills = @($leaderFill) }
+  @{ Label = '보상 화면으로 돌아옴(M14)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[어비스] 보상 화면으로 돌아왔습니다'; Want = 1; Fills = @(@{}) }
+  @{ Label = '파티원 응답 없음 - 다시 하기 판(M15)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 파티원 응답 없음 - 준비 응답이 '; Want = 1; Fills = @($leaderFill) }
+  @{ Label = '파티원 응답 없음 - 첫 입장(M16 두 자리)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 파티원 응답 없음 - 첫 입장 준비 응답이 '; Want = 2; Fills = @($leaderFill) }
+  @{ Label = '준비 패널이 접혀 있음(M17)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 파티원 응답 없음 - 준비 패널이 접혀 있어'; Want = 1; Fills = @(@{}) }
+  @{ Label = '권장 인원 팝업을 넘기지 못함(M18)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 권장 인원 팝업을 '; Want = 1; Fills = @($leaderFill) }
+  @{ Label = '준비 취소를 누르지 못함(M19)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = "[완료] 파티원 응답 없음 - '준비 취소' 를 누르지 못해"; Want = 1; Fills = @(@{}) }
+  @{ Label = '준비 요청 취소를 확인하지 못함(M20)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 파티원 응답 없음 - 준비 요청이 취소된 것을 '; Want = 1; Fills = @($leaderConfirmFill) }
+  @{ Label = '파티장 첫 입장을 확인하지 못함(M21)'; Function = 'Complete-AbyssLeaderNoResponse'; Prefix = '[완료] 파티장 첫 입장을 '; Want = 1; Fills = @($leaderFill) }
+  @{ Label = "파티장 '다시 하기' 뒤 시간 초과(M22)"; Function = 'Stop-AbyssReentryTimeout'; Fragment = '파티원이 모두 준비하면'; Want = 1; Fills = @($leaderFill) }
+  @{ Label = "파티장 '다시 하기' 뒤 필드(M23)"; Function = 'Stop-AbyssReentryFieldCancelled'; Prefix = "[완료] '다시 하기' 뒤 던전 밖(필드)으로 나온 것이"; Want = 1; Fills = @(@{}) }
+  @{ Label = '파티 준비 취소 뒤 선택 화면(M24 두 자리)'; Function = 'Complete-AbyssOtherSelection'; Prefix = '[완료] 파티 준비가 취소돼'; Want = 2; Fills = @(@{}) }
+  @{ Label = '목표를 다시 확인하지 못함 안내(M25)'; Function = 'Invoke-AbyssPartyEnterClick'; Prefix = "[안내] 목표 던전의 '함께하기' 화면과"; Want = 1; Fills = @(@{}) }
 )
 foreach ($keepSpec in $keepSpecs) {
   $keepNodes = @(Get-WorkerLogArgumentNodes -FunctionName $keepSpec.Function -Prefix ([string]$keepSpec.Prefix) -Fragment ([string]$keepSpec.Fragment))
@@ -1450,14 +1506,15 @@ foreach ($keepSpec in $keepSpecs) {
   foreach ($keepNode in $keepNodes) {
     $keepFills = @($keepSpec.Fills)
     if ($keepNode -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $keepFills = @(@{}) }   # 상수 문자열은 한 번만
-    foreach ($keepFill in $keepFills) {
-      $keepLine = Expand-WorkerStringSample -Node $keepNode -Values $keepFill
+    $keepSubValues = @($keepSpec.SubValues)   # 변수 하나가 아닌 부분식 자리의 표본 (없으면 빈 값 하나 - 그런 자리가 있는 줄은 아래에서 FAIL)
+    foreach ($keepFill in $keepFills) { foreach ($keepSubValue in $keepSubValues) {
+      $keepLine = Expand-WorkerStringSample -Node $keepNode -Values $keepFill -SubValue $keepSubValue
       if ($null -eq $keepLine) {
         Check-Equal ('워커 보존 줄({0}): 표본 값으로 채울 수 없는 자리 (줄 {1})' -f $keepSpec.Label, $keepNode.Extent.StartLineNumber) $false $true
         continue
       }
       Check-Equal ('GUI 보존 줄({0}): 창 줄 그대로 - {1}' -f $keepSpec.Label, $keepLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $keepLine) $true) ('12:00:00 ' + $keepLine)
-    }
+    } }
   }
 }
 

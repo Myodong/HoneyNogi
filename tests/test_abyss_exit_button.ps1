@@ -22,6 +22,7 @@
 #      클릭 0 (준비 패널 위 '나가기' 는 패널 닫기, 접힌 패널의 '나가기' 는 던전 퇴장 - 실기 -1), 파티원 보상 2버튼은 '나가기'@515 클릭.
 #      옛 4절 '파티원 두 출구' 행동 진리표는 ⑥e(2026-09-30)에서 두 출구가 관측 루프 D·퇴장 절차 P 로 바뀌며 지웠습니다 - D·P 는 이 헬퍼를
 #      쓰지 않고(커서가 가린 접힌 패널에서 (492,654) = 던전 퇴장을 누르는 헬퍼 - 09-29 재생), 행동은 tests\test_abyss_party_member.ps1 이 봅니다
+#      ⑥d (2026-12-21 구현 명세 8.1 - LN12): 첫 판독이 3버튼이어도 조작 양보 뒤 다시 읽은 화면이 패널 셋이면 같은 게이트가 막습니다 (2-3c - 지금 동작 고정)
 #   ⑤ 2026-11-25 (09-20 사후 리뷰의 테스트 지적 가운데 이 파일 몫 셋): 원본 헬퍼의 exit 4 를 자식 powershell.exe 에서 실제로 실행(4절 - 코드 4 ·
 #      호출 뒤 문장 없음 · 최상위 catch 를 거치지 않음, 대조 실행 둘, 뼈대 모양을 워커와 대조) / 호출부별 (든 함수 → 결과 사용 → 다음 문장 · 감싼 try)
 #      AST 표(3절) / 앞 단언에 딸린 중복 행 정리(1절)
@@ -161,7 +162,9 @@ function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $Region
   return $r
 }
 function Test-UserRecentlyActive { return [bool](Next-Seq 'active' $false) }
-function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:yieldContexts += $Context; $script:vclock = $script:vclock.AddSeconds($script:yieldSeconds); $script:userYieldTotalMs += $script:yieldSeconds * 1000 }   # 양보 N초(기본 5) - 실제처럼 $script:userYieldTotalMs 에 누적 (사후 리뷰 P3: 모의 충실도. FrozenMs 에 섞이면 안 됨)
+function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:yieldContexts += $Context; $script:vclock = $script:vclock.AddSeconds($script:yieldSeconds); $script:userYieldTotalMs += $script:yieldSeconds * 1000   # 양보 N초(기본 5) - 실제처럼 $script:userYieldTotalMs 에 누적 (사후 리뷰 P3: 모의 충실도. FrozenMs 에 섞이면 안 됨)
+  if ($script:panelAfterYield -eq 'ready') { $script:readyVisible = $true } elseif ($script:panelAfterYield -eq 'matching') { $script:matchingVisible = $true }   # 양보 동안 바뀐 화면의 패널 (⑥d LN12 - 기본 '' = 그대로)
+}
 function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY)
   $script:clickPoints += "$ReferenceX,$ReferenceY"
   $r = Next-Seq 'send' 'sent'
@@ -233,7 +236,7 @@ function Reset-Case {
   $script:screenCaptureFailing = $false
   $script:selectionVisible = $false; $script:hudVisible = $false; $script:menuVisible = $false; $script:selectionFailOnce = $false
   $script:yieldSeconds = 5; $script:userYieldTotalMs = [double]0
-  $script:matchingVisible = $false; $script:questVisible = $false; $script:readyVisible = $false
+  $script:matchingVisible = $false; $script:questVisible = $false; $script:readyVisible = $false; $script:panelAfterYield = ''
   $script:captureFailSerial = 0; $script:failSince = $null; $script:failTotalMs = [double]0
   $script:mode = ''; $script:startClock = $script:vclock; $script:threw = ''
 }
@@ -305,6 +308,23 @@ Reset-Case -WordsSeq @($captureS3, $movedS3) -ActiveSeq @($true, $false)
 $r = Run-Click
 Check-Equal '조작 중: 양보 1회 → 재판독 → 새 좌표 (480,654) 클릭 (첫 판독 478 재클릭 없음)' ("$($script:yieldWaits)/$($script:readCalls)/$($script:clickPoints -join ';')") '1/2/480,654'
 Check-Equal '조작 중: 양보 5초는 FrozenMs 에 가산되지 않음 (중복 가산 금지)' ([int]$r.FrozenMs) 0
+
+#    2-3c. LN12 (⑥d 구현 명세 8.1 · 11절 - 지금 동작 고정): 첫 판독은 3버튼('나가기'@478)인데 사용자가 조작 중 → 양보 뒤 화면이 (가) 정상으로 읽히는 접힌 준비 패널 (나) 준비 패널
+#          (다) 재매칭 패널 → 다시 읽은 회전의 패널 게이트가 막아 셋 다 클릭 0. 복귀 함수가 3버튼 서명을 새로 본 회전에만 헬퍼에 들어가므로, 들어간 **뒤** 바뀌는 화면은 이 게이트가 맡습니다.
+#          글자가 깨진 접힌 패널('…나가기입장대가축')은 이 거름을 지나는 것이 알려진 한계라 기대값으로 고정하지 않습니다 (명세 18.2 의 1 · 19절)
+foreach ($reread in @(
+    @{ Id = '가'; Name = '접힌 준비 패널'; Panel = ''; Want = 'entry-waiting'
+      Words = @((W '아이템을' 530 591), (W '누르면' 581 591), (W '상세' 618 591), (W '정보를' 656 591), (W '수' 704 591), (W '있습니다' 742 591), (W '나가기' 492), (W '입장' 700), (W '대기' 743), (W '중' 776)) },   # 실기 -1 L5f
+    @{ Id = '나'; Name = '준비 패널'; Panel = 'ready'; Want = 'ready-panel'
+      Words = @((W '아이템을' 530 591), (W '누르면' 581 591), (W '상세' 618 591), (W '정보를' 656 591), (W '모든' 839 610), (W '나가기' 492)) },   # 09-21 D1b
+    @{ Id = '다'; Name = '재매칭 패널'; Panel = 'matching'; Want = 'matching'
+      Words = @((W '사제' 795 584), (W '아이템을' 530 591), (W '누르면' 581 591), (W '상세' 618 591), (W '정보를' 656 591), (W '7' 687 591), (W '나가기' 492)) })) {   # 09-18 재매칭 패널
+  Reset-Case -WordsSeq @(, $captureS3) -DefaultWords $reread.Words -ActiveSeq @($true, $false)
+  $script:panelAfterYield = $reread.Panel
+  $r = Run-Click
+  Check-Equal "LN12 ($($reread.Id)) 3버튼 + 조작 중 → 양보 뒤 $($reread.Name): 클릭 0 · 결과 $($reread.Want) · 양보 1 · 판독 2 · exit 없음" (
+    "$($script:clicksSent)/$($script:clickPoints.Count)/$($r.Result)/$($script:yieldWaits)/$($script:readCalls)/$($script:exitCode)") "0/0/$($reread.Want)/1/2/"
+}
 
 #    2-3b. ★ 사후 구현 리뷰 P2(2026-09-20): 미검출 사이의 양보 시간은 20초 미검출 창을 소모하지 않음.
 #    미검출(0s) → 조작 감지 → 양보 30초 → 미검출(경과 31-30=1s) → … 경과 20s 인 21번째 미검출에서 정지 = 판독 22회(양보 회전 1 포함).

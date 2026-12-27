@@ -441,7 +441,8 @@ $abyssMatching = '우연한 만남'; $script:popupVisible = $true; $script:inDun
 Check-Equal '매칭 대기: 우연한 만남 + 팝업 → 복구 1회, 조건 거짓(재판독)' ("$((& $matchCondition))/$($script:recoverCalls)") 'False/1'
 $script:popupVisible = $false; $script:inDungeon = $true
 Check-Equal '매칭 대기: 팝업 없음 + 던전 안 → 참' ([bool](& $matchCondition)) $true
-$abyssMatching = '파티장'; $script:popupVisible = $true; $script:inDungeon = $false; $script:recoverCalls = 0
+# 파티장은 2026-12-21 ⑥d 부터 이 대기에 오지 않습니다(첫 입장 함수가 입장 확인까지 맡음) - 우연한 만남이 아닌 매칭은 파티 찾기뿐입니다
+$abyssMatching = '파티찾기'; $script:popupVisible = $true; $script:inDungeon = $false; $script:recoverCalls = 0
 Check-Equal '매칭 대기: 다른 매칭 모드에서는 팝업 복구를 부르지 않음' ("$((& $matchCondition))/$($script:recoverCalls)") 'False/0'
 
 # ── 9. 구조 (주석 제거본) ──

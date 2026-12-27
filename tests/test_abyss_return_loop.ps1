@@ -17,6 +17,7 @@
 #   ⑥ P1(4차): 토큰 보유 뒤 메뉴가 아닌 복구 분기(이벤트 헬퍼 등)로 내려가면 토큰 폐기 - 헬퍼 안 0ms 양보는 직접 폐기 8곳도 누적 차분도 못 봄
 #   ⑦ ⑥a(2026-09-26 설계 합의): 파티 준비 패널·접힌 준비 패널('입장 대기 중')도 재매칭 패널처럼 클릭 없이 기다리고(패널 위 '나가기' 는
 #      패널 닫기·던전 퇴장, 판정이 없으면 '알 수 없는 화면 20초' 폴백이 X 후보를 누름), 마감까지 이어지면 진단 + 코드 4 (재매칭 패널은 안전 중지가 없으면 throw, 있으면 ⑬ 의 마감 출구)
+#      ⑥d (2026-12-21 구현 명세 8.1 - LN10): 접힌 패널의 글자가 깨진 표본에서도 3버튼 서명이 아니면 '나가기' 헬퍼에 들어가지 않습니다 - 파티장의 '준비 취소' 뒤 정지가 헬퍼를 직접 부르지 않고 이 함수를 부르는 근거
 #   ⑧ ⑥e 설계 2.13 (09-30 리뷰3~5): 만료 판정은 모두 Get-FreezeAdjustedDeadline(양보 + 캡처 실패 누적 차분). 같은 회전 복구·섞인 모양·교대 모양·
 #      판정 자리 가로지름·헬퍼 안 복구 회전(부모 마감)이 이어져도 유한하게 끝남(RL1~RL6 - 미관측, 종료 보장 확인). 동결 블록은 양보 게이트 앞
 #      입력 없는 복구 탐침 + continue 형(RL7 - 캡처 실패 + 조작이면 옛 대기형은 조작이 끝날 때까지 캡처 시도 0, 같은 벽시계를 두 번 셈)
@@ -62,7 +63,8 @@ function Check-True {
 # 마감 산술(Get-FreezeAdjustedDeadline = 양보 차분 + 캡처 실패 누적 차분 - ⑥e 설계 2.13)과 선택 화면 출처 판정(Test-AbyssSelectionProvenance - 2.14)은 운영 함수 그대로
 # ESC 글자 탐색 · 고정점 고르기(구현 명세 ESC탐색 3.2)도 운영 함수 그대로입니다 - 창 너비를 읽는 Get-AbyssEscFallbackPoint 만 아래 모의가 맡습니다
 # 복귀 마감 연장의 판정 · 마감 갱신(구현 명세 복귀연장 2.2)도 운영 함수 그대로입니다
-foreach ($name in @('Get-YieldAdjustedDeadline', 'Invoke-UserYieldWithDeadline', 'Get-FreezeAdjustedDeadline', 'Test-AbyssSelectionProvenance', 'Find-AbyssEscButtonPoint', 'Select-AbyssEscFallbackPoint', 'Get-AbyssReturnGrantMs', 'Update-AbyssReturnDeadlineOnSend', 'Get-NoticeCloseReferenceFromClient')) {
+# 접힌 준비 패널 · 3버튼 보상 화면의 글자 판정 둘(⑥d LN10)도 운영 함수 그대로입니다 - 아래 $RL_BOTTOM_TEXTS 에 적힌 화면의 하단 판정을 이 둘이 합니다
+foreach ($name in @('Get-YieldAdjustedDeadline', 'Invoke-UserYieldWithDeadline', 'Get-FreezeAdjustedDeadline', 'Test-AbyssSelectionProvenance', 'Find-AbyssEscButtonPoint', 'Select-AbyssEscFallbackPoint', 'Get-AbyssReturnGrantMs', 'Update-AbyssReturnDeadlineOnSend', 'Get-NoticeCloseReferenceFromClient', 'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText')) {
   Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
 }
 $loopDef = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection'))
@@ -297,7 +299,7 @@ function Test-SafeStopDuringCaptureFail {
 # $script:screen = 'field'(필드 HUD) / 'fieldMisread'(던전 안인데 HUD 참·추적기 거짓 - 판독으로는 필드와 같음, ESC 를 받으면 던전 안 메뉴 - RLP8) /
 #                  'menu'(필드에서 연 ESC 메뉴) / 'menuInside'(던전 안에서 연 ESC 메뉴) / 'inside'(던전 안 HUD+추적기) / 'loading'(모든 판독 음성) /
 #                  'selection'(선택 화면 - 출처와 무관한 모양) / 'detail'(어비스 클릭이 연 상세 - 09-15) / 'reward'(보상 화면) /
-#                  'panel'(재매칭 패널) / 'readyPanel'(파티 준비 패널) / 'entryWaiting'(접힌 준비 패널) / 'unknown' /
+#                  'panel'(재매칭 패널) / 'readyPanel'(파티 준비 패널) / 'entryWaiting'(접힌 준비 패널) / 'entryWaitingGarbled'(접힌 준비 패널인데 하단 글자가 깨진 표본 - ⑥d LN10) / 'unknown' /
 #                  구현 단위 복귀 연장 3.1 의 아는 창 - 'notice'(공지 게시판 - 07-19 타 PC 모양: 가장자리 HUD 가 읽혀 HUD 분기가 받음) / 'notice-covered'(공지 게시판 - 11-04 기준선 1272 모양: HUD 판독 거짓 · 탭 줄 판독 참이라 5) 분기가 받음) /
 #                  'ghost' / 'stella1'(카드) / 'stella2'(확정 버튼) /
 #                  운영 헬퍼 본문이 읽는 'skipBook'(출석부 건너뛰기) / 'attendDone'(출석 완료 지원품) / 'confirmWord'('확인' 낱말) / 'coopBoard'(협동 전체 창) / 'network' / 'weekly' /
@@ -320,9 +322,14 @@ function Get-AbyssPanelKind { param($Game)
   if ($script:screen -eq 'readyPanel') { return 'ready' }
   return 'matching'
 }
+# 하단 글자로 가르는 화면 둘 (⑥d LN10): 저장 판독문 그대로이고, 접힌 패널 · 3버튼 판정을 운영 글자 판정이 이 글로 합니다 - 모의가 '패널이 아님 · 보상 화면이 아님' 을 미리 정하면 헛행입니다(규칙 9)
+$RL_BOTTOM_TEXTS = @{
+  'entryWaiting'        = '아이템을누르면상세정보를수있습니다나가기입장대기중'   # 접힌 준비 패널 (실기 -1 L5f · M3 등)
+  'entryWaitingGarbled' = '아이템을누르면상세정보를수있습니다나가기입장대가축'   # 같은 화면 - 커서가 '입장 대기 중' 을 가려 글자가 깨진 표본 (09-29 재생 cap_211946_682)
+}
 function Test-AbyssEntryWaiting { param($Game)
   if ($script:rl4Mode) { $r = Pop-Rl4 'entry'; if ($r.Fail) { return $false }; return [bool]$r.Value }
-  return (Read-Mock 'Test-AbyssEntryWaiting' ($script:screen -eq 'entryWaiting'))
+  return (Read-Mock 'Test-AbyssEntryWaiting' (Test-AbyssEntryWaitingText -Text ([string]$RL_BOTTOM_TEXTS[[string]$script:screen])))
 }
 function Test-AbyssSelectionScreen { param($Game)
   $script:selectionReads++
@@ -366,7 +373,9 @@ function Test-InDungeonQuest { param($Game)
   [void]$script:trackerReads.Add([pscustomobject]@{ At = (Elapsed); Screen = [string]$script:screen; Text = [string]$script:lastQuestTrackerText; Valid = $questValid })
   return $questInside
 }
-function Test-ExitButton { param($Game) return (Read-Mock 'Test-ExitButton' ($script:screen -eq 'reward')) }
+function Test-ExitButton { param($Game)
+  return (Read-Mock 'Test-ExitButton' (($script:screen -eq 'reward') -or (Test-AbyssRewardText -Text ([string]$RL_BOTTOM_TEXTS[[string]$script:screen]))))   # 'reward' 말고는 위 하단 글자로 가름 (⑥d LN10)
+}
 function Test-NoticeBoardPopup { param($Game)
   # 필드 표본 뒤의 판독 - N번째 호출에서 일시 캡처 실패 + 그 공백 중 화면 전이를 모의 (4차 리뷰 P1 '세탁'). noticeFailFrom 은 그 시각 뒤 첫 호출 한 번입니다 (RLX1r)
   # 탭 줄이 읽히는 화면은 사례 값 noticeScreens 입니다 - 비우면 공지가 떠 있어도 못 읽는 모양(RLX1o), 'ghost' 를 넣으면 고스트 창과 함께 참인 모양(RLX1p)
@@ -807,6 +816,23 @@ Check-Equal '준비 패널 지속: 진단 캡처 1(문맥), 정지 사유 로그
 Reset-Case -Screen 'entryWaiting'
 Run-Loop
 Check-Equal '접힌 준비 패널 지속: 코드 4, 클릭·키 0, 진단 1, 감지 로그 1' ("$($script:exitCode)/$(AllInput)/$($script:diagCalls)/$((Count-Log '접힌 준비 패널'))") '4/0/1/1'
+#    7b-2. LN10 (⑥d 구현 명세 8.1 · 11절): 첫 표본은 접힌 준비 패널인데 글자가 깨져('…나가기입장대가축') 접힌 패널로 읽히지 않고, 다음 표본부터 정상으로 읽힘 → 깨진 표본에서도 3버튼 서명이
+#          아니라 '나가기' 헬퍼에 들어가지 않고, 패널이 보이는 동안 누르지 않고 기다려 마감에서 같은 코드 4. 파티장의 '준비 취소' 뒤 정지가 헬퍼를 직접 부르지 않고 이 함수를 부르는
+#          근거입니다 - 헬퍼는 새 판독에 '나가기' 글자 자리가 있으면 패널만 거르고 눌러, 이 글에서는 (492,654) = 던전 퇴장을 누릅니다
+#          (3버튼 판독 1 = 깨진 표본 회전이 보상 화면 판정까지 내려갔다는 전제 - 0 이면 이 행은 아무것도 지키지 않습니다)
+Reset-Case -Screen 'entryWaitingGarbled'
+$script:screenAtPanelRead = @{ 2 = 'entryWaiting' }
+Run-Loop
+$garbledRewardReads = @($script:readNames | Where-Object { $_ -ceq 'Test-ExitButton' }).Count
+$garbledStopLogs = Count-Log '파티 준비 패널이 마감까지 이어져'
+Check-Equal "LN10 글자가 깨진 접힌 패널 한 표본 → 접힌 패널: '나가기' 헬퍼 0 · 클릭·키 0 · 3버튼 판독 1(깨진 표본 회전) · 감지 로그 1 · 마감에서 코드 4(진단 1 · 사유 1)" (
+  "헬퍼 $($script:helperCalls) · 입력 $(AllInput) · 3버튼 $garbledRewardReads · 감지 $((Count-Log '접힌 준비 패널')) · 코드 $($script:exitCode) · 진단 $($script:diagCalls) · 사유 $garbledStopLogs · throw '$($script:threw)'") (
+  "헬퍼 0 · 입력 0 · 3버튼 1 · 감지 1 · 코드 4 · 진단 1 · 사유 1 · throw ''")
+#          대조: 같은 깨진 표본 다음이 3버튼 보상 화면이면 그 회전에 헬퍼로 들어감(한 번) - 위 '헬퍼 0' 이 헬퍼 호출을 못 보는 모형 탓이 아니라는 확인
+Reset-Case -Screen 'entryWaitingGarbled'
+$script:screenAtPanelRead = @{ 2 = 'reward' }; $script:screenAfterHelper = 'field'
+Run-Loop
+Check-Equal 'LN10 대조: 깨진 표본 다음이 3버튼 보상 화면 → 헬퍼 1 → 필드 → ESC 1 → 어비스 1 → 복귀 확인 1' ("$($script:helperCalls)/$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$($script:exitCode)") '1/1/1/1/'
 #    7c. 재매칭 패널은 기존 동작 그대로 - 마감까지 이어지면 throw (코드 4 가 아님), 클릭 0
 Reset-Case -Screen 'panel'
 Run-Loop
