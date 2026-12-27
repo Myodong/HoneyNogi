@@ -29,6 +29,11 @@
 #      -LocationUndecided 를 넘기는 꼴입니다. 3-1b 가 그 거울의 인자를 워커 재입장 대기 ⑧ 원문과 대조합니다(OCR · 보관 프레임 없이 늘 - 2절의 SKIP 앞)
 #      파티원 분류의 거울(2절 Get-MemberSample)도 2026-12-01 분류기 C 호출부 단계 5 부터 같은 꼴(D 의 ④ 복사 줄 · ⑦ 앞 위치 표본 · -LocationUndecided)이고 3-1c 가 워커 D 원문과
 #      대조합니다. 3-1b 는 그때부터 시험 파일의 3-2 블록 안만 셉니다(파일 전체를 세면 두 거울이 부딪침)
+#   ⑥ 필드 위 준비 패널 = 도착 표본 (2026-12-27 - 깬 판이 횟수에서 빠진 10-01 20:50 · 12-27 15:40, 화면 차례가 같은 10-01 20:35): 2b 의 전이 열 재생이 P 의 왼쪽 '준비완료 n/m' 표시 판독 블록(④ 끝)과
+#      전이 키 바꾸기(⑪)를 워커 원문 그대로 실행합니다(사본 없음). 세 판의 보관 프레임 열이 'left' 로 끝나고, 키를 바꾸지 않으면(고치기 전) 도착을 세지 못하며, 정상 판(12-27 15:35)은
+#      표시를 읽지 않고 그대로 'left' 입니다. 표시는 필드 위 패널(1272 창 · 1908 창, 창 DPI 96 · 144)에서 읽히고, 보상 위 패널(안내문 판정을 건너뛰고 읽어도) · 로딩 · 던전 안에서는 읽히지 않습니다.
+#      2c 는 준비 패널이 뜬 저장 그림 전부(보상 위 105 · 필드 위 201)를 P ④ 끝의 원문 차례(하단 배율 3 → 놓치면 배율 2 → 보상 위가 아니면 왼쪽 표시)로 읽어, 보상 위를 놓치거나
+#      필드 위를 보상 위로 보는 그림이 0 임을 봅니다 (뒤의 것은 필드에서 접기 자리를 누르는 일 - 결정 D3). 보상 위 105장은 하단 판정과 따로 왼쪽만도 읽어, 표시가 읽히는 그림이 0 임을 봅니다
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
@@ -292,10 +297,16 @@ $p2l = '20260921_파티장2인_다시하기_인원부족팝업_다른던전가�
 $inc = '20260921_파티원_파티장다시하기뒤_자동입장_나가기대기초과'
 $f29 = '20260929_⑥a_실기1_파티원2인\frames'        # ⑥a 실기 1 (09-29 파티원 2인) 1초 간격 프레임
 $w29 = '20260929_⑥a_실기1_파티원2인\worker_logs'   # 같은 실기의 워커 오류 캡처 (던전 안 추적기 오독)
-# 라벨|종류|경로 (라벨은 설계 4.3·실기 -1 판독문표의 라벨 그대로, 09-29 프레임은 '0929-시각'). 한 줄에 범주 하나 (⑥e 설계 5.3).
+$e01 = '20261001_⑥e_실기\frames_2인_실기1'                    # ⑥e 실기 (10-01 파티원 2인) 1초 간격 프레임 - 겹친 두 판 20:35 · 20:50
+$d27 = '20261227_⑥d_실기\파티원_마지막판_빠짐\그림'              # ⑥d 실기 (12-27 파티원 2인) 1초 간격 프레임 - 겹친 판 15:40 · 정상 판 15:35 · 보상 위 패널 15:32
+$w96 = '20261227_⑥d_실기\준비취소_1908_100'                     # 1908 창 · 창 DPI 96 의 필드 위 패널 (파티장 쪽 '준비 취소')
+$w144 = '20261227_⑥d_실기\그림\t10'                             # 1908 창 · 창 DPI 144 의 필드 위 패널 (파티장 쪽 '준비 취소')
+$s144 = '20261227_⑥d_실기\그림\t11b'                            # 1272 창 · 창 DPI 144 의 필드 위 패널 (파티장 쪽 '준비 취소')
+# 라벨|종류|경로 (라벨은 설계 4.3·실기 -1 판독문표의 라벨 그대로, 09-29 프레임은 '0929-시각' · 10-01 · 12-27 도 같은 꼴). 한 줄에 범주 하나 (⑥e 설계 5.3).
 # 종류: ready / ready-field / entry / member / entry-occluded / item-popup / popup / popup-drop / reward3 / matching / member-matching / overlay /
 #       inside / inside-misread / inside-cutscene / field / field-arrival / leave-loading / entry-loading / dungeon-arrival / entry-misread / prompt /
-#       net-popup / reward3-render (구현 단위 ③ 짝 찾기 - 네트워크 불안정 팝업 '다시 시도하기' · 1908 창 두 렌더의 3버튼 보상)
+#       net-popup / reward3-render (구현 단위 ③ 짝 찾기 - 네트워크 불안정 팝업 '다시 시도하기' · 1908 창 두 렌더의 3버튼 보상) /
+#       ready-reward (12-27 · 10-01 실기의 보상 위 준비 패널 - 가벼운 판정만) / badge-render (창 배치 셋(1908 창 DPI 96 · 144, 1272 창 DPI 144)의 필드 위 준비 패널 - 왼쪽 표시 판독)
 $frames = @(
   "L1|ready|$live\cap_225515_580_1272x717.png", "L3|ready|$live\cap_230059_611_1272x717.png", "L3c|ready|$live\cap_230435_362_1272x717.png",
   "L5p|ready|$live\cap_230533_423_1272x717.png", "M1|ready|$live\cap_230954_767_1272x717.png", "M2|ready|$live\cap_231452_829_1272x717.png",
@@ -330,12 +341,22 @@ $frames = @(
   "0929-210552|dungeon-arrival|$f29\cap_210552_151_1272x717.png", "0929-211608|dungeon-arrival|$f29\cap_211608_902_1272x717.png", "0929-212950|dungeon-arrival|$f29\cap_212950_869_1272x717.png",
   "0921-185241|entry-misread|$p2m\cap_185241_363_1272x717.png", "0921-185242|entry-misread|$p2m\cap_185242_423_1272x717.png", "0921-185243|entry-misread|$p2m\cap_185243_493_1272x717.png", "0929-211242|entry-misread|$f29\cap_211242_966_1272x717.png",
   "S4|prompt|$p2m\cap_185217_080_1272x717.png", "S7|prompt|$p4m\cap_212537_925_1272x717.png",
+  "1227-154039|ready-field|$d27\n_154039_959.png", "1227-154040|ready-field|$d27\n_154040_970.png", "1227-154050|ready-field|$d27\n_154050_091.png", "1227-154126|ready-field|$d27\n_154126_456.png", "1227-154132|ready-field|$d27\n_154132_530.png",
+  "1001-203530|ready-field|$e01\cap_203530_884_1272x717.png", "1001-203531|ready-field|$e01\cap_203531_948_1272x717.png", "1001-203551|ready-field|$e01\cap_203551_073_1272x717.png",
+  "1001-205026|ready-field|$e01\cap_205026_385_1272x717.png", "1001-205027|ready-field|$e01\cap_205027_447_1272x717.png", "1001-205041|ready-field|$e01\cap_205041_324_1272x717.png",
+  "1227-153226|ready-reward|$d27\n_153226_504.png", "1227-153227|ready-reward|$d27\n_153227_506.png", "1227-153228|ready-reward|$d27\n_153228_521.png", "1227-154030|ready-reward|$d27\n_154030_842.png", "1227-154031|ready-reward|$d27\n_154031_852.png",
+  "1001-203521|ready-reward|$e01\cap_203521_355_1272x717.png", "1001-202808|ready-reward|$e01\cap_202808_198_1272x717.png", "1001-205017|ready-reward|$e01\cap_205017_917_1272x717.png",
+  "1227-155119|badge-render|$w96\n_155119_888.png", "1227-155121|badge-render|$w96\n_155121_897.png", "1227-161035|badge-render|$w144\n_161035_537.png", "1227-161535|badge-render|$w144\n_161535_300.png", "1227-163415|badge-render|$s144\n_163415_523.png", "1227-163914|badge-render|$s144\n_163914_700.png",
   "NET1|net-popup|..\공통\20260917_Log폴더_덮어쓰기_보존_원본사본\error_20260902_h02m53s39.png",
   "1008-090150|reward3-render|20261008_메뉴아이콘_실기3_콘솔전환\frames\cap_090150_009_1908x1076.png", "1001-132837|reward3-render|20261001_⑥e_실기\frames2\cap_132837_833_1908x1076.png"
 )
 # 전이 열 재생(아래 2b)이 쓰는 프레임 중 범주 목록 밖의 것 - 보존 캡처가 모두 있어야 재생합니다
 $transitionOnly = @("$f29\cap_210519_527_1272x717.png", "$f29\cap_210526_902_1272x717.png", "$f29\cap_210635_996_1272x717.png", "$f29\cap_210638_152_1272x717.png",
-  "$f29\cap_211244_025_1272x717.png", "$f29\cap_213319_058_1272x717.png", "$p2m\cap_185245_580_1272x717.png")
+  "$f29\cap_211244_025_1272x717.png", "$f29\cap_213319_058_1272x717.png", "$p2m\cap_185245_580_1272x717.png",
+  "$d27\n_153509_485.png", "$d27\n_153512_522.png", "$d27\n_153513_525.png", "$d27\n_153514_531.png", "$d27\n_153515_532.png", "$d27\n_153516_546.png", "$d27\n_153517_553.png",
+  "$d27\n_154032_860.png", "$d27\n_154033_873.png", "$d27\n_154035_901.png", "$d27\n_154036_916.png", "$d27\n_154037_930.png", "$d27\n_154038_942.png",
+  "$e01\cap_203524_542_1272x717.png", "$e01\cap_203525_604_1272x717.png", "$e01\cap_203526_666_1272x717.png", "$e01\cap_203527_728_1272x717.png",
+  "$e01\cap_205020_010_1272x717.png", "$e01\cap_205021_071_1272x717.png", "$e01\cap_205022_167_1272x717.png", "$e01\cap_205023_197_1272x717.png")
 foreach ($relPath in @(@($frames | ForEach-Object { $_.Split('|')[2] }) + $transitionOnly)) {
   $framePath = Join-Path $abyssDir $relPath
   if (-not (Test-Path -LiteralPath $framePath)) { "SKIP 보존 캡처가 없어 캡처 재생을 건너뜁니다: $framePath"; if ($fails -gt 0) { exit 1 }; exit 0 }
@@ -364,7 +385,7 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @
 Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Resolve-AbyssOtherWaitScreen')))
 # ⑥e 파티원 순수 판정 (분류·보상 위 판별·재펼침 앵커·나가기 단어·퇴장 전이 표 - 설계 2.1) - 운영 함수 그대로
 # + 위치 표본 분류기 넷(필드 표본 분류기 C 호출부 단계 5 - 2절 Get-MemberSample 이 D 와 같은 꼴로 부름 · 3-2 의 재입장 대기 ⑧ 거울도 이 적재를 씀. 상수 여섯은 아래 대입 캡처)
-foreach ($name in @('Resolve-AbyssMemberScreen', 'Test-AbyssPanelOverRewardText', 'Select-AbyssEntryWaitingAnchor', 'Select-AbyssMemberLeaveWord',
+foreach ($name in @('Resolve-AbyssMemberScreen', 'Test-AbyssPanelOverRewardText', 'Test-AbyssPanelOverRewardSecondRead', 'Test-AbyssPartyReadyBadgeText', 'Select-AbyssEntryWaitingAnchor', 'Select-AbyssMemberLeaveWord',
     'New-AbyssMemberLeaveTransition', 'Update-AbyssMemberLeaveTransition',
     'Get-AbyssLocationFragmentScope', 'Test-AbyssLocationClearFragment', 'Test-AbyssLocationFragment', 'Resolve-AbyssLocationSample')) {
   Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
@@ -375,7 +396,7 @@ $config = $null
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
 foreach ($sourceVar in @('rgClearExit', 'rgAbyssMenu', 'rgPartyEnterBtn', 'rgHomeEndEsc', 'rgQuestTracker', 'rgAbyssCards', 'rgAbyssSelect',
-    'rgClearScore', 'rgDgEnterBtn', 'allDungeonKeywords', 'ptMemberPanelCollapse', 'memberFieldSettleSeconds',
+    'rgClearScore', 'rgDgEnterBtn', 'allDungeonKeywords', 'ptMemberPanelCollapse', 'memberFieldSettleSeconds', 'rgPartyReadyBadge',
     'abyssRetryPairBandX', 'abyssOtherPairBandX', 'abyssPairMaxDy',
     'abyssLocationMarkers', 'abyssLocationNameFragments', 'abyssLocationClearTokens', 'abyssLocationClearSkipPrefixes', 'abyssLocationClearProgressPattern', 'abyssLocationTimerPattern')) {
   $assign = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $sourceVar)) }, $true)
@@ -483,6 +504,41 @@ function Load-Frame { param([string]$RelPath)
   if ($script:sourceBitmap) { $script:sourceBitmap.Dispose() }
   $script:sourceBitmap = [System.Drawing.Bitmap]::FromFile((Join-Path $abyssDir $RelPath))
 }
+# P 의 세 블록을 워커 원문 그대로 실행합니다 (2026-12-27 - 조건 · 영역 · 배율 · 엔진 · 키를 여기 옮겨 적지 않음): ④ 끝의 하단 안내문 둘째 판독 · 왼쪽 '준비완료 n/m' 표시 판독과
+#   ⑪ 의 전이 키 바꾸기. 셋 다 P 의 지역 이름($panelKind · $overReward · $buttonState · $leaveTransition · $screen · $partyBadge…)만 쓰므로, 같은 이름의 지역값을 둔 함수에서 점소싱합니다
+$leaveBodyAst = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-AbyssMemberLeave') }, $true)
+function Get-InnermostIfText {
+  # $Needle 이 든 if 문 가운데 가장 안쪽(글이 가장 짧은 것)의 원문 - 없으면 ''
+  param($Root, [string]$Needle)
+  $hits = @($Root.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] }, $true) | Where-Object { $_.Extent.Text.Contains($Needle) } | Sort-Object { $_.Extent.Text.Length })
+  if ($hits.Count -eq 0) { return '' }
+  return [string]$hits[0].Extent.Text
+}
+$secondReadText = Get-InnermostIfText -Root $leaveBodyAst -Needle 'Test-AbyssPanelOverRewardSecondRead -Game'
+$badgeReadText = Get-InnermostIfText -Root $leaveBodyAst -Needle '$partyBadgeText = (Get-GameRegionOcrText'
+$panelKeyText = Get-InnermostIfText -Root $leaveBodyAst -Needle '$transitionScreen = $(if ('
+Check-Equal "P 원문 준비: 하단 둘째 판독 블록 · 왼쪽 표시 판독 블록 · 전이 키 블록을 찾음" ('{0}/{1}/{2}' -f [int]($secondReadText -ne ''), [int]($badgeReadText -ne ''), [int]($panelKeyText -ne '')) '1/1/1'
+$secondReadBlock = [scriptblock]::Create($secondReadText)
+$badgeReadBlock = [scriptblock]::Create($badgeReadText)
+$panelKeyBlock = [scriptblock]::Create($panelKeyText)
+function Read-PanelPlace {
+  # 올려 둔 그림에서 P 의 '보상 위' 판별 (첫 판독의 판정 → 놓쳤으면 둘째 판독 블록 원문)
+  param([string]$BottomText, [string]$panelKind = 'ready', [string]$buttonState = 'ready-available')
+  $Game = $null
+  $overReward = ($panelKind -eq 'ready') -and (Test-AbyssPanelOverRewardText -Text $BottomText)
+  $firstOver = [bool]$overReward
+  . $secondReadBlock
+  return @{ First = $firstOver; Final = [bool]$overReward }
+}
+function Read-PartyBadge {
+  # 올려 둔 그림에서 P 의 표시 판독 블록을 돌린 결과. 기본값 = 조건 넷이 모두 참인 회전(준비 패널 · 보상 위 아님 · 준비 전 버튼 · 떠남)
+  param([string]$panelKind = 'ready', [bool]$overReward = $false, [string]$buttonState = 'ready-available', [string]$StageNow = 'departed')
+  $Game = $null
+  $leaveTransition = @{ Stage = $StageNow }
+  $partyBadgeText = ''; $partyBadgeRead = $false
+  . $badgeReadBlock
+  return @{ Read = [bool]$partyBadgeRead; Text = [string]$partyBadgeText; Hit = ([bool]$partyBadgeRead -and (Test-AbyssPartyReadyBadgeText -Text $partyBadgeText)) }
+}
 $sampleCache = @{}
 $stats = @{}
 $kindCounts = @{}
@@ -509,6 +565,15 @@ $pairOverlayKey = '③ 선택 화면 오버레이 → 3버튼 서명 거짓 (짝
 $pairNetKey = '③ 네트워크 불안정 팝업 → 3버튼 서명 거짓 (짝 null 은 짝 키)'
 $pairRenderKey = '③ 1908 렌더 3버튼 보상 → 3버튼 서명 참, 패널 none (짝은 짝 키의 표)'
 function Format-PairPoint { param($Point) if ($null -eq $Point) { 'null' } else { "$($Point.X),$($Point.Y)" } }
+# 왼쪽 표시의 범주별 기대 (2026-12-27): 필드 위 준비 패널 참 / 보상 위 · 패널 없는 화면 거짓. 'ready' 는 프레임마다($fieldOverReward 4장만 참)
+$badgeExpect = @{ 'ready' = $false; 'ready-field' = $true; 'badge-render' = $true; 'ready-reward' = $false; 'member' = $false; 'entry' = $false; 'leave-loading' = $false; 'field-arrival' = $false
+  'field' = $false; 'inside-misread' = $false; 'entry-loading' = $false; 'dungeon-arrival' = $false; 'entry-misread' = $false }
+$badgeReadyKey = "왼쪽 '준비완료' 표시: 준비 패널 23장 → 필드 · 상세 위 4장만 읽힘 (보상 위 19장은 안내문 판정을 건너뛰고 읽어도 거짓)"
+$badgeOnKey = "왼쪽 '준비완료' 표시: 필드 위 준비 패널(1272 창 15장 · 다른 창 배치 셋 6장) → 읽힘"
+$badgeOffKey = "왼쪽 '준비완료' 표시: 보상 위 패널(12-27 · 10-01) · 파티원 보상 · 접힌 패널 · 로딩 · 도착 · 필드(패널 없음) · 던전 안 → 안 읽힘"
+$badgeMismatchNotes = @()
+$badgeGates = '(안 봄)'
+$firstMissLabels = @()   # 하단 첫 판독(배율 3)이 안내문을 놓친 보상 위 준비 패널 (12-27 15:32:27 · 28 - 워커가 '필드 위' 로 적은 때)
 $pairMismatchNotes = @()
 # 필드 표본 분류기 C 호출부 단계 5 (2026-12-01): 던전 안 오독 · 입장 과도 프레임 가운데 위치 표본이 필드 후보로 남는 남은 오판(키워드 · 조각 · 시계가 모두 없음 - 분류 field)의
 #   라벨. 그 밖의 오독 · 과도 프레임은 미정(hud-undecided)이 기대입니다. 값은 재생으로 잰 것입니다(규칙 9 - 2026-12-01 17:1x 첫 재생 실행의 '참고 위치 표본' 줄):
@@ -567,7 +632,17 @@ foreach ($entryLine in $frames) {
       # 필드 위 준비 패널 (⑥e 설계 5.3): 보상 위 판별 거짓이라 P 는 접지 않음(필드 위 그 자리 클릭은 미관측 - 규칙 8). 210545 는 버튼 '주년`완료' 로 준비 상태 미확인
       Add-Stat '필드 위 준비 패널 → 패널 ready, HUD 거짓, 보상 위 거짓' (($panelKind -eq 'ready') -and (-not $sample.Hud) -and (-not $overNow))
       $classExpect = $(if ($script:frameLabel -eq '0929-210545') { 'ready-other' } else { 'ready-available' })
-      Add-Stat '필드 위 준비 패널 → 분류 ready-available 3 · ready-other 1(0929-210545)' ($sample.Screen -eq $classExpect)
+      Add-Stat '필드 위 준비 패널 → 분류 ready-available 14 · ready-other 1(0929-210545)' ($sample.Screen -eq $classExpect)
+    }
+    'ready-reward' {
+      # 보상 위 준비 패널 (12-27 · 10-01 실기). 12-27 15:32:27 은 워커가 이 모양을 '필드 위' 로 적은 때입니다
+      $placeNow = Read-PanelPlace -BottomText $bottomNow
+      Add-Stat '보상 위 준비 패널(12-27 · 10-01) → 패널 ready, HUD 거짓, 보상 위 참(놓치면 둘째 판독)' (($panelKind -eq 'ready') -and (-not $sample.Hud) -and $placeNow.Final)
+      if (-not $placeNow.First) { $firstMissLabels += $script:frameLabel }
+    }
+    'badge-render' {
+      # 파티장 쪽 필드 위 패널('준비 취소') - P 는 준비 전 패널에서만 표시를 읽지만 표시의 자리 · 글자는 같아 다른 창 배치의 판독을 여기서 봅니다
+      Add-Stat '다른 창 배치 셋의 필드 위 준비 패널 → 패널 ready, HUD 거짓, 보상 위 거짓' (($panelKind -eq 'ready') -and (-not $sample.Hud) -and (-not $overNow))
     }
     'entry' {
       Add-Stat '접힌 패널 → 판정 참, 패널 종류 none' ($entryNow -and $panelKind -eq 'none')
@@ -681,6 +756,19 @@ foreach ($entryLine in $frames) {
       Add-Stat $pairRenderKey ((Test-AbyssRewardText -Text $bottomNow) -and $panelKind -eq 'none')
     }
   }
+  # 왼쪽 '준비완료 n/m' 표시 (2026-12-27): P 의 판독 블록 원문을 조건이 모두 참인 회전으로 돌립니다. 준비 패널 23장은 보상 위 19장도 안내문 판정을 건너뛰고(놓친 회전) 읽어 -
+  #   표시와 하단 안내문이 서로 다른 증거인지 봅니다. 패널 없는 화면은 P 가 읽지 않는 자리지만 같은 까닭으로 함께 봅니다
+  if ($badgeExpect.ContainsKey($kind)) {
+    $badgeNow = Read-PartyBadge
+    $badgeWant = $(if ($kind -eq 'ready') { $fieldOverReward -contains $script:frameLabel } else { [bool]$badgeExpect[$kind] })
+    $badgeKey = $(if ($kind -eq 'ready') { $badgeReadyKey } elseif ($badgeExpect[$kind]) { $badgeOnKey } else { $badgeOffKey })
+    Add-Stat $badgeKey ($badgeNow.Hit -eq $badgeWant)
+    if ($badgeNow.Hit -ne $badgeWant) { $badgeMismatchNotes += ('{0}({1})={2}자 준비{3} 완료{4}' -f $script:frameLabel, $kind, $badgeNow.Text.Length, [int]$badgeNow.Text.Contains('준비'), [int]$badgeNow.Text.Contains('완료')) }
+    if ($script:frameLabel -eq '1227-154039') {
+      # 조건 넷 가운데 하나라도 거짓이면 읽지 않음 (표시가 읽히는 그림에서 - 판독이 났으면 Read 가 참)
+      $badgeGates = @((Read-PartyBadge -panelKind 'matching').Read, (Read-PartyBadge -overReward $true).Read, (Read-PartyBadge -buttonState 'ready-other').Read, (Read-PartyBadge -StageNow 'sent').Read, $badgeNow.Read) -join '/'
+    }
+  }
   # 구현 단위 ⑤b1: '다른 던전 가기' 대기 분류 - 짝 찾기 판독문(= 하단)·패널·선택 화면·HUD·추적기를 운영 판독 그대로 넘깁니다(메뉴는 이 재생에서 늘 거짓)
   if ($otherWaitExpect.ContainsKey($kind)) {
     $otherSelection = $(if ($legacyKinds -contains $kind) { $selectionNow } else { Test-AbyssSelectionScreen -Game $null })
@@ -691,15 +779,19 @@ foreach ($entryLine in $frames) {
 
 # ── 2b. 전이 열 재생 (⑥e 설계 5.3 - 리뷰 의견 '캡처·배선 통합 테스트 병행 필수') ─────────────────────────────
 # 운영 판독 → Resolve-AbyssMemberScreen → P 본문과 같은 거름(⑨ 커밋 화면 ready-done·matching·inside 면 'committed', ⑩ 즉시 반환 prompt·reward3 면 그 결과) →
-# Update-AbyssMemberLeaveTransition. -Now 는 파일 이름의 시각(09-21·09-29 날짜). 'left'(필드 확인)는 끊김 없이 관측된 퇴장 전이로만 나와야 합니다 -
+# Update-AbyssMemberLeaveTransition. -Now 는 파일 이름의 시각(09-21·09-29·10-01·12-27 날짜). 'left'(필드 확인)는 끊김 없이 관측된 퇴장 전이로만 나와야 합니다 -
 # 던전 안 추적기 오독·입장 과도도 HUD + 추적기 없음이라 필드의 증거가 못 됩니다 (리뷰1 P1-1)
 function Get-FrameTime { param([string]$RelPath)
-  $day = $(if ($RelPath -like '20260921*') { '2026-09-21' } else { '2026-09-29' })
-  $m = [regex]::Match($RelPath, 'cap_(\d{2})(\d{2})(\d{2})_(\d{3})')
+  $day = $(if ($RelPath -like '20260921*') { '2026-09-21' } elseif ($RelPath -like '20261001*') { '2026-10-01' } elseif ($RelPath -like '20261227*') { '2026-12-27' } else { '2026-09-29' })
+  $m = [regex]::Match($RelPath, '\\(?:cap|n)_(\d{2})(\d{2})(\d{2})_(\d{3})')
   return [datetime]::ParseExact(('{0} {1}:{2}:{3}.{4}' -f $day, $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value, $m.Groups[4].Value), 'yyyy-MM-dd HH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture)
 }
-function Invoke-TransitionReplay { param([object[]]$Steps)
+function Invoke-TransitionReplay { param([object[]]$Steps, [switch]$RawKey)
+  # 2026-12-27 부터 P 의 하단 둘째 판독 · 왼쪽 표시 판독 블록 · 전이 키 블록을 원문으로 거칩니다. -RawKey = 그 셋을 빼고 화면 키를 그대로 넘김(고치기 전 P 와 같은 꼴 - 재현용)
+  $Game = $null
   $transition = New-AbyssMemberLeaveTransition
+  $leaveTransition = $transition   # 블록들이 쓰는 P 의 이름 (같은 표)
+  $badgeReads = 0; $keys = @()
   $verdicts = @(); $result = ''; $now = Get-FrameTime ([string]@($Steps | Where-Object { $_ -notlike 'event:*' })[0])
   foreach ($step in $Steps) {
     if ($step -like 'event:*') {
@@ -708,15 +800,29 @@ function Invoke-TransitionReplay { param([object[]]$Steps)
     }
     if (-not $sampleCache.ContainsKey($step)) { Load-Frame $step; $sampleCache[$step] = Get-MemberSample }
     $screen = [string]$sampleCache[$step].Screen; $now = Get-FrameTime $step
+    $panelKind = [string]$sampleCache[$step].Panel; $buttonState = [string]$sampleCache[$step].Button
+    $overReward = ($panelKind -eq 'ready') -and (Test-AbyssPanelOverRewardText -Text ([string]$sampleCache[$step].Bottom))
+    $partyBadgeText = ''; $partyBadgeRead = $false
+    if (-not $RawKey) {
+      Load-Frame $step
+      . $secondReadBlock  # P ④ 하단 둘째 판독
+      . $badgeReadBlock   # P ④ 끝
+      if ($partyBadgeRead) { $badgeReads++ }
+    }
     if ($screen -eq 'ready-done' -or $screen -eq 'matching' -or $screen -eq 'inside') { $result = 'committed'; break }   # P ⑨ 커밋
     if ($screen -eq 'prompt' -or $screen -eq 'reward3') { $result = $screen; break }                                       # P ⑩ 즉시 반환
-    $verdict = Update-AbyssMemberLeaveTransition -Transition $transition -Event 'sample' -Screen $screen -Now $now -SettleSeconds $memberFieldSettleSeconds
+    $transitionScreen = $screen
+    if (-not $RawKey) { . $panelKeyBlock }   # P ⑪ 의 전이 키
+    $keys += $transitionScreen
+    $verdict = Update-AbyssMemberLeaveTransition -Transition $transition -Event 'sample' -Screen $transitionScreen -Now $now -SettleSeconds $memberFieldSettleSeconds
     $verdicts += $(if ($verdict) { $verdict } else { '-' })
     if ($verdict -eq 'left' -or $verdict -eq 'stayed-field') { $result = $verdict; break }                                  # P ⑪ 성공 판정
   }
-  return @{ Result = $result; Verdicts = ($verdicts -join ','); Stage = [string]$transition.Stage; DepartSamples = [int]$transition.DepartSamples }
+  return @{ Result = $result; Verdicts = ($verdicts -join ','); Stage = [string]$transition.Stage; DepartSamples = [int]$transition.DepartSamples; BadgeReads = $badgeReads; Keys = ($keys -join ',') }
 }
 function F29 { param([string]$Id) "$f29\cap_${Id}_1272x717.png" }
+function E01 { param([string]$Id) "$e01\cap_${Id}_1272x717.png" }
+function D27 { param([string]$Id) "$d27\n_${Id}.png" }
 function F21 { param([string]$Id) "$p2m\cap_${Id}_1272x717.png" }
 $entry0921 = @((F21 '185237_205'), (F21 '185241_363'), (F21 '185242_423'), (F21 '185243_493'), (F21 '185245_580'))   # 09-21 입장: 로딩 → 입장 과도(필드 오독 3) → 던전 안
 # (가) 1판: 보상 → 나가기 전송 → 퇴장 로딩 3장 → 필드 2장 = 'left' (떠남 표본 3)
@@ -747,6 +853,26 @@ Check-Equal "전이 재생(자) 나가기 → 접힌 패널(무장 유지) → �
 $rF = Invoke-TransitionReplay $entry0921
 $rG = Invoke-TransitionReplay @((F29 '211239_838'), (F29 '211240_867'), (F29 '211241_933'), (F29 '211242_966'), (F29 '211244_025'))
 Check-Equal "전이 재생(바)(사) 전송 없는 입장 09-21·09-29: committed, stayed-field 0" ("$($rF.Result)/$($rG.Result)/$([int](($rF.Verdicts + $rG.Verdicts) -match 'stayed'))") 'committed/committed/0'
+# (차)(카) 깬 마지막 판이 횟수에서 빠진 두 판 · (타) 화면 차례가 같은 판(깬 판은 앞 워커가 이미 센 뒤) (2026-12-27 고침): 보상 위 준비 패널 → 접기 → 접힘 → 나가기 → 퇴장 로딩 → 필드에 파티장의 다음 준비 패널이 이미 떠 있음(HUD 가림) = 'left'.
+#      같은 프레임 열을 -RawKey 로 넘기면(고치기 전 P) 필드 위 패널이 무장을 풀어 판정 없음 · Stage none - 그때 워커가 필드를 확인하지 못한 채 코드 4 로 끝낸 모양
+#      (차 = 60초 마감 · 카와 타 = 패널이 사라져 HUD 가 보인 뒤에도 전이가 끊긴 채라 'stayed-field' - 나가기 뒤 28초와 38초)
+$missedRuns = [ordered]@{
+  '차 12-27 15:40' = @((D27 '154030_842'), 'event:collapse-sent', (D27 '154032_860'), (D27 '154033_873'), 'event:leave-sent', (D27 '154035_901'), (D27 '154036_916'), (D27 '154037_930'), (D27 '154038_942'), (D27 '154039_959'), (D27 '154040_970'))
+  '카 10-01 20:50' = @((E01 '205017_917'), 'event:collapse-sent', (E01 '205020_010'), 'event:leave-sent', (E01 '205021_071'), (E01 '205022_167'), (E01 '205023_197'), (E01 '205026_385'), (E01 '205027_447'))
+  '타 10-01 20:35' = @((E01 '203521_355'), 'event:collapse-sent', (E01 '203524_542'), 'event:leave-sent', (E01 '203525_604'), (E01 '203526_666'), (E01 '203527_728'), (E01 '203530_884'), (E01 '203531_948'))
+}
+foreach ($missedName in $missedRuns.Keys) {
+  $rNew = Invoke-TransitionReplay $missedRuns[$missedName]
+  $rOld = Invoke-TransitionReplay $missedRuns[$missedName] -RawKey
+  Check-Equal "전이 재생($missedName) 접기 → 나가기 → 로딩 → 필드 위 준비 패널 2 = left(Stage departed), 표시 판독 2 / 고치기 전 키로는 판정 없음 · Stage none (키: $($rNew.Keys))" (
+    "$($rNew.Result)/$($rNew.Stage)/$($rNew.BadgeReads)/$([int]($rNew.Keys -like '*,panel-field,panel-field')) | $($rOld.Result)/$($rOld.Stage)") 'left/departed/2/1 | /none'
+}
+# (파) 정상 판 (12-27 15:35 - 준비 요청이 아직 안 뜸): HUD 필드 2연속으로 'left', 표시 판독 0 - 고치기 전과 같은 길
+$rNormal = Invoke-TransitionReplay @((D27 '153509_485'), 'event:leave-sent', (D27 '153512_522'), (D27 '153513_525'), (D27 '153514_531'), (D27 '153515_532'), (D27 '153516_546'), (D27 '153517_553'))
+Check-Equal "전이 재생(파) 12-27 15:35 정상 판: 나가기 → 로딩 → HUD 필드 2 = left, 표시 판독 0 (키: $($rNormal.Keys))" ("$($rNormal.Result)/$($rNormal.BadgeReads)/$([int]($rNormal.Keys -like '*,field,field'))") 'left/0/1'
+# (하) 필드 위 준비 패널 뒤 다음 판으로 들어감 (09-29 21:05:45 ~ 52 · 이어서 09-21 입장 과도): 패널 표본 1 뒤의 로딩은 들어가는 로딩 - 그 사이 left 0, committed
+$rEnter = Invoke-TransitionReplay (@('event:leave-sent', (F29 '210521_682'), (F29 '210545_900'), (F29 '210547_992'), (F29 '210549_055'), (F29 '210550_087'), (F29 '210551_119'), (F29 '210552_151')) + @($entry0921 | Select-Object -Skip 1))
+Check-Equal "전이 재생(하) 나가기 → 로딩 → 필드 위 패널(버튼 못 읽음 1 · 표시 읽힘 1) → 입장 로딩 → 던전 안: committed, 그 사이 left 0 (키: $($rEnter.Keys))" ("$($rEnter.Result)/$([int]($rEnter.Verdicts -match 'left'))/$($rEnter.BadgeReads)") 'committed/0/1'
 if ($script:sourceBitmap) { $script:sourceBitmap.Dispose() }
 
 foreach ($key in ($stats.Keys | Sort-Object)) {
@@ -756,6 +882,10 @@ foreach ($key in ($stats.Keys | Sort-Object)) {
 }
 # 구현 단위 ③: 짝이 기대와 다른 프레임의 실제 값 (불일치가 있을 때만 - 위 FAIL 줄의 라벨에 값을 붙여 보여 줌)
 if ($pairMismatchNotes.Count -gt 0) { '참고 ③ 짝 불일치: ' + ($pairMismatchNotes -join ' | ') }
+# 왼쪽 표시가 기대와 다른 프레임 (있을 때만 - 판독문에는 파티원 이름이 섞이므로 글자 수와 조각 유무만)
+if ($badgeMismatchNotes.Count -gt 0) { '참고 왼쪽 표시 불일치: ' + ($badgeMismatchNotes -join ' | ') }
+Check-Equal "보상 위 준비 패널의 하단 첫 판독이 안내문을 놓친 그림 = 12-27 15:32:27 · 28 (둘째 판독이 읽음)" ($firstMissLabels -join ',') '1227-153227,1227-153228'
+Check-Equal "왼쪽 표시 판독 블록의 조건 (1227-154039 그림): 재매칭 패널 · 보상 위 · 버튼 못 읽음 · 떠남 전 → 읽지 않음, 넷 모두 참 → 읽음" $badgeGates 'False/False/False/False/True'
 # 분류기 C 단계 5: 오독 · 입장 과도 · 필드 프레임의 분류 · 위치 표본 · 판독문 (늘 - 남은 오판 목록 $memberRemainField 의 근거)
 '참고 위치 표본(분류기 C 단계 5): ' + ($memberLocationNotes -join ' | ')
 $coverage = @('준비 패널 → 패널 종류 ready', '접힌 패널 → 판정 참, 패널 종류 none', '파티원 보상 → 판정 참, 3버튼 거짓, 패널 none, 접힌 패널 거짓', '권장 인원 팝업 → 판정 참, 3버튼 거짓') |
@@ -763,7 +893,9 @@ $coverage = @('준비 패널 → 패널 종류 ready', '접힌 패널 → 판정
 # ⑥e 설계 5.3: 준비 패널 15+8 · 접힌 패널 3+7 · 파티원 보상 5+3 · 팝업 5
 Check-Equal '재생 범위: 준비 패널 23 · 접힌 패널 10 · 파티원 보상 8 · 팝업 5 프레임을 모두 거침' ($coverage -join '/') '23/10/8/5'
 $newKinds = @('ready-field', 'entry-occluded', 'item-popup', 'leave-loading', 'field-arrival', 'inside-misread', 'field', 'entry-loading', 'dungeon-arrival', 'entry-misread', 'inside-cutscene', 'member-matching')
-Check-Equal '재생 범위(⑥e 새 범주): 필드 위 준비 4 · 가린 접힘 2 · 아이템 확인 1 · 퇴장 로딩 8 · 필드 도착 2 · 던전 안 오독 5 · 필드 6 · 입장 로딩 17 · 던전 도착 3 · 입장 과도 4 · 컷신 5 · 파티원 재매칭 22' (($newKinds | ForEach-Object { [int]$kindCounts[$_] }) -join '/') '4/2/1/8/2/5/6/17/3/4/5/22'
+Check-Equal '재생 범위(⑥e 새 범주): 필드 위 준비 15(12-27 에 11장 더함) · 가린 접힘 2 · 아이템 확인 1 · 퇴장 로딩 8 · 필드 도착 2 · 던전 안 오독 5 · 필드 6 · 입장 로딩 17 · 던전 도착 3 · 입장 과도 4 · 컷신 5 · 파티원 재매칭 22' (($newKinds | ForEach-Object { [int]$kindCounts[$_] }) -join '/') '15/2/1/8/2/5/6/17/3/4/5/22'
+$badgeCoverage = @($badgeReadyKey, $badgeOnKey, $badgeOffKey) | ForEach-Object { if ($stats.ContainsKey($_)) { $stats[$_].All } else { 0 } }
+Check-Equal '재생 범위(왼쪽 표시): 준비 패널 23 · 필드 위 21(15 + 다른 창 배치 6) · 그 밖 71 / 보상 위 패널(12-27 · 10-01) 8 · 다른 창 배치 6' (($badgeCoverage -join '/') + '|' + [int]$kindCounts['ready-reward'] + '/' + [int]$kindCounts['badge-render']) '23/21/71|8/6'
 # 구현 단위 ③ (명세 3.3 PR6): 짝 단언이 전 프레임을 돌았는지 - 판독문·짝 두 키의 All = 프레임 수, 범주 개수, 갈래 서명 키 All
 # (짝 단언을 'reward3' 갈래 안에만 두는 변이면 짝 키 All 이 7, 갈래의 서명 단언을 지우는 변이면 그 키 All 이 0 이 됩니다)
 $pairCoverage = @($pairTextKey, $pairExpectKey, $pairOverlayKey, $pairNetKey, $pairRenderKey) | ForEach-Object { if ($stats.ContainsKey($_)) { $stats[$_].All } else { 0 } }
@@ -773,6 +905,99 @@ Check-Equal '재생 범위(③ 범주): 3버튼 보상 7 · 선택 화면 오버
 $otherCoverage = @($otherWaitExpect.Keys | Sort-Object | ForEach-Object { $otherKey = ("⑤b1 other 대기 분류: {0} → {1}" -f $_, $otherWaitExpect[$_]); '{0}={1}' -f $_, $(if ($stats.ContainsKey($otherKey)) { $stats[$otherKey].All } else { 0 }) }) -join ' · '
 Check-Equal '재생 범위(⑤b1 other 분류): 접힌 패널 10 · 재매칭 2 · 오버레이 2 · 준비 패널 23 · 3버튼 보상 7 · 1908 렌더 2' $otherCoverage 'entry=10 · matching=2 · overlay=2 · ready=23 · reward3=7 · reward3-render=2'
 Check-Equal '재생 중 나가기 헬퍼 진단 캡처(미검출 정지) 0회' $script:diagCalls 0
+
+# ── 2c. 준비 패널이 뜬 저장 그림 전부 (2026-12-27): P ④ 끝의 원문 차례 = 하단 배율 3 → 놓치면 배율 2 → 보상 위가 아니면 왼쪽 표시 ─────
+# 내용이 같은 그림은 한 장만 둠 (보상 위 105 · 필드 위 201 - 09-21 ~ 12-27 실기, 창 1272 · 1908, 창 DPI 96 · 144). 항목 = @(자리, 파일 이름 앞글, 폴더, 'HHMMSS_mmm …' 또는 파일 이름)
+#   보상 위로 보면 P 가 접기 자리(492,654)를 누릅니다 - 필드에서 누르면 결정 D3 위반이라 필드 위 201장이 모두 거짓이어야 하고, 보상 위를 놓치면 접지 못해 60초 뒤 미계상이라 105장이 모두 참이어야 합니다
+$panelCorpus = @(
+  @('reward', 'cap', '20260921_파티원4인_준비완료버튼_필드_보상화면_파티장나가기뒤_나가기수동_실측', '212550_642 212556_892'),
+  @('reward', 'cap', '20260921_파티장2인_다시하기_인원부족팝업_다른던전가기_상세2버튼_실측', '182625_425'),
+  @('reward', 'cap', '20260921_파티장4인_토글OFF_입장하기_파티패널준비취소_다른던전가기2회_실측', '204032_237 204036_455 204537_112'),
+  @('reward', 'cap', '20260921_파티장4인_토글ON풀파티_다시하기_팝업없음_보상화면대기_준비패널_실측', '211722_423'),
+  @('reward', 'cap', '20260926_준비패널4인_준비취소_나가기_수동실측', (
+    '230059_611 230100_674 230101_738 230102_799 230112_080 230153_393 230212_050 230244_549 230251_925 230435_362 230533_423 230554_079 230557_206 231452_829 231453_893 231454_924 231505_267 231527_018 ' +
+    '231547_644 231622_955 231727_206 231747_830 231808_486')),
+  @('reward', 'cap', '20260929_⑥a_실기1_파티원2인\frames', '211602_650 211944_558 211947_743 211948_807 211949_869 211950_932 211951_995 211953_057 211955_151 212032_275 212033_307 212034_369 212407_087 212408_150 212939_493'),
+  @('reward', 'cap', '20261001_⑥e_실기\frames_2인_실기1', '202808_198 203118_198 203119_260 203407_886 203521_355 204406_917 204407_978 204409_040 204410_104 204411_165 204718_635 204731_322 204732_385 204733_447 205017_917 205858_635 205859_698 210917_947'),
+  @('reward', 'cap', '20261001_⑥e_실기\frames_2인_실기5_19_8', '221800_072 221801_134'),
+  @('reward', 'cap', '20261002_시간지정_실기\frames_실기6', '210214_166 210217_291 210506_325 210507_385'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\p1', '153226_504 153227_506 153228_521'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\p1b', '154030_842 154031_852'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\t3', '141807_156 141808_168'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\t4', '142826_713 142827_724 142828_742 143133_865 143134_878 143135_893 143430_928 143431_940 143432_942 143433_952 143926_951 143927_964 143928_975 143929_975'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\t5', '144529_115 144530_127 144531_142'),
+  @('reward', 'n', '20261227_⑥d_실기\그림\t6', '145347_691 145348_698 145713_832 145714_841 145715_849 150209_621 150210_636 150211_644 150212_654'),
+  @('reward', '', '20261227_⑥d_실기\로그\t3', 'error_20261227_h14m19s34.png'),
+  @('reward', '', '20261227_⑥d_실기\로그\t4', 'error_20261227_h14m35s59.png'),
+  @('reward', '', '20261227_⑥d_실기\로그\t6', 'error_20261227_h14m58s42.png'),
+  @('field', 'cap', '20260921_파티원4인_준비완료버튼_필드_보상화면_파티장나가기뒤_나가기수동_실측', '212249_924 212254_144'),
+  @('field', 'cap', '20260921_파티장4인_토글OFF_입장하기_파티패널준비취소_다른던전가기2회_실측', '203551_455 203554_580'),
+  @('field', 'cap', '20260921_파티장4인_토글ON풀파티_다시하기_팝업없음_보상화면대기_준비패널_실측', '211423_987'),
+  @('field', 'cap', '20260926_준비패널4인_준비취소_나가기_수동실측', (
+    '225511_357 225515_580 225517_674 225548_017 225550_111 225552_206 225553_267 225754_142 230954_767 230955_829 230956_892 231015_924 231016_987 231018_049 231019_113 231020_174 231021_236 231022_299 ' +
+    '231043_174 231046_331 231047_393 231048_455')),
+  @('field', 'cap', '20260929_⑥a_실기1_파티원2인\frames', '210545_900 210547_992 211237_713 211238_775'),
+  @('field', 'cap', '20261001_⑥e_실기\frames_2인_실기1', (
+    '202501_041 203530_884 203531_948 203533_010 203534_073 203535_135 203536_197 203537_260 203538_322 203539_386 203540_448 203541_511 203542_604 203543_668 203544_729 203548_948 203550_012 203551_073 ' +
+    '203555_261 204041_197 204043_290 204044_354 204045_415 204046_479 204047_540 204048_604 204049_666 204050_728 204058_167 204059_228 205026_385 205027_447 205028_509 205029_572 205030_634 205031_699 ' +
+    '205032_765 205033_822 205034_885 205035_948 205037_009 205038_072 205039_135 205040_229 205041_324 205528_105 205529_166 210605_017 210606_072 214209_322 214211_414 214212_480 214215_603 214216_668 ' +
+    '214218_760 214219_822 214220_885 214222_978 214224_041 214225_103 214227_228 214228_290 214229_353 214230_415 214231_478 214232_542 214233_604 214234_666 214235_728 214236_791')),
+  @('field', 'cap', '20261001_⑥e_실기\frames_2인_실기5_19_8', (
+    '215601_676 215602_758 215603_824 215959_978 220341_446 220343_541 220344_605 220345_668 220346_761 220347_824 220348_887 220349_948 220351_010 220352_105 220353_168 220354_229 220355_293 220356_354 ' +
+    '220357_448 220358_511 220359_574 220400_637 220401_698 220402_792 220403_854 220404_919 221410_323 221412_447')),
+  @('field', 'cap', '20261002_시간지정_실기\frames_실기6', '205911_542'),
+  @('field', 'n', '20261227_⑥d_실기\그림\p1', '152931_557 152932_567'),
+  @('field', 'n', '20261227_⑥d_실기\그림\p1b', '153746_141 153747_152 153748_163 153749_173 154039_959 154040_970 154041_992'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t10', '161035_537 161036_547 161037_553 161531_266 161532_276 161533_279 161534_289 161535_300'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t11b', '163415_523 163416_538 163417_543 163913_689 163914_700 163915_715 163916_727'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t3', '141515_177 141516_185'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t4', '142539_903'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t5', '144223_957 144224_972'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t6', '145022_267 145023_281 145024_291'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t7', '150647_554'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t82', '151953_447 151954_455 151955_466 152448_636 152449_647 152450_661 152451_673'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t9a', '155119_888 155120_893 155121_897'),
+  @('field', 'n', '20261227_⑥d_실기\그림\t9b', '155720_702 155721_703 155722_705 160216_353 160217_364 160218_385 160219_395 160220_401'),
+  @('field', '', '20261227_⑥d_실기\로그\t10', 'error_20261227_h16m12s03.png'),
+  @('field', '', '20261227_⑥d_실기\로그\t82', 'error_20261227_h15m21s21.png'),
+  @('field', '', '20261227_⑥d_실기\로그\t9b', 'error_20261227_h15m58s48.png'),
+  @('field', '', '20261227_⑥d_실기\메뉴를_못_알아봄_1272_150', '워커화면_1635.png'),
+  @('field', 'n', '20261227_⑥d_실기\파티원_마지막판_빠짐\그림', '154043_002 154044_015 154045_029 154046_037 154047_053 154048_063 154049_077 154050_091 154126_456 154127_469 154128_482 154129_496 154130_510 154131_517 154132_530'),
+  @('field', '', '20261227_⑥d_실기\파티원_마지막판_빠짐\로그_파1b', 'error_20261227_h15m41s31.png')
+)
+$corpusPaths = @(foreach ($corpusRow in $panelCorpus) {
+    foreach ($corpusToken in $corpusRow[3].Split(' ')) {
+      $corpusFile = $(if ($corpusRow[1] -eq 'cap') { "cap_${corpusToken}_1272x717.png" } elseif ($corpusRow[1] -eq 'n') { "n_${corpusToken}.png" } else { $corpusToken })
+      @{ Side = $corpusRow[0]; Token = $corpusToken; Path = (Join-Path $corpusRow[2] $corpusFile) }
+    } })
+$corpusMissing = @($corpusPaths | Where-Object { -not (Test-Path -LiteralPath (Join-Path $abyssDir $_.Path)) })
+if ($corpusMissing.Count -gt 0) {
+  "SKIP 보존 캡처가 없어 준비 패널 전부 재생을 건너뜁니다: $(Join-Path $abyssDir $corpusMissing[0].Path) (없는 파일 $($corpusMissing.Count)/$($corpusPaths.Count))"
+} else {
+  $corpusCount = @{ reward = 0; field = 0 }; $corpusFirst = @{ reward = 0; field = 0 }; $corpusFinal = @{ reward = 0; field = 0 }; $corpusBadgeReads = @{ reward = 0; field = 0 }; $corpusBadgeMiss = @(); $corpusForced = @{ Read = 0; Chars = 0; Hit = @() }
+  foreach ($corpusItem in $corpusPaths) {
+    Load-Frame $corpusItem.Path
+    $side = $corpusItem.Side
+    $corpusCount[$side]++
+    $placeNow = Read-PanelPlace -BottomText ([string](Get-GameOcrText -Game $null) -replace '\s', '')
+    $corpusFirst[$side] += [int]$placeNow.First
+    $corpusFinal[$side] += [int]$placeNow.Final
+    $badgeNow = Read-PartyBadge -overReward $placeNow.Final
+    $corpusBadgeReads[$side] += [int]$badgeNow.Read
+    if ($side -eq 'field' -and (-not $badgeNow.Hit)) { $corpusBadgeMiss += $corpusItem.Token }
+    if ($side -eq 'reward') {
+      # 하단 판정과 따로 왼쪽만 읽음 - 표시가 필드에서만 읽힌다는 이 고침의 전제. 위의 판독은 하단이 '보상 위' 를 찾으면 건너뛰므로 이것을 대신하지 못합니다
+      $forcedNow = Read-PartyBadge -overReward $false
+      $corpusForced.Read += [int]$forcedNow.Read
+      $corpusForced.Chars += $forcedNow.Text.Length
+      if ($forcedNow.Hit) { $corpusForced.Hit += $corpusItem.Token }
+    }
+  }
+  Check-Equal "준비 패널 전부 · 보상 위 105장: 하단 첫 판독 96장 → 둘째 판독까지 105장 모두 '보상 위' · 왼쪽 표시는 읽지 않음" ("$($corpusCount.reward)/$($corpusFirst.reward)/$($corpusFinal.reward)/$($corpusBadgeReads.reward)") '105/96/105/0'
+  Check-Equal "준비 패널 전부 · 보상 위 105장: 하단 판정과 따로 왼쪽만 읽으면 그 칸에 글자가 하나도 없음(0자) · '준비완료 n/m' 표시로 읽힌 그림 0장" ("$($corpusForced.Read)/$($corpusForced.Chars)/$($corpusForced.Hit.Count)/$(@($corpusForced.Hit) -join ',')") '105/0/0/'
+  Check-Equal "준비 패널 전부 · 필드 위 201장: 첫 판독 · 둘째 판독 모두 '보상 위' 0장 (접기 자리를 누를 조건이 서지 않음)" ("$($corpusCount.field)/$($corpusFirst.field)/$($corpusFinal.field)") '201/0/0'
+  Check-Equal "준비 패널 전부 · 필드 위 201장: 왼쪽 표시를 못 읽은 그림 3장뿐 - 요청을 거둔 직후(표시가 이미 사라짐) 2 · 화면이 바뀌는 중 1" (@($corpusBadgeMiss | Sort-Object) -join ',') '145024_291,160220_401,203555_261'
+}
 
 # ── 3-2. ⑤b4 관측 0 전이 표 대조 - 보관 프레임 (구현 명세 ⑤b4 3.4 끝 행 · B-13) ─────────────────────────────
 # tests\test_abyss_party_leader.ps1 §10 의 관측 0 전이 표(프레임마다 하단 판독문 · '다시 하기' · '다른 던전 가기' 점 · S · 패널 종류 · HUD · 추적기 · 스윕 참 · 재입장 대기

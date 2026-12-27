@@ -711,6 +711,12 @@ $memberLeaveLimitSeconds     = 60          # P 필드 확인 한도 (관측: 나
 $memberUnknownOverlaySeconds = 30          # 알 수 없는 화면이 이만큼 이어지면 이벤트 화면 정리 1회 (순위 9)
 $memberFieldSettleSeconds    = 12          # 나가기 없는 필드 모양의 'stayed' 확정 폭 W (11-29 6 → 12: 분류기 C 실기 1908 에서 전투 중 깨진 추적기 판독이 inside 없이 필드 후보 4표본 · 안쪽 6.7초 · 바깥 11.5초 이어짐 - 관측 최대 바깥 폭을 넘는 값 · 복귀 루프 기본 예산은 $abyssReturnReproofAllowanceSeconds 로 맞춤) - 입장 과도 오독(09-21 185241~185243 2.1초 이상 4.2초 미만, 09-29 211242 1프레임)·보스 이펙트 오독(inside 와 교대)이 이 안에 끝나 committed 로 이어지게. 잠정 - 실기 7·15 의 입장 과도 계측 s 최대 < W · 분류기 C 실기 ① 의 끊김 없는 연속 바깥 폭 최대 < W 가 승인 조건(㉷). 어비스 복귀 루프의 필드 확정(2.14)도 같은 값 - 같은 오독이 근거라 값·승인 조건을 함께 움직임. 이어받기 선분기(next·own·resume)와 2.8 첫 입장 timeout 의 필드 확정도 같은 값 - 승인 조건(㉷)을 함께 받는다(resume 의 필드 확정은 구현 단위 ⑤, 2.8 첫 입장 timeout 의 필드 확정은 '준비 취소' 뒤 확인 대기 - 구현 단위 ⑥d). 함께하기 '다시 하기' 재입장 대기(원 워커 호출 B · 재개 호출 C · D)의 필드 취소(재매칭 패널 ESC → 'field-cancelled' → 입력 없이 코드 4 - 구현 단위 5b-8 · ⑤c)도 같은 값 - 승인 조건(㉷)을 함께 받는다
 $memberSweepStreakLimit      = 3           # 스윕 참 연속 한도 - 유효 표본 없이 전송·커서 미확인 스윕이 3회째면 굶김 회전(판독 없이 마감만, ㉺). 관측된 겹친 팝업 2개(2026-08-01 - 시작부 스윕 2회 예산의 근거)를 넘는 연속만
+# 필드 위 준비 패널의 긍정 증거 (2026-12-27 파티원 마지막 판 미계상 고침): 파티장의 준비 요청이 떠 있는 동안 왼쪽 위 파티원 줄 아래에 붙는 보라색 '준비완료 n/m' 표시.
+# 필드에서만 보입니다 - 저장 그림의 준비 패널 306장을 모두 읽어 봄(12-27): 표시가 화면에 있는 필드 위 198장은 모두 읽혔고(그 밖의 필드 위 3장은 요청을 거둔 직후 · 전환 중이라 표시가 없음), 보상 화면 위 105장은 0장.
+# 실측 자리(기준 좌표): 1272 창 x 23~134 · y 264~290(파티원 줄 둘 = 4인 파티 313~340) / 1908 창 x 18~122 · y 234~259 / 창 DPI 144 는 1908 창 x 20~120 · y 240~264 ·
+# 1272 창 x 25~132 · y 272~298. 왼쪽 끝 x 12 = 창 DPI 144 의 비치는 테두리(1272 창에서 11픽셀) 밖. 퇴장 절차 P 가 퇴장 방향 클릭 뒤 떠남을 본 회전에만 읽는 판별용이라
+# config · coordsVersion 을 거치지 않습니다 (판정 Test-AbyssPartyReadyBadgeText · 판독 = 배율 3, 못 읽으면 같은 회전에 이진화).
+$rgPartyReadyBadge           = @(12, 226, 133, 132)
 $ptMemberPanelCollapse       = @(492, 654) # 보상 위 펼친 준비 패널 밖 '나가기' 자리 = 접기 (09-26 파티장 L4·파티원 23:16:39 관측 - 펼친 패널 아래 '나가기' 판독 4/8 프레임이 정확히 이 자리). 필드 위 펼친 패널에서는 누르지 않음(미관측)
 
 # 어비스 보상 화면 짝 찾기(Select-AbyssRewardButtonPair · Find-AbyssRewardButtonPair - 구현 명세 ③ 2.1, 2026-10-16)의 판별 상수. config 가 아닌
@@ -15861,6 +15867,33 @@ function Test-AbyssPanelOverRewardText {
   return ($normalized.Contains('누르면') -or $normalized.Contains('정보를'))
 }
 
+function Test-AbyssPanelOverRewardSecondRead {
+  param([System.Diagnostics.Process]$Game)
+
+  # 준비 패널이 떠 있는데 하단 첫 판독(배율 3)에 안내문 조각이 없을 때의 둘째 판독 - 같은 영역을 배율 2 로 읽어 같은 판정(Test-AbyssPanelOverRewardText)을 합니다.
+  # 근거 (12-27): 15:32:27 보상 화면 위 패널을 '필드 위' 로 적음 - 배율 3 판독문이 '…누르년삼세모든Space' 라 '누르면' · '정보를' 이 모두 깨짐. 저장 그림의 보상 위 패널 105장
+  # 가운데 9장을 배율 3 이 놓쳤고(패널이 뜬 뒤 화면이 멈춰 있으면 같은 판독이 되풀이됨 - 이어진 패널 11번 중 4번), 배율 2 는 105장 모두 읽었습니다. 필드 위 201장은 두 배율 모두 거짓.
+  # 마지막 판의 P 는 보상 위일 때만 패널을 접으므로, 끝까지 놓치면 60초 동안 아무것도 못 누르고 깬 판이 미계상(코드 4)으로 끝납니다.
+  # 캡처 실패면 판독문이 '' 라 거짓이고, 그 회전은 호출부의 유효성 검사(회전 가드)가 거릅니다 (규칙 15).
+  $secondText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] `
+    -RegionWidth $rgClearExit[2] -RegionHeight $rgClearExit[3] -Scale 2 -Engine $ocrKoreanEngine
+  return [bool](Test-AbyssPanelOverRewardText -Text $secondText)
+}
+
+function Test-AbyssPartyReadyBadgeText {
+  param([string]$Text)
+
+  # 왼쪽 '준비완료 n/m' 표시의 판독문인지 (순수 판정 - 진리표 대상, 2026-12-27). 파티장의 준비 요청이 떠 있는 동안 필드에서만 보이는 표시라, 준비 패널이
+  # 필드 위에 떠 있다는 긍정 증거로 씁니다('보상 위가 아님' 은 하단 안내문을 놓친 때도 나오는 부정 판정이라 그것만으로 세지 않음). 영역은 $rgPartyReadyBadge.
+  # 조각: '준비' 와 '완료' 가 모두 있거나, 둘 중 하나와 인원 분수('1/2')가 함께 있으면 참. 빈 판독은 거짓.
+  if ([string]::IsNullOrEmpty($Text)) { return $false }
+  $normalized = $Text -replace '\s', ''
+  $hasReady = $normalized.Contains('준비')
+  $hasDone = $normalized.Contains('완료')
+  if ($hasReady -and $hasDone) { return $true }
+  return (($hasReady -or $hasDone) -and ($normalized -match '[0-9]/[0-9]'))
+}
+
 function Resolve-AbyssMemberClearWaitExit {
   param(
     [string]$PanelKind,
@@ -15970,7 +16003,8 @@ function Get-AbyssMemberScreenLabel {
   }
   if ($Screen -eq 'popup') { return '닫히지 않는 팝업 화면' }
   if ($Screen -eq 'capture') { return '판독 도중 캡처가 끊기는 화면' }
-  $panelPlace = $(if ($OverReward) { '보상 위' } else { '필드 위' })
+  # '필드 위로 보이는' = 하단의 보상 안내문이 읽히지 않음 - 필드라고 확인한 것은 아닙니다 (2026-12-27: 보상 위 패널을 '필드 위' 로 적은 15:32:27 줄이 원인 조사를 늦춤)
+  $panelPlace = $(if ($OverReward) { '보상 위' } else { '필드 위로 보이는' })
   if ($Screen -eq 'ready-available') { return "$panelPlace 준비 패널(준비 전)" }
   if ($Screen -eq 'ready-done') { return "$panelPlace 준비 패널(준비 완료 상태)" }
   if ($Screen -eq 'ready-other') { return "$panelPlace 준비 패널(버튼 상태 미확인)" }
@@ -16104,13 +16138,20 @@ function Test-AbyssMemberClockExpired {
 #  ④끊김(양보·캡처 실패 'interrupt' / 스윕 참 회전 'sweep' / 펼친 준비 패널 / 떠남 뒤 퇴장 전 화면 / P 재펼침 탐침 전송 'probe-sent')이 없고
 #  ⑤커밋 화면이 없어야 합니다(P 본문이 먼저 거름). 근거: HUD + 추적기 던전명 없음은 던전 안 추적기 오독(09-21 7/10·09-25 4/9·09-29 2/6)과
 #  입장 과도에서도 2초 넘게 이어져 필드의 증거가 못 되고(리뷰1 P1-1), 파티원은 입력 없이도 입장합니다(토글 ON 파티장의 자동 준비 - 관측 4).
+#  필드 위 준비 패널 (2026-12-27 - 깬 마지막 판이 횟수에서 빠진 10-01 20:50 · 12-27 15:40, 화면 차례가 같은 10-01 20:35): 파티장의 다음 준비 요청은 '나가기' 뒤 필드로 따라와 뜨고, 패널이
+#  HUD 를 가려 field 표본이 나오지 않습니다. P 가 왼쪽 '준비완료 n/m' 표시(필드에서만 보임)까지 읽은 패널은 'panel-field' 로 넘겨, **떠남 뒤에만** field 와 같은 도착
+#  표본으로 셉니다(떠남이 나가기에서 왔든 접기에서 왔든 - field 와 같음). 표시를 못 읽은 패널('panel-undecided')은 떠남을 지키고 도착 연속만 끊으며, 보상 위로 읽힌
+#  패널은 ④ 의 끊김 그대로입니다. 패널을 한 번이라도 본 떠남(PanelSeen)은 그 뒤의 로딩이 다음 판으로 들어가는 로딩일 수 있어(관측 4 의 자동 입장), 도착 2연속 안에
+#  표시가 읽힌 패널이 하나는 있어야 'left' 입니다(입장 과도의 필드 모양과 구별).
 #  필드 표본 분류기 C 단계 5 (2026-12-01): 그 가운데 위치 표본이 미정인 표본('hud-undecided' - 빈 판독 · 던전 조각 · 던전 시계)은 도착 표본(field)으로도
 #  떠남 표본(unknown)으로도 세지 않고 도착 연속만 끊습니다 - 무장 · 떠남은 그대로라 미정 뒤 필드 후보 2연속이면 'left' 가 그대로 납니다.
 # ------------------------------------------------------------
 function New-AbyssMemberLeaveTransition {
   # Stage: 'none'(무장 없음 - 전송이 없었거나 무장이 풀림) / 'collapse-sent'(무장 - 접기 전송. 판정은 'sent' 와 같고 라벨·로그 구별용) /
   #        'sent'(무장 - 나가기 전송, 또는 접기 뒤 접힘·파티원 보상을 봄) / 'departed'(무장 뒤 떠남 표본을 봄)
-  return @{ Stage = 'none'; FieldCount = 0; FieldSince = $null; DepartSamples = 0; LastSendAt = $null }
+  # PanelSeen: 이 떠남(departed) 뒤에 보상 위가 아닌 준비 패널을 봤는지 (왼쪽 표시를 읽었든 못 읽었든)
+  # PanelCount: 지금 필드 연속(FieldCount) 가운데 왼쪽 표시가 읽힌 준비 패널 표본 수 (PanelSeen 이면 1 이상이어야 'left' · 로그 문구에도 씀)
+  return @{ Stage = 'none'; FieldCount = 0; FieldSince = $null; DepartSamples = 0; LastSendAt = $null; PanelSeen = $false; PanelCount = 0 }
 }
 
 function Update-AbyssMemberLeaveTransition {
@@ -16122,8 +16163,9 @@ function Update-AbyssMemberLeaveTransition {
     [int]$SettleSeconds         # W - 나가기 없는 필드 모양의 'stayed-field' 확정 폭 ($memberFieldSettleSeconds)
   )
 
-  # 퇴장 전이 표(설계 2.8 - 10사건 × 4단계 · 10번째는 분류기 C 단계 5 의 'sample hud-undecided')를 그대로 적용하고 판정 '' / 'left' / 'stayed-field' 를 돌려줍니다 (판독 없음 - 진리표 §1(i)).
-  #  - 필드 연속 수(FieldCount·FieldSince)는 'sample field' 에서만 늘고 다른 모든 사건에서 비웁니다.
+  # 퇴장 전이 표(설계 2.8 - 12사건 × 4단계 · 10번째는 분류기 C 단계 5 의 'sample hud-undecided', 11 · 12번째는 2026-12-27 의 'sample panel-field' · 'sample panel-undecided')를
+  # 그대로 적용하고 판정 '' / 'left' / 'stayed-field' 를 돌려줍니다 (판독 없음 - 진리표 §1(i)).
+  #  - 필드 연속 수(FieldCount·FieldSince)는 'sample field' 와 (departed 의) 'sample panel-field' 에서만 늘고 다른 모든 사건에서 비웁니다.
   #  - 'sample field' : none → 연속 2 이상이고 첫 표본부터 W 이상이면 'stayed-field' (나가기 없는 필드 모양 - W 는 입장 과도 4.2초 미만·보스 오독
   #                     교대가 그 안에 끝나 committed 로 이어지게 하는 폭) / collapse-sent·sent → 세지 않음(떠남 없는 필드 모양 - 판정 없음) /
   #                     departed → 연속 2 면 'left'
@@ -16131,22 +16173,34 @@ function Update-AbyssMemberLeaveTransition {
   #  - 'sample member-reward·entry-waiting': collapse-sent·sent → sent / departed → none (떠남 뒤 퇴장 전 화면 = 전이 끊김)
   #  - 'sample hud-undecided'(위치 표본 미정 - 분류기 C 단계 5): 필드 연속만 비우고 Stage·DepartSamples·LastSendAt 은 그대로 (떠남도 도착도 아님 - 무장을 풀면
   #    'left' 가 막혀 마감 'unconfirmed' 가 됨, 설계 2절 P 행). departed 에서는 필드 2연속을 다시 세고, none 에서는 W 를 처음부터 셉니다
-  #  - 'sample ready-available·ready-other'(펼친 패널)·'interrupt'·'sweep'·'probe-sent' → none (무장 해제 - 다시 무장하는 길은 P 자신의 다음
+  #  - 'sample panel-field'(필드 위 준비 패널 - 준비 전 · 보상 위 아님 · 왼쪽 표시 읽힘): departed → field 와 같은 셈(섞여도 이어짐) / 그 밖의 단계 → none
+  #    (펼친 패널과 같은 무장 해제 - 떠남을 보지 못한 필드 위 패널은 도착이 아님)
+  #  - 'sample panel-undecided'(준비 패널인데 필드인지 모름 - 왼쪽 표시나 버튼을 못 읽음): departed → 필드 연속만 비우고 단계는 그대로('hud-undecided' 와
+  #    같은 처리 - 준비 패널이 뜬 첫 표본에서 버튼을 못 읽은 09-29 210545 처럼(필드에 선 뒤 대기 중에 봄) 한 번 못 읽었다고 무장을 풀면 뒤의 도착을 셀 수 없음) / 그 밖의 단계 → none
+  #  - 위 두 표본을 본 떠남(PanelSeen)의 'left' = 필드 연속 2 이상 + 그 연속에 panel-field 1 이상. 'sample unknown' 이 연속과 함께 PanelCount 를 비우므로, 패널 뒤 입장 로딩 →
+  #    입장 과도의 필드 모양 2연속은 'left' 가 아닙니다 (패널을 거치지 않은 떠남은 field 2연속 그대로)
+  #  - 'sample ready-available·ready-other'(펼친 패널 - P 가 보상 위로 읽은 것)·'interrupt'·'sweep'·'probe-sent' → none (무장 해제 - 다시 무장하는 길은 P 자신의 다음
   #    퇴장 방향 전송뿐). 'sweep' 은 스윕 참 회전의 관측 공백(한 회전 약 2~5.5초 - 재매칭 노출 11.5·17초를 가릴 수 있음, 리뷰2 P1-1),
   #    'probe-sent' 는 무장 중 재펼침 탐침이 자동 펼침 경합으로 '준비 완료' 를 누를 수 있는 전송이라(리뷰3 P1-1) 'interrupt' 와 같이 풉니다
-  #  - DepartSamples 는 결과 Stage 가 none·collapse-sent·sent 인 사건에서 0, LastSendAt 은 두 전송 사건에서 $Now
+  #  - DepartSamples 는 결과 Stage 가 none·collapse-sent·sent 인 사건에서 0, LastSendAt 은 두 전송 사건에서 $Now. PanelSeen 은 결과 Stage 가 departed 가 아니면 거짓
   $stage = [string]$Transition.Stage
   $verdict = ''
-  if ($Event -eq 'sample' -and $Screen -eq 'field') {
+  if ($Event -eq 'sample' -and ($Screen -eq 'field' -or ($Screen -eq 'panel-field' -and $stage -eq 'departed'))) {
     if ($stage -eq 'sent' -or $stage -eq 'collapse-sent') {
       # 무장했지만 떠남 없이 본 필드 모양 - 세지 않고 관측을 이어 갑니다 (빠른 PC 가정 - 미관측. 마감이면 P 가 'unconfirmed')
       $Transition.FieldCount = 0
       $Transition.FieldSince = $null
+      $Transition.PanelCount = 0
     } else {
       if ([int]$Transition.FieldCount -eq 0) { $Transition.FieldSince = $Now }
       $Transition.FieldCount = [int]$Transition.FieldCount + 1
+      if ($Screen -eq 'panel-field') {
+        $Transition.PanelSeen = $true
+        $Transition.PanelCount = [int]$Transition.PanelCount + 1
+      }
       if ($stage -eq 'departed') {
-        if ([int]$Transition.FieldCount -ge 2) { $verdict = 'left' }
+        # 준비 패널을 본 떠남은 연속 안에 왼쪽 표시가 읽힌 패널이 하나는 있어야 합니다 - 패널 뒤의 로딩은 다음 판으로 들어가는 로딩일 수 있음
+        if ([int]$Transition.FieldCount -ge 2 -and ((-not [bool]$Transition.PanelSeen) -or [int]$Transition.PanelCount -ge 1)) { $verdict = 'left' }
       } elseif ([int]$Transition.FieldCount -ge 2 -and ($Now - [datetime]$Transition.FieldSince).TotalSeconds -ge $SettleSeconds) {
         $verdict = 'stayed-field'
       }
@@ -16154,6 +16208,7 @@ function Update-AbyssMemberLeaveTransition {
   } else {
     $Transition.FieldCount = 0
     $Transition.FieldSince = $null
+    $Transition.PanelCount = 0
     if ($Event -eq 'leave-sent') {
       $Transition.Stage = 'sent'
       $Transition.LastSendAt = $Now
@@ -16169,12 +16224,18 @@ function Update-AbyssMemberLeaveTransition {
       if ($stage -eq 'collapse-sent' -or $stage -eq 'sent') { $Transition.Stage = 'sent' } else { $Transition.Stage = 'none' }
     } elseif ($Event -eq 'sample' -and $Screen -eq 'hud-undecided') {
       # 위치 표본 미정 (분류기 C 단계 5) - 위에서 필드 연속만 비웠고 Stage·DepartSamples·LastSendAt 은 그대로 둡니다 (아래 else 로 새면 무장 해제)
+    } elseif ($Event -eq 'sample' -and $Screen -eq 'panel-undecided' -and $stage -eq 'departed') {
+      # 필드인지 모르는 준비 패널 (2026-12-27) - 위 미정과 같은 처리(연속만 비움)에 패널을 봤다는 표시만 남깁니다. 떠남이 아니면 아래 else 로 가 무장 해제
+      $Transition.PanelSeen = $true
     } else {
       # interrupt / sweep / probe-sent / 펼친 준비 패널 표본 (그 밖의 표본도 보수적으로 무장 해제 - P 본문이 커밋·즉시 반환 화면을 먼저 거름)
       $Transition.Stage = 'none'
     }
   }
-  if ([string]$Transition.Stage -ne 'departed') { $Transition.DepartSamples = 0 }
+  if ([string]$Transition.Stage -ne 'departed') {
+    $Transition.DepartSamples = 0
+    $Transition.PanelSeen = $false
+  }
   return $verdict
 }
 
@@ -16210,6 +16271,7 @@ function Invoke-AbyssMemberLeave {
   #  ① 파티원 보상 '나가기' → 필드  ② 보상 위 펼친 준비 패널(준비 전)의 패널 밖 '나가기' 자리 → 접힘  ③ 준비 전으로 확인된 접힌 패널의
   #  '나가기' → 필드(파티 유지). 필드 위 펼친 패널·준비됨·재매칭·던전 안·필드 모양에서는 누르지 않습니다 (퇴장·접기 경로 미관측 - 규칙 8).
   #  준비 완료는 누르지 않습니다. 접힌 패널의 준비 상태를 모르면 재펼침 탐침(D 재펼침과 같은 게이트)으로 먼저 확인합니다.
+  #  '나가기' 뒤 필드로 따라온 파티장의 다음 준비 패널도 누르지 않습니다 - 왼쪽 '준비완료 n/m' 표시가 읽히면 필드 도착의 표본으로만 씁니다 (2026-12-27).
   # 반환 @{ Result; Screen; OverReward; Consumed; Stage; ExitSends }:
   #  'left'       = 끊김 없이 관측된 퇴장 전이 계약 성립 (Update-AbyssMemberLeaveTransition 이 'left' 를 줄 때만 - 파일 머리 주석)
   #  'stayed'     = 퇴장 방향 전송 0 으로 끝남 (나갈 수 없는 화면·필드 모양 W 이상·마감·커서 소진)
@@ -16246,6 +16308,7 @@ function Invoke-AbyssMemberLeave {
   $freezeRecovered = $false       # 직전 회전 ① 의 복구 탐침이 캡처를 되살림 - 다음 회전은 판독 없이 마감만 (교대 모양 - ㉻)
   $unarmLogged = $false           # 무장 해제 로그 P 당 1회
   $noLoadingLogged = $false       # '로딩 화면 없이 필드' 로그 P 당 1회
+  $badgeMissLogged = $false       # 떠남 뒤 준비 패널에서 왼쪽 표시를 못 읽음 진단 로그 P 당 1회
   $probeMismatchLogged = $false
   $lastScreen = 'unknown'
   $lastOverReward = $false
@@ -16294,7 +16357,7 @@ function Invoke-AbyssMemberLeave {
       }
     }
     if ((-not $sweepStarved) -and (-not $turnRecovered)) {
-      # ④ 판독 (순서 고정: 하단 → 패널 → HUD → 추적기 → 버튼 - D 와 같음)
+      # ④ 판독 (순서 고정: 하단 → 패널 → HUD → 추적기 → 버튼 → 하단 둘째 - D 와 같음 → 왼쪽 표시)
       $promptNow = Test-DungeonClearPrompt -Game $Game
       $bottomText = [string]$script:lastClearPromptText
       $panelKind = Get-AbyssPanelKind -Game $Game
@@ -16308,6 +16371,24 @@ function Invoke-AbyssMemberLeave {
         $buttonState = Get-AbyssReadyButtonState -Text $memberBtnText
       }
       $overReward = ($panelKind -eq 'ready') -and (Test-AbyssPanelOverRewardText -Text $bottomText)
+      # 하단 안내문을 놓친 회전의 둘째 판독 (2026-12-27) - 접기(아래 준비 전 · 보상 위 갈래)의 근거라 회전마다 확인합니다. ready-done 은 ⑨ 가 바로 끝내 읽지 않음
+      if ($panelKind -eq 'ready' -and (-not $overReward) -and $buttonState -ne 'ready-done') {
+        $overReward = Test-AbyssPanelOverRewardSecondRead -Game $Game
+      }
+      # 필드 위 준비 패널의 긍정 증거 (2026-12-27) - 퇴장 방향 클릭 뒤 떠남까지 본 회전에 준비 전 패널이 보상 위가 아닐 때만 왼쪽 '준비완료 n/m' 표시를 읽습니다
+      # (패널이 HUD 를 가려 field 표본이 나오지 않는 자리). 판독 도중의 캡처 실패는 다른 판독과 같이 바로 아래 ⑤ 가 거릅니다
+      $partyBadgeText = ''
+      $partyBadgeRead = $false
+      if ($panelKind -eq 'ready' -and (-not $overReward) -and $buttonState -eq 'ready-available' -and [string]$leaveTransition.Stage -eq 'departed') {
+        # 배율 3 은 1908 창(창 DPI 96)에서 멈춘 화면을 되풀이해 놓치고(11장 중 4장), 이진화는 창 DPI 144 의 1908 창에서 놓칩니다(9장 전부) - 차례로 둘 다 읽습니다.
+        # 저장 그림: 표시가 있는 필드 위 198장 모두 읽힘 · 보상 위 105장은 둘 다 거짓 (12-27)
+        foreach ($badgeBinary in @($false, $true)) {
+          $partyBadgeText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyReadyBadge[0] -ReferenceY $rgPartyReadyBadge[1] `
+            -RegionWidth $rgPartyReadyBadge[2] -RegionHeight $rgPartyReadyBadge[3] -Scale 3 -Engine $ocrKoreanEngine -BinaryWhiteText:$badgeBinary) -replace '\s', ''
+          $partyBadgeRead = $true
+          if (Test-AbyssPartyReadyBadgeText -Text $partyBadgeText) { break }
+        }
+      }
       # ⑤ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전(이 판독으로 판정하지 않고 ⑫ 마감만 - ㉻)
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
         $turnRecovered = -not $script:screenCaptureFailing
@@ -16355,9 +16436,22 @@ function Invoke-AbyssMemberLeave {
           $endOverReward = $overReward
           break
         }
-        # ⑪ 성공 판정 - 남은 일곱 화면(member-reward·entry-waiting·ready-available·ready-other·unknown·field·hud-undecided)만 전이 함수에 넘깁니다
+        # ⑪ 성공 판정 - 남은 일곱 화면(member-reward·entry-waiting·ready-available·ready-other·unknown·field·hud-undecided)만 전이 함수에 넘깁니다.
+        #    보상 위가 아닌 준비 패널은 전이 함수에 넘길 키만 바꿉니다 - 왼쪽 표시가 읽혔으면 'panel-field', 못 읽었거나 버튼을 못 읽었으면 'panel-undecided'
+        #    ($screen 은 그대로 - 라벨 · 결과 · 클릭 분기가 씀). 떠남(departed)이 아니면 두 키 모두 전이 함수가 펼친 패널로 다룹니다(무장 해제 - ⑥ 이 이 회전에
+        #    무장을 풀었을 때도 같음)
         $sampleStage = [string]$leaveTransition.Stage
-        $transitionVerdict = Update-AbyssMemberLeaveTransition -Transition $leaveTransition -Event 'sample' -Screen $screen -Now (Get-Date) -SettleSeconds $memberFieldSettleSeconds
+        $transitionScreen = $screen
+        if (($screen -eq 'ready-available' -or $screen -eq 'ready-other') -and (-not $overReward)) {
+          $transitionScreen = $(if ($partyBadgeRead -and (Test-AbyssPartyReadyBadgeText -Text $partyBadgeText)) { 'panel-field' } else { 'panel-undecided' })
+        }
+        if ($partyBadgeRead -and $transitionScreen -eq 'panel-undecided' -and (-not $badgeMissLogged)) {
+          # 다른 창 배치에서 표시를 못 읽는 까닭을 가리는 기록 (판정에 쓰지 않음 - 파일에만 남고 창에는 안 보임). 판독문에는 파티원 이름이 섞이므로 글자 그대로는 적지 않습니다
+          $badgeMissLogged = $true
+          Write-RunLog ("[진단] 파티원 퇴장 절차의 준비 패널 - 왼쪽 '준비완료' 표시를 읽지 못해 필드 도착으로 세지 않음 (읽은 글자 {0}자 · '준비' {1} · '완료' {2})" -f `
+            $partyBadgeText.Length, [int]$partyBadgeText.Contains('준비'), [int]$partyBadgeText.Contains('완료'))
+        }
+        $transitionVerdict = Update-AbyssMemberLeaveTransition -Transition $leaveTransition -Event 'sample' -Screen $transitionScreen -Now (Get-Date) -SettleSeconds $memberFieldSettleSeconds
         if ($sampleStage -ne 'none' -and [string]$leaveTransition.Stage -eq 'none' -and (-not $unarmLogged)) {
           $unarmLogged = $true
           $unarmCause = $(if ($screen -like 'ready-*') { '준비 패널' } else { '나가기 전 화면' })
@@ -16368,8 +16462,11 @@ function Invoke-AbyssMemberLeave {
           Write-RunLog '[파티원] 퇴장 방향 클릭 뒤 로딩 화면 없이 필드로 보입니다 - 필드로 확정하지 않고 관측을 이어 갑니다'
         }
         if ($transitionVerdict -eq 'left') {
-          Write-RunLog ("[파티원] 필드 확인 (퇴장 방향 클릭 → 로딩 {0}표본 → HUD·던전 목표 없음 2연속, 전송 뒤 {1}초)" -f `
-            [int]$leaveTransition.DepartSamples, [Math]::Round(((Get-Date) - [datetime]$leaveTransition.LastSendAt).TotalSeconds, 1))
+          # 필드 연속에 준비 패널 표본이 섞였으면 무엇으로 확인했는지 적습니다 (2026-12-27). 마지막 표본이 패널이면 파티장의 요청이 화면에 남은 채 끝난다는 것도 함께
+          $leftEvidence = $(if ([int]$leaveTransition.PanelCount -gt 0) { "필드 모양 $([int]$leaveTransition.FieldCount)연속(왼쪽 '준비완료' 표시가 있는 준비 패널 $([int]$leaveTransition.PanelCount)표본)" } else { 'HUD·던전 목표 없음 2연속' })
+          $leftNote = $(if ($transitionScreen -eq 'panel-field') { ' - 파티장의 다음 준비 요청은 누르지 않고 그대로 둡니다' } else { '' })
+          Write-RunLog ("[파티원] 필드 확인 (퇴장 방향 클릭 → 로딩 {0}표본 → {2}, 전송 뒤 {1}초){3}" -f `
+            [int]$leaveTransition.DepartSamples, [Math]::Round(((Get-Date) - [datetime]$leaveTransition.LastSendAt).TotalSeconds, 1), $leftEvidence, $leftNote)
           return @{ Result = 'left'; Screen = $screen; OverReward = $overReward; Consumed = $consumed; Stage = [string]$leaveTransition.Stage; ExitSends = $exitSends }
         }
         if ($transitionVerdict -eq 'stayed-field') {
@@ -16488,7 +16585,9 @@ function Invoke-AbyssMemberLeave {
             if (-not $probeMismatchLogged) {
               $probeMismatchLogged = $true
               $probeText = (($freshWords | ForEach-Object { [string]$_.Text }) -join '') -replace '\s', ''
-              Write-RunLog "[파티원] 접힌 준비 패널 재펼침 건너뜀(퇴장 절차) - 클릭 직전 판독이 접힌 패널과 다릅니다 (패널 $freshPanel, 판독 '$($probeText.Substring(0, [Math]::Min(40, $probeText.Length)))')"
+              # 판독문에는 화면 아래쪽의 이름표가 섞일 수 있어 글자 그대로는 적지 않습니다 (2026-12-27 - 아래 D 의 같은 줄도 같음)
+              Write-RunLog ("[파티원] 접힌 준비 패널 재펼침 건너뜀(퇴장 절차) - 클릭 직전 판독이 접힌 패널과 다릅니다 (패널 {0}, 읽은 글자 {1}자 · '나가기' {2} · '대기중' {3})" -f `
+                $freshPanel, $probeText.Length, [int]$probeText.Contains('나가기'), [int]$probeText.Contains('대기중'))
             }
           } else {
             Focus-Game -Game $Game
@@ -16515,7 +16614,8 @@ function Invoke-AbyssMemberLeave {
         }
       }
     }
-    # ready-available(보상 위 아님 - 필드 위 펼친 패널)·ready-other·field·hud-undecided·unknown 은 클릭 0 (field 는 전이 표로 판정 · hud-undecided 는 연속만 끊음)
+    # ready-available(보상 위 아님 - 필드 위 펼친 패널)·ready-other·field·hud-undecided·unknown 은 클릭 0 (field 와 왼쪽 표시가 읽힌 필드 위 패널은 전이 표로 판정 ·
+    # hud-undecided 는 연속만 끊음)
     if ($cursorMisses -ge 3) {
       # 커서 소진 - 더 누르지 않고 끝냅니다 (전송 0 → 'stayed', 1 이상 → 'unconfirmed' - 마감과 같은 매핑)
       Write-RunLog '[안내] 파티원: 퇴장 절차의 클릭을 커서 미확인으로 3회 보내지 못해 더 누르지 않고 마칩니다'
@@ -16631,7 +16731,7 @@ function Invoke-AbyssPartyMemberCycle {
       $turnRecovered = ($sweepTurn.Action -eq 'recovered')  # 복구 회전 - ④~⑧·⑩ 없이 ⑦″·⑨ 만
     }
     if ((-not $sweepStarved) -and (-not $turnRecovered)) {
-      # ④ 판독 (순서 고정: 하단 → 패널 → HUD → 추적기 → 버튼). 하단은 S 판정이 남긴 스태시를 그대로 씀 (추가 판독 0)
+      # ④ 판독 (순서 고정: 하단 → 패널 → HUD → 추적기 → 버튼 → 하단 둘째). 하단은 S 판정이 남긴 스태시를 그대로 씀 (추가 판독은 준비 패널 첫 관측에서 안내문을 놓쳤을 때 1회)
       $promptNow = Test-DungeonClearPrompt -Game $Game
       $bottomText = [string]$script:lastClearPromptText
       $panelKind = Get-AbyssPanelKind -Game $Game
@@ -16645,6 +16745,10 @@ function Invoke-AbyssPartyMemberCycle {
         $buttonState = Get-AbyssReadyButtonState -Text $memberBtnText
       }
       $overReward = ($panelKind -eq 'ready') -and (Test-AbyssPanelOverRewardText -Text $bottomText)
+      # 하단 안내문을 놓친 회전의 둘째 판독 (2026-12-27) - D 는 이 값을 패널 감지 로그의 자리 글에만 쓰므로 패널을 처음 보는 회전(에피소드 시작 전)에만 읽습니다
+      if ($panelKind -eq 'ready' -and (-not $overReward) -and (-not $episodeActive)) {
+        $overReward = Test-AbyssPanelOverRewardSecondRead -Game $Game
+      }
       # ⑤ 간접 양보 리셋 (스윕·판독 헬퍼 안의 커서 대피 양보 - 서두 게이트가 못 보는 조작) - 실패 폐기보다 앞 (⑥a 구현 리뷰 3차 P2)
       if ([double]$script:userYieldTotalMs -ne $turnYieldMs) { $insideStreak = 0; $fieldStreak = 0 }
       # ⑥ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전 (이 판독으로 판정하지 않음 - ㉻)
@@ -16710,7 +16814,7 @@ function Invoke-AbyssPartyMemberCycle {
         }
         # ⑦ 에피소드·시계 전이 (설계 2.6). Suspend·Resume 은 멱등이라 매 회전 불러도 됩니다
         if ($screen -like 'ready-*') {
-          $panelPlaceText = $(if ($overReward) { '보상 위' } else { '필드 위' })
+          $panelPlaceText = $(if ($overReward) { '보상 위' } else { '필드 위로 보임(보상 안내문 안 읽힘)' })
           if (-not $episodeActive) {
             # 에피소드 첫 관측 - M 정지·초기화, 준비 시계 시작, 에피소드 카운터 리셋
             $episodeActive = $true
@@ -17025,7 +17129,7 @@ function Invoke-AbyssPartyMemberCycle {
           if ($leaveScreen -eq 'field') {
             Write-RunLog "[완료] 파티원: 마지막 회차(${reasonLabel})지만 필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미계상)"
           } elseif ($leaveFieldPanel) {
-            Write-RunLog "[완료] 파티원: 마지막 회차(${reasonLabel})지만 필드 위 준비 패널이라 준비를 누르지 않고 마칩니다 (회차 미계상)"
+            Write-RunLog "[완료] 파티원: 마지막 회차(${reasonLabel})지만 필드 위로 보이는 준비 패널이라 준비를 누르지 않고 마칩니다 (회차 미계상)"
           } else {
             Write-RunLog "[완료] 파티원: 마지막 회차(${reasonLabel})지만 나갈 수 없는 화면이라(${leaveLabel}) 누르지 않고 마칩니다 (회차 미계상)"
           }
@@ -17049,7 +17153,7 @@ function Invoke-AbyssPartyMemberCycle {
           Write-LifeDiagnostics -Game $Game -Context '파티원 나가기 뒤 필드 미확인' -CaptureOnly
           Write-RunLog "[경고] 파티원: 나가기 뒤 필드를 확인하지 못했습니다 (${leaveLabel}) - 화면을 확인해 주세요"
           if ($isSafeStop) { Write-RunLog '[완료] 파티원: 안전 중지 예약 - 나가기 뒤 필드를 확인하지 못해 마칩니다 (회차 미완료)' }
-          else { Write-RunLog "[완료] 파티원: ${reasonLabel} 도달 - 나갔지만 나가기 뒤 필드를 확인하지 못해 마칩니다" }
+          else { Write-RunLog "[완료] 파티원: ${reasonLabel} 도달 - 나가려 했지만 필드를 확인하지 못해 마칩니다" }
           exit 4
         }
         Write-LifeDiagnostics -Game $Game -Context '파티원 정지 사유 나갈 수 없는 화면' -CaptureOnly
@@ -17057,8 +17161,8 @@ function Invoke-AbyssPartyMemberCycle {
           if ($isSafeStop) { Write-RunLog '[완료] 파티원: 안전 중지 예약 - 필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정, 회차 미완료)' }
           else { Write-RunLog "[완료] 파티원: 필드로 보이는 화면이라 누르지 않고 마칩니다 (필드 미확정) - ${reasonLabel} 도달" }
         } elseif ($leaveFieldPanel) {
-          if ($isSafeStop) { Write-RunLog '[완료] 파티원: 안전 중지 예약 - 필드 위 준비 패널이라 준비를 누르지 않고 마칩니다 (회차 미완료)' }
-          else { Write-RunLog "[완료] 파티원: ${reasonLabel} 도달 - 필드 위 준비 패널이라 준비를 누르지 않고 마칩니다" }
+          if ($isSafeStop) { Write-RunLog '[완료] 파티원: 안전 중지 예약 - 필드 위로 보이는 준비 패널이라 준비를 누르지 않고 마칩니다 (회차 미완료)' }
+          else { Write-RunLog "[완료] 파티원: ${reasonLabel} 도달 - 필드 위로 보이는 준비 패널이라 준비를 누르지 않고 마칩니다" }
         } else {
           if ($isSafeStop) { Write-RunLog "[완료] 파티원: 안전 중지 예약 - 나갈 수 없는 화면이라(${leaveLabel}) 누르지 않고 마칩니다 (회차 미완료)" }
           else { Write-RunLog "[완료] 파티원: ${reasonLabel} 도달 - 나갈 수 없는 화면이라(${leaveLabel}) 누르지 않고 마칩니다" }
@@ -17207,7 +17311,8 @@ function Invoke-AbyssPartyMemberCycle {
           # 회전 끝 700ms 대기 (continue 로 건너뛰면 같은 판독이 1초 안에 세 번 어긋나 화면이 가라앉기 전에 소진)
           $reexpandCheckMisses++
           $freshText = (($freshWords | ForEach-Object { [string]$_.Text }) -join '') -replace '\s', ''
-          Write-RunLog "[파티원] 접힌 준비 패널 재펼침 건너뜀 - 클릭 직전 판독이 접힌 패널과 다릅니다 (${reexpandCheckMisses}/3, 패널 $freshPanel, 판독 '$($freshText.Substring(0, [Math]::Min(40, $freshText.Length)))')"
+          Write-RunLog ("[파티원] 접힌 준비 패널 재펼침 건너뜀 - 클릭 직전 판독이 접힌 패널과 다릅니다 ({0}/3, 패널 {1}, 읽은 글자 {2}자 · '나가기' {3} · '대기중' {4})" -f `
+            $reexpandCheckMisses, $freshPanel, $freshText.Length, [int]$freshText.Contains('나가기'), [int]$freshText.Contains('대기중'))
           if ($reexpandCheckMisses -ge 3) {
             if ($boundaryClick -eq 'reexpand') {
               Write-RunLog "[완료] 파티원 회차 완료 - 접힌 준비 패널의 '입장 대기 중' 위치를 확인하지 못해(클릭 직전 판독 3회) 다음 워커가 이어받습니다"
