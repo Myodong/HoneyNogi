@@ -13,7 +13,7 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
 }
 # 본체의 데이터 표를 AST 로 추출 (변수 사본을 수작업으로 복제하지 않음 - 값 자체가 진리표)
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
-foreach ($varName in @('dgFocusShiftY', 'dgLayoutTable', 'dgNamePatterns', 'dgSelStagePoints', 'dgOptStagePoints', 'ddNamePatterns')) {
+foreach ($varName in @('dgFocusShiftY', 'dgLayoutTable', 'dgNamePatterns', 'dgSelStagePoints', 'dgOptStagePoints', 'ddNamePatterns', 'ddLayoutTable')) {
   $assign = $sourceAst.Find({
       param($node)
       ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
@@ -93,6 +93,18 @@ $dgNamePatterns = $ddNamePatterns
 Assert-Case 'ID(심층): 마스 오독(파스, 실기 21:52)' ([string](Get-DgDungeonIdFromTitle -TitleText '파스던전')) '마스던전'
 Assert-Case 'ID(심층): 파스 + 층구역 제목' ([string](Get-DgDungeonIdFromTitle -TitleText '파스1층2구역')) '마스던전'
 Assert-Case 'ID(심층): 페카 涎분 뭉개짐 (01:41 실사고 원문)' ([string](Get-DgDungeonIdFromTitle -TitleText '표119涎분긬증2증3구역')) '페카고분'
+# 시즌3에 새로 생긴 심층 '페론 고분' (2026-12-23 그림 9장의 판독 원문 - 표에 없던 때는 셋 다 던전 모름이었음).
+# 고르는 화면의 '표1尾고분' 은 페카의 '표1`,涎분…' 과 앞 두 글자가 같아, '표1' 로 가르면 둘 다 맞아 모름이 됩니다 - 두 던전을 나란히 단언합니다
+Assert-Case 'ID(심층): 페론 고르는 화면 (표1尾고분, 12-23 그림 5장 모두)' ([string](Get-DgDungeonIdFromTitle -TitleText '표1尾고분')) '페론고분'
+Assert-Case 'ID(심층): 페론 옵션 화면 (페른, 12-23 그림 3장)' ([string](Get-DgDungeonIdFromTitle -TitleText '〈페른고분심층2층1구역')) '페론고분'
+Assert-Case 'ID(심층): 페론 옵션 화면 (페로, 12-23 그림 1장)' ([string](Get-DgDungeonIdFromTitle -TitleText '〈페로고분심층1층1구역')) '페론고분'
+Assert-Case 'ID(심층): 페론 고르는 화면의 다른 이형 (표1`쿺고분, 일반 던전 그림 2장 - 제목 글자가 같음)' ([string](Get-DgDungeonIdFromTitle -TitleText '표1`쿺고분')) '페론고분'
+Assert-Case 'ID(심층): 일반 던전 표의 페론 조각이 심층 표에도 모두 있음 (제목 글자가 같아 오독도 같음)' (@(@($savedNamePatterns | Where-Object { $_.Id -eq '페론고분' })[0].Any | Where-Object { @($ddNamePatterns | Where-Object { $_.Id -eq '페론고분' } | ForEach-Object { $_.Any }) -notcontains $_ }) -join ',') ''
+Assert-Case 'ID(심층): 페카는 페론이 늘어도 페카 (표1`,涎분, 실사고 원문)' ([string](Get-DgDungeonIdFromTitle -TitleText '표1`,涎분긬증2증3구역')) '페카고분'
+# 심층 표 두 개의 짝: 이름만 있고 배치가 없으면 이름표를 못 읽는 순간 자리를 못 만들고 멈춥니다 (시즌3 페론 고분은 둘 다 없어 같은 자리에서 멈췄음)
+Assert-Case '심층 매핑 던전 수' $ddLayoutTable.Keys.Count 10
+Assert-Case '심층: 배치가 없는 이름 = 없음 (바리 1 · 2광구는 이름 표가 아니라 판별 함수가 가름)' (@(@($ddNamePatterns | ForEach-Object { [string]$_.Id }) + @('바리1광구', '바리2광구') | Where-Object { -not $ddLayoutTable.ContainsKey($_) }) -join ',') ''
+Assert-Case '심층 매핑 페론고분 1층/2층 (일반 던전의 페론 고분과 같은 지도)' ($ddLayoutTable['페론고분'] -join '/') 'CR/A'
 $dgNamePatterns = $savedNamePatterns
 
 # ── '우연한 만남' 토글 라벨 앵커 (2026-08-13 19:15 실사고 - 고정점 폐기, 자기앵커) ──

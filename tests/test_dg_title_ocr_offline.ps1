@@ -559,4 +559,81 @@ if (-not (Test-Path -LiteralPath $mundaCapturePath)) {
   }
 }
 
+# ── 2026-12-23 시즌3에 새로 생긴 심층 '페론 고분' (개발 PC 1272x717 그림 9장): 이름 표 · 배치 표에 없어 던전을 몰랐고, 1층 3구역을 고른 화면에서는
+#    1층 이름표(D1-1 ~ D1-3)가 배율 3 · 5 모두에서 하나도 안 읽혀 1층 구역으로 가는 길이 끊겼다. 다른 심층의 같은 배치(남쪽 폐허 1층)는 이름표가 읽힌다.
+#    ① 9장 모두 배포될 제목 판독 → 심층 이름 표로 '페론고분'  ② 고르는 화면 2장에서 구역마다 그 칸의 이름표 자리를 누름(실제 판독)
+#    ③ 이름표가 하나도 안 읽힌 것으로 쳐도 배치 표로 같은 칸을 누르고(배치가 맞다는 근거), 던전까지 모르면 자리 없음(고치기 전 재현)
+#    이름표가 안 읽히는 상황은 판독 단어를 비워 만듭니다 - 판독 엔진이 바뀌어 이 그림의 이름표가 읽히게 돼도 검사가 그대로 남습니다. 판독 글자는 정보로만 찍습니다
+$peronDir = Join-Path $projectRoot '던전이미지\심층던전'
+$peronFrames = @('선택_어려움_목록맨위', '선택_어려움_2층포커스', '선택_어려움_2층1구역선택', '선택_어려움_1층3구역선택', '선택_매우어려움_주간D2-1',
+  '옵션_어려움_1층1구역', '옵션_어려움_1층3구역', '옵션_어려움_2층1구역', '옵션_매우어려움_2층1구역_공물부족')
+$peronPathOf = { param([string]$Frame) Join-Path $peronDir "20261223_시즌3_페론고분_심층_${Frame}_1272.png" }
+if (@($peronFrames | Where-Object { -not (Test-Path -LiteralPath (& $peronPathOf $_)) }).Count -gt 0) {
+  "SKIP 12-23 심층 '페론 고분' 그림이 없어 재현을 건너뜁니다: $peronDir"
+} elseif (-not (Get-Command Get-GameRegionOcrWords -ErrorAction SilentlyContinue)) {
+  "SKIP 단어 판독 스텁이 없어(네 번째 케이스 스킵) 12-23 '페론 고분' 재현을 건너뜁니다"
+} else {
+  foreach ($peronDefinition in Get-SourceFunctionDefinitions -Path $workerPath `
+      -Names @('Test-DgCardColor', 'Test-DgCardPixelAt', 'Get-DgMapLabelText', 'Get-DgSelStagePoint', 'Get-DgSelectionFocusFloor', 'Get-NdStageClickPoint')) {
+    Invoke-Expression $peronDefinition
+  }
+  foreach ($peronTableName in @('ddNamePatterns', 'ddLayoutTable', 'dgFocusShiftY', 'dgSelStagePoints', 'rgNdStageMap')) {
+    $peronAssign = $sourceAst.Find({
+        param($node)
+        ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+        ($node.Left.Extent.Text -eq ('$' + $peronTableName))
+      }, $true)
+    if (-not $peronAssign) { "FAIL 본체에서 `$$peronTableName 정의를 찾지 못했습니다"; exit 1 }
+    Invoke-Expression $peronAssign.Extent.Text
+  }
+  # 화면 한 점 읽기만 그림으로 바꿉니다 (구역 자리 함수 자체는 배포될 원문)
+  function Get-GamePixel {
+    param($Game, [int]$ReferenceX, [int]$ReferenceY)
+    return $script:sourceBitmap.GetPixel([int][Math]::Round($ReferenceX * $script:sourceBitmap.Width / $script:referenceWidth), [int][Math]::Round($ReferenceY * $script:sourceBitmap.Height / $script:referenceHeight))
+  }
+  function Write-RunLog { param([string]$Message) }
+  # 심층 모드의 표 바꿔 넣기 (본체 최상위의 if ($deepMode) 와 같음) - 이 블록이 파일의 마지막이라 되돌리지 않습니다
+  $deepMode = $true
+  $dgNamePatterns = $ddNamePatterns
+  $dgLayoutTable = $ddLayoutTable
+  $peronShowPlan = { param($Plan) if ($Plan) { '{0},{1} {2}' -f $Plan.Point[0], $Plan.Point[1], $Plan.Source } else { '자리 없음' } }
+  # 칸마다 이름표가 읽힌 자리 (12-23 그림 실측 - 2층을 고르면 지도가 29픽셀 위로 밀림 · 1층 3구역을 고른 그림은 밀리지 않은 '목록맨위' 에서 읽힌 값).
+  # 작은 칸의 반폭이 약 38 이라 10 안이면 그 칸 한가운데입니다
+  $peronCells = @{
+    '선택_어려움_2층포커스'    = @(@('1-1', 250, 397), @('1-2', 250, 309), @('1-3', 354, 366), @('2-1', 206, 639), @('2-2', 293, 639), @('2-3', 397, 612))
+    '선택_어려움_1층3구역선택' = @(@('1-1', 250, 425), @('1-2', 250, 338), @('1-3', 354, 394))
+  }
+  $peronOnCell = { param($Plan, [int]$X, [int]$Y) [bool]($Plan -and [Math]::Abs($Plan.Point[0] - $X) -le 10 -and [Math]::Abs($Plan.Point[1] - $Y) -le 10) }
+  $peronRealWords = ${function:Get-GameRegionOcrWords}
+  function Start-Sleep { }   # 층 확인의 0.35초 간격 - 그림은 멈춰 있어 기다릴 것이 없습니다
+  foreach ($peronFrame in $peronFrames) {
+    $sourceBitmap = [System.Drawing.Bitmap]::FromFile((& $peronPathOf $peronFrame))
+    try {
+      $peronTitle = [string](Read-DgTitleText -Game $null)
+      "정보(페론 $peronFrame): 제목 '$peronTitle'"
+      $peronId = [string](Get-DgDungeonIdFromTitle -TitleText $peronTitle)
+      Assert-Case "페론 [$peronFrame]: 제목에서 던전 = 페론고분" $peronId '페론고분'
+      $script:dgDungeonId = $peronId
+      foreach ($peronCell in $peronCells[$peronFrame]) {
+        $peronStage, $peronX, $peronY = $peronCell
+        $script:dgDungeonId = $peronId
+        $peronPlan = Get-NdStageClickPoint -Game $null -Stage $peronStage
+        "정보(페론 $peronFrame ${peronStage}): 실제 판독으로 $(& $peronShowPlan $peronPlan)"
+        Assert-Case "페론 [$peronFrame] ${peronStage}: 그 칸의 이름표 자리를 누름" (& $peronOnCell $peronPlan $peronX $peronY) $true
+        ${function:Get-GameRegionOcrWords} = { @() }
+        try {
+          $peronTablePlan = Get-NdStageClickPoint -Game $null -Stage $peronStage
+          $script:dgDungeonId = $null
+          $peronUnknownPlan = Get-NdStageClickPoint -Game $null -Stage $peronStage
+        } finally { ${function:Get-GameRegionOcrWords} = $peronRealWords }
+        "정보(페론 $peronFrame ${peronStage}): 이름표를 비우면 $(& $peronShowPlan $peronTablePlan)"
+        Assert-Case "페론 [$peronFrame] ${peronStage}: 이름표가 안 읽혀도 배치 표로 그 칸을 누름" (& $peronOnCell $peronTablePlan $peronX $peronY) $true
+        Assert-Case "페론 [$peronFrame] ${peronStage}: 이름표도 던전도 모르면 자리 없음 (고치기 전 재현)" (& $peronShowPlan $peronUnknownPlan) '자리 없음'
+      }
+    } finally {
+      $sourceBitmap.Dispose()
+    }
+  }
+}
+
 exit $fails
