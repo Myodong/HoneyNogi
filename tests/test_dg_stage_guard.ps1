@@ -36,22 +36,33 @@ foreach ($case in $selectionCases) {
 # 옵션 화면 구역 카드 좌표는 배치 4유형 템플릿에서 나옵니다 (2026-07-24 40장 확정 실측 -
 # 유형 내 던전 간 편차 ~1px). 2026-07-22 실사고: 룬다 단일표가 배치가 다른 피오드에서
 # 카드 밖 빈 공간을 눌렀음 → 유형을 모르면 좌표를 만들지 않는 계약으로 개정.
-$dgOptStagePoints = @{
-  'A'  = @{ '1' = @(830, 326); '2' = @(918, 326); '3' = @(1022, 298) }
-  'B'  = @{ '1' = @(830, 238); '2' = @(918, 238); '3' = @(1022, 295) }
-  'CR' = @{ '1' = @(874, 326); '2' = @(874, 238); '3' = @(979, 295) }
-  'CN' = @{ '1' = @(874, 238); '2' = @(874, 326); '3' = @(979, 298) }
-}
+# 표는 워커에서 그대로 불러옵니다 (2026-12-23 - 사본을 두고 있어 워커의 자리를 옮겨도 이 시험이 몰랐음).
+# 네 유형 표 뒤에 키아 심층의 두 배치(L1 · L2)를 따로 더하는 대입이 있어 셋을 차례대로 실행합니다
+$stageSourceAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $projectRoot 'mabinogi_run_once.ps1'), [ref]$null, [ref]$null)
+$stageTableAssigns = @($stageSourceAst.FindAll({
+      param($node)
+      ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+      (@('$dgOptStagePoints', "`$dgOptStagePoints['L1']", "`$dgOptStagePoints['L2']") -contains $node.Left.Extent.Text)
+    }, $true))
+if ($stageTableAssigns.Count -ne 3) { "FAIL 본체에서 옵션 구역 자리의 대입 셋(표 · L1 · L2)을 찾지 못했습니다: $($stageTableAssigns.Count)"; exit 1 }
+foreach ($stageTableAssign in $stageTableAssigns) { Invoke-Expression $stageTableAssign.Extent.Text }
 $optionFallbackCases = @(
-  @{ N = 'A형(가로·하단) 1-1';  S = '1-1'; T = 'A';  X = 830;  Y = 326 }
-  @{ N = 'A형 2-2 (피오드 2층 사고 재발 방지)'; S = '2-2'; T = 'A'; X = 918; Y = 326 }
-  @{ N = 'B형(가로·상단) 1-1';  S = '1-1'; T = 'B';  X = 830;  Y = 238 }
-  @{ N = 'B형 1-3';             S = '1-3'; T = 'B';  X = 1022; Y = 295 }
-  @{ N = 'CR형 2-2 = 위 카드';  S = '2-2'; T = 'CR'; X = 874;  Y = 238 }
-  @{ N = 'CR형 2-1 = 아래 카드'; S = '2-1'; T = 'CR'; X = 874; Y = 326 }
-  @{ N = 'CN형 2-1 = 위 카드 (마스 - CR과 상하 반전)'; S = '2-1'; T = 'CN'; X = 874; Y = 238 }
-  @{ N = 'CN형 2-2 = 아래 카드'; S = '2-2'; T = 'CN'; X = 874; Y = 326 }
-  @{ N = 'CR형 2-3 대카드';     S = '2-3'; T = 'CR'; X = 979;  Y = 295 }
+  @{ N = 'A형(가로·하단) 1-1';  S = '1-1'; T = 'A';  X = 818;  Y = 326 }
+  @{ N = 'A형 2-2 (피오드 2층 사고 재발 방지)'; S = '2-2'; T = 'A'; X = 906; Y = 326 }
+  @{ N = 'B형(가로·상단) 1-1';  S = '1-1'; T = 'B';  X = 818;  Y = 238 }
+  @{ N = 'B형 1-3';             S = '1-3'; T = 'B';  X = 1010; Y = 295 }
+  @{ N = 'CR형 2-2 = 위 카드';  S = '2-2'; T = 'CR'; X = 862;  Y = 238 }
+  @{ N = 'CR형 2-1 = 아래 카드'; S = '2-1'; T = 'CR'; X = 862; Y = 326 }
+  @{ N = 'CN형 2-1 = 위 카드 (마스 - CR과 상하 반전)'; S = '2-1'; T = 'CN'; X = 862; Y = 238 }
+  @{ N = 'CN형 2-2 = 아래 카드'; S = '2-2'; T = 'CN'; X = 862; Y = 326 }
+  @{ N = 'CR형 2-3 대카드';     S = '2-3'; T = 'CR'; X = 967;  Y = 295 }
+  # 키아 심층(1층 L1 · 2층 L2) - 옮겨진 뒤의 그림이 없어 7월 그림의 자리에서 x 를 12 뺀 값입니다. 보는 시험이 없어 숫자가 틀려도 몰랐습니다 (2026-12-24)
+  @{ N = '키아 심층 1-1'; S = '1-1'; T = 'L1'; X = 879; Y = 326 }
+  @{ N = '키아 심층 1-2'; S = '1-2'; T = 'L1'; X = 879; Y = 239 }
+  @{ N = '키아 심층 1-3'; S = '1-3'; T = 'L1'; X = 967; Y = 238 }
+  @{ N = '키아 심층 2-1'; S = '2-1'; T = 'L2'; X = 879; Y = 326 }
+  @{ N = '키아 심층 2-2'; S = '2-2'; T = 'L2'; X = 967; Y = 326 }
+  @{ N = '키아 심층 2-3'; S = '2-3'; T = 'L2'; X = 967; Y = 239 }
 )
 foreach ($case in $optionFallbackCases) {
   $point = Get-DgOptStageFallbackPoint -Stage $case.S -LayoutType $case.T

@@ -5,14 +5,14 @@
 #       Get-DeepCustomItemLabel / Get-CustomTransitionIssues(심층 재사용)
 $ErrorActionPreference = 'Stop'
 # ★ 10차 추가: 심층 전용 소모량 영역과 **예비 영역**의 계약.
-#   좁은 영역(978,636,152,44)은 아이콘 오독('7' 접두)을 막으려 만든 것이고, 넓은 예비
+#   좁은 영역(966,636,152,44 - 2026-12-23 에 옮기기 전에는 978)은 아이콘 오독('7' 접두)을 막으려 만든 것이고, 넓은 예비
 #   (840,636,290,44)는 하단 버튼이 '파티 찾기'+'입장하기' 2버튼일 때 숫자가 좌우로 밀리는
 #   레이아웃을 덮습니다. 9차에 사다리를 넣었는데 테스트가 없어 지워도 통과했습니다.
 $ddRoot = Split-Path -Parent $PSScriptRoot
 $ddWorker = [IO.File]::ReadAllText((Join-Path $ddRoot 'mabinogi_run_once.ps1'))
 $ddFails = 0
 foreach ($ddCase in @(
-    @{ N = '심층: 전용 소모량 영역(아이콘 제외)'; P = '\$rgDgTributeCost = @\(978, 636, 152, 44\)' },
+    @{ N = '심층: 전용 소모량 영역(아이콘 제외)'; P = '\$rgDgTributeCost = @\(966, 636, 152, 44\)' },
     @{ N = '심층: 전용 잔량 영역'; P = '\$rgDgCoinBalance = @\(1056, 45, 64, 44\)' },
     @{ N = '심층: 두 버튼 레이아웃용 예비 영역'; P = '\$rgDgTributeCostAlt = @\(840, 636, 290, 44\)' },
     @{ N = '심층: 예비는 심층에서만(기본은 null)'; P = '\$rgDgTributeCostAlt = \$null' },
@@ -21,7 +21,7 @@ foreach ($ddCase in @(
   if ($ddWorker -match $ddCase.P) { "OK   $($ddCase.N)" } else { "FAIL $($ddCase.N)"; $ddFails++ }
 }
 # 심층 전용 값은 넓은 기본 대입 **뒤에** 와야 합니다 (앞에 두면 통째로 덮여 죽습니다 - 8차 사고)
-if ($ddWorker.IndexOf('$rgDgTributeCost = @(978, 636, 152, 44)') -gt
+if ($ddWorker.IndexOf('$rgDgTributeCost = @(966, 636, 152, 44)') -gt
     $ddWorker.IndexOf("Get-ConfigValue `$config @('ocrRegions', 'dgTributeCost')")) {
   "OK   심층: 전용 영역이 기본 대입보다 뒤(덮임 방지)"
 } else { "FAIL 심층: 전용 영역이 기본 대입에 덮입니다"; $ddFails++ }
@@ -333,9 +333,10 @@ Assert-Case '배선(워커): 입장 대기 팝업 스윕 5지점(+ 대기 루프
   ([regex]::Matches($workerSource, 'if \(Invoke-PurchasePopupSweep -Game \$[Gg]ame\) \{ return \$false \}').Count -eq 5 -and
    [regex]::Matches($workerSource, '\[void\]\(Invoke-PurchasePopupSweep').Count -eq 0) $true
 # 2026-07-28 22:40 실기: 입장 버튼 뿔 아이콘이 'V'/'7'로 오독돼 소모량 1이 7로 판독 →
-# deep 은 아이콘 제외 영역(978,636,152,44)으로 오버라이드 (캡처 19/19 첫 시도 정확 판독)
+# deep 은 아이콘 제외 영역(978,636,152,44)으로 오버라이드 (캡처 19/19 첫 시도 정확 판독).
+# 2026-12-23: 버튼 줄이 12픽셀 왼쪽으로 옮겨져(2026-10-15 와 11-13 사이) 966 (지금 그림에서 978 은 숫자를 자름 - test_dg_season3_offline)
 Assert-Case '배선(워커): 심층 소모량 판독 영역 아이콘 제외 오버라이드' `
-  ($workerSource -match '\$rgDgTributeCost = @\(978, 636, 152, 44\)') $true
+  ($workerSource -match '\$rgDgTributeCost = @\(966, 636, 152, 44\)') $true
 # 2026-07-28 22:48 실기: 제목 공백 시 선택 화면 미인식 → 진입 버튼 2차 신호 + 게이트/분기 변수 통일
 Assert-Case '배선(워커): 시작 검증 선택 화면 2차 신호(진입 버튼)' `
   (($workerSource -match '선택 화면 인식 \(제목 판독 실패') -and

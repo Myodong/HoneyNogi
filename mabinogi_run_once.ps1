@@ -1013,10 +1013,13 @@ $dgLayoutTable = @{
   '페론고분'  = @('CR', 'A');  '바리1광구' = @('A', 'B');  '바리2광구' = @('B', 'A')
   '마스던전'  = @('B', 'CN');  '라비던전'  = @('A', 'A');  '알비던전'  = @('A', 'B')
   '키아던전'  = @('CR', 'A')
+  # 시즌3 새 던전 (2026-12-23 그림 17장): 1층은 1-1 이 왼쪽 아래 · 1-2 가 왼쪽 위, 2층은 2-1 · 2-2 가 위에 나란함
+  '서리계곡'  = @('CR', 'B')
 }
-# 난이도 2단계(일반/어려움) 던전 - 2026-07-24 실측: 10던전 중 룬다·피오드만 '매우 어려움' 없음.
+# 난이도 2단계(일반/어려움) 던전 - 시즌3 새 던전 '서리 계곡' 하나입니다 (2026-12-23 그림 17장). 2026-07-24 실측에서는 룬다 · 피오드에
+# '매우 어려움'이 없었는데 시즌3 업데이트로 생겼습니다 (12-23 그림 19장).
 # '매우 어려움' 요청 + 2단계 던전이면 즉시 중단합니다 (없는 난이도로 오입장 방지 - 교차 리뷰 반영).
-$dgTwoTierDungeons = @('룬다', '피오드')
+$dgTwoTierDungeons = @('서리계곡')
 # 제목 OCR 조각 → 던전 ID (오독 이형 실측 포함: 룬다→로다, 피오드→피오듸, 페론→페로).
 # 바리 광구는 숫자까지 명확해야 채택 - 숫자 소실 시 ID 불명으로 처리 (리뷰 교차 합의).
 $dgNamePatterns = @(
@@ -1033,11 +1036,15 @@ $dgNamePatterns = @(
   # 한자라 충돌면 없음.
   @{ Id = '페카고분'; Any = @('페카', '패가', '메카고분', '涎분') }
   # '페붙고분' = 옵션1층 top34 스윕 실측('페붙고분1층1구역' - '고분'까지 생존해 최장 조각 채택)
-  @{ Id = '페론고분'; Any = @('페론', '페로', '페혼', '페붇', '페붙고분') }
+  # '페른' · '尾고분' · '쿺고분' = 2026-12-23 그림 실측: 고르는 화면 '표1尾고분'(시즌3) · '표1`쿺고분'(7월 2장), 옵션 화면 '페른고분'(심층 - 제목 글자가 같음).
+  # '표1' 은 넣지 않습니다 - 페카 고분도 '표119涎분' 으로 읽혀, 둘 다 맞으면 던전을 모르는 것으로 처리됩니다
+  @{ Id = '페론고분'; Any = @('페론', '페로', '페른', '페혼', '페붇', '페붙고분', '尾고분', '쿺고분') }
   @{ Id = '마스던전'; Any = @('마스', '마싀') }   # '마싀' = '마스'+'1층' 합쳐진 오독 ('마싀층2구역' 실측)
   @{ Id = '라비던전'; Any = @('라비', '라바') }   # '라바' = 라비 오독 (실기 매 회차 관측)
   @{ Id = '알비던전'; Any = @('알비') }
   @{ Id = '키아던전'; Any = @('키아', '기아') }   # '기아' = 키아 오독 (실기 관측)
+  # 시즌3 새 던전: 그림 17장 모두 '서리계곡'. 다른 배율에서는 'H21계곡' · '셔리계곡' · '새리계곡' · '서리계콕' 도 나와 두 조각을 함께 둡니다 (2026-12-23 실측)
+  @{ Id = '서리계곡'; Any = @('서리', '계곡') }
 )
 # 선택 화면 구역 라벨 중심 (유형별, 1층 포커스 기준. 라벨은 카드 안이라 클릭 유효점)
 # CN 1층은 실측 던전이 없어 CR 대칭값 (현재 CN 1층 던전 미발견 - 매핑에 없으면 사용되지 않음)
@@ -1052,11 +1059,15 @@ $dgSelStagePoints = @{
             '2-1' = @(249, 580); '2-2' = @(249, 667); '2-3' = @(353, 640) }
 }
 # 옵션 화면 구역 라벨 중심 (유형별·구역 번호별 - 1층/2층 좌표 동일 실측, 밀림 없음)
+# 옵션 화면 오른쪽 절반(지도 · '우연한 만남' · 아래 버튼 줄)이 12픽셀 왼쪽으로 옮겨져 2026-07-24 실측값에서 x 를 12 뺐습니다(y 그대로).
+# 옮겨진 때는 2026-10-15 와 11-13 사이입니다 (10-15 그림은 옛 자리, 11-13 그림부터 새 자리).
+# 2026-12-23 그림 5던전에서 읽힌 구역 글자와 거의 1픽셀 안에서 맞습니다. CN(마스 2층)은 새 그림이 없어 같은 이동을 적용했습니다.
+# 아래 함수 주석에 남은 옛 숫자(874,238 · 979,295 등)는 옮겨지기 전 화면의 기록입니다.
 $dgOptStagePoints = @{
-  'A'  = @{ '1' = @(830, 326); '2' = @(918, 326); '3' = @(1022, 298) }
-  'B'  = @{ '1' = @(830, 238); '2' = @(918, 238); '3' = @(1022, 295) }
-  'CR' = @{ '1' = @(874, 326); '2' = @(874, 238); '3' = @(979, 295) }
-  'CN' = @{ '1' = @(874, 238); '2' = @(874, 326); '3' = @(979, 298) }
+  'A'  = @{ '1' = @(818, 326); '2' = @(906, 326); '3' = @(1010, 298) }
+  'B'  = @{ '1' = @(818, 238); '2' = @(906, 238); '3' = @(1010, 295) }
+  'CR' = @{ '1' = @(862, 326); '2' = @(862, 238); '3' = @(967, 295) }
+  'CN' = @{ '1' = @(862, 238); '2' = @(862, 326); '3' = @(967, 298) }
 }
 $rgNdStageMap = @(40, 230, 520, 470)   # 스테이지 지도 라벨 판독 영역
 
@@ -1068,8 +1079,9 @@ $dgSelStagePoints['L1'] = @{ '1-1' = @(266, 426); '1-2' = @(266, 338); '1-3' = @
                              '2-1' = @(266, 668); '2-2' = @(354, 668); '2-3' = @(354, 581) }   # 2층 키는 L2 값 (키아 전용 - 방어용)
 $dgSelStagePoints['L2'] = @{ '1-1' = @(266, 426); '1-2' = @(266, 338); '1-3' = @(354, 338)     # 1층 키는 L1 값 (방어용)
                              '2-1' = @(266, 668); '2-2' = @(354, 668); '2-3' = @(354, 581) }
-$dgOptStagePoints['L1'] = @{ '1' = @(891, 326); '2' = @(891, 239); '3' = @(979, 238) }
-$dgOptStagePoints['L2'] = @{ '1' = @(891, 326); '2' = @(979, 326); '3' = @(979, 239) }
+# 옵션 화면은 위 표와 같이 x 를 12 뺐습니다 (키아는 옮겨진 뒤의 그림이 없어 같은 이동을 적용)
+$dgOptStagePoints['L1'] = @{ '1' = @(879, 326); '2' = @(879, 239); '3' = @(967, 238) }
+$dgOptStagePoints['L2'] = @{ '1' = @(879, 326); '2' = @(967, 326); '3' = @(967, 239) }
 $ddLayoutTable = @{
   '페카고분'  = @('B', 'A');  '북쪽폐허'  = @('A', 'A');  '남쪽폐허'  = @('CR', 'B')
   '알비던전'  = @('A', 'B');  '키아던전'  = @('L1', 'L2'); '라비던전'  = @('A', 'A')
@@ -1168,6 +1180,24 @@ function Get-DgDungeonIdFromTitle {
   if ($found.Count -ne 1) { return $null }
   if ($found[0] -eq '바리광구불명') { return $null }
   return [string]$found[0]
+}
+
+function Resolve-DgDungeonId {
+  param([System.Diagnostics.Process]$Game, [string]$TitleText)
+
+  # 시작 화면의 던전 ID 를 정합니다. 읽은 제목으로 먼저 정하고, **못 정했을 때만** 제목 줄을 넓은 칸(폭 420)으로 배율 3 · 4 로 다시 읽습니다.
+  # 룬다 고르는 화면은 평소 칸에서 '던전' 두 글자만 읽혀 던전을 몰랐는데(2026-12-23 그림 3장 · 7월 1장) 넓은 칸은 '로다던전' 으로 읽힙니다. 마스 던전 7월 그림 2장
+  # ('파스던전')도 넓은 칸은 '마스던전' 입니다. 제목 글자 자체는 바꾸지 않습니다 - 화면 판정이 제목을 쓰고, 넓은 칸은 밝은 배경에서 더 자주 비어
+  # 제목 판독으로는 쓸 수 없습니다 (2026-07-28 실기 - Read-DgTitleText 주석).
+  $dungeonId = Get-DgDungeonIdFromTitle -TitleText $TitleText
+  if ($dungeonId) { return $dungeonId }
+  foreach ($titleScale in 3, 4) {
+    $wideTitle = [string](Get-GameRegionOcrText -Game $Game -ReferenceX 30 -ReferenceY 34 -RegionWidth 420 -RegionHeight 66 `
+        -Scale $titleScale -Engine $ocrKoreanEngine)
+    $dungeonId = Get-DgDungeonIdFromTitle -TitleText $wideTitle
+    if ($dungeonId) { return $dungeonId }
+  }
+  return $null
 }
 
 function Test-DgSelectionTitle {
@@ -1500,10 +1530,17 @@ $ptDgCoinButton   = @(463, 313)    # 은동전(소탕) 카드의 선택됨/도�
 $ptDgLootButton   = @(452, 517)    # 더블 루팅 카드의 선택됨/도전 버튼
 # '우연한 만남' 토글 고정점은 폐기 (2026-08-13 19:15 실사고: 네이티브 1908에서 토글 밖
 # (1183,415) 회색 지대 - 'off' 오판 + 빈 자리 클릭). 던전 흐름은 라벨 자기앵커
-# (Find-DgChanceTogglePoint)만 사용. 1272 실측 참고값: 토글 초록 중심 (1180,416).
+# (Find-DgChanceTogglePoint)만 사용. 1272 실측 참고값: 토글 초록 중심 (1180,416) - 옵션 화면이 12픽셀 옮겨지기 전 값(지금 그림은 1167,417).
 # 어비스 상세 화면도 2026-12 부터 라벨 자기앵커(Find-AbyssChanceTogglePoint - 영역 $rgAbyssChanceLabel)로 찾습니다.
-$ptDgPartyFind    = @(775, 655)    # '파티 찾기' 버튼
+# '파티 찾기' 버튼 (던전 · 심층 · 사냥터 공용). 1272 창 실측 버튼 x: 소탕 켬 673 ~ 851 · 소탕 끔 765 ~ 943(왼쪽에 '자동 재도전' 스위치가 들어와 밀림) ·
+# 사냥터와 옛 화면 685 ~ 863. 셋이 겹치는 765 ~ 851 의 가운데(808)가 아니라 왼쪽에 둡니다 - 화면을 작게 그리는 창일수록 버튼 오른쪽 끝이 왼쪽으로
+# 옵니다 (12-07 1908x1015 창 그림 668 ~ 822, 배율 0.80 인 PC 는 셈으로 807 까지). 옛 775 는 소탕을 끈 화면에서 왼쪽 끝과 10픽셀 차이였습니다.
+$ptDgPartyFind    = @(790, 655)
 $ptDgEnterFinal   = @(1015, 655)   # '입장하기' 버튼
+# 게임의 '자동 재도전' 스위치 글자를 읽는 칸 (소탕을 끈 옵션 화면에만 나옴 - Find-DgAutoRetryTogglePoint). 2026-12-23 그림 172장: 스위치가 있는 18장에서만
+# '자동'(646,654) · '재도전'(691,654) 이 배율 3 · 2 · 4 모두에서 읽힘. 네이티브 1908 창은 버튼 줄이 7픽셀 아래라 위아래로 넉넉히 둡니다.
+# 10-02 그림에서는 이 스위치가 지도 오른쪽 아래(1180,371)에 있었습니다. '다시 하기'로 돌아온 옵션 화면은 자리가 옮겨진 뒤의 그림이 아직 없습니다.
+$rgDgAutoRetryLabel = @(520, 600, 300, 100)
 # '던전에 입장하시겠습니까?' 확인 팝업 (도전 미수락 시 표시): '일주일 동안 보지 않기' 체크 후 입장
 $rgDgWeekPopup    = @(Get-ConfigValue $config @('ocrRegions', 'dgWeekPopup') @(450, 520, 380, 60)) # '일주일 동안 보지 않기' 문구 영역
 $ptDgConfirmEnter = @(742, 618)    # 확인 팝업의 '입장하기' 버튼
@@ -1545,16 +1582,17 @@ function Get-DgOptLayoutTypeByPixels {
   # 미등록 던전의 옵션 화면 배치를 카드 픽셀로 판별합니다. 가로형 상/하 행은 88px 떨어져
   # 분리가 명확합니다. 세로형(C)은 위/아래 카드의 의미 순서(CR/CN)를 픽셀로 알 수 없어
   # 'C'만 반환하며, 호출부는 라벨 판독 없이는 진행하지 않습니다 (설계 합의).
-  # 주의: 가로형에서 세로 열 지점(874)은 옆 카드와 표본이 겹칠 수 있어 행 판정을 우선합니다.
-  $rowBottom = (Test-DgCardPixelAt -Game $Game -ReferenceX 830 -ReferenceY 326) -and
-               (Test-DgCardPixelAt -Game $Game -ReferenceX 918 -ReferenceY 326)
-  $rowTop    = (Test-DgCardPixelAt -Game $Game -ReferenceX 830 -ReferenceY 238) -and
-               (Test-DgCardPixelAt -Game $Game -ReferenceX 918 -ReferenceY 238)
+  # 주의: 가로형에서 세로 열 지점(862)은 옆 카드와 표본이 겹칠 수 있어 행 판정을 우선합니다.
+  # 자리는 $dgOptStagePoints 의 작은 카드와 같습니다 (12픽셀 이동 반영 - 옛 자리로는 지금 화면의 세로형을 가로형으로 봤음, 2026-12-23 그림).
+  $rowBottom = (Test-DgCardPixelAt -Game $Game -ReferenceX 818 -ReferenceY 326) -and
+               (Test-DgCardPixelAt -Game $Game -ReferenceX 906 -ReferenceY 326)
+  $rowTop    = (Test-DgCardPixelAt -Game $Game -ReferenceX 818 -ReferenceY 238) -and
+               (Test-DgCardPixelAt -Game $Game -ReferenceX 906 -ReferenceY 238)
   if ($rowBottom -and -not $rowTop) { return 'A' }
   if ($rowTop -and -not $rowBottom) { return 'B' }
   if (-not $rowTop -and -not $rowBottom) {
-    $colBoth = (Test-DgCardPixelAt -Game $Game -ReferenceX 874 -ReferenceY 238) -and
-               (Test-DgCardPixelAt -Game $Game -ReferenceX 874 -ReferenceY 326)
+    $colBoth = (Test-DgCardPixelAt -Game $Game -ReferenceX 862 -ReferenceY 238) -and
+               (Test-DgCardPixelAt -Game $Game -ReferenceX 862 -ReferenceY 326)
     if ($colBoth) { return 'C' }
   }
   return $null
@@ -1626,12 +1664,12 @@ function Get-DgOptStageCardPoint {
       Write-RunLog "$($script:contentTag) 미등록 던전 - 옵션 지도 배치를 픽셀로 판별: $probedType"
     } elseif ($probedType -eq 'C') {
       # 세로형의 순서 모호성(CR/CN)은 소카드 1/2에만 있습니다. 대카드(구역 3)는 두 순서에서
-      # 위치가 같아(979,295~298 - 중간값 297) 미등록이어도 진행합니다. 카드 픽셀 확인 실패나
+      # 위치가 같아(967,295~298 - 중간값 297) 미등록이어도 진행합니다. 카드 픽셀 확인 실패나
       # 소카드 목표는 기존대로 정지합니다 (2026-07-25 페론 고분 실기 과잉 정지 - 설계 합의).
       if ($stageParts.Count -eq 2 -and [string]$stageParts[1] -eq '3' -and
-          (Test-DgCardPixelAt -Game $Game -ReferenceX 979 -ReferenceY 297)) {
+          (Test-DgCardPixelAt -Game $Game -ReferenceX 967 -ReferenceY 297)) {
         Write-RunLog "$($script:contentTag) 미등록 던전 세로형 - 대카드(구역 3)는 순서 무관 위치라 진행합니다"
-        return @{ Reference = @(979, 297) }
+        return @{ Reference = @(967, 297) }
       }
       Write-RunLog "$($script:contentTag) 미등록 던전의 세로형 지도 - 소카드 순서를 알 수 없어 라벨 없이는 클릭하지 않습니다"
       return $null
@@ -1870,7 +1908,8 @@ if ($deepMode) {
   # 'VI입장하기'/'Space72입장하기' 실측. 아이콘 x953~977, 숫자 x980~ 픽셀 실측으로 경계 확정.
   # 아이콘 제외 영역은 소탕선택 캡처 21장 중 IME 팝업 오염 2장 제외 전수가 첫 시도에
   # '1입장하기'/'2입장하기'로 즉시 정확 판독. config 키 값 불변 - coordsVersion 유지)
-  $rgDgTributeCost = @(978, 636, 152, 44)
+  # 2026-12-23: 버튼 줄도 12픽셀 왼쪽으로 옮겨져($dgOptStagePoints 주석) 978 → 966. 978 은 지금 '어려움' 그림 4장 모두에서 숫자를 자릅니다(966 은 모두 '1').
+  $rgDgTributeCost = @(966, 636, 152, 44)
   # ★ 좁은 영역의 실측 근거는 **'입장하기' 단일 버튼 레이아웃**(소탕선택 캡처 21장)입니다.
   #   그런데 넓은 기본 영역(840,636,290,44)이 넓었던 이유는 따로 있습니다 - 하단이
   #   '파티 찾기'+'입장하기' 2버튼으로 바뀌면 **숫자 위치가 좌우로 밀리기** 때문입니다.
@@ -4559,6 +4598,24 @@ function Test-DgStageEnterButtonVisible {
   # 클릭 직전에도 버튼이 목표 구역을 가리키는지 같은 판정기로 확인합니다. OCR에 공물 숫자가
   # 붙거나 '층'이 깨져도 Get-DgSelectionRecoveryAction의 실측 완화 규칙을 그대로 사용합니다.
   return (Test-DgStageEnterTextMatches -EnterText (Get-DgStageEnterButtonText -Game $Game) -Stage $Stage)
+}
+
+function Test-DgPartyFindButtonVisible {
+  param([System.Diagnostics.Process]$Game)
+
+  # 옵션 화면 아래 버튼 줄에 '파티 찾기'가 있는지 글자로 봅니다 (던전 · 심층 - '파티 찾기'를 누르기 직전). 버튼이 그 자리까지 넓은 '입장하기' 하나뿐인
+  # 화면이 있어 자리만 보고 누르면 혼자 들어갑니다. 2026-07 ~ 12 옵션 그림 159장에서 그런 화면은 둘뿐입니다: ①'다시 하기'로 돌아온 화면 26장(왼쪽 위
+  # '<' 없음) ②재화가 모자란데 소탕이 켜진 화면 27장(12-20 던전 은동전 · 12-23 심층 공물). 그 밖의 직접 연 화면 106장에는 '우연한 만남'이 켜져 있어도(91장)
+  # '파티 찾기'가 있습니다. '다시 하기'로 돌아온 화면에서 '우연한 만남'을 끈 모습은 아직 본 적이 없습니다 - 꺼도 이 버튼이 안 나오면 '파티 찾기'로 되풀이하는
+  # 둘째 판은 누르지 않고 정지합니다.
+  # 그림 197장: 버튼이 있는 96장은 배율 3 · 2 모두에서 읽혔고, 없는 101장에서는 한 번도 안 읽혔습니다. 한 배율에서만 글자가 깨질 수 있어(같은 버튼을
+  # 좁은 칸으로 읽으면 배율 3 에서 8장이 깨지고 배율 2 는 모두 읽힘) 3 에서 못 읽으면 2 로 한 번 더 읽습니다.
+  foreach ($buttonScale in 3, 2) {
+    $buttonText = ([string](Get-GameRegionOcrText -Game $Game -ReferenceX $rgDgEnterBtn[0] -ReferenceY $rgDgEnterBtn[1] `
+          -RegionWidth $rgDgEnterBtn[2] -RegionHeight $rgDgEnterBtn[3] -Scale $buttonScale -Engine $ocrKoreanEngine)) -replace '\s', ''
+    if ($buttonText.Contains('파티') -or $buttonText.Contains('찾기')) { return $true }
+  }
+  return $false
 }
 
 function Test-DgImePopupVisible {
@@ -10006,6 +10063,108 @@ function Invoke-AbyssChanceToggleOff {
   Write-RunLog $logTurnedOff
 }
 
+function Select-DgAutoRetryToggleAnchor {
+  param($Words)
+
+  # 옵션 화면의 '자동 재도전' 글자에서 왼쪽 스위치 가운데의 기준 좌표를 냅니다 (순수 - 진리표 대상).
+  # 실측 (2026-12-23, 1272 그림 18장): '자동'(646,654) · '재도전'(691,654) → 스위치 가운데 (602,653) = -44,-1 · -89,-1. 1908 창도 12-20 그림 12장(모두 끔)이
+  # 같은 거리로 맞게 읽힙니다 (켜진 1908 화면은 아직 그림이 없음).
+  # 거리가 글자마다 달라 **정확 일치만** 받습니다. 두 글자는 18장 x 칸 3 x 배율 3 판독 모두에서 따로 읽혔고, 스위치가 없는 그림 154장에서는 0건입니다.
+  foreach ($word in $Words) {
+    if ([string]$word.Text -eq '자동') { return @{ X = ([int]$word.X - 44); Y = ([int]$word.Y - 1) } }
+  }
+  foreach ($word in $Words) {
+    if ([string]$word.Text -eq '재도전') { return @{ X = ([int]$word.X - 89); Y = ([int]$word.Y - 1) } }
+  }
+  return $null
+}
+
+function Find-DgAutoRetryTogglePoint {
+  param([System.Diagnostics.Process]$Game)
+
+  # 옵션 화면 '자동 재도전' 스위치의 기준 좌표를 글자로 찾습니다 (던전 · 심층 공용 - 고정 좌표 없음, 못 찾으면 $null).
+  # 캡처 실패가 등록되면 남은 배율로 넘어가지 않고 곧바로 $null - 판정은 호출부가 실패 일련번호로 합니다 (Find-AbyssChanceTogglePoint 와 같은 계약).
+  $entrySerial = $script:captureFailSerial
+  foreach ($anchorScale in 3, 2, 4) {
+    $anchorWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgDgAutoRetryLabel[0] -ReferenceY $rgDgAutoRetryLabel[1] `
+        -RegionWidth $rgDgAutoRetryLabel[2] -RegionHeight $rgDgAutoRetryLabel[3] -Scale $anchorScale -Engine $ocrKoreanEngine)
+    if ($script:captureFailSerial -ne $entrySerial) { return $null }
+    $anchor = Select-DgAutoRetryToggleAnchor -Words $anchorWords
+    if ($anchor) { return $anchor }
+  }
+  return $null
+}
+
+function Invoke-DgAutoRetryToggleOff {
+  # 게임의 '자동 재도전' 스위치가 켜져 있으면 끕니다 (던전 · 심층 공용 - 2026-12-23 사용자 지시). 이 스위치는 소탕을 끈 옵션 화면에만 나오고, 켜진 채면
+  # 입장마다 날개 3개를 쓰며 '파티 찾기'를 누를 수 없습니다. 그래서 소탕을 끈 길에서만, 소모량을 읽기 **앞**에 부릅니다 - 켜진 채면 입장 버튼의 숫자가
+  # 3 이고 심층은 그것을 1 로 읽어 소탕이 켜진 것으로 봅니다 (12-23 그림 8장).
+  # 반환: $true = 꺼짐을 확인했거나 스위치가 없는 화면(글자가 끝내 안 보임) / $false = 스위치가 보이는데 끄지 못함 - 멈추지 않고 경고를 적습니다
+  # (2026-12-23 사용자 결정 '그대로 들어가기'). 그때 입장 버튼의 숫자는 날개 수라, 호출부는 소모량 확인을 건너뜁니다.
+  # 누르기는 켜짐을 읽은 그 회전에 그 자리로만 보냅니다 (규칙 4). 다시 누르기는 누른 뒤 유효 판독 4번이 모두 꺼짐이 아니고 지금 판독도 켜짐일 때만, 모두 3번까지.
+  # 판독 함수는 던지지 않고 실패를 등록합니다. 누를 때의 창 좌표 throw 는 다른 누르는 자리와 같이 최상위 catch 로 갑니다 (그 순간에는 등록된 실패가 없어
+  # 동결로 보낼 근거가 없음 - 어비스 토글 끄기와 같음).
+  param([System.Diagnostics.Process]$Game)
+  $readLimit = 4       # 시작 뒤 또는 누른 뒤에, 꺼짐이 아닌 유효 판독을 여기까지 봅니다 (0.9초 간격)
+  $clickLimit = 3      # 누르기 한도. 커서 미확인으로 못 보낸 것도 세고, 사용자 조작으로 생략된 것은 세지 않습니다
+  $reads = 0
+  $clickTries = 0
+  $toggleSeen = $false
+  while ($true) {
+    $script:lastClickSkipReason = ''   # 회전 서두 - 직전 회전의 생략 사유가 남아 오발동하지 않게 (규칙 4)
+    if ($script:screenCaptureFailing) {
+      # 캡처 실패 = 판정이 아니라 동결 (규칙 15) - 판독 수를 쓰지 않고 안전 검사 · 복구 탐침
+      Test-SafeStopDuringCaptureFail
+      [void](Test-CaptureRecovered -Game $Game)
+      Start-Sleep -Milliseconds 700
+      continue
+    }
+    if (Test-UserRecentlyActive) {
+      # 사용자 조작 = 양보 (규칙 4) - 그사이 사용자가 끄거나 소탕을 켰을 수 있어, 앞에서 센 판독과 '스위치를 봤다'를 버리고 처음부터 다시 읽습니다 (누른 횟수는
+      # 그대로). 조작을 아래에서 알아챈 세 자리(커서를 빼다 기다림 · 판독 도중 · 누르기 직전)도 같습니다 - 다음 서두에는 이미 손을 뗀 것으로 보일 수 있습니다.
+      # 위 캡처 실패 갈래에서는 비우지 않습니다 - '글자 없음'과 캡처 실패가 번갈아 오면 4번을 영영 못 채워 끝나지 않습니다 (규칙 15)
+      Wait-UserYieldEnd -Game $Game -Context "'자동 재도전' 스위치 끄기"
+      $reads = 0; $toggleSeen = $false
+      continue
+    }
+    $parkYieldMs = [double]$script:userYieldTotalMs
+    Move-CursorOutsideGame -Game $Game   # 판독 직전 대피 - 누른 뒤 커서가 스위치 위에 남아 색과 글자를 덮음
+    if ([double]$script:userYieldTotalMs -ne $parkYieldMs) { $reads = 0; $toggleSeen = $false }   # 커서를 빼다 조작이 끝나길 기다렸음 - 아래는 그 뒤의 새 판독
+    $roundSerial = $script:captureFailSerial
+    $togglePoint = Find-DgAutoRetryTogglePoint -Game $Game
+    $toggleState = 'unknown'
+    # '우연한 만남'과 같은 위젯이라 색 · 표본 위치가 같습니다 (12-23 그림: 켬 8장 · 끔 10장 모두 맞음)
+    if ($togglePoint) { $toggleState = Get-AbyssChanceToggleState -Game $Game -Point $togglePoint }
+    if (Test-UserRecentlyActive) { $reads = 0; $toggleSeen = $false; continue }   # 판독 도중 조작 - 이 판독은 버리고 서두에서 양보 (캡처 실패와 겹치면 서두는 동결이 먼저라 여기서 비움)
+    if ($script:captureFailSerial -ne $roundSerial) { continue }   # 판독 도중 캡처 실패 - 이 판독은 버리고 서두 동결로
+    if ($toggleState -eq 'off') {
+      Write-RunLog "$($script:contentTag) '자동 재도전' $(if ($clickTries -gt 0) { '끔' } else { '꺼짐 확인' })"
+      return $true
+    }
+    if ($togglePoint) { $toggleSeen = $true }
+    $reads++
+    if ($toggleState -eq 'on' -and $clickTries -lt $clickLimit -and ($clickTries -eq 0 -or $reads -ge $readLimit)) {
+      Focus-Game -Game $Game
+      Click-GamePoint -Game $Game -ReferenceX $togglePoint.X -ReferenceY $togglePoint.Y
+      if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') { $reads = 0; $toggleSeen = $false; continue }   # 못 누른 것은 세지 않음 - 양보 뒤 새로 읽음
+      $clickTries++
+      $reads = 0
+      Write-RunLog "$($script:contentTag) '자동 재도전'이 켜져 있어 $(if ($script:lastClickPerformed) { '눌러 끕니다' } else { '끄려 했으나 누르지 못했습니다 (커서 미확인)' }) (${clickTries}/${clickLimit})"
+      Start-Sleep -Milliseconds 900
+      continue
+    }
+    if ($reads -ge $readLimit) { break }
+    Start-Sleep -Milliseconds 900
+  }
+  if (-not $toggleSeen) {
+    Write-RunLog "$($script:contentTag) '자동 재도전' 스위치가 보이지 않습니다 - 그대로 진행합니다"
+    return $true
+  }
+  Save-DgCardDiagnostics -Game $Game -Tag 'auto-retry' -Region $rgDgAutoRetryLabel -AltRegion $rgDgAutoRetryLabel -Label "'자동 재도전' 스위치"
+  Write-RunLog "[경고] 게임의 '자동 재도전' 스위치를 끄지 못해 켜진 채입니다 - 그대로 들어가면 판마다 날개를 더 쓰고, 게임이 스스로 다시 도전할 수 있습니다"
+  return $false
+}
+
 function Test-DifficultySelectedAt {
   param(
     [System.Diagnostics.Process]$Game,
@@ -10715,7 +10874,9 @@ function Save-DgCardDiagnostics {
   # 원인 규명이 '그 순간 화면 부재'로 막혔습니다. **전체 화면 1장만** 저장합니다.
   # Tag: 'set-fail'(카드 판정 최종 실패 경고 순간 - 가장 이른 원인 화면, 2026-09-07 사용자
   #      지적: 경고 시점 화면이 없으면 로그만으로는 진단이 부정확) /
-  #      'fallback-before'(폴백 클릭 직전) / 'stop'(정지 직전 - 결과 화면).
+  #      'fallback-before'(폴백 클릭 직전) / 'stop'(정지 직전 - 결과 화면) /
+  #      'auto-retry'('자동 재도전' 스위치를 끄지 못한 채 그대로 진행하기 직전) /
+  #      'party-find'('파티 찾기' 버튼이 보이지 않아 누르지 않고 정지하기 직전).
   # Region/AltRegion: 실패한 그 카드의 판독 영역 (기본 = 소탕 카드 - 기존 호출부 호환.
   #   현 호출부는 전부 두 영역을 전달하거나 소탕 기본값이 맞는 곳 - 보조 영역 없는 호출자를
   #   새로 만들 때는 기본값 오지정이 되므로 반드시 명시 전달할 것).
@@ -12148,7 +12309,7 @@ function Invoke-NormalDungeonCycle {
   # 던전 ID 확정 (상태·기하 중심 좌표 체계의 상태 ID): 선택/옵션 제목 모두에 던전 이름이
   # 포함되므로 시작 시 1회 판별합니다. 불명이면 '미등록 확정'이 아니라 '모름'으로 두고,
   # 이후 좌표는 라벨/기하 프로브로만 만들어집니다 (설계 합의 - ID 불명 상태 분리).
-  $script:dgDungeonId = Get-DgDungeonIdFromTitle -TitleText $titleText
+  $script:dgDungeonId = Resolve-DgDungeonId -Game $Game -TitleText $titleText
   if ($script:dgDungeonId) {
     Write-RunLog "$($script:contentTag) 던전 판별: $($script:dgDungeonId) (제목: '$titleText')"
   } else {
@@ -12263,7 +12424,7 @@ function Invoke-NormalDungeonCycle {
       # 전환 후 제목 재판독 → 던전 ID 재산출 + 매우 어려움 2단계 던전 가드 재평가 (리뷰 조건 -
       # 전환 전 판별이 이후 좌표·배치 판정을 오염시키지 않게)
       $titleText = & $readDgTitle
-      $script:dgDungeonId = Get-DgDungeonIdFromTitle -TitleText $titleText
+      $script:dgDungeonId = Resolve-DgDungeonId -Game $Game -TitleText $titleText
       $tabRedetectTag = $(if ($script:dgDungeonId) { " (던전 재판별: $($script:dgDungeonId))" } else { '' })
       Write-RunLog "$($script:contentTag) '$tabTargetLabel' 탭 전환 확인$tabRedetectTag"
       if ($ndVeryHardTarget -and $script:dgDungeonId -and ($dgTwoTierDungeons -contains [string]$script:dgDungeonId)) {
@@ -12995,6 +13156,7 @@ function Invoke-NormalDungeonCycle {
   $coinToggleClicked = $script:dgToggleClicked
   # Ok(설정 반영)과 Rechecked(상태를 실제로 다시 봄)는 다릅니다 - 아래 생략 게이트는 후자를 요구합니다
   $coinToggleRechecked = $script:dgToggleRechecked
+  $autoRetryCleared = $true   # '자동 재도전' 스위치 - 소탕을 켠 화면에는 없습니다. 소탕을 끈 길(5-0)이 정하고, 끄지 못했으면 거짓
   # 더블 루팅은 소탕(은동전) 전제 기능이라, 소탕을 해제하면 카드 자체가 화면에서 사라집니다.
   # 소탕을 사용할 때만 더블 루팅 상태를 맞추고, 미사용이면 확인을 생략합니다.
   # 심층던전에는 더블 루팅 카드가 없어(소탕 단독) 토글을 건너뜁니다 - 매우 어려움 화면의
@@ -13140,6 +13302,8 @@ function Invoke-NormalDungeonCycle {
       Write-RunLog "[경고] 공물 소모량이 예상 밖입니다 (예상 ${expectedCost}, 실제 ${actualCost}) - OCR 오류 가능성이 있어 현재 상태로 진행합니다"
     }
   } else {
+    # 5-0. 소탕을 끈 화면에는 게임의 '자동 재도전' 스위치가 나옵니다 - 켜져 있으면 끕니다. 아래 소모량 판독보다 **앞**이어야 합니다 (함수 주석)
+    $autoRetryCleared = [bool](Invoke-DgAutoRetryToggleOff -Game $Game)
     # 5-1(역방향). 미사용(원래 설정이든 '소진 시 미사용으로 계속' 강등이든)인데도 입장
     # 버튼에 소모량(10/20)이 보이면 소탕 카드가 켜진 채 남은 것입니다 (2026-07-19 00:21
     # 실측: 카드 글자가 '선태되'로 깨져 판별 불가 → 해제 클릭을 못 한 채 잔량 6개로
@@ -13152,7 +13316,11 @@ function Invoke-NormalDungeonCycle {
     # $coinToggleRechecked 는 '글자(또는 회색 비활성)로 상태를 실제 재판독했다'는 뜻입니다.
     # 클릭 후 판독 실패로 '재확인 생략' 처리된 경우까지 여기서 생략하면, 검증 없이 그냥
     # 넘어가는 셈이 됩니다 (2026-08-09 감사).
-    if ($coinToggleClicked -and $coinToggleOk -and $coinToggleRechecked) {
+    if (-not $autoRetryCleared) {
+      # 이 스위치는 소탕을 끈 화면에만 나오므로(12-23 그림 전수) 보였다는 것이 곧 소탕이 꺼졌다는 증거입니다. 켜진 채면 버튼의 숫자는 날개 수(3)이고
+      # 심층은 그것을 1 로 읽어 '소탕이 켜졌다' 로 잘못 봅니다 - 그대로 들어가기로 한 결정이 그 오판으로 뒤집히지 않게 보지 않습니다
+      Write-RunLog "$($script:contentTag) 입장 버튼의 숫자가 날개 수일 수 있어 $dgCurrencyName 소모량 확인은 건너뜁니다 (스위치는 소탕을 끈 화면에만 나옵니다)"
+    } elseif ($coinToggleClicked -and $coinToggleOk -and $coinToggleRechecked) {
       Write-RunLog "$($script:contentTag) 방금 $dgCurrencyName(소탕) 카드를 도전(미사용)으로 전환 확인 - 소모량 표시 검증 생략 (전환 직후 표시 지연 정상)"
     } else {
     Start-Sleep -Milliseconds 500
@@ -13261,12 +13429,16 @@ function Invoke-NormalDungeonCycle {
           break
         }
       }
+      # 위에서 소탕이 꺼졌으면 '자동 재도전' 스위치가 이제 나타납니다 - 켜진 채면 아래에서 읽는 소모량이 날개 수가 되므로 먼저 끕니다.
+      # 끄지 못했으면 스위치가 보인 것을 소탕 해제의 증거로 삼고(5-1 첫 갈래와 같음) 아래 판독은 하지 않습니다
+      $autoRetryCleared = [bool](Invoke-DgAutoRetryToggleOff -Game $Game)
+      if (-not $autoRetryCleared) { $offCleared = $true }
       # 폴백 클릭이 있었으면 검증을 강화합니다: 대기 2초×10(해제 후 표시 잔상 13초+ 실측
       # 커버) + null 2연속(카드 '도전' 확정 없는 클릭이라 단발 OCR 누락 오통과 방지 -
       # Test-DgOffClearedBySequence 계약). 기존 경로(폴백 없음)는 5회 + null 1회 그대로.
       $offTryMax = $(if ($offAnchorClicked) { 10 } else { 5 })
       $offReadings = @()
-      for ($offTry = 1; $offTry -le $offTryMax; $offTry++) {
+      for ($offTry = 1; -not $offCleared -and $offTry -le $offTryMax; $offTry++) {
         # 사용자 조작 중의 판독은 관찰 예산에 계상하지 않습니다 (조작 종료 후의 정상 판독만 -
         # 2026-09-07 양보 확장, IME 가림 미계상과 같은 계약. Codex: '정상적이고 사용자 개입
         # 없는 판독만 예산을 소모')
@@ -13300,10 +13472,12 @@ function Invoke-NormalDungeonCycle {
         }
       }
       if ($offCleared) {
-        if ($offAnchorClicked) {
+        if (-not $autoRetryCleared) {
+          Write-RunLog "$($script:contentTag) '자동 재도전' 스위치가 나타나 소탕이 꺼진 화면입니다 - ${dgCurrencyName} 미사용 확인"
+        } elseif ($offAnchorClicked) {
           Write-RunLog "$($script:contentTag) 폴백 클릭 후 소모량 표시가 사라졌습니다 (null 2연속) - ${dgCurrencyName} 미사용 확인"
         } else {
-          Write-RunLog "$($script:contentTag) 소모량 표시 사라짐 - 은동전 미사용 확인"
+          Write-RunLog "$($script:contentTag) 소모량 표시 사라짐 - ${dgCurrencyName} 미사용 확인"
         }
       } elseif ($offCardConfirmed) {
         # 카드 '도전' 확정 판독 = 1차 증거 (2026-07-29 00:58 실측: 카드를 끈 직후 입장 버튼의
@@ -13557,6 +13731,8 @@ function Invoke-NormalDungeonCycle {
           } else {
             Write-RunLog "[경고] ${dgCurrencyName}(소탕) 해제를 확인하지 못했습니다 - 켜진 것으로 간주하고 진행합니다 (필요량을 낮추지 않음)"
           }
+          # 소탕이 꺼지며 나타난 '자동 재도전' 스위치도 끕니다. 끄지 못해도 그대로 들어가므로(함수 주석) 결과는 쓰지 않습니다
+          [void](Invoke-DgAutoRetryToggleOff -Game $Game)
           $coinFallbackDone = $true
         }
         # 잔량을 못 읽은 경우($null)의 '부족 추정' 해제 분기는 제거했습니다 (2026-07-29).
@@ -13588,9 +13764,15 @@ function Invoke-NormalDungeonCycle {
       throw "입장하기가 진행되지 않습니다. ${dgCurrencyName} 잔량과 '소진 시/더블 루팅 불가 시' 설정을 확인해 주세요."
     }
   } else {
-    # 파티찾기: '우연한 만남' 토글이 켜져 있으면 파티 찾기 버튼이 없고 그 자리가 넓은
-    # 입장하기 버튼이라, 잘못 누르면 우연한 만남(혼자)으로 입장돼 버립니다.
-    # 어비스와 동일하게 토글을 먼저 끄고 꺼짐을 확인한 뒤 파티 찾기를 클릭합니다.
+    if (-not $autoRetryCleared) {
+      # '자동 재도전'이 켜져 있으면 게임이 '파티 찾기'를 흐리게 바꿔 눌리지 않습니다 (12-23 그림 8장). 누르고 매칭 대기(기본 300초)를 다 쓴 뒤 오류로
+      # 끝나지 않게 여기서 까닭을 적고 정지합니다 ('우연한 만남'은 그대로 들어갑니다 - 사용자 결정)
+      Write-RunLog "[완료] '자동 재도전' 스위치가 켜져 있으면 '파티 찾기'가 눌리지 않아 정지합니다. 게임에서 스위치를 끈 뒤 다시 시작해 주세요."
+      exit 4
+    }
+    # 파티찾기: 어비스와 같은 순서로 '우연한 만남' 토글을 먼저 끄고 꺼짐을 확인한 뒤 '파티 찾기'를 누릅니다.
+    # 버튼이 그 자리까지 넓은 '입장하기' 하나뿐인 화면이 있어(잘못 누르면 혼자 입장), 누르기 직전에 글자도
+    # 봅니다 (까닭은 Test-DgPartyFindButtonVisible 주석).
     # 자기앵커 (2026-08-13 19:15 계열): 고정점은 네이티브 1908에서 토글 밖 - 앵커 미검출은
     # 기존 unknown fail-closed 계약에 그대로 합류합니다 (고정점 폴백 금지 - 빈 클릭 실측)
     $chanceOffPoint = Find-DgChanceTogglePoint -Game $Game
@@ -13598,8 +13780,8 @@ function Invoke-NormalDungeonCycle {
         Get-ChanceToggleState -Game $Game -Point @([int]$chanceOffPoint.X, [int]$chanceOffPoint.Y)
       } else { 'unknown' })
     # unknown 은 재판독으로 해소를 시도하고, 끝내 확인이 안 되면 정지합니다 (2026-08-01 전수
-    # 점검: 기존 '꺼짐으로 보고 진행'은 토글이 실제로 켜져 있으면 그 자리의 넓은 입장하기
-    # 버튼을 눌러 혼자 오입장 - 파티찾기는 정확한 꺼짐 확인이 안전 전제라 fail-closed. 리뷰 승인)
+    # 점검: 기존 '꺼짐으로 보고 진행'은 토글이 실제로 켜져 있고 버튼이 넓은 입장하기 하나뿐이면 그것을
+    # 눌러 혼자 오입장 - 파티찾기는 정확한 꺼짐 확인이 안전 전제라 fail-closed. 리뷰 승인)
     for ($toggleProbe = 1; $toggleProbe -le 3 -and $toggleState -eq 'unknown'; $toggleProbe++) {
       Start-Sleep -Milliseconds 900
       if (-not $chanceOffPoint) { $chanceOffPoint = Find-DgChanceTogglePoint -Game $Game }
@@ -13653,7 +13835,7 @@ function Invoke-NormalDungeonCycle {
           $toggleAfterOff = Get-ChanceToggleState -Game $Game -Point @([int]$chanceOffPoint.X, [int]$chanceOffPoint.Y)
         }
         if ($toggleAfterOff -eq 'on') {
-          throw "'우연한 만남' 토글을 끄지 못해 파티찾기를 진행할 수 없습니다 (토글이 켜진 상태에서는 파티 찾기 버튼이 없음)"
+          throw "'우연한 만남' 토글을 끄지 못해 파티찾기를 진행할 수 없습니다"
         }
         if ($toggleAfterOff -ne 'off') {
           # 클릭 후 재확인이 unknown = 판별 불가 - 최초 unknown 과 같은 조건부 정지(코드 4)로
@@ -13671,15 +13853,16 @@ function Invoke-NormalDungeonCycle {
     # 오류 종료였습니다 (2026-09-09 전수 감사).
     # ★ **미전송만** 재시도합니다. 전송이 확인된 뒤에는 '입장이 늦다'는 이유로 다시 누르지
     #   않습니다 - 매칭이 이미 시작됐으면 같은 자리를 다시 누르는 것이 **매칭 취소**가 될 수
-    #   있습니다 (2026-09-10 Codex 설계 합의).
-    # ★ 재클릭 허가 조건이 **'구역' 단독으로는 부족**합니다: 위 8643 주석의 실측 계약대로
-    #   '우연한 만남' 토글이 켜지면 **같은 자리가 넓은 '입장하기' 버튼**이라 잘못 누르면
-    #   혼자 입장해 버립니다. 그래서 제목의 '구역' + **토글 off 확정**을 함께 요구합니다
+    #   있습니다 (2026-09-10 설계 합의).
+    # ★ 재클릭 허가 조건이 **'구역' 단독으로는 부족**합니다: 그사이 '우연한 만남' 토글이 켜졌을 수 있고,
+    #   버튼이 넓은 '입장하기' 하나뿐인 화면이면 같은 자리를 눌러 혼자 입장해 버립니다. 그래서 제목의
+    #   '구역' + **토글 off 확정**을 함께 요구합니다
     #   (기존 Find-DgChanceTogglePoint / Get-ChanceToggleState 재사용 - 새 OCR 기준 없음).
     # ★ 옵션 화면이 확인되지 않으면 **추가 클릭을 금지하고 관측으로 넘깁니다**. 옵션 소멸을
-    #   입장 성공으로 선언하지 않습니다 (Codex).
+    #   입장 성공으로 선언하지 않습니다.
     $dgPartyFindSent = $false
     $dgPartyFindRecheck = $false
+    $dgPartyFindMisses = 0   # '파티 찾기' 글자가 안 보인 유효 판독 수
     while (-not $dgPartyFindSent) {
       if ($dgPartyFindRecheck -or (Test-UserRecentlyActive)) {
         # ★ 표시는 **검증을 전부 통과한 뒤에만** 지웁니다 (2026-09-10 Codex 구현 리뷰 P2):
@@ -13701,10 +13884,10 @@ function Invoke-NormalDungeonCycle {
         $dgTitleNow = Read-DgTitleText -Game $Game
         if ($script:screenCaptureFailing) { continue }
         if (-not $dgTitleNow.Contains('구역')) {
-          Write-RunLog "$($script:contentTag) 양보 후 옵션 화면이 확인되지 않습니다 - '파티 찾기'를 다시 누르지 않고 입장 여부를 관측합니다"
+          Write-RunLog "$($script:contentTag) 다시 확인했을 때 옵션 화면이 보이지 않습니다 - '파티 찾기'를 다시 누르지 않고 입장 여부를 관측합니다"
           break
         }
-        # 토글이 다시 켜졌으면 그 자리는 '입장하기'입니다 - 누르면 혼자 입장 (위 실측 계약)
+        # 토글이 다시 켜졌으면 누르지 않습니다 - 그 자리가 넓은 '입장하기'면 혼자 입장합니다 (위 ★)
         $chanceNowPoint = Find-DgChanceTogglePoint -Game $Game
         if ($script:screenCaptureFailing) { continue }
         $chanceNowState = $(if ($chanceNowPoint) {
@@ -13718,12 +13901,39 @@ function Invoke-NormalDungeonCycle {
         # 픽셀 판독 실패는 'unknown' 으로 나오고 아래 off 확정 요구에 그대로 걸립니다.
         # 플래그를 세울 수 있는 것은 바로 위 앵커 OCR 뿐이고 그건 이미 검사했습니다 (2026-09-10 리뷰).
         if ($chanceNowState -ne 'off') {
-          Write-RunLog "$($script:contentTag) 양보 후 '우연한 만남' 토글이 꺼짐으로 확인되지 않습니다 (${chanceNowState}) - 그 자리가 '입장하기'일 수 있어 다시 누르지 않고 입장 여부를 관측합니다"
+          Write-RunLog "$($script:contentTag) 다시 확인했을 때 '우연한 만남' 토글이 꺼짐으로 읽히지 않습니다 (${chanceNowState}) - 그 자리가 '입장하기'일 수 있어 다시 누르지 않고 입장 여부를 관측합니다"
           break
         }
         $dgPartyFindRecheck = $false   # 캡처 정상 + 소스 화면 검증 통과 - 이제 눌러도 됩니다
       }
       Focus-Game -Game $Game
+      # '파티 찾기' 글자가 읽힐 때만 누릅니다 (2026-12-23 - Test-DgPartyFindButtonVisible 주석). 못 읽으면 0.9초 간격으로 모두 4번 읽고, 그래도 없으면
+      # 누르지 않고 까닭을 적고 정지합니다 ('우연한 만남'을 막 껐으면 버튼이 조금 늦게 나올 수 있어 한 번으로 정하지 않음)
+      $dgPartyFindYieldMs = [double]$script:userYieldTotalMs
+      Move-CursorOutsideGame -Game $Game   # 판독 직전 대피
+      if ([double]$script:userYieldTotalMs -ne $dgPartyFindYieldMs) { $dgPartyFindRecheck = $true; continue }   # 커서를 빼다 조작이 끝나길 기다렸음 - 서두의 재확인(제목 · 토글)부터
+      $dgPartyFindSerial = $script:captureFailSerial
+      $dgPartyFindVisible = Test-DgPartyFindButtonVisible -Game $Game
+      if ($script:screenCaptureFailing) {
+        # 판독 도중 캡처 실패 = 판정이 아니라 동결 (규칙 15) - 세지 않고, 화면이 돌아오면 서두의 재확인(제목 · 토글)부터 다시 합니다
+        $dgPartyFindRecheck = $true
+        Test-SafeStopDuringCaptureFail
+        [void](Read-DgTitleText -Game $Game)
+        Start-Sleep -Seconds 2
+        continue
+      }
+      if ($script:captureFailSerial -ne $dgPartyFindSerial) { $dgPartyFindRecheck = $true; continue }   # 끊겼다 곧 돌아온 회전도 같음 - 보였어도 누르지 않고, 안 보였어도 세지 않음
+      if (Test-UserRecentlyActive) { $dgPartyFindRecheck = $true; continue }   # 판독 도중 조작도 같음 - 서두에서 양보한 뒤 다시 확인
+      if (-not $dgPartyFindVisible) {
+        $dgPartyFindMisses++
+        if ($dgPartyFindMisses -ge 4) {
+          Save-DgCardDiagnostics -Game $Game -Tag 'party-find' -Region $rgDgEnterBtn -AltRegion $rgDgEnterBtn -Label "'파티 찾기' 버튼"
+          Write-RunLog "[완료] '파티 찾기' 버튼이 보이지 않습니다 - 그 자리가 '입장하기'면 혼자 들어가게 되어, 누르지 않고 정지합니다. 화면을 확인하고 다시 시작해 주세요."
+          exit 4
+        }
+        Start-Sleep -Milliseconds 900
+        continue
+      }
       Click-GamePoint -Game $Game -ReferenceX $ptDgPartyFind[0] -ReferenceY $ptDgPartyFind[1]
       if ($script:lastClickPerformed) {
         $dgPartyFindSent = $true

@@ -204,8 +204,11 @@ Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만
 # 2026-12-19 +1: 혼자하기 도착 대기 조건 안 (실기 판 3 - 이동하기를 누른 커서가 도착 화면의 '입장하기' 글자를 덮어 180초 시간 초과). 판독 직전마다 부르고 캡처 실패 중에는 건너뜁니다.
 #   첫 부름은 이동 루프가 끝나고(버튼 사라짐 또는 30초 마감) 실제로 보낸 클릭이 있는지 본 뒤입니다 - 어느 끝이든 마지막 클릭 뒤 1.9초가 지나 클릭 직후가 아닙니다. 자리와 조건 글은 test_abyss_party_button_kind S8 이 고정합니다 (본류라 $game 소문자 - 위 13곳 셈과 무관)
 # 2026-12-23 +2: 어비스 던전 찾기(Open-AbyssDungeonDetail) 목록 판독 직전 · 난이도 찾기(Find-AbyssDifficultyPoint) 판독 직전 - 앞서 누른 커서가 카드 이름이나 난이도 글자를 가린 채 읽지 않게
+# 2026-12-24 +1: 던전 '자동 재도전' 스위치 끄기(Invoke-DgAutoRetryToggleOff) - 누른 뒤 커서가 스위치 위에 남으면 색과 글자를 덮어 다음 판독이 틀립니다. 회전마다 판독 직전에
+#   부르고, 누른 뒤에는 0.9초 쉬고 다음 회전에서 부릅니다 (줄 끝 주석 - 위 줄 끝 주석 없는 형태 셈과 분리). 차례는 test_dg_auto_retry_toggle 이 고정합니다
+# 2026-12-24 +1: 던전 '파티 찾기'를 누르기 직전의 글자 확인 앞 - 커서가 그 글자를 덮으면 버튼이 없는 것으로 보고 멈춥니다 (줄 끝 주석). 차례는 test_party_find_yield 가 고정합니다
 Assert-Case '배선: 대피 호출 총량 (양보 재판독 18곳 + ESC 탐색 실패 갈래 1곳 포함 - 늘리면 이 숫자도 함께)' `
-  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 36   # 2026-12-13 어비스 토글 읽기 함수(Read-AbyssChanceToggle) 서두 양보 뒤 +1 (줄 끝 주석 - 위 13곳 계수와 분리) · 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
+  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 38   # 2026-12-24 던전 '자동 재도전' 스위치 끄기 · '파티 찾기' 글자 확인 36 → 38 (위 주석) · 2026-12-13 어비스 토글 읽기 함수(Read-AbyssChanceToggle) 서두 양보 뒤 +1 (줄 끝 주석 - 위 13곳 계수와 분리) · 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
 # 그 1곳의 자리 (개수만 맞추고 엉뚱한 데 넣는 것을 막음 - 주석 뺀 사본): 복귀 루프 안 대피는 정확히 1곳이고 E5 갈래 안입니다 - 커서 자리를 줄에 남긴 뒤, 3회째 진단 앞(다음 판독이 볼 화면을 찍음), 그 갈래의 continue 앞
 $returnLoopBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection')))
 Assert-Case '배선: 복귀 루프 안 대피 호출은 1곳' `

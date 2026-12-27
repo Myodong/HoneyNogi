@@ -3,6 +3,8 @@
 # 검증: ① 템플릿 좌표가 실제 캡처의 카드 위(남색 판별 통과)에 떨어진다
 #       ② 옵션 화면에서 반대 배치의 소카드 행 좌표는 빈 공간(판별 실패)이다 - 오클릭 방지 확인
 # 캡처 폴더가 없는 PC(다른 개발/제보 환경)에서는 건너뜁니다 (스킵 = 실패 아님).
+# 2026-12-23: 이 40장은 2026-07-24 화면입니다. 그 뒤(2026-10-15 와 11-13 사이) 옵션 화면 오른쪽 절반이 12픽셀 왼쪽으로 옮겨져 배치 표도 x 를 12 뺐으므로,
+#   옵션 그림은 표의 자리에 12 를 더해 견줍니다(고르는 화면은 그대로). 옮겨진 화면과 새 던전은 test_dg_season3_offline 이 봅니다.
 $ErrorActionPreference = 'Stop'
 $fails = 0
 # 확정 실측 캡처는 저장소 던전이미지\던전 에 보관합니다 (2026-07-28 이동 - 바탕화면 임시
@@ -45,8 +47,14 @@ function Test-CardOnBitmap {
   return ($hits -ge 3)
 }
 
+$optionShiftSinceJuly = 12   # 7월 옵션 화면 x - 지금 옵션 화면 x
+# 7월 그림이 있는 던전. 표에서 하나가 빠지면 그 던전의 대조가 조용히 사라지므로 이름을 적어 두고 견줍니다
+$julyDungeons = @('룬다', '피오드', '페카고분', '페론고분', '바리1광구', '바리2광구', '마스던전', '라비던전', '알비던전', '키아던전')
+foreach ($dungeon in $julyDungeons) {
+  if (-not $dgLayoutTable.ContainsKey($dungeon)) { "FAIL 배치 표에 없는 던전: $dungeon"; $fails++ }
+}
 $checked = 0
-foreach ($dungeon in $dgLayoutTable.Keys) {
+foreach ($dungeon in @($julyDungeons | Where-Object { $dgLayoutTable.ContainsKey($_) })) {
   $types = $dgLayoutTable[$dungeon]
   # ── 선택 화면 2장: 각 포커스 상태에서 6개 구역 템플릿이 전부 카드 위 ──
   foreach ($focus in 1, 2) {
@@ -75,7 +83,7 @@ foreach ($dungeon in $dgLayoutTable.Keys) {
       foreach ($area in '1', '2', '3') {
         $point = Get-DgOptStageFallbackPoint -Stage "$floor-$area" -LayoutType $floorType
         $checked++
-        if (-not (Test-CardOnBitmap -Bitmap $bmp -X $point.X -Y $point.Y)) {
+        if (-not (Test-CardOnBitmap -Bitmap $bmp -X ($point.X + $optionShiftSinceJuly) -Y $point.Y)) {
           "FAIL 옵션 템플릿이 카드 밖: $dungeon ${floor}층 구역$area ($floorType) @($($point.X),$($point.Y))"
           $fails++
         }
@@ -86,7 +94,7 @@ foreach ($dungeon in $dgLayoutTable.Keys) {
         foreach ($area in '1', '2') {
           $anti = Get-DgOptStageFallbackPoint -Stage "$floor-$area" -LayoutType $antiType
           $checked++
-          if (Test-CardOnBitmap -Bitmap $bmp -X $anti.X -Y $anti.Y) {
+          if (Test-CardOnBitmap -Bitmap $bmp -X ($anti.X + $optionShiftSinceJuly) -Y $anti.Y) {
             "FAIL 반대 배치 좌표가 카드로 오탐: $dungeon ${floor}층 구역$area ($antiType) @($($anti.X),$($anti.Y))"
             $fails++
           }

@@ -8,12 +8,13 @@ $workerPath = Join-Path $projectRoot 'mabinogi_run_once.ps1'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
     -Names @('Get-DgDungeonIdFromTitle', 'Test-DgCardColor', 'Get-DgSelStagePoint', 'Get-DgOptStageFallbackPoint',
-             'Select-DgDifficultyWord', 'Resolve-DgObservedStage', 'Test-DgSelectionTitle', 'Select-DgChanceToggleAnchor')) {
+             'Select-DgDifficultyWord', 'Resolve-DgObservedStage', 'Test-DgSelectionTitle', 'Select-DgChanceToggleAnchor',
+             'Resolve-DgDungeonId')) {
   Invoke-Expression $definition
 }
 # 본체의 데이터 표를 AST 로 추출 (변수 사본을 수작업으로 복제하지 않음 - 값 자체가 진리표)
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
-foreach ($varName in @('dgFocusShiftY', 'dgLayoutTable', 'dgNamePatterns', 'dgSelStagePoints', 'dgOptStagePoints', 'ddNamePatterns', 'ddLayoutTable')) {
+foreach ($varName in @('dgFocusShiftY', 'dgLayoutTable', 'dgTwoTierDungeons', 'dgNamePatterns', 'dgSelStagePoints', 'dgOptStagePoints', 'ddNamePatterns', 'ddLayoutTable')) {
   $assign = $sourceAst.Find({
       param($node)
       ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
@@ -83,10 +84,51 @@ $idCases = @(
   @{ N = '페카 오독(涎분 뭉개짐, 실측)'; T = '〈페,涎분2층1구역'; E = '페카고분' }
   @{ N = '메카 단독은 미등록(관측 전부 메카고분 형태 - 확장 안 함)'; T = '메카'; E = '' }
   @{ N = '페론 오독(페붙고분, 실측)'; T = '〈페붙고분1층1구역'; E = '페론고분' }
+  # 2026-12-23 시즌3 그림의 판독 원문 (고르는 화면 · 옵션 화면). '표1' 은 페카 고분의 '표119涎분' 과 겹쳐 조각으로 쓰지 않습니다
+  @{ N = '페론 고르는 화면(표1尾고분, 12-23 그림)'; T = '표1尾고분'; E = '페론고분' }
+  @{ N = '페론 고르는 화면(표1`쿺고분, 7월 그림 2장)'; T = '표1`쿺고분'; E = '페론고분' }
+  @{ N = '페론 옵션 화면(페른고분, 심층 그림 3장 - 제목 글자가 같음)'; T = '〈페른고분2층1구역'; E = '페론고분' }
+  @{ N = '페카는 페론 조각이 늘어도 페카(표1`,涎분)'; T = '표1`,涎분2층3구역'; E = '페카고분' }
+  # 시즌3 새 던전 '서리 계곡' - 그림 17장은 모두 '서리계곡' 이고, 나머지 넷은 같은 그림을 다른 배율로 읽었을 때 나온 글자입니다
+  @{ N = '서리 계곡 고르는 화면'; T = '서리계곡'; E = '서리계곡' }
+  @{ N = '서리 계곡 옵션 화면'; T = '〈서리계곡1층1구역'; E = '서리계곡' }
+  @{ N = '서리 계곡 오독(H21계곡, 다른 배율)'; T = 'H21계곡'; E = '서리계곡' }
+  @{ N = '서리 계곡 오독(셔리계곡, 다른 배율)'; T = '셔리계곡'; E = '서리계곡' }
+  @{ N = '서리 계곡 오독(새리계곡, 다른 배율)'; T = '새리계곡'; E = '서리계곡' }
+  @{ N = '서리 계곡 오독(서리계콕, 다른 배율)'; T = '서리계콕'; E = '서리계곡' }
 )
 foreach ($case in $idCases) {
   Assert-Case "ID: $($case.N)" ([string](Get-DgDungeonIdFromTitle -TitleText $case.T)) $case.E
 }
+
+# ── 1a. 시작 화면의 던전 ID: 읽은 제목으로 먼저, 못 정했을 때만 넓은 칸으로 다시 (2026-12-23) ──
+# 룬다 고르는 화면은 평소 칸에서 '던전' 두 글자만 읽혀(12-23 그림 3장 · 7월 1장) 배치 표를 쓰지 못했습니다. 넓은 칸은 '로다던전' 입니다.
+$ocrKoreanEngine = 'ko-engine'
+$script:wideReads = @(); $script:wideTexts = @(); $script:wideGames = 0
+function Get-GameRegionOcrText {
+  param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine)
+  if (-not [object]::ReferenceEquals($Game, $wideGame)) { $script:wideGames++ }
+  $script:wideReads += , ("$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight/$Scale/$Engine")
+  $i = $script:wideReads.Count - 1
+  if ($i -lt $script:wideTexts.Count) { return [string]$script:wideTexts[$i] }
+  return ''
+}
+$wideGame = [System.Diagnostics.Process]::GetCurrentProcess()
+foreach ($case in @(
+    @{ N = '제목으로 정해지면 다시 읽지 않음'; T = '서리계곡'; W = @('로다던전'); E = '서리계곡 / ' },
+    @{ N = '룬다 고르는 화면 (던전 → 넓은 칸 로다던전)'; T = '던전'; W = @('로다던전'); E = '룬다 / 30,34,420,66/3/ko-engine' },
+    @{ N = '첫 배율이 못 정하면 배율 4 (마스 7월 그림 꼴)'; T = '파스던전'; W = @('파스던전', '마스던전'); E = '마스던전 / 30,34,420,66/3/ko-engine 30,34,420,66/4/ko-engine' },
+    @{ N = '둘 다 못 정하면 모름'; T = ''; W = @('', '글라스기브넨던전'); E = ' / 30,34,420,66/3/ko-engine 30,34,420,66/4/ko-engine' })) {
+  $script:wideReads = @(); $script:wideTexts = @($case.W)
+  $wideId = Resolve-DgDungeonId -Game $wideGame -TitleText $case.T
+  Assert-Case "ID 다시 읽기: $($case.N)" ('{0} / {1}' -f $wideId, ($script:wideReads -join ' ')) $case.E
+}
+Assert-Case 'ID 다시 읽기: 같은 게임 창을 읽음' $script:wideGames 0
+# 던전 ID 를 정하는 자리 둘이 모두 이 함수를 씁니다 (제목만 보는 옛 대입이 남으면 그 길에서는 룬다를 모릅니다)
+$idSource = Remove-SourceComments -Text ([IO.File]::ReadAllText($workerPath))
+Assert-Case '배선: 던전 ID 를 정하는 자리 = 다시 읽기 2곳 · 제목만 0곳' `
+  ('{0} · {1}' -f [regex]::Matches($idSource, '\$script:dgDungeonId = Resolve-DgDungeonId -Game \$Game -TitleText \$titleText').Count,
+    [regex]::Matches($idSource, '\$script:dgDungeonId = Get-DgDungeonIdFromTitle').Count) '2 · 0'
 # 심층 모드 ID 판별 (본체의 deep 치환과 동일하게 테이블을 바꿔 판정)
 $savedNamePatterns = $dgNamePatterns
 $dgNamePatterns = $ddNamePatterns
@@ -164,20 +206,23 @@ foreach ($case in $selTitleCases) {
 # ── 1c. 2026-08-12 실사고의 ID→배치→예비 좌표 연결 계약 (실측 진리표) ─────────
 # 사슬: '실다2층3구역' 오독으로 ID 불명 → 배치표 차단 → 라벨 탐색 전멸(s4/6/8) →
 # fail-closed 정지. '실다' 등록으로 ID=룬다가 서면 아래 연결이 좌표까지 이어져야 한다.
-# 기대값은 소스 사본이 아니라 **캡처 실측**이다: 오류 캡처 s10 재생에서 2-2 라벨 중심
-# (875,239) - 예비 좌표 (874,238)와 일치 확인. 배치·좌표를 바꾸면 이 실측과 어긋난다.
+# 기대값은 소스 사본이 아니라 **캡처 실측**이다: 2026-12-23 시즌3 룬다 2층 옵션 그림 3장에서 2-2 라벨
+# 중심 (862,238~239) - 예비 좌표 (862,238)와 일치 확인. 배치·좌표를 바꾸면 이 실측과 어긋난다.
+# (옛 화면에서는 875,239 였다 - 08-12 오류 캡처 s10. 그 뒤 옵션 지도가 12픽셀 왼쪽으로 옮겨짐 - 2026-10-15 와 11-13 사이)
 Assert-Case '연결: 룬다 2층 배치 = CR (실측 배치표)' ([string]$dgLayoutTable['룬다'][1]) 'CR'
 $crFallback = Get-DgOptStageFallbackPoint -Stage '2-2' -LayoutType 'CR'
-Assert-Case '연결: CR 2-2 예비 좌표 = 874,238 (08-12 캡처 s10 실측 875,239와 일치)' `
-  ('{0},{1}' -f $crFallback.X, $crFallback.Y) '874,238'
+Assert-Case '연결: CR 2-2 예비 좌표 = 862,238 (12-23 시즌3 그림 실측 862,238~239와 일치)' `
+  ('{0},{1}' -f $crFallback.X, $crFallback.Y) '862,238'
 # 2026-11-27 실사용의 같은 사슬('문다'): 제목 → ID 룬다 → 2층 배치 CR → 2-1 예비 좌표. 기대 좌표의 근거는 같은 창(1908x1076 · 창 DPI 144)의 실사용 로그입니다 -
 # 15:53:26 ID 가 섰을 때(제목 '른다…') '구역 2-1 카드 클릭 - 예비 좌표' → 15:53:27 '옵션 화면에서 구역 2-1 전환 확인'. '문다' 로 읽힌 판은 ID 가 비어 이 경로에 닿지 못했다
+# (그때 표의 자리는 874,326 이었고 지도는 이미 12픽셀 왼쪽으로 옮겨져 있어 카드 오른쪽 끝 가까이를 눌렀습니다. 지금 표는 862,326 -
+#  그 자리가 그 11-27 그림에서 2-1 카드 위인지는 test_dg_title_ocr_offline 이 봅니다)
 $mundaDungeonId = [string](Get-DgDungeonIdFromTitle -TitleText '문다던전2층3구역')
 Assert-Case "연결: '문다던전2층3구역' → ID 룬다 → 2층 배치 CR (ID 가 비면 배치표에 닿지 못함)" `
   ('{0}/{1}' -f $mundaDungeonId, $(if ($mundaDungeonId -and $dgLayoutTable.ContainsKey($mundaDungeonId)) { [string]$dgLayoutTable[$mundaDungeonId][1] } else { '(배치 없음)' })) '룬다/CR'
 $crFallback21 = Get-DgOptStageFallbackPoint -Stage '2-1' -LayoutType 'CR'
-Assert-Case '연결: CR 2-1 예비 좌표 = 874,326 (11-27 15:53:26 같은 창에서 이 좌표 클릭으로 2-1 전환 확인)' `
-  ('{0},{1}' -f $crFallback21.X, $crFallback21.Y) '874,326'
+Assert-Case '연결: CR 2-1 예비 좌표 = 862,326 (옛 874,326 에서 옮겨진 12 를 뺌)' `
+  ('{0},{1}' -f $crFallback21.X, $crFallback21.Y) '862,326'
 
 # ── 1d. 옵션 라벨 탐색 배율 배선 (2026-08-12 - s4/6/8 전멸 프레임 실측으로 s10 추가) ──
 # s10은 일반 던전 한정: 심층은 라벨 발견 시 카드 픽셀 검증을 생략하는 계약이라 오탐이
@@ -200,8 +245,11 @@ $layoutCases = @(
   @{ D = '라비던전';  F = @('A', 'A') }
   @{ D = '알비던전';  F = @('A', 'B') }
   @{ D = '키아던전';  F = @('CR', 'A') }
+  @{ D = '서리계곡';  F = @('CR', 'B') }   # 시즌3 새 던전 (2026-12-23 그림 17장 - 자리는 test_dg_season3_offline)
 )
-Assert-Case '매핑 던전 수' $dgLayoutTable.Keys.Count 10
+Assert-Case '매핑 던전 수' $dgLayoutTable.Keys.Count 11
+# '매우 어려움'이 없는 던전 = 시작 전에 까닭을 적고 멈추는 표. 시즌3 업데이트로 룬다 · 피오드에는 생겼고 서리 계곡에는 없습니다 (2026-12-23 그림)
+Assert-Case "'매우 어려움' 없는 던전 = 서리 계곡 하나 (룬다 · 피오드는 시즌3에 생김)" ($dgTwoTierDungeons -join ',') '서리계곡'
 foreach ($case in $layoutCases) {
   Assert-Case "매핑 $($case.D) 1층" ($dgLayoutTable[$case.D][0]) $case.F[0]
   Assert-Case "매핑 $($case.D) 2층" ($dgLayoutTable[$case.D][1]) $case.F[1]

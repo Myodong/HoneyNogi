@@ -566,14 +566,20 @@ $battleEndAt = $(if ($battleHeadAt -ge 0) { $manualValue.IndexOf("`n`n", $battle
 $battleParagraph = $(if ($battleEndAt -gt $battleHeadAt) { $manualValue.Substring($battleHeadAt, $battleEndAt - $battleHeadAt) } else { '' })
 Assert-Case "T4-e 10: '고르면 지금 시각' 두 줄 - 전투 · 생활 문단에 한 번씩, '내일 그 시각' 줄 바로 앞 · 기타 설명서에는 없음" ('{0}/{1}/{2}/{3}/{4}' -f
     (Get-TextCount $battleParagraph $nowFillPair), (Get-TextCount $manualValue $nowFillLine), (Get-TextCount $lifeParagraph $nowFillPair), (Get-TextCount $lifeManualValue $nowFillLine), (Get-TextCount $etcManualAssign.Right '지금 시각이 들어갑니다')) '1/1/1/1/0'
-# 가장 긴 두 설명서(어비스 · 생활)의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 실측으로 셈한 값, 그 화면에서 직접 보지는 않음).
+# 설명서의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 실측으로 셈한 값, 그 화면에서 직접 보지는 않음).
 #   상자는 접은 높이가 작업 영역을 넘으면 넓어져 원문 한 줄이 한 줄로 보이고, 높이는 13px x 줄 수 + 127px 입니다. exe 에 배율 선언이 없어 그 화면의 작업 영역은 672px 입니다(41줄 = 660px).
-#   생활은 남은 줄이 없음(지금 41줄). 어비스는 공통 머리말에 줄을 더해도 여기서 드러납니다
-$abyssManualRights = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$manualText') -and $node.Right.Extent.Text.Contains('[어비스 사용법]') }, $true) | ForEach-Object { $_.Right.Extent.Text })
-$abyssManualLines = $(if ($abyssManualRights.Count -eq 1) { $manualCommon = $manualValue; @(([string](Invoke-Guarded { Invoke-Expression $abyssManualRights[0] })) -split "`n").Count } else { 0 })
-$lifeManualLines = @($lifeManualValue -split "`n").Count
-Assert-Case "T4-e 10: 어비스 · 생활 설명서는 41줄을 넘지 않음 (지금 ${abyssManualLines}줄 · ${lifeManualLines}줄)" ('{0}/{1}/{2}' -f $abyssManualRights.Count,
-    [int](($abyssManualLines -gt 20) -and ($abyssManualLines -le 41)), [int](($lifeManualLines -gt 20) -and ($lifeManualLines -le 41))) '1/1/1'
+#   생활은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다 (사냥터는 26줄이라 안 봄).
+#   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄)
+$manualLineRows = @()
+foreach ($manualTitle in '[어비스 사용법]', '[던전 자동화 사용법]', '[심층던전 자동화 사용법]') {
+  $battleManualRights = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$manualText') -and $node.Right.Extent.Text.Contains($manualTitle) }, $true) | ForEach-Object { $_.Right.Extent.Text })
+  $battleManualLines = $(if ($battleManualRights.Count -eq 1) { $manualCommon = $manualValue; @(([string](Invoke-Guarded { Invoke-Expression $battleManualRights[0] })) -split "`n").Count } else { 0 })
+  $manualLineRows += @{ Title = $manualTitle; Found = $battleManualRights.Count; Lines = $battleManualLines }
+}
+$manualLineRows += @{ Title = '[생활]'; Found = 1; Lines = @($lifeManualValue -split "`n").Count }
+foreach ($manualRow in $manualLineRows) {
+  Assert-Case "T4-e 10: 설명서는 41줄을 넘지 않음 - $($manualRow.Title) (지금 $($manualRow.Lines)줄)" ('{0}/{1}' -f $manualRow.Found, [int](($manualRow.Lines -gt 20) -and ($manualRow.Lines -le 41))) '1/1'
+}
 
 # 11. 판단 워커 판정 본문 원문 (설계 2.5 · v11 R3 4.1 - 셋째 항은 어비스 콘텐츠 라디오, 매칭·역할 라디오는 보지 않음. 행동이 같은 다른 모양(예: 사냥터가 아님)은
 #     이 원문 단언만 잡습니다 - 변이 R3-M5)
