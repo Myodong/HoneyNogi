@@ -566,7 +566,7 @@ if ($mainCategory -eq 'life' -and -not [string]::IsNullOrWhiteSpace($env:HONEYNO
     $script:lifeCustomSpecInvalid = $true
   }
 }
-# '채집 대기' = 총 시간이 아니라 **진행이 멈춘 채로 견디는 시간** (2026-08-08 설계 변경).
+# '진행 없음(초)' = 총 시간이 아니라 **진행이 멈춘 채로 견디는 시간** (2026-08-08 설계 변경 - 그때까지의 이름은 '채집 대기').
 # 수량이 오르는 동안은 오래 걸려도 자르지 않습니다 - 자세한 근거는 대기 루프 주석 참고.
 $lifeGatherWait = Get-ConfigInteger $config @('life', 'gatherWaitSeconds') 600 60 3600
 # 절대 상한(하드 백스톱). 무인 운용에서 영원히 매달리지 않기 위한 안전장치일 뿐이라 넉넉히
@@ -20141,8 +20141,10 @@ function Press-KeyVerified {
 # ============================================================
 #  '생활(채집)' 대분류 (v2.0.0 - 2026-08-05 사용자 시연 251프레임 실측 + 설계 합의.
 #  흐름: C(내 정보) → 생활 스킬 → 스킬 셀 → 대상 행 → '가까운 위치 찾기' → 게임이 자동
-#  이동(전투 포함)·자동 반복 채집 → 퀘스트 소멸 = 1사이클. 판정은 퀘스트 존재 기반 -
-#  카운트 파싱은 로그용 보조 (사용자 합의 단순화). 실측 근거: 던전이미지\생활\흐름캡처\ 9장)
+#  이동(전투 포함)·자동 반복 채집 → 퀘스트 소멸 → 다 캤으면 1사이클, 도중에 끊겼으면 세지 않고
+#  다시 캠(네 번 모두 끊기면 정지). 끝났는지는 퀘스트가 있는지로, 다 캤는지는 읽은 수와 못 본 시간으로
+#  가립니다 (2026-12-25 - 그전에는 사용자 합의로 단순하게 소멸 = 1사이클, 수는 로그용).
+#  실측 근거: 던전이미지\생활\흐름캡처\ 9장)
 # ============================================================
 
 # 스킬 셀 좌표 (생활 스킬 창 8열 그리드 y205 - 실측: x 236/366/496/625/755/884/1014/1143).
@@ -20597,6 +20599,21 @@ function Get-LifeQuestGoalConsensus {
     }
   }
   return $bestGoal
+}
+
+function Test-LifeGatherCutShort {
+  # 채집 퀘스트가 사라진 것이 '다 캠'인지 '도중에 끊김'인지 가릅니다 (순수 - 진리표 대상). 끊긴 것이면 참.
+  # 캐릭터가 멈춘 채 30초쯤 지나면 게임이 채집 퀘스트를 스스로 지웁니다. 예전에는 사라진 것만 보고 '다 캤다'고 셌습니다
+  # (2026-10-07 '물' 20/100 - 빈 병이 떨어짐 / 2026-12-25 '설원 빛 무리' 3/100 - 커다란 눈사람에 막힘. 둘 다 '100개 완료').
+  #  - 다 캔 판도 수는 하나 모자란 채로 사라집니다: 마지막 하나를 채우는 순간 퀘스트가 없어져 '100/100' 은 화면에 나오지 않습니다
+  #    (지난 17판 모두 9/10 또는 99/100). 그래서 '목표에 못 미침' 만으로는 가를 수 없습니다.
+  #  - 하나를 캐는 데 가장 빨라도 3초가 듭니다(지난 로그에서 잰 가장 빠른 속도). 모자란 만큼 캐는 데 들 시간보다 못 본 시간
+  #    ($UnseenSeconds = 가장 큰 수를 마지막으로 본 때부터 세 번째 '없음'까지)이 짧으면 그사이 다 캤을 수가 없으니 끊긴 것입니다.
+  #    세 번 확인하는 데만 9초가 넘어 3개까지 모자란 것은 늘 '다 캠'이고, 오래 못 봤으면 그만큼 더 모자라도 '다 캠'으로 둡니다.
+  #  - 목표나 수를 한 번도 못 읽었으면 가를 근거가 없어 예전처럼 '다 캠'입니다.
+  param([int]$MaxCount, [int]$GoalCount, [double]$UnseenSeconds)
+  if ($GoalCount -le 0 -or $MaxCount -lt 0) { return $false }
+  return ((($GoalCount - $MaxCount) * 3) -gt $UnseenSeconds)
 }
 
 function Get-LifeConsensusVerdict {
@@ -21527,6 +21544,27 @@ function Test-LifeWindowOpen {
   return $pixelVerdict
 }
 
+function Get-LifeMissingItemName {
+  # 준비물 부족 창에서 읽은 품목 줄('빈 병 0/1')에서 이름만 뽑습니다 (순수 - 진리표 대상).
+  # 수량 표기만 남거나 한 글자면 빈 문자열입니다 - 틀린 이름을 적느니 생략.
+  param([string]$ItemText)
+  $collapsed = (([string]$ItemText) -replace '\s+', ' ').Trim()
+  $nameOnly = ($collapsed -replace '\d+\s*/\s*\d+', '').Trim()
+  if ($nameOnly.Length -lt 2) { return '' }
+  return $nameOnly
+}
+
+function Get-LifeMissingItemGuide {
+  # 준비물이 떨어져 멈출 때의 안내 (순수 - 진리표 대상). 2026-12-25 사용자 지시: "빈 병이 부족합니다. 빈 병을 구매해 주세요".
+  # GUI 상태 줄은 앞부분만 보이므로 '[완료]' 글의 맨 앞에 둡니다. 꿀비노기가 대신 사지는 않습니다.
+  param([string]$ItemText)
+  $itemName = Get-LifeMissingItemName -ItemText $ItemText
+  if (-not $itemName) { return '채집에 필요한 준비물이 부족합니다. 준비물을 구매해 주세요' }
+  $objectParticle = Get-KoreanObjectParticle -Word $itemName
+  $subjectParticle = $(switch ($objectParticle) { '을' { '이' } '를' { '가' } default { '이(가)' } })
+  return "${itemName}${subjectParticle} 부족합니다. ${itemName}${objectParticle} 구매해 주세요"
+}
+
 function Format-LifeMissingItemNotice {
   # 준비물 부족 팝업에서 읽은 품목을 안내 조각으로 만듭니다 (순수 - 진리표 대상).
   # 2026-08-07 실측: 곤충 채집 도구가 떨어지자 '입문용 곤충 채집망 0 / 1' 팝업이 떴는데
@@ -21534,11 +21572,9 @@ function Format-LifeMissingItemNotice {
   # 다르므로(빈 병 / 채집망 …) 팝업이 적어 준 이름을 그대로 옮깁니다.
   # 수량 표기(0/1)만 남거나 판독이 비면 조각을 만들지 않습니다 - 틀린 이름을 적느니 생략.
   param([string]$ItemText)
-  $collapsed = (([string]$ItemText) -replace '\s+', ' ').Trim()
-  if (-not $collapsed) { return '' }
-  $nameOnly = ($collapsed -replace '\d+\s*/\s*\d+', '').Trim()
-  if ($nameOnly.Length -lt 2) { return '' }
-  return " (필요: $nameOnly)"
+  $itemName = Get-LifeMissingItemName -ItemText $ItemText
+  if (-not $itemName) { return '' }
+  return " (필요: $itemName)"
 }
 
 function Close-LifeBlockingDialog {
@@ -22467,17 +22503,20 @@ function Get-LifeUntilDeadline {
 }
 
 function Invoke-LifeGatherCycle {
-  # 생활(채집) 1사이클: 메뉴 사이클 → 퀘스트 생성 확인 → 존재 대기 → 소멸 = 완료 (exit 0).
+  # 생활(채집) 1사이클: 메뉴 사이클 → 퀘스트 생성 확인 → 존재 대기 → 소멸 → 다 캤으면 완료 (exit 0), 도중에 끊겼으면 다시 하기 (아래).
   # 한도는 **단계마다 다릅니다** (2026-08-08 에 gatherWaitSeconds 의 의미가 '총 시간'에서
   # '진행이 멈춘 시간'으로 바뀐 뒤로 그렇습니다 - 이 주석은 그 이전 서술이었습니다):
   #  - 메뉴/퀘스트 생성 단계: $script:lifeCycleDeadline = life.gatherWaitSeconds (기본 600초)
   #  - 채집 대기 단계: 수량이 늘 때마다 되감기는 $progressDeadline
   #                   + 절대 상한 $lifeGatherHardCapSeconds (3600초)
-  # 즉 1사이클 최악 소요는 600초가 아니라 약 600+3600초입니다. '한 사이클 = 600초'로 가정하고
+  # 즉 단계 한도의 합은 600초가 아니라 한 번에 약 600+3600초입니다 (도중에 끊겨 다시 하면 그때마다 새로 재므로 네 번이면 네 배. 준비 정리와 사용자 양보는 여기에 더해짐). '한 사이클 = 600초'로 가정하고
   # GUI 타이머·회차 계상·중지 대기를 설계하면 실제와 크게 어긋납니다 (2026-08-10 11차 점검).
   # 시간 지정: 이 워커는 지정 시각을 모릅니다 - 한 번에 한 사이클이고, 다음 사이클은 GUI 가 사이클이 끝난 뒤(코드 0)
   # '지금 < 지정 시각' 으로 정합니다. 지정 시각 전에 시작한 사이클은 지정 시각이 지나도 끝까지 합니다 (2026-10-02 사용자 지시).
-  param([System.Diagnostics.Process]$Game)
+  # 도중에 끊김: 퀘스트가 사라졌는데 못 본 사이에 다 캤을 수 없을 만큼 수가 모자라면(Test-LifeGatherCutShort) 완료로 세지 않고 **그냥 돌아갑니다** -
+  # 돌아가는 길은 이것 하나뿐이고 나머지는 모두 exit 입니다. 메인 흐름이 같은 대상으로 다시 부르고($CutCount = 앞서 끊긴 횟수), 위 한도는
+  # 그때마다 새로 잽니다. 네 번째도 끊기면 까닭을 적고 멈춥니다 (2026-12-25 사용자 지시).
+  param([System.Diagnostics.Process]$Game, [int]$CutCount = 0)
   # 커스텀 항목 토큰이 깨진 채로는 시작하지 않습니다 - config 의 슬라이더 값으로 대신 돌면
   # 사용자가 리스트에 넣지 않은 대상을 캐게 되고, 그 사이 남의 채집을 밀어낼 수 있습니다
   if ($script:lifeCustomSpecInvalid) {
@@ -22634,7 +22673,7 @@ function Invoke-LifeGatherCycle {
     # 판독은 **좁은 영역(퀘스트 첫 줄)만** 씁니다. 넓은 영역은 주간 목표 등 다른 퀘스트 줄까지
     # 들어와, 줄 구분 없이 이름을 찾으면 남의 줄에 있는 더 긴 이름을 소유자로 집습니다
     # (2026-08-07 감사 실측: '주간 목표 뾰족 나무' + '채집 장소 탐색 나무' → '뾰족 나무' 반환).
-    # 좁은 영역으로 못 정하면 아래 '미확정 = 내 것' 기본값이 안전하게 받아 줍니다.
+    # 좁은 영역으로 못 정하면 미확정으로 두고 아래에서 가릅니다 (처음 시작 = 내 것으로 보지 않음 / 다시 하기 = 이어서 기다림).
     # 직전 present 판정의 좁은 판독 원문을 재사용하고, 비어 있을 때만 재판독합니다
     # (2026-08-22 - present 가 넓은 판독으로 잡히면 좁은 원문이 빌 수 있어 폴백 유지)
     $initialQuestText = [string]$(if ($script:lifeQuestStateEvidence) { $script:lifeQuestStateEvidence.Narrow } else { '' })
@@ -22646,14 +22685,14 @@ function Invoke-LifeGatherCycle {
     # 퀘스트를 현재 스킬의 짧은 대상으로 오인합니다 ('사과 나무' → '나무' - 2026-08-07 감사).
     # 단, **그 판독이 채집 퀘스트 줄일 때만** 이름을 찾습니다 - present 는 넓은 영역으로도
     # 잡히므로, 좁은 영역에 '주간 목표 뾰족 나무' 같은 다른 줄이 들어와 있으면 그 이름을
-    # 소유자로 집어 남의 퀘스트로 오판합니다 (리뷰 지적). 아니면 미확정 → 아래 기본값.
+    # 소유자로 집어 남의 퀘스트로 오판합니다 (리뷰 지적). 아니면 미확정 → 아래에서 가름.
     $questOwner = ''
     if (Test-LifeQuestFragments -QuestText $initialQuestText) {
       # 소유자 판정 입력은 콤팩트 목표줄까지로 제한합니다 (Get-LifeQuestOwnerText 주석 참고 -
       # 뒤에 붙는 주간 목표 줄의 긴 이름을 소유자로 집는 오판 방지. 2026-08-14 Codex 반례)
       $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText $initialQuestText) -Order (Get-LifeAllTargetNames)
     }
-    # 이름을 못 정한(통째로 깨진) 잔존 퀘스트는 '내 것'으로 인수하지 않습니다.
+    # 처음 시작할 때는 이름을 못 정한(통째로 깨진) 잔존 퀘스트를 '내 것'으로 인수하지 않습니다 (다시 하기는 아래 갈래에서 따로 봄).
     # (2026-08-07 감사의 '미확정 = 내 것' 기본값을 2026-08-14 실사고로 뒤집음: 오완료가
     # 남긴 잔존 퀘스트를 다음 회차들이 미확정 인수해 - 자기가 만들지 않은 퀘스트의 소멸만으로 -
     # 빈 사이클 3건을 완료로 계상했다. 차나무·거미줄 뭉치는 채집 없이 10~17초 "완주",
@@ -22666,6 +22705,12 @@ function Invoke-LifeGatherCycle {
     $questMatchesTarget = $false
     if ($questOwner) {
       $questMatchesTarget = (Test-LifeNameMatches -RowText $questOwner -TargetName $lifeTargetName)
+    } elseif ($CutCount -gt 0) {
+      # 다시 하기인데 퀘스트가 있으면 방금까지 이 워커가 지켜보던 것입니다 - 잠깐 안 보인 것을 끊긴 것으로 본 때입니다 (남아 있는데 사라진 것으로
+      # 본 일이 2026-08-14~15 에 실제로 있었음). 작은 창에서는 이름을 못 정하는 판독이 흔해서(2026-12-25 실기 그림: '순무' 29장 모두), 처음 시작할
+      # 때처럼 끝나기를 기다렸다가 새로 시작하면 같은 것을 두 번 캐거나 3분 뒤 멈춥니다. 다른 대상의 이름이 읽혔으면 위 판정 그대로입니다
+      Write-RunLog "[생활] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 (판독 '$initialQuestText') - 방금까지 캐던 것이라 이어서 기다립니다"
+      $questMatchesTarget = $true
     } else {
       Write-RunLog "[생활] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 (판독 '$initialQuestText') - 내가 만든 퀘스트가 아닐 수 있어 끝나기를 기다린 뒤 새로 시작합니다"
     }
@@ -22785,7 +22830,7 @@ function Invoke-LifeGatherCycle {
         exit 4
       }
       if ($dialogState -eq 'material') {
-        Write-RunLog "[완료] '$lifeTargetName' 채집에 필요한 준비물이 없습니다$(Format-LifeMissingItemNotice -ItemText ([string]$script:lifeMissingItemText)) - 조건부 정지"
+        Write-RunLog "[완료] $(Get-LifeMissingItemGuide -ItemText ([string]$script:lifeMissingItemText)) - '$lifeTargetName' 채집을 멈춥니다 (조건부 정지)"
         exit 4
       }
       while ($script:screenCaptureFailing) {
@@ -22860,7 +22905,7 @@ function Invoke-LifeGatherCycle {
           exit 4
         }
         if ($questFailDialog -eq 'material') {
-          Write-RunLog "[완료] '$lifeTargetName' 채집에 필요한 준비물이 없습니다$(Format-LifeMissingItemNotice -ItemText ([string]$script:lifeMissingItemText)) - 조건부 정지"
+          Write-RunLog "[완료] $(Get-LifeMissingItemGuide -ItemText ([string]$script:lifeMissingItemText)) - '$lifeTargetName' 채집을 멈춥니다 (조건부 정지)"
           exit 4
         }
       }
@@ -22883,7 +22928,7 @@ function Invoke-LifeGatherCycle {
       exit 4
     }
   }
-  # 퀘스트 존재 대기: 소멸(absent 3연속) = 사이클 완료. unknown 은 부재로 세지 않음 (리뷰 조건)
+  # 퀘스트 존재 대기: 소멸(absent 3연속)을 보면 다 캔 것인지 도중에 끊긴 것인지 가립니다 (아래 종료 판정). unknown 은 부재로 세지 않음 (리뷰 조건)
   #
   # 한도는 '총 시간'이 아니라 **'진행이 멈춘 시간'** 으로 잽니다 (2026-08-08 사용자 지적:
   # "잘 캐고 있는데 왜 잘리나"). 총 시간으로 재면 사용자가 대상별 소요를 미리 알아야 숫자를
@@ -22895,7 +22940,8 @@ function Invoke-LifeGatherCycle {
   # 그 위에 절대 상한(1시간)을 백스톱으로 둡니다 - 무인 운용에서 영원히 매달리지 않기 위함.
   $waitPollCount = 0
   $progressMaxCount = -1
-  $progressGoalCounts = @{}      # 목표 개수(분모) → 관측 횟수 (완료 로그 표기용)
+  $progressGoalCounts = @{}      # 목표 개수(분모) → 관측 횟수 (완료 로그 표기 · 도중에 끊긴 판 가르기용)
+  $maxCountSeenAt = Get-Date     # 가장 큰 수($progressMaxCount)를 마지막으로 본 때 (도중에 끊긴 판 가르기용)
   $progressDeadline = (Get-Date).AddSeconds($lifeGatherWait)
   $hardDeadline = (Get-Date).AddSeconds($lifeGatherHardCapSeconds)
   while ($true) {
@@ -22911,7 +22957,7 @@ function Invoke-LifeGatherCycle {
         exit 4
       }
       $progressNote = $(if ($progressMaxCount -ge 0) { "마지막 진행 ${progressMaxCount}개" } else { '수량 판독 없음(이동 중 추정)' })
-      Write-RunLog "[완료] 채집 진행이 ${lifeGatherWait}초 동안 없었습니다 ($progressNote) - 조건부 정지 (이동이 아주 먼 대상이면 GUI 의 '채집 대기'를 늘려 주세요)"
+      Write-RunLog "[완료] 채집 진행이 ${lifeGatherWait}초 동안 없었습니다 ($progressNote) - 조건부 정지 (이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요)"
       exit 4
     }
     Start-Sleep -Seconds 3
@@ -22942,6 +22988,7 @@ function Invoke-LifeGatherCycle {
     # 매 회차 OCR 은 비싸므로 5회차(약 15초)마다 (리뷰 조건)
     $waitPollCount++
     $questState = Get-LifeQuestState -Game $Game
+    $stateReadAt = Get-Date        # 이 회전의 상태를 읽은 때(수도 대개 이 판독에서 나옴) - 바로 아래 창 확인이 사용자 조작을 기다리느라 늦어질 수 있어 여기서 적습니다
     if ($questState -ne 'present' -or ($waitPollCount % 5) -eq 0) {
       $waitDialogState = Close-LifeBlockingDialog -Game $Game
       if ($waitDialogState -eq 'disconnected') {
@@ -22950,14 +22997,14 @@ function Invoke-LifeGatherCycle {
       }
       # ★ 준비물 부족은 '처리했으니 계속'이 아니라 **더 진행할 수 없음**입니다. 채집 도중
       #   빈 병/채집망이 떨어지면 수량이 더는 늘지 않으므로, 여기서 continue 하면 진행 없음
-      #   한도(권장 1200초)를 통째로 태운 뒤 "진행이 없었습니다 … '채집 대기'를 늘려 주세요"
+      #   한도(기본 600초)를 통째로 태운 뒤 "진행이 없었습니다 … '진행 없음(초)'를 늘려 주세요"
       #   라는 **정반대 안내**로 끝납니다. 같은 함수의 다른 두 호출부(메뉴 진입 전 $dialogState /
       #   퀘스트 생성 실패 후 $questFailDialog)는 이미 즉시 exit 4 + 품목 안내로 처리하고 있어
       #   여기만 계약이 어긋나 있었습니다
       #   (주석에 절대 줄 번호를 적으면 편집마다 밀려 엉뚱한 코드를 가리킵니다 - 11차 점검)
       #   (2026-08-10 8차 점검).
       if ($waitDialogState -eq 'material') {
-        Write-RunLog "[완료] '$lifeTargetName' 채집 중에 준비물이 떨어졌습니다$(Format-LifeMissingItemNotice -ItemText ([string]$script:lifeMissingItemText)) - 조건부 정지"
+        Write-RunLog "[완료] $(Get-LifeMissingItemGuide -ItemText ([string]$script:lifeMissingItemText)) - '$lifeTargetName' 채집을 멈춥니다 (조건부 정지)"
         exit 4
       }
       if ($waitDialogState -ne 'none') { continue }
@@ -22978,6 +23025,8 @@ function Invoke-LifeGatherCycle {
         $progressDeadline = (Get-Date).AddSeconds($lifeGatherWait)
         if ($countText) { Write-RunLog "[생활] 채집 진행: $countText" }
       }
+      # 같은 수를 다시 읽은 것도 '본 것'입니다 (멈춘 채 같은 수만 보이다 사라지면 끊긴 것). 더 작은 수는 오독이라 세지 않습니다
+      if ($countValue -eq $progressMaxCount) { $maxCountSeenAt = $stateReadAt }
       # 목표 개수(분모)도 모읍니다 - 완료 로그에 '마지막으로 본 수량'이 아니라 '목표'를
       # 적기 위함입니다 (아래 완료 지점 주석 참고). 한 회차 판독은 못 믿으므로 표를 쌓습니다.
       $goalValue = Get-LifeQuestGoalValue -CountText $countText
@@ -23022,9 +23071,31 @@ function Invoke-LifeGatherCycle {
         # 수량은 **목표 개수(분모)** 를 적습니다. '마지막으로 본 수량'을 적으면 거의 항상
         # 1개 모자라게 나옵니다 - 마지막 개를 채우는 순간 트래커가 사라지는데 폴링이 3초
         # 간격이라 그 프레임을 놓치기 때문입니다 (2026-08-08 사용자 제보: '9개' 로 표기됨).
-        # 퀘스트가 사라진 것 자체가 '목표를 다 모았다'는 뜻이므로 목표 개수가 정확합니다.
         # 목표를 못 읽었으면 마지막 판독을 그대로 적되 '마지막 판독'임을 밝힙니다 (단정 금지).
         $goalCount = Get-LifeQuestGoalConsensus -GoalCounts $progressGoalCounts
+        # 퀘스트는 다 캤을 때만이 아니라 캐릭터가 멈춘 채 30초쯤 지나도 사라집니다 (2026-12-25 - Test-LifeGatherCutShort 주석 참고).
+        # 끊긴 것이면 완료로 세지 않고 다시 캐러 갑니다. 퀘스트가 사실은 남아 있었다면 다시 시작할 때의 확인이 이어서 기다립니다.
+        $unseenSeconds = ($stateReadAt - $maxCountSeenAt).TotalSeconds
+        $cutShort = Test-LifeGatherCutShort -MaxCount $progressMaxCount -GoalCount $goalCount -UnseenSeconds $unseenSeconds
+        $goalNote = $(if ($goalCount -gt 0) { "${goalCount}개" } else { '못 읽음' })
+        $readNote = $(if ($progressMaxCount -ge 0) { "${progressMaxCount}개" } else { '못 읽음' })
+        $unseenNote = $(if ($progressMaxCount -ge 0) { '{0:0.0}초' -f $unseenSeconds } else { '못 잼' })
+        Write-RunLog "[진단] 종료 판정: 목표 $goalNote · 읽은 수 $readNote · 못 본 시간 $unseenNote → $(if ($cutShort) { '도중에 끊김' } else { '다 캠' })"
+        if ($cutShort) {
+          $cutNote = "${goalCount}개 중 ${progressMaxCount}개"
+          # 안전 중지를 걸어 두었으면 다시 캐지 않고 멈춥니다 - 퀘스트가 이미 사라져 잃을 것이 없고, 다시 캐면 처음부터라 오래 걸립니다
+          if (Test-Path -LiteralPath $safeStopFlagPath) {
+            Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue
+            Write-RunLog "[완료] 안전 중지 - 채집이 도중에 끊겨 다시 캐지 않고 멈춥니다 ('$lifeTargetName' $cutNote, 회차로 세지 않음)"
+            exit 4
+          }
+          if ($CutCount -ge 3) {
+            Write-RunLog "[완료] 채집이 $($CutCount + 1)번 모두 끊겼습니다. 길과 가방을 확인해 주세요 - '$lifeTargetName' 마지막 $cutNote. 길이 막혔으면 캐릭터를 옮기고, 가방이 찼으면 비운 뒤 다시 시작해 주세요 (조건부 정지)"
+            exit 4
+          }
+          Write-RunLog "[생활] 채집이 도중에 끊겼습니다 - '$lifeTargetName' $cutNote (완료로 세지 않음). 같은 것을 다시 캐러 갑니다 (다시 하기 $($CutCount + 1)/3)"
+          return
+        }
         $doneCount = ''
         if ($goalCount -gt 0 -and $goalCount -ge $progressMaxCount) { $doneCount = " ${goalCount}개" }
         elseif ($progressMaxCount -ge 0) { $doneCount = " (마지막 판독 ${progressMaxCount}개)" }
@@ -23896,8 +23967,9 @@ try {
   # 창(내 정보/생활 스킬)을 '알 수 없는 화면'으로 오판할 수 있어 이 분기를 먼저 둡니다 -
   # 출석/이벤트 정리는 사이클 내부에서 생활 창 정리 '후' 수행합니다 (리뷰 지적).
   # 아래 전투 시작 화면 판정(나가기/클리어/커스텀 보호)도 생활과 무관하므로 타지 않습니다.
+  # 사이클은 다 캐거나 멈출 때 안에서 exit 로 끝납니다. 돌아오는 것은 채집이 도중에 끊긴 때뿐이라 같은 대상을 다시 캡니다 (2026-12-25)
   if ($mainCategory -eq 'life') {
-    Invoke-LifeGatherCycle -Game $game
+    for ($lifeCutCount = 0; $lifeCutCount -le 3; $lifeCutCount++) { Invoke-LifeGatherCycle -Game $game -CutCount $lifeCutCount }
     throw '생활 사이클이 종료 코드 없이 반환됐습니다 - 내부 오류'
   }
 

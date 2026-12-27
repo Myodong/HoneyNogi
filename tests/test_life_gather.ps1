@@ -15,7 +15,7 @@ function Assert-Case {
 
 # ── 본체에서 순수 판정 함수/데이터 추출 ──
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
-    -Names @('Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
+    -Names @('Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Test-LifeGatherCutShort', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
   Invoke-Expression $definition
 }
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
@@ -269,6 +269,17 @@ Assert-Case '품목: 수량만 판독 → 조각 없음' (Format-LifeMissingItem
 Assert-Case '품목: 빈 판독 → 조각 없음' (Format-LifeMissingItemNotice -ItemText '') ''
 Assert-Case '품목: 공백만 → 조각 없음' (Format-LifeMissingItemNotice -ItemText '   ') ''
 Assert-Case '품목: 한 글자 판독 → 조각 없음 (틀린 이름 방지)' (Format-LifeMissingItemNotice -ItemText '병 0/1') ''
+# 멈출 때의 안내 (2026-12-25 사용자 지시: "빈 병이 부족합니다. 빈 병을 구매해 주세요"). 이름은 게임 창이 적어 준 대로, 조사는 받침에 맞춥니다
+foreach ($guideCase in @(
+    @{ D = '빈 병 (실측 10-07)'; T = '빈 병 0/1'; X = '빈 병이 부족합니다. 빈 병을 구매해 주세요' },
+    @{ D = '곤충 채집망 (실측 08-07)'; T = '입문용 곤충 채집망 0 / 1'; X = '입문용 곤충 채집망이 부족합니다. 입문용 곤충 채집망을 구매해 주세요' },
+    @{ D = '받침 없는 이름'; T = '나무 도끼 0/1'; X = '나무 도끼가 부족합니다. 나무 도끼를 구매해 주세요' },
+    @{ D = '끝 글자가 한글이 아님(깨진 판독)'; T = '빈 bg 0/1'; X = '빈 bg이(가) 부족합니다. 빈 bg을(를) 구매해 주세요' },
+    @{ D = '수량만 판독 → 이름 없이'; T = '0 / 1'; X = '채집에 필요한 준비물이 부족합니다. 준비물을 구매해 주세요' },
+    @{ D = '판독 없음 → 이름 없이'; T = ''; X = '채집에 필요한 준비물이 부족합니다. 준비물을 구매해 주세요' },
+    @{ D = '한 글자 판독 → 이름 없이 (틀린 이름 방지)'; T = '병 0/1'; X = '채집에 필요한 준비물이 부족합니다. 준비물을 구매해 주세요' })) {
+  Assert-Case "준비물 안내: $($guideCase.D)" (Get-LifeMissingItemGuide -ItemText $guideCase.T) $guideCase.X
+}
 
 # ── ①b-5 클릭 직전 같은 프레임 제목 재확인 (2026-08-07 사용자 제안) ──
 # 링크를 찾은 판독에는 팝업 제목도 들어 있습니다. 제목 검증과 클릭이 다른 캡처면
@@ -405,6 +416,32 @@ foreach ($read in $measuredReads) {
 Assert-Case '수정 전 재현: 교차 검사가 없으면 최댓값이 41' $brokenMax 41
 Assert-Case '수정 전 재현: 그때 완료 로그는 41개로 나갔다' `
   ($(if ($simGoal -gt 0 -and $simGoal -ge $brokenMax) { "${simGoal}개" } else { "(마지막 판독 ${brokenMax}개)" })) '(마지막 판독 41개)'
+
+# ── 도중에 끊긴 판 가르기 (2026-12-25) ──────────────────────────────────────
+# 캐릭터가 멈춘 채 30초쯤 지나면 게임이 채집 퀘스트를 스스로 지웁니다. 워커는 퀘스트가 사라진 것만 보고 '100개 완료'로 적고 한 번으로 셌습니다.
+# 기준: 모자란 수 x 3초 > 못 본 시간 이면 끊긴 것 (그사이 다 캤을 수가 없음). 3초에 1개는 지난 로그에서 잰 가장 빠른 속도입니다.
+# 못 본 시간은 가장 큰 수를 마지막으로 본 때부터 세 번째 '없음'까지라 평소에도 10초쯤입니다 (12-25 그림 네 판 모두 10.5초).
+# 다 캔 판은 늘 하나만 모자랐습니다 - 마지막 하나를 채우는 순간 퀘스트가 사라져 '100/100' 은 화면에 나오지 않습니다
+foreach ($cutCase in @(
+    @{ D = '다 캠 99/100 (12-25 세 판)'; M = 99; G = 100; S = 10; X = $false },
+    @{ D = '다 캠 9/10 (8 ~ 9월)'; M = 9; G = 10; S = 10; X = $false },
+    @{ D = '다 캠 9/10 · 마지막 진행 줄부터 51초 (08-15 차가운 빛 무리)'; M = 9; G = 10; S = 51; X = $false },
+    @{ D = '끊김 3/100 (12-25 설원 빛 무리)'; M = 3; G = 100; S = 10; X = $true },
+    @{ D = '끊김 3/100 · 마지막 진행 줄부터 45초'; M = 3; G = 100; S = 45; X = $true },
+    @{ D = '끊김 20/100 (10-07 물) · 38초'; M = 20; G = 100; S = 38; X = $true },
+    @{ D = '끊김 6/10 (08-14 사과나무)'; M = 6; G = 10; S = 10; X = $true },
+    @{ D = '끊김 0/10 (08-14 헤이즐넛)'; M = 0; G = 10; S = 10; X = $true },
+    @{ D = '경계: 3개 모자람 = 9초 필요 · 9초 못 봄 → 다 캠'; M = 97; G = 100; S = 9; X = $false },
+    @{ D = '경계: 3개 모자람 · 8.9초 못 봄 → 끊김'; M = 97; G = 100; S = 8.9; X = $true },
+    @{ D = '경계: 4개 모자람 = 12초 필요 · 11.9초 못 봄 → 끊김'; M = 96; G = 100; S = 11.9; X = $true },
+    @{ D = '사용자 조작 54초(09-11 시작할 때 잼 · 캐는 도중은 7초까지)가 낀 63초 · 21개 모자람 → 다 캠'; M = 79; G = 100; S = 63; X = $false },
+    @{ D = '사용자 조작 54초가 낀 63초 · 22개 모자람 → 끊김'; M = 78; G = 100; S = 63; X = $true },
+    @{ D = '화면이 16분 안 그려짐(실측 08-07) → 다 캠'; M = 3; G = 100; S = 960; X = $false },
+    @{ D = '목표를 못 읽음 → 예전처럼 다 캠'; M = 3; G = 0; S = 10; X = $false },
+    @{ D = '수를 한 번도 못 읽음 → 예전처럼 다 캠'; M = -1; G = 100; S = 10; X = $false },
+    @{ D = '목표가 읽은 수보다 작게 정해짐(오독) → 다 캠'; M = 41; G = 10; S = 10; X = $false })) {
+  Assert-Case "끊김 판정: $($cutCase.D)" (Test-LifeGatherCutShort -MaxCount $cutCase.M -GoalCount $cutCase.G -UnseenSeconds $cutCase.S) $cutCase.X
+}
 
 # ── 수량 추출: **마지막** 매치를 취한다 (2026-08-10 실기) ──────────────────────
 # 제목 '채집 장소 탐색' 이 깨지면서 판독문 **앞부분**에 숫자 조각이 생깁니다. 첫 매치를
@@ -1095,7 +1132,8 @@ Assert-Case '사이클: 기존 퀘스트 이어가기 (메뉴 생략) → exit 0
 $sim = Invoke-CycleSim 'goal-count'
 Assert-Case '사이클: 마지막 판독 9/10 이어도 완료 로그는 목표 10개' `
   ([bool](@($sim.Out | Where-Object { "$_" -match '1사이클 완료 - 일상 채집 / 사과나무 10개' }).Count -ge 1)) 'True'
-Assert-Case '사이클: 분모 노이즈(0/1)가 섞여도 합의로 10 채택' ($sim.Exit) '0'
+Assert-Case '사이클: 처음과 끝이 분모 오독(0/1)이어도 가장 많이 본 10 으로 끝을 정함' `
+  ('{0} · {1}' -f $sim.Exit, @($sim.Out | Where-Object { "$_" -match '종료 판정: 목표 10개 · 읽은 수 9개 · 못 본 시간 12\.0초 → 다 캠$' }).Count) '0 · 1'
 # 분모를 한 번도 못 읽으면 목표를 단정하지 않고 '마지막 판독'임을 밝힙니다
 $sim = Invoke-CycleSim 'goal-unknown'
 Assert-Case '사이클: 목표를 못 읽으면 마지막 판독으로 표기' `
@@ -1122,6 +1160,12 @@ $sim = Invoke-CycleSim 'deadline'
 Assert-Case '사이클: 한도 초과 → exit 4' $sim.Exit '4'
 Assert-Case '사이클: 한도 초과 안내는 진행 없음을 밝힘' `
   ([bool](@($sim.Out | Where-Object { "$_" -match '채집 진행이 .*초 동안 없었습니다' }).Count -ge 1)) 'True'
+# 늘리라고 한 칸은 패널에 그 이름으로 있어야 합니다 - 08-08 에 칸 이름이 바뀐 뒤에도 '채집 대기'를 늘리라고 했습니다 (2026-12-25 점검). 기대값은 패널에서 읽습니다
+$panelSource = [IO.File]::ReadAllText((Join-Path $projectRoot 'mabinogi_gui.ps1'))
+$settingsTabName = [regex]::Match($panelSource, '(?m)^\$chkTabSettings\.Text = ''([^'']+)''').Groups[1].Value
+$gatherWaitName = [regex]::Match($panelSource, '(?m)^\$lblGatherWait\.Text = ''([^'']+):''').Groups[1].Value
+Assert-Case '사이클: 한도 초과 안내가 가리키는 탭 · 칸 이름 = 패널의 이름' `
+  ([regex]::Match(($sim.Out -join "`n"), '이동이 아주 먼 대상이면 (.+?)를 늘려 주세요').Groups[1].Value) "'$settingsTabName' 탭의 '$gatherWaitName'"
 # 2026-08-07 실사고: 채집 3/10 진행 중 RDP 창 최소화로 16분간 캡처 실패 → 한도 초과.
 # 로그에는 '채집 대기를 늘려 주세요'만 남아 원인을 오인했습니다 (실제로는 화면 미표시)
 # 진행이 있으면 총 시간이 한도를 넘어도 자르지 않습니다 (2026-08-08 사용자 지적: "잘 캐고
@@ -1172,6 +1216,149 @@ foreach ($untilCase in @(
   $untilLines = @($sim.Out | Where-Object { "$_" -match '지정 시간' }).Count
   Assert-Case "사이클(시간 지정 - $($untilCase.D)): 사이클을 끝까지 → exit 0 · 완료 줄 1 · 지정 시간 줄 0" `
     ('{0}/m{1}/s{2} · 완료 {3} · 지정 {4}' -f $sim.Exit, $sim.Menu, $sim.State, $doneLines, $untilLines) ('{0} · 완료 1 · 지정 0' -f $untilCase.X)
+}
+
+# ── 도중에 끊긴 채집 (2026-12-25) ──
+# 하나에 몇 초씩 걸려 차례로 돌리면 이 시험이 1분 넘게 길어지므로 한꺼번에 띄웁니다 (시나리오마다 자기 프로세스 - 서로 상관없음)
+function Invoke-CycleSimBatch {
+  param([string[]]$Scenarios)
+  $running = [ordered]@{}
+  foreach ($scenarioName in $Scenarios) {
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = 'powershell.exe'
+    $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Scenario {1}' -f $simPath, $scenarioName
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $simProcess = [System.Diagnostics.Process]::Start($startInfo)
+    # 두 출력을 함께 비동기로 읽습니다 - 하나씩 끝까지 읽으면 다른 쪽이 가득 차 서로 기다릴 수 있습니다
+    $running[$scenarioName] = @{ Process = $simProcess; Out = $simProcess.StandardOutput.ReadToEndAsync(); Err = $simProcess.StandardError.ReadToEndAsync() }
+  }
+  $results = @{}
+  foreach ($scenarioName in $Scenarios) {
+    $entry = $running[$scenarioName]
+    $entry.Process.WaitForExit()
+    $lines = @(($entry.Out.Result + $entry.Err.Result) -split "\r?\n" | Where-Object { $_ })
+    $results[$scenarioName] = @{
+      Exit = $entry.Process.ExitCode
+      Menu = @($lines | Where-Object { $_ -match '^MENU#' }).Count
+      State = @($lines | Where-Object { $_ -match '^STATE#' }).Count
+      Out = $lines
+    }
+    $entry.Process.Dispose()
+  }
+  return $results
+}
+function Get-SimLineCount { param($Sim, [string]$Pattern) return @($Sim.Out | Where-Object { "$_" -match $Pattern }).Count }
+function Get-SimStatesBeforeMenu {
+  # 메뉴를 그 번째로 열기 전까지 퀘스트를 몇 번 읽었는지 (그만큼 열지 않았으면 -1)
+  param($Sim, [int]$MenuNumber)
+  $stateCount = 0
+  foreach ($line in $Sim.Out) {
+    if ("$line" -eq "MENU#$MenuNumber") { return $stateCount }
+    if ("$line" -match '^STATE#') { $stateCount++ }
+  }
+  return -1
+}
+function Get-SimLastLog {
+  # 멈추거나 끝난 까닭 = 마지막 '[완료]' 줄 (GUI 상태 줄에 그대로 보이는 글). '[완료]' 뒤만 돌려줍니다
+  param($Sim)
+  $doneLines = @($Sim.Out | Where-Object { "$_" -match '^LOG \[완료\] ' })
+  if ($doneLines.Count -eq 0) { return '' }
+  return ([string]$doneLines[$doneLines.Count - 1]).Substring('LOG [완료] '.Length)
+}
+$cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 'cut-safe-stop', 'done-safe-stop', 'cut-then-material',
+  'material-before-menu', 'material-while-waiting', 'material-left-at-start', 'cut-still-there', 'cut-still-there-unread', 'cut-then-other', 'cut-fresh-limits', 'unseen-allowed', 'unseen-over',
+  'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone')
+
+$sim = $cutSims['cut-then-done']
+Assert-Case '끊김: 3/100 에서 끊기면 다시 캐서 다 캔 뒤 한 번으로 셈 → exit 0 · 메뉴 2 · 완료 줄 1' `
+  ('{0}/m{1}/s{2} · 완료 {3}' -f $sim.Exit, $sim.Menu, $sim.State, (Get-SimLineCount $sim '\[완료\] 채집 1사이클 완료')) '0/m2/s20 · 완료 1'
+Assert-Case '끊김: 다시 캐러 갈 때의 글 - 무엇을 몇 개까지 캤는지 · 세지 않음 · 몇 번째인지' `
+  (Get-SimLineCount $sim "^LOG \[생활\] 채집이 도중에 끊겼습니다 - '사과나무' 100개 중 3개 \(완료로 세지 않음\)\. 같은 것을 다시 캐러 갑니다 \(다시 하기 1/3\)$") 1
+Assert-Case '끊김: 판정 근거를 파일 로그에 남김 (끊긴 판 1줄 · 다 캔 판 1줄)' `
+  ('{0}/{1}' -f (Get-SimLineCount $sim '^LOG \[진단\] 종료 판정: 목표 100개 · 읽은 수 3개 · 못 본 시간 9\.0초 → 도중에 끊김$'),
+    (Get-SimLineCount $sim '^LOG \[진단\] 종료 판정: 목표 100개 · 읽은 수 99개 · 못 본 시간 9\.0초 → 다 캠$')) '1/1'
+
+# 한 번도 못 읽은 값은 '-1개' · '0개' 가 아니라 '못 읽음' 으로 적습니다 (위 'goal-unknown' 은 목표만, 'happy' 는 둘 다 못 읽은 판). 못 본 시간은 수를 읽은 적이 있어야 잴 수 있습니다
+Assert-Case '끝 판정 줄: 못 읽은 목표와 수는 글로 적음' `
+  ('{0}/{1}' -f (Get-SimLineCount (Invoke-CycleSim 'goal-unknown') '종료 판정: 목표 못 읽음 · 읽은 수 2개 · 못 본 시간 \d+\.\d초 → 다 캠$'),
+    (Get-SimLineCount (Invoke-CycleSim 'happy') '종료 판정: 목표 못 읽음 · 읽은 수 못 읽음 · 못 본 시간 못 잼 → 다 캠$')) '1/1'
+
+$sim = $cutSims['cut-four-times']
+Assert-Case '끊김: 네 번 모두 끊기면 멈춤 → exit 4 · 메뉴 4 · 완료 줄 0 · 다시 하기 1/3 · 2/3 · 3/3 한 줄씩' `
+  ('{0}/m{1}/s{2} · 완료 {3} · {4}{5}{6}' -f $sim.Exit, $sim.Menu, $sim.State, (Get-SimLineCount $sim '1사이클 완료'),
+    (Get-SimLineCount $sim '다시 하기 1/3'), (Get-SimLineCount $sim '다시 하기 2/3'), (Get-SimLineCount $sim '다시 하기 3/3')) '4/m4/s32 · 완료 0 · 111'
+Assert-Case '끊김: 네 번 모두 끊겨 멈출 때의 글' (Get-SimLastLog $sim) `
+  "채집이 4번 모두 끊겼습니다. 길과 가방을 확인해 주세요 - '사과나무' 마지막 100개 중 3개. 길이 막혔으면 캐릭터를 옮기고, 가방이 찼으면 비운 뒤 다시 시작해 주세요 (조건부 정지)"
+
+# 안전 중지를 걸어 둔 채 끊기면 다시 캐러 가지 않습니다. 다 캤으면 예전처럼 한 번으로 세고 끝내며, 그때 신호 파일은 GUI 몫입니다
+foreach ($stopCase in @(
+    @{ S = 'cut-safe-stop'; X = '4/m1 · 완료 0 · 신호 남음 False'; D = '끊긴 판 - 다시 캐지 않고 멈춤, 신호 파일은 워커가 지움' },
+    @{ S = 'done-safe-stop'; X = '0/m1 · 완료 1 · 신호 남음 True'; D = '다 캔 판 - 한 번으로 세고 신호 파일은 그대로' })) {
+  $sim = $cutSims[$stopCase.S]
+  $flagLine = [string]($sim.Out | Where-Object { "$_" -match '^FLAGPATH ' } | Select-Object -First 1)
+  $flagPath = $(if ($flagLine) { $flagLine.Substring('FLAGPATH '.Length).Trim() } else { '' })
+  $flagLeft = [bool]($flagPath -and (Test-Path -LiteralPath $flagPath))
+  if ($flagLeft) { [System.IO.File]::Delete($flagPath) }
+  Assert-Case "안전 중지: $($stopCase.D)" `
+    ('{0}/m{1} · 완료 {2} · 신호 남음 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '1사이클 완료'), $flagLeft) $stopCase.X
+}
+Assert-Case '안전 중지: 끊긴 판에서 멈출 때의 글' (Get-SimLastLog $cutSims['cut-safe-stop']) `
+  "안전 중지 - 채집이 도중에 끊겨 다시 캐지 않고 멈춥니다 ('사과나무' 100개 중 3개, 회차로 세지 않음)"
+
+# 준비물 부족 창 - 세 자리 모두 무엇을 사야 하는지가 맨 앞에 와야 합니다 (GUI 상태 줄은 앞부분만 보임)
+foreach ($materialCase in @(
+    @{ S = 'cut-then-material'; X = '4/m2 · 완료 0'; L = "빈 병이 부족합니다. 빈 병을 구매해 주세요 - '물' 채집을 멈춥니다 (조건부 정지)"; D = '끊긴 뒤 다시 하다 빈 병 창 (10-07 물)' },
+    @{ S = 'material-before-menu'; X = '4/m0 · 완료 0'; L = "입문용 곤충 채집망이 부족합니다. 입문용 곤충 채집망을 구매해 주세요 - '사과나무' 채집을 멈춥니다 (조건부 정지)"; D = '메뉴를 열기 전' },
+    @{ S = 'material-while-waiting'; X = '4/m1 · 완료 0'; L = "채집에 필요한 준비물이 부족합니다. 준비물을 구매해 주세요 - '사과나무' 채집을 멈춥니다 (조건부 정지)"; D = '캐는 도중 · 이름을 못 읽음' })) {
+  $sim = $cutSims[$materialCase.S]
+  Assert-Case "준비물 부족: $($materialCase.D) → 멈춤" ('{0}/m{1} · 완료 {2}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '1사이클 완료')) $materialCase.X
+  Assert-Case "준비물 부족: $($materialCase.D) - 멈출 때의 글" (Get-SimLastLog $sim) $materialCase.L
+}
+# 시작할 때의 첫 확인이 준비물 부족이라고 답한 것으로는 멈추지 않습니다 - 다른 대상 때 뜬 창일 수 있고, 지금 것도 모자라면 메뉴 뒤에 다시 떠서 위 자리들이 멈춥니다
+$sim = $cutSims['material-left-at-start']
+Assert-Case '준비물 부족: 시작할 때의 첫 확인이 준비물 부족이어도 멈추지 않고 캠' ('{0}/m{1} · 완료 {2}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '1사이클 완료')) '0/m1 · 완료 1'
+
+# 퀘스트가 사실은 남아 있었으면 다시 시작할 때 이어서 기다립니다. 이름을 못 읽어도 같습니다 - 방금까지 이 워커가 지켜보던 퀘스트입니다.
+# (처음 시작할 때 이름을 못 읽은 것은 예전대로 내 것으로 보지 않음 - 위 'resume-unreadable')
+foreach ($stillCase in @(
+    @{ S = 'cut-still-there'; D = '이름을 읽음'; U = 0 },
+    @{ S = 'cut-still-there-unread'; D = '이름을 못 읽음 (12-25 순무)'; U = 1 })) {
+  $sim = $cutSims[$stillCase.S]
+  Assert-Case "끊김: 퀘스트가 사실은 남아 있었으면 메뉴를 다시 열지 않고 이어서 기다림 - $($stillCase.D) → exit 0 · 메뉴 1 · 완료 줄 1" `
+    ('{0}/m{1}/s{2} · 완료 {3} · 이름 못 정함 {4}' -f $sim.Exit, $sim.Menu, $sim.State, (Get-SimLineCount $sim '1사이클 완료'),
+      (Get-SimLineCount $sim '대상 이름을 확정하지 못했습니다')) "0/m1/s14 · 완료 1 · 이름 못 정함 $($stillCase.U)"
+}
+Assert-Case '끊김: 이름을 못 읽은 채 이어서 기다릴 때의 글 - 읽힌 글자와 까닭' `
+  (Get-SimLineCount $cutSims['cut-still-there-unread'] "^LOG \[생활\] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 \(판독 '수채집장소탐색무채집0/100'\) - 방금까지 캐던 것이라 이어서 기다립니다$") 1
+Assert-Case "끊김: 위에서 쓴 글자(12-25 순무 그림)는 진짜 이름표로도 대상을 못 정함" `
+  ('{0}/{1}' -f (Test-LifeQuestFragments -QuestText '수채집장소탐색무채집0/100'),
+    (Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText '수채집장소탐색무채집0/100') -Order (Get-LifeAllTargetNames))) 'True/'
+
+$sim = $cutSims['cut-then-other']
+Assert-Case "끊김: 다시 시작할 때 다른 대상의 이름이 읽히면 예전처럼 끝나기를 기다린 뒤 새로 캠 → exit 0 · 메뉴 2 · 완료 줄 1" `
+  ('{0}/m{1} · 다른 대상 {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '다른 대상의 채집이 진행 중입니다'), (Get-SimLineCount $sim '1사이클 완료')) '0/m2 · 다른 대상 1 · 완료 1'
+# 첫 시도의 판독 8번 + 다시 시작할 때의 확인 1번 + 다른 대상이 사라진 것 3번 = 12번을 읽은 뒤에만 메뉴를 다시 열어야 합니다
+Assert-Case '끊김: 다른 대상이 사라진 것을 세 번 확인하기 전에는 메뉴를 열지 않음' (Get-SimStatesBeforeMenu $sim 2) 12
+
+$sim = $cutSims['cut-fresh-limits']
+Assert-Case '끊김: 다시 할 때마다 수와 한도 셋을 새로 잼 → exit 0 · 메뉴 3 · 끊긴 수 60개 다음 3개' `
+  ('{0}/m{1} · {2}{3} · 완료 {4}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '100개 중 60개 .*다시 하기 1/3'), (Get-SimLineCount $sim '100개 중 3개 .*다시 하기 2/3'),
+    (Get-SimLineCount $sim '1사이클 완료')) '0/m3 · 11 · 완료 1'
+
+# 못 본 시간 = 가장 큰 수를 마지막으로 본 때부터 세 번째 '없음'을 읽은 때까지. 모자란 수 x 3초가 이보다 길면 끊긴 것입니다 (가상 시계 - 초까지 같아야 함).
+# 끊긴 것으로 본 판은 다시 하기의 메뉴가 세 번 모두 실패하게 해 두어 exit 4 · 메뉴 4 로 끝납니다 - 완료 줄은 0 이어야 합니다
+foreach ($unseenCase in @(
+    @{ S = 'unseen-allowed'; X = '0/m1 · 1 · 완료 1'; L = '읽은 수 86개 · 못 본 시간 42.0초 → 다 캠'; D = '화면이 30초 안 그려짐 · 14개 모자람 → 그사이 다 캤을 수 있음' },
+    @{ S = 'unseen-over'; X = '4/m4 · 1 · 완료 0'; L = '읽은 수 85개 · 못 본 시간 42.0초 → 도중에 끊김'; D = '화면이 30초 안 그려짐 · 15개 모자람 → 끊긴 것' },
+    @{ S = 'unseen-same-count'; X = '4/m4 · 1 · 완료 0'; L = '읽은 수 90개 · 못 본 시간 9.0초 → 도중에 끊김'; D = '같은 수만 1분 보이다 사라짐 → 수가 늘어난 때가 아니라 마지막으로 본 때부터' },
+    @{ S = 'unseen-low-misread'; X = '0/m1 · 1 · 완료 1'; L = '읽은 수 90개 · 못 본 시간 39.0초 → 다 캠'; D = '가장 큰 수보다 작게 읽힌 것은 본 것으로 치지 않음' },
+    @{ S = 'unseen-wait-after-read'; X = '0/m1 · 1 · 완료 1'; L = '읽은 수 79개 · 못 본 시간 63.0초 → 다 캠'; D = '수를 읽은 뒤 사용자 조작을 기다린 54초도 못 본 시간' },
+    @{ S = 'unseen-wait-after-gone'; X = '4/m4 · 1 · 완료 0'; L = '읽은 수 90개 · 못 본 시간 9.0초 → 도중에 끊김'; D = '세 번째 없음을 읽은 뒤에 기다린 54초는 못 본 시간이 아님' })) {
+  $sim = $cutSims[$unseenCase.S]
+  Assert-Case "못 본 시간: $($unseenCase.D)" `
+    ('{0}/m{1} · {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim ([regex]::Escape($unseenCase.L))), (Get-SimLineCount $sim '1사이클 완료')) $unseenCase.X
 }
 
 # ── ⑥ 스킬 테이블/이형 데이터 가드 ──
@@ -1367,7 +1554,8 @@ foreach ($variantKey in $lifeTargetVariants.Keys) {
 
 # ── ⑦ 배선/설정 가드 (소스 텍스트 + config + GUI) ──
 $workerText = [IO.File]::ReadAllText($workerPath)
-Assert-Case '배선: 메인 흐름 life 분기 존재' ($workerText -match "if \(\`$mainCategory -eq 'life'\) \{\s*\r?\n\s*Invoke-LifeGatherCycle -Game \`$game") 'True'
+Assert-Case '배선: 메인 흐름 life 분기 존재 (끊기면 같은 대상을 다시 부름)' `
+  ($workerText -match "if \(\`$mainCategory -eq 'life'\) \{\s*\r?\n\s*for \([^\r\n]*\) \{ Invoke-LifeGatherCycle -Game \`$game -CutCount \`$lifeCutCount \}") 'True'
 # 생활 분기는 Clear-EventOverlay(생활 창을 알 수 없는 화면으로 오판 가능)보다 앞이어야 함 - 리뷰 조건
 $lifeBranchIndex = $workerText.IndexOf('Invoke-LifeGatherCycle -Game $game')
 $eventOverlayIndex = $workerText.IndexOf('if ((-not $skipEventOverlay) -and (Clear-EventOverlay -Game $game))')   # 2026-11-16 재입장대기_클리어화면 8.6 - 이벤트 정리 if 조건에 추론 재입장 건너뜀
@@ -1645,10 +1833,10 @@ Assert-Case '배선: 모달 닫기 실패 시 예비 좌표 2곳 시도 + 닫힘
    ($workerText -match 'Click-GamePoint -Game \$Game -ReferenceX 636 -ReferenceY 453')) 'True'
 # 다른 대상 퀘스트가 남아 새 퀘스트 생성이 막히는 게임 제약 (라운드 7 실측)
 # ★ 10차: 8차에서 고친 '채집 **도중** 준비물 소진 → 즉시 exit 4' 계약에 테스트가 없어
-#   되돌려도 전부 통과했습니다. 되돌리면 수량이 안 늘어나는 채로 진행 없음 한도(권장 1200초)를
-#   태운 뒤 "'채집 대기'를 늘려 주세요"라는 **정반대 안내**로 끝납니다.
+#   되돌려도 전부 통과했습니다. 되돌리면 수량이 안 늘어나는 채로 진행 없음 한도(기본 600초)를
+#   태운 뒤 "'진행 없음(초)'를 늘려 주세요"라는 **정반대 안내**로 끝납니다.
 Assert-Case '배선: 채집 대기 중 준비물 소진은 즉시 조건 정지(품목 안내 포함)' `
-  ([bool]($workerText -match "(?s)\`$waitDialogState -eq 'material'[\s\S]{0,400}?채집 중에 준비물이 떨어졌습니다[\s\S]{0,200}?Format-LifeMissingItemNotice[\s\S]{0,120}?exit 4")) 'True'
+  ([bool]($workerText -match "(?s)\`$waitDialogState -eq 'material'[\s\S]{0,120}?\[완료\] \`$\(Get-LifeMissingItemGuide[\s\S]{0,160}?exit 4")) 'True'
 Assert-Case '배선: 준비물 소진을 continue 로 흘려보내지 않는다' `
   ([bool]($workerText -match "(?s)\`$waitDialogState -eq 'material'[\s\S]{0,400}?exit 4[\s\S]{0,200}?\`$waitDialogState -ne 'none'")) 'True'
 Assert-Case '배선: 잔여 타 대상 퀘스트면 재시도 대신 안내 정지' `
@@ -1727,8 +1915,9 @@ Assert-Case '워커: bagFull/toolWorn 참조 없음 (원래도 안 읽었음)' `
 Assert-Case '워커: 시작 안내에서 미감지 문구 제거' `
   ([bool]($workerText -match '가방/도구 소진은 아직 감지하지 않습니다')) 'False'
 # 준비물 부족 '감지'는 옵션이 아니라 안내이므로 그대로 둡니다 (필요 아이템 이름을 로그에 남김)
-Assert-Case '워커: 준비물 부족 감지·안내는 유지' `
-  ([bool]($workerText -match "채집에 필요한 준비물이 없습니다\`$\(Format-LifeMissingItemNotice")) 'True'
+# 2026-12-25: 멈추는 글 세 자리(메뉴 앞 · 퀘스트가 안 만들어진 뒤 · 채집 대기 중) 모두 무엇을 사야 하는지를 맨 앞에 둡니다
+Assert-Case '워커: 준비물 부족으로 멈추는 글은 세 자리 모두 구매 안내로 시작' `
+  ([regex]::Matches($workerText, "Write-RunLog `"\[완료\] \`$\(Get-LifeMissingItemGuide -ItemText \(\[string\]\`$script:lifeMissingItemText\)\) - '\`$lifeTargetName' 채집을 멈춥니다 \(조건부 정지\)`"").Count) 3
 Assert-Case 'GUI: 이전 특례로 gatherWaitSeconds 를 600 으로 복귀' `
   ([bool]($guiText -match "\`$usrSchema -lt 6[\s\S]{0,400}\`$def\.life\.gatherWaitSeconds = 600")) 'True'
 Assert-Case 'GUI: 되돌림 안내 로그 존재' ([bool]($guiText -match "기본값 600초로 되돌렸습니다")) 'True'
@@ -1759,9 +1948,9 @@ Assert-Case 'GUI: 시간 지정 추정치는 기타 전용 클리어 대기 (진
 Assert-Case 'GUI: 코드 4 사유 폴백에 생활 분기 (숨겨진 전투 라디오 미참조)' `
   ($guiText.Contains('조건 충족으로 정지 - 채집 시간 초과/미지원 항목 등')) 'True'
 # 안전 중지 안내가 생활에서도 '던전에서 나오면'이라고 떴습니다 (2026-08-08 사용자 지적).
-# 전투는 워커가 결과 화면에서 나가기를 눌러 조기 종료하지만, 생활에는 그런 지점이 없어
-# (채집을 중간에 버리면 퀘스트만 날아감) 진행 중인 채집을 마친 뒤 GUI 가 다음 사이클을
-# 시작하지 않는 방식입니다 - 안내 문구가 그 차이를 그대로 말해야 합니다.
+# 전투는 워커가 결과 화면에서 나가기를 눌러 조기 종료하지만, 생활은 진행 중인 채집을 끝까지 마친 뒤
+# GUI 가 다음 사이클을 시작하지 않는 방식입니다(채집을 중간에 버리면 퀘스트만 날아감) - 안내 문구가 그 차이를
+# 그대로 말해야 합니다. 단 그 채집이 도중에 끊기면 워커가 다시 캐지 않고 멈춥니다 (2026-12-25 - 위 'cut-safe-stop').
 # 2026-08-15 개정: '기타'(냥코인 뽑기) 안전 중지 배선 신설로 elseif etc 분기가 끼었습니다
 # (판 종료가 안전 경계 - 상세 가드는 test_nyan_merchant.ps1). 3분기 순서 전체를 단언합니다.
 Assert-Case 'GUI: 안전 중지 안내가 대분류별로 갈림 (life/etc/전투 3분기)' `

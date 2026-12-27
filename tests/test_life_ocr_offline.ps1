@@ -3,6 +3,7 @@
 # 검증: ① 내정보 신호 '생활력'은 1번 캡처에서만 (오탐 0건) ② 스킬 시그니처/대상 행 탐색
 #       ③ 상세 팝업 '채집물' ④ 퀘스트 present 5장 / 소멸 1장 ⑤ 카운트 추출(보조)
 #       ⑥ 시즌3 새 대상 (2026-12-24 사진 - 줄 찾기와 작은 창 제목)
+#       ⑦ 도중에 끊긴 채집 (2026-12-25 실기 그림 네 판을 채집 사이클 함수에 그대로 흘림)
 # 캡처 폴더가 없는 PC(부분 클론 등)에서는 건너뜁니다 (스킵 = 실패 아님).
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -292,6 +293,41 @@ try {
     $photoTitle = Get-LifeDetailTitleFromWords -Words (Get-RegionWordList -Source $script:season3Photo -Region $rgLifeFindLink -Scale 3)
     $verdicts = '{0}/{1}' -f (Get-LifeTitleVerdict -Title $photoTitle -TargetName $case[2] -Order $skillOrder), (Get-LifeTitleVerdict -Title $photoTitle -TargetName $case[3] -Order $skillOrder)
     Assert ($verdicts -eq 'mine/other') "시즌3 작은 창 [$($case[0])] 자기 = mine, '$($case[3])' 목표 = other (제목='$photoTitle', 판정=$verdicts)"
+  }
+
+  # ── ⑦ 도중에 끊긴 채집 (2026-12-25) ──
+  # 1초마다 찍어 둔 실기 그림 네 판을 화면 대신 읽히며 채집 사이클 함수를 본체 그대로 돌립니다 (sim_life_cycle.ps1 의 'replay' - 프로세스 넷을 함께 띄움).
+  # 둘째 판은 커다란 눈사람에 막혀 3/100 에서 사라진 판이고(배포본은 '100개 완료'로 셌음), 나머지는 모두 99/100 까지 읽힌 다 캔 판입니다.
+  # 끊긴 판은 다시 하기로 넘어가 77(두 번째 시작), 다 캔 판은 0 으로 끝나야 합니다. 못 본 시간도 함께 봅니다 - 마지막 수에서 사라지기까지
+  # 0~4초(판독 간격) + '없음' 세 번 약 10초라 네 판 모두 9~14초여야 합니다 (판정만 보면 시각을 잘못 적어도 네 판의 끝이 그대로임)
+  $replayRoot = Join-Path $projectRoot '던전이미지\생활\20261225_v2113_채집넷_실기\프레임'
+  if (-not (Test-Path -LiteralPath $replayRoot)) {
+    'SKIP 12-25 실기 그림이 없어 ⑦ 을 건너뜁니다 (로컬 전용 - 개발 PC 외)'
+  } else {
+    $replays = @(foreach ($case in @(
+          @('1_쌀', '021340', 0, '읽은 수 99개', '다 캠'), @('2_설원빛무리_3개에서끊김', '022732', 77, '읽은 수 3개', '도중에 끊김'),
+          @('3_고요한빛무리', '022922', 0, '읽은 수 99개', '다 캠'), @('4_순무', '024703', 0, '읽은 수 99개', '다 캠'))) {
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = 'powershell.exe'
+        $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Scenario replay -FrameDir "{1}" -FrameFrom {2}' -f `
+          (Join-Path $PSScriptRoot 'sim_life_cycle.ps1'), (Join-Path $replayRoot $case[0]), $case[1]
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        @{ Case = $case; Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+      })
+    foreach ($replay in $replays) {
+      $case = $replay.Case
+      $replay.Process.WaitForExit()
+      $replayExit = $replay.Process.ExitCode
+      $replay.Process.Dispose()
+      $verdictLine = [string](($replay.Out.Result + $replay.Err.Result) -split "`r?`n" | Where-Object { $_ -match '종료 판정' } | Select-Object -Last 1)
+      $verdictMatch = [regex]::Match($verdictLine, "목표 100개 · $($case[3]) · 못 본 시간 (\d+\.\d)초 → $($case[4])$")
+      $unseen = $(if ($verdictMatch.Success) { [double]$verdictMatch.Groups[1].Value } else { -1 })
+      Assert ($replayExit -eq $case[2] -and $unseen -ge 9 -and $unseen -le 14) `
+        "실기 그림 [$($case[0])] $($case[4]) (끝 = $replayExit, $($verdictLine -replace '^LOG \[진단\] ', ''))"
+    }
   }
 } finally {
   foreach ($bmp in $bitmaps.Values) { $bmp.Dispose() }

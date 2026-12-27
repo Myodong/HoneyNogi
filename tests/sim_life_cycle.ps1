@@ -3,7 +3,8 @@
 # 워커의 Invoke-LifeGatherCycle 본체를 AST 로 추출하고, 화면/입력 의존을 전부 스텁으로
 # 바꾼 뒤 시나리오별 모의 시퀀스를 돌려 '종료 코드'와 '호출 궤적'을 검증 가능하게 합니다.
 # 궤적은 [Console]::WriteLine 으로 남깁니다 (Write-Output 은 함수 반환값을 오염시킴 - PS 5.1).
-param([string]$Scenario)
+# -FrameDir / -FrameFrom 은 'replay' 시나리오 전용입니다 (test_life_ocr_offline.ps1 ⑦ 이 부름)
+param([string]$Scenario, [string]$FrameDir = '', [string]$FrameFrom = '')
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -11,6 +12,8 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
     -Names @('Invoke-LifeGatherCycle', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeRequiredLevel', 'Get-LifeNormalizedName',
       'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeNameMatches', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus',
+      # 도중에 끊긴 판 가르기와 준비물 안내 (2026-12-25 - 끊긴 판을 '다 캔 것'으로 세던 일)
+      'Test-LifeGatherCutShort', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle',
       # 시간 지정은 생활 워커가 보지 않습니다 (2026-10-02 생활 확장 - 다음 사이클은 GUI 가 사이클이 끝난 뒤 판단). 지정 시각 해석·정지
       # 함수는 일부러 올리지 않습니다: until-* 시나리오는 env 에 지난 시각을 넣고도 사이클을 끝까지 하는지 보는데, 사이클 함수가 지정 시각을
       # 다시 읽으면 함수 없음 오류(exit 1 - 이 파일은 $ErrorActionPreference = 'Stop', 사이클 첫머리에서 읽으면 모든 시나리오)나 정지로 실패합니다.
@@ -91,7 +94,24 @@ function Close-WeeklyCoopResetPopup {
 }
 # 공지는 호출부가 직접 클릭합니다 - 여기서는 존재 여부만
 function Test-NoticeBoardPopup { param($Game) return $script:noticeOpen }
-function Close-LifeBlockingDialog { param($Game) return 'none' }
+# 준비물 부족 창 모형 (2026-12-25): 정해 둔 메뉴 횟수(또는 상태 판독 횟수)에 이르면 그때부터 창이 떠 있다고 답합니다. 0 이면 안 뜹니다.
+# 실제로도 창은 '가까운 위치 찾기'를 누른 뒤에 뜹니다 (2026-10-07 실기 - 빈 병이 떨어진 순간에는 게임에 아무 글도 안 뜸)
+$script:materialFromMenu = 0
+$script:materialFromState = 0
+$script:materialLeftAtStart = $false   # 시작할 때 이미 떠 있던 창 - 처음 한 번만 답하고 닫힘
+$script:materialItemText = ''
+$script:dialogWaitAtState = 0          # 이 번째 상태 판독 바로 뒤의 창 확인이 사용자 조작을 기다리느라 늦어짐 (가상 시계 전용)
+$script:dialogWaitSeconds = 0
+function Close-LifeBlockingDialog {
+  param($Game)
+  if ($script:dialogWaitAtState -gt 0 -and $script:stateCalls -eq $script:dialogWaitAtState) { Start-Sleep -Seconds $script:dialogWaitSeconds }
+  $materialOpen = ($script:materialLeftAtStart -or ($script:materialFromMenu -gt 0 -and $script:menuCalls -ge $script:materialFromMenu) -or
+    ($script:materialFromState -gt 0 -and $script:stateCalls -ge $script:materialFromState))
+  $script:materialLeftAtStart = $false
+  if (-not $materialOpen) { return 'none' }
+  $script:lifeMissingItemText = $script:materialItemText
+  return 'material'
+}
 function Write-LifeDiagnostics { param($Game, [string]$Context) [Console]::WriteLine("DIAG $Context") }
 function Test-SafeStopDuringCaptureFail { }
 # 양보 대기 스텁 - 호출 사실만 궤적에 남깁니다 (2026-09-09 Codex 구현 리뷰 P2 가드:
@@ -170,6 +190,8 @@ $lifeSkillMenuTable = @{
              Order = @('둥지', '거미줄', '물', '우물', '젖소', '사과 나무', '차나무', '거미줄 뭉치', '헤이즐넛', '얽힌 거미줄') }
 }
 $lifeContent = 'gather'
+$safeStopFlagPath = Join-Path ([System.IO.Path]::GetTempPath()) "honeynogi_sim_stop_$PID.flag"
+[Console]::WriteLine("FLAGPATH $safeStopFlagPath")
 $lifeSkillId = 'daily'
 $lifeTargetName = '사과나무'
 $lifeGatherWait = 600
@@ -404,12 +426,14 @@ switch ($Scenario) {
   }
   'goal-count' {
     # 2026-08-08 실사고 재현: 마지막 개를 채우는 순간 트래커가 사라져 폴링이 '10/10' 을
-    # 못 봅니다. 마지막 판독은 '9/10' 이지만 **완료 로그에는 목표 개수 10 이 찍혀야** 합니다.
-    # 분모가 튀는 회차('0/1')도 섞어 '가장 많이 본 분모' 합의가 도는지 확인합니다.
+    # 못 봅니다. 읽은 가장 큰 수는 '9/10' 의 9 지만 **완료 로그에는 목표 개수 10 이 찍혀야** 합니다.
+    # 분모가 튀는 회차('0/1')를 처음과 끝에도 두어 '가장 많이 본 분모' 합의가 도는지 확인합니다 (처음 값이나 끝 값을 쓰면 1개가 됨).
     $script:menuResults = @($true)
-    $script:countSeq = @('0/10', '0/1', '3/10', '6/10', '9/10')
+    # 대기 판독이 수의 개수(6)만큼 있어야 정말 9/10 까지 읽고 사라집니다 (3번뿐이던 때는 3/10 에서 사라지는 판 = 도중에 끊긴 판이었음 - 2026-12-25)
+    $script:useVirtualClock = $true      # 다 캔 것인지는 못 본 시간으로 가릅니다 (회전마다 3초가 흘러야 실제와 같음)
+    $script:countSeq = @('0/1', '0/10', '3/10', '6/10', '9/10', '0/1')
     $script:stateSeq = @('absent', 'absent', 'absent') + @('present', 'present') +
-      @('present', 'present', 'present') + @('absent', 'absent', 'absent')
+      (@('present') * 6) + @('absent', 'absent', 'absent')
     $script:stateTail = 'absent'
   }
   'goal-unknown' {
@@ -588,13 +612,260 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     $script:stateSeq = @('present', 'unknown', 'absent', 'absent', 'absent')
     $script:stateTail = 'absent'
   }
+  # ── 도중에 끊긴 채집 (2026-12-25) ──
+  # 캐릭터가 멈춘 채 30초쯤 지나면 게임이 채집 퀘스트를 스스로 지웁니다. 워커는 퀘스트가 사라진 것만 보고 '다 캤다'고 셌습니다
+  # (10-07 '물' 20/100 - 빈 병 소진 / 12-25 '설원 빛 무리' 3/100 - 눈사람에 막힘). 다시 하기는 아래 맨 끝에서 돌리는 메인 흐름의 되풀이가 합니다.
+  # 한 번의 시도는 이 모양입니다:
+  #   시작 확인 absent 2 → 메뉴 → 생성 확인 present 2 → 채집 대기 present n → absent 3
+  'cut-then-done' {
+    # 3/100 에서 끊김 → 처음부터 다시 → 99/100 까지 읽고 사라짐 = 다 캠. 한 번으로 셉니다 (메뉴 2회 · exit 0)
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true, $true)
+    $script:countSeq = @('1/100', '2/100', '3/100', '0/100', '50/100', '99/100')
+    $attempt = @('absent', 'absent') + @('present', 'present') + @('present', 'present', 'present') + @('absent', 'absent', 'absent')
+    $script:stateSeq = $attempt + $attempt
+    $script:stateTail = 'absent'
+  }
+  'cut-four-times' {
+    # 네 번 모두 3/100 에서 끊김 → 까닭을 적고 멈춤 (메뉴 4회 · exit 4). 다섯째 시도가 있으면 메뉴가 5회가 됩니다
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true) * 6
+    $script:countSeq = @('3/100')
+    $attempt = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateSeq = $attempt * 6
+    $script:stateTail = 'absent'
+  }
+  'cut-safe-stop' {
+    # 안전 중지를 걸어 둔 채 끊김 → 다시 캐지 않고 멈춤 (메뉴 1회 · exit 4 · 신호 파일은 지움)
+    $script:useVirtualClock = $true
+    [System.IO.File]::WriteAllText($safeStopFlagPath, 'sim')
+    $script:menuResults = @($true, $true)
+    $script:countSeq = @('3/100', '99/100')
+    $attempt = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateSeq = $attempt + $attempt
+    $script:stateTail = 'absent'
+  }
+  'done-safe-stop' {
+    # 안전 중지를 걸어 둔 채 다 캠 → 예전처럼 한 번으로 세고 끝냄 (exit 0). 신호 파일은 GUI 가 보도록 그대로 둡니다
+    $script:useVirtualClock = $true
+    [System.IO.File]::WriteAllText($safeStopFlagPath, 'sim')
+    $script:menuResults = @($true)
+    $script:countSeq = @('99/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  'cut-then-material' {
+    # 10-07 '물' 그대로: 20/100 에서 끊김 → 다시 시작하니 퀘스트가 안 만들어지고 빈 병 부족 창이 뜸 → 무엇을 사야 하는지 알리고 멈춤
+    $script:useVirtualClock = $true
+    $lifeTargetName = '물'
+    $script:menuResults = @($true, $true, $true)
+    $script:materialFromMenu = 2
+    $script:materialItemText = '빈 병 0/1'
+    $script:countSeq = @('20/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent') + @('absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  'material-before-menu' {
+    # 메뉴를 열기 전에 이미 준비물 부족 창이 떠 있음 (메뉴 0회 · exit 4)
+    $script:useVirtualClock = $true
+    $script:materialFromState = 2
+    $script:materialItemText = '입문용 곤충 채집망 0 / 1'
+    $script:stateSeq = @('absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  'material-while-waiting' {
+    # 캐는 도중 준비물 부족 창이 뜸 (품목 글자를 못 읽은 경우 - 이름 없이 안내)
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true)
+    $script:materialFromState = 6
+    $script:materialItemText = ''
+    $script:countSeq = @('5/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('unknown')
+    $script:stateTail = 'unknown'
+  }
+  { $_ -in @('cut-still-there', 'cut-still-there-unread') } {
+    # 퀘스트가 사실은 남아 있었음(잠깐 안 보인 것): 다시 시작할 때의 확인이 '진행 중'으로 보고 이어서 기다립니다 (메뉴 1회 · exit 0).
+    # -unread = 그때 이름이 깨져 읽힘. 방금까지 캐던 것이라 그대로 이어서 기다려야 합니다 - 끝나기를 기다렸다가 새로 시작하면 같은 것을 두 번 캡니다.
+    # 글자는 12-25 '순무' 실기 그림의 판독 그대로입니다 (1272 창 - 그 판의 그림 29장 모두 이름을 못 정했음)
+    if ($Scenario -eq 'cut-still-there-unread') { $lifeTargetName = '순무'; $script:questTrackerText = '수채집장소탐색무채집0/100' }
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true, $true)
+    $script:countSeq = @('30/100', '31/100', '99/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent') +
+      @('present') + @('present', 'present') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  'cut-then-other' {
+    # 끊긴 뒤 다시 시작하니 다른 대상('우물')의 퀘스트가 진행 중이고 이름도 읽힘: 다시 하기라도 내 것으로 보지 않고, 끝나기를 기다린 뒤 새로 캡니다 (메뉴 2회)
+    $script:useVirtualClock = $true
+    $lifeTargetName = '물'
+    $script:questTrackerText = '채집 장소 탐색 우물 채집 3/10'
+    $script:menuResults = @($true, $true)
+    $script:countSeq = @('20/100', '99/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent') +
+      @('present') + @('absent', 'absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  'cut-fresh-limits' {
+    # 다시 할 때마다 수와 한도 셋이 새로 시작합니다 (메뉴 · 진행 없음 30초, 상한 45초). 하나라도 이어서 재면 둘째 시도가 걸려 exit 4 로 끝납니다:
+    #   첫 시도   = 6초에 기다리기 시작 · 9~36초에 51~60개 · 45초에 끊김          → 그때의 한도는 메뉴 30초 · 상한 51초 · 진행 없음 66초
+    #   둘째 시도 = 48초에 메뉴 · 51초에 기다리기 시작 · 69초까지 수를 못 읽음 · 72~78초에 1~3개 → 새 한도(진행 없음 81초) 안이지만 앞의 셋은 모두 지남
+    # 첫 시도의 60개가 둘째 시도의 수(3개)로 남아서도 안 됩니다
+    $script:useVirtualClock = $true
+    $lifeGatherWait = 30
+    $lifeGatherHardCapSeconds = 45
+    $script:menuResults = @($true, $true, $true)
+    $script:countSeq = @(foreach ($n in 51..60) { "$n/100" }) + (@('') * 6) + @('1/100', '2/100', '3/100') + @(foreach ($n in 90..99) { "$n/100" })
+    foreach ($waitPolls in 10, 9, 10) {
+      $script:stateSeq += @('absent', 'absent') + @('present', 'present') + (@('present') * $waitPolls) + @('absent', 'absent', 'absent')
+    }
+    $script:stateTail = 'absent'
+  }
+  'material-left-at-start' {
+    # 시작할 때의 첫 확인이 준비물 부족이라고 답해도 멈추지 않고 캡니다 (다른 대상 때 뜬 창일 수 있음 - 지금 것도 모자라면 메뉴 뒤에 다시 뜸).
+    # 창을 닫는 일은 흉내에 없습니다 - 첫 확인에만 창이 있다고 답합니다
+    $script:useVirtualClock = $true
+    $script:materialLeftAtStart = $true
+    $script:materialItemText = '빈 병 0/1'
+    $script:menuResults = @($true)
+    $script:countSeq = @('99/100')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  { $_ -in @('unseen-allowed', 'unseen-over') } {
+    # 못 본 사이 캤을 수 있는 만큼은 다 캔 것으로 둡니다 (하나에 3초 - 잰 것 가운데 가장 빠른 속도).
+    # 마지막 판독의 다음 판독에서 화면이 안 그려지는 것을 알고(3초), 탐침 10회(30초) 만에 돌아와, 3초 간격으로 '없음' 세 번(9초) = 못 본 시간 42초 → 14개까지.
+    #   86/100(14개 모자람) = 다 캠 / 85/100(15개 모자람) = 끊김 → 다시 하기의 메뉴가 세 번 모두 실패해 멈춤 (메뉴 1 + 3회)
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true, $false, $false, $false)
+    $script:countSeq = @($(if ($Scenario -eq 'unseen-allowed') { '86/100' } else { '85/100' }))
+    $script:captureFailAfterStateCalls = 6
+    $script:captureRecoverAfterProbes = 10
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('unknown') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+  }
+  { $_ -in @('unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone') } {
+    # 못 본 시간은 '가장 큰 수를 마지막으로 본 때'부터 '세 번째 없음을 읽은 때'까지입니다. 끊긴 것으로 보면 메뉴가 두 번째부터 실패해 exit 4 로 끝납니다
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true, $false, $false, $false)
+    $before = @('absent', 'absent') + @('present', 'present')
+    $script:stateTail = 'absent'
+    switch ($Scenario) {
+      'unseen-same-count' {
+        # 멈춘 채 90/100 만 1분 보이다 사라짐 = 끊김. 수가 늘어난 때부터 재면 1분을 못 본 것이 되어 '다 캠'이 됩니다
+        $script:countSeq = @('90/100')
+        $script:stateSeq = $before + (@('present') * 20) + @('absent', 'absent', 'absent')
+      }
+      'unseen-low-misread' {
+        # 90/100 다음부터 끝자리만 읽힘(9/100 x 10 - 30초) = 그동안 10개를 더 캤을 수 있음 → 다 캠. 작은 수도 '본 것'으로 치면 끊김이 됩니다
+        $script:countSeq = @('90/100') + (@('9/100') * 10)
+        $script:stateSeq = $before + (@('present') * 11) + @('absent', 'absent', 'absent')
+      }
+      'unseen-wait-after-read' {
+        # 다섯 번째 판독(79/100) 바로 뒤의 창 확인이 사용자 조작을 54초 기다림 → 못 본 시간 63초 = 21개까지 → 다 캠
+        # (54초는 09-11 에 퀘스트가 생기기 전 시작 확인에서 잰 값입니다. 캐는 도중에 잰 것은 7초까지)
+        $script:countSeq = @('75/100', '76/100', '77/100', '78/100', '79/100')
+        $script:stateSeq = $before + (@('present') * 5) + @('absent', 'absent', 'absent')
+        $script:dialogWaitAtState = 9
+        $script:dialogWaitSeconds = 54
+      }
+      'unseen-wait-after-gone' {
+        # 세 번째 '없음'을 읽은 뒤의 54초는 못 본 시간이 아닙니다 (퀘스트가 없는 것을 이미 봄) → 끊김
+        $script:countSeq = @('90/100')
+        $script:stateSeq = $before + @('present') + @('absent', 'absent', 'absent')
+        $script:dialogWaitAtState = 8
+        $script:dialogWaitSeconds = 54
+      }
+    }
+  }
+  'replay' {
+    # 1초마다 찍어 둔 실기 그림을 화면 대신 읽힙니다. 상태 · 수 판독은 본체 함수와 OCR 엔진 그대로이고, 가상 시계의 '지금' 에 찍힌 그림을 봅니다.
+    # 시작 확인(absent 2)과 메뉴만 흉내이고, 생성 확인부터 끝을 정할 때까지는 그림이 정합니다. 두 번째 시작에 이르면(= 끊긴 것으로 보고 다시 하기) 77 로 끝냅니다
+    $script:useVirtualClock = $true
+    $lifeGatherWait = 3600            # 그림이 빠져 건너뛴 구간(캐는 도중 십여 분)을 '진행 없음'으로 보지 않게
+    $script:menuResults = @($true)
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Graphics.Imaging.BitmapPixelFormat, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+    $asTaskMethod = [System.WindowsRuntimeSystemExtensions].GetMethods() |
+      Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+    $ocrKoreanEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language('ko')))
+    foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
+        -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Get-LifeQuestCountText')) { Invoke-Expression $definition }
+    $realStateText = [string](Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('Get-LifeQuestState'))
+    Invoke-Expression ($realStateText -replace '^function Get-LifeQuestState', 'function Get-LifeQuestStateFromFrame')
+    Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Name '$rgLifeQuestTracker')
+    $replayDay = [datetime]'2026-12-25T00:00:00'
+    # 이름이 'n_시분초_천분의일초' 인 그림만 씁니다 - 같은 폴더에 설명을 덧붙인 사본이 함께 있어도 되게
+    $replayFrames = @(Get-ChildItem -LiteralPath $FrameDir -Filter 'n_*.png' | Where-Object { $_.BaseName -match '^n_\d{6}_\d{3}$' } | Sort-Object Name | ForEach-Object {
+        @{ Path = $_.FullName; At = $replayDay + [datetime]::ParseExact($_.BaseName.Substring(2), 'HHmmss_fff', [System.Globalization.CultureInfo]::InvariantCulture).TimeOfDay } })
+    # 시작 확인 두 번 사이의 3초를 미리 뺍니다 - 생성 확인이 -FrameFrom 의 그림부터 보게
+    $script:virtualNow = $replayDay + [datetime]::ParseExact($FrameFrom, 'HHmmss', [System.Globalization.CultureInfo]::InvariantCulture).TimeOfDay - [timespan]::FromSeconds(3)
+    $script:replayIndex = 0
+    $script:replayTexts = @{}         # 같은 그림의 같은 칸은 한 번만 읽습니다
+    function Get-GameRegionOcrText {
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine)
+      while ($replayIndex + 1 -lt $replayFrames.Count -and $replayFrames[$replayIndex + 1].At -le $script:virtualNow) { $script:replayIndex++ }
+      # 그림이 5초 넘게 빠진 구간은 다음 그림이 찍힌 때로 건너뜁니다 (빠진 동안 마지막 그림 하나를 계속 보여 주면 실제로 없던 화면이 됨)
+      if ($replayIndex + 1 -lt $replayFrames.Count -and ($script:virtualNow - $replayFrames[$replayIndex].At).TotalSeconds -gt 5) {
+        $script:replayIndex++
+        $script:virtualNow = $replayFrames[$replayIndex].At
+      }
+      $shown = $replayFrames[$replayIndex]
+      $textKey = "$($shown.Path)|$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight,$Scale"
+      if ($script:replayTexts.ContainsKey($textKey)) { return $script:replayTexts[$textKey] }
+      $source = [System.Drawing.Bitmap]::FromFile($shown.Path)
+      $crop = New-Object System.Drawing.Bitmap($RegionWidth, $RegionHeight)
+      $scaled = New-Object System.Drawing.Bitmap(($RegionWidth * $Scale), ($RegionHeight * $Scale))
+      try {
+        # 워커의 화면 읽기와 같은 순서: 칸을 1:1 로 잘라 낸 뒤 배율만큼 키웁니다 (그림이 기준 크기 1272x717 이라 좌표 그대로)
+        $cropGraphics = [System.Drawing.Graphics]::FromImage($crop)
+        try { $cropGraphics.DrawImage($source, (New-Object System.Drawing.Rectangle(0, 0, $RegionWidth, $RegionHeight)), $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, [System.Drawing.GraphicsUnit]::Pixel) } finally { $cropGraphics.Dispose() }
+        $scaledGraphics = [System.Drawing.Graphics]::FromImage($scaled)
+        try {
+          $scaledGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+          $scaledGraphics.DrawImage($crop, (New-Object System.Drawing.Rectangle(0, 0, ($RegionWidth * $Scale), ($RegionHeight * $Scale))),
+            (New-Object System.Drawing.Rectangle(0, 0, $RegionWidth, $RegionHeight)), [System.Drawing.GraphicsUnit]::Pixel)
+        } finally { $scaledGraphics.Dispose() }
+        $script:replayTexts[$textKey] = [string](Invoke-OcrOnBitmap -Bitmap $scaled -Engine $ocrKoreanEngine).Text
+      } finally { $source.Dispose(); $crop.Dispose(); $scaled.Dispose() }
+      return $script:replayTexts[$textKey]
+    }
+    function Test-HomeEndEscHud { param($Game) return $true }     # 모두 필드 화면입니다
+    function Get-LifeQuestState {
+      param($Game)
+      $script:stateCalls++
+      if ($script:stateCalls -le 2) { return 'absent' }
+      $state = Get-LifeQuestStateFromFrame -Game $Game
+      # 그림이 끝난 뒤를 마지막 그림으로 채우면 '없음' 세 번이 한 장에서 나올 수 있습니다 - 그런 재생은 78 로 끝냅니다
+      if (($script:virtualNow - $replayFrames[$replayFrames.Count - 1].At).TotalSeconds -gt 2) { [Console]::WriteLine('FRAMES-RAN-OUT'); exit 78 }
+      $script:virtualNow = $script:virtualNow.AddMilliseconds(500)      # 판독에 드는 시간 (실기 로그의 회전 간격 약 3.5초)
+      return $state
+    }
+    function Close-LifeOpenWindows {
+      param($Game)
+      $script:replayStarts = 1 + [int]$script:replayStarts
+      if ($script:replayStarts -ge 2) { [Console]::WriteLine('SECOND-START'); exit 77 }
+      return $false
+    }
+  }
   default {
     [Console]::WriteLine("FAIL 알 수 없는 시나리오: $Scenario")
     exit 98
   }
 }
 
-Invoke-LifeGatherCycle -Game $null
-# 사이클 함수는 반드시 exit 로 끝나야 합니다 (여기 도달 = 계약 위반)
+# 메인 흐름의 '생활' 갈래 본문(if 안쪽)을 본체 그대로 돌립니다 - 끊긴 판을 다시 시작하는 되풀이가 거기에 있습니다 (2026-12-25).
+# 바깥 if 조건은 돌리지 않습니다 - 그 배선은 test_life_gather.ps1 이 본체 글자로 확인합니다
+$lifeBranch = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $projectRoot 'mabinogi_run_once.ps1')),
+  "(?ms)^  if \(\`$mainCategory -eq 'life'\) \{\r?\n(.*?)^  \}")
+if (-not $lifeBranch.Success) { [Console]::WriteLine('FAIL 본체에서 생활 갈래를 찾지 못함'); exit 98 }
+$game = $null
+Invoke-Expression $lifeBranch.Groups[1].Value
+# 생활 갈래는 반드시 exit 로 끝나야 합니다 (여기 도달 = 계약 위반)
 [Console]::WriteLine('RETURNED-WITHOUT-EXIT')
 exit 99

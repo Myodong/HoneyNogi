@@ -538,13 +538,20 @@ $lifeHeadAt = $lifeManualValue.IndexOf('[반복 - 시간 지정]')
 $lifeSettingsAt = $lifeManualValue.IndexOf('[설정]')
 $lifeCustomAt = $lifeManualValue.IndexOf('[커스텀 반복]')
 $lifeParagraph = $(if (($lifeHeadAt -ge 0) -and ($lifeCustomAt -gt $lifeHeadAt)) { $lifeManualValue.Substring($lifeHeadAt, $lifeCustomAt - $lifeHeadAt) } else { '' })
+# 끊긴 채집 · 준비물 안내 (2026-12-25) - 덜 캔 채 퀘스트가 사라지면 세지 않고 다시 캐게 고치면서 글을 맞췄습니다. '네 번'은 본체의 되풀이 수와 같아야 하므로 본체에서 읽어 함께 봅니다
+$lifeTryLoops = [regex]::Matches([IO.File]::ReadAllText($workerPath), 'for \(\$lifeCutCount = 0; \$lifeCutCount -le (\d+); \$lifeCutCount\+\+\)')
+$lifeTryCount = $(if ($lifeTryLoops.Count -eq 1) { [int]$lifeTryLoops[0].Groups[1].Value + 1 } else { -1 })
+Assert-Case "T4-e 10: 생활 설명서 - 도중에 끊기면 세지 않음 · 네 번이면 멈춤(본체의 되풀이 수 4) · 준비물은 미리 사 둠 · 옛 글('퀘스트 소멸 확인 = 1회 완료' · 가방이 차면 '진행 없음' 한도로 정지) 없음" ('{0}/{1}/{2}/{3}/{4}' -f
+    [int]$lifeManualValue.Contains(" → 자동 이동 → 채집 → 다 캐면 1회 완료`n 도중에 끊기면 세지 않고 다시 캡니다. 네 번 모두 끊기면 멈춥니다.`n"), $lifeTryCount,
+    [int]$lifeManualValue.Contains("`n - 빈 병 같은 준비물은 미리 사 두세요. 떨어지면 알리고 멈춥니다.`n"),
+    [int]$lifeManualValue.Contains('퀘스트 소멸'), [int]$lifeManualValue.Contains("'진행 없음' 한도로 정지")) '1/4/1/0/0'
 Assert-Case "T4-e 10: 생활 문단 - [설정] 뒤·[커스텀 반복] 앞 · 규칙 첫 줄 · 내일 처리 줄 있음, 전투 말투('새 판'·'그 판')·상한 표현('최대 한 사이클') 없음, 완주·소요 조각 있음, 옛 [설정] '채집 대기'·'권장 1200초' 없음" ('{0}/{1}/{2}/{3}/{4}/{5}/{6}/{7}/{8}' -f
     [int](($lifeSettingsAt -ge 0) -and ($lifeSettingsAt -lt $lifeHeadAt) -and ($lifeHeadAt -lt $lifeCustomAt)),
     [int]$lifeParagraph.Contains("[반복 - 시간 지정]`n - 지정한 시각이 지나면 새 사이클을 시작하지 않습니다.`n"),
     [int]$lifeParagraph.Contains(' - 오늘 그 시각이 이미 지났으면 내일 그 시각으로 잡습니다.'),
     [int]($lifeParagraph.Contains('새 판') -or $lifeParagraph.Contains('그 판')),
     [int]$lifeManualValue.Contains('최대 한 사이클'),
-    [int]$lifeParagraph.Contains('퀘스트가 사라질 때(1회 완료)까지'),
+    [int]$lifeParagraph.Contains("그 전에 시작한 사이클은 다 캘 때까지(1회 완료)`n   하고 멈추므로 지정 시각보다 늦게 끝납니다`n"),
     [int]$lifeParagraph.Contains('(대상·수량·이동 거리에 따라 수 분~수십 분).'),
     [int]$lifeManualValue.Contains('채집 대기:'),
     [int]$lifeManualValue.Contains('권장 1200초')) '1/1/1/0/0/1/1/0/0'
@@ -566,7 +573,7 @@ $battleEndAt = $(if ($battleHeadAt -ge 0) { $manualValue.IndexOf("`n`n", $battle
 $battleParagraph = $(if ($battleEndAt -gt $battleHeadAt) { $manualValue.Substring($battleHeadAt, $battleEndAt - $battleHeadAt) } else { '' })
 Assert-Case "T4-e 10: '고르면 지금 시각' 두 줄 - 전투 · 생활 문단에 한 번씩, '내일 그 시각' 줄 바로 앞 · 기타 설명서에는 없음" ('{0}/{1}/{2}/{3}/{4}' -f
     (Get-TextCount $battleParagraph $nowFillPair), (Get-TextCount $manualValue $nowFillLine), (Get-TextCount $lifeParagraph $nowFillPair), (Get-TextCount $lifeManualValue $nowFillLine), (Get-TextCount $etcManualAssign.Right '지금 시각이 들어갑니다')) '1/1/1/1/0'
-# 설명서의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 실측으로 셈한 값, 그 화면에서 직접 보지는 않음).
+# 설명서의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 에 셈한 값을 12-25 05:5x 에 그 화면에서 실제로 잼: 41줄 = 높이 660, 아래 끝 668, 작업 영역 672).
 #   상자는 접은 높이가 작업 영역을 넘으면 넓어져 원문 한 줄이 한 줄로 보이고, 높이는 13px x 줄 수 + 127px 입니다. exe 에 배율 선언이 없어 그 화면의 작업 영역은 672px 입니다(41줄 = 660px).
 #   생활은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다 (사냥터는 30줄이라 안 봄).
 #   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄)
