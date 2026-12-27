@@ -158,7 +158,7 @@ Assert-Case '가드: 회차 시작 시 섞인 순서 표시 배선' `
 $configJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 # 스키마는 **새 설정 키를 추가할 때마다** 올려야 합니다. 안 올리면 기존 사용자는 이전 게이트에
 # 걸려 새 키를 영영 못 받습니다 (2026-08-10 실기에서 repeat.mode/untilTime 으로 적발).
-Assert-Case 'config: schema 15' ([int]$configJson.configSchemaVersion) 15   # 어시스트 스위치 · 자동사냥 버튼 고정점 키 clickPoints.autoHuntIcon · assistToggle 삭제(15 - 2026-12-20 모양 찾기) ← 어비스 토글 고정점 키 clickPoints.abyssChanceToggle 삭제(14 - 2026-12-13 라벨 자기앵커) ← 어비스 dungeons.partyRole 신설 · matching 값 집합 변경(13 - 2026-12-10 ⑥b) ← ui.theme 신설(12) ← 10-08 커스텀 진행 세대 progressGeneration 신설(11) ← 09-25 revive.maxPerCycle 제거·checkpointReviveLimit 신설(10) ← life 신설(5) → '채집 대기' 의미 변경(6) → 가방/도구 옵션 제거(7) → 반복 모드 저장(8) → etc(기타) 신설(9)
+Assert-Case 'config: schema 16' ([int]$configJson.configSchemaVersion) 16   # 어비스 던전별 카드 자리 dungeons.profiles · clickPoints.abyssCard 삭제(16 - 2026-12-23 이름으로 찾기) ← 어시스트 스위치 · 자동사냥 버튼 고정점 키 clickPoints.autoHuntIcon · assistToggle 삭제(15 - 2026-12-20 모양 찾기) ← 어비스 토글 고정점 키 clickPoints.abyssChanceToggle 삭제(14 - 2026-12-13 라벨 자기앵커) ← 어비스 dungeons.partyRole 신설 · matching 값 집합 변경(13 - 2026-12-10 ⑥b) ← ui.theme 신설(12) ← 10-08 커스텀 진행 세대 progressGeneration 신설(11) ← 09-25 revive.maxPerCycle 제거·checkpointReviveLimit 신설(10) ← life 신설(5) → '채집 대기' 의미 변경(6) → 가방/도구 옵션 제거(7) → 반복 모드 저장(8) → etc(기타) 신설(9)
 Assert-Case 'config: randomOrder 기본 false 4섹션' `
   (($configJson.customRepeat.randomOrder -eq $false) -and ($configJson.deepCustomRepeat.randomOrder -eq $false) -and ($configJson.abyssCustomRepeat.randomOrder -eq $false) -and ($configJson.lifeCustomRepeat.randomOrder -eq $false)) $true
 
@@ -225,6 +225,8 @@ Assert-Case '비랜덤 표시: 행 수 불일치면 생략 (플래그 미설정)
 $nxHandoffFnText = [string](Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_gui.ps1') -Names @('Get-CustomNextHandoffEnv'))
 Invoke-Expression $nxHandoffFnText
 foreach ($definition in @(Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('ConvertTo-AbyssJournalOwner', 'ConvertFrom-AbyssCustomItemSpec'))) { Invoke-Expression $definition }
+# 커스텀 해석이 받는 던전 이름의 원본 표 (시즌3 - 2026-12-23). 없으면 던전 검사가 오류만 내고 지나가 EQ 행이 검사 없이 맞습니다
+Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Name '$abyssDungeonTable')
 $nxA = [pscustomobject]@{ kind = 'abyss'; mode = 'solo'; difficulty = '어려움'; dungeon = '허상의 정박지'; matching = '없음' }
 $nxB = [pscustomobject]@{ kind = 'abyss'; mode = 'solo'; difficulty = '어려움'; dungeon = '광기의 동굴'; matching = '없음' }
 $nxC = [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '입문'; dungeon = '흩어진 물길'; matching = '우연한 만남' }

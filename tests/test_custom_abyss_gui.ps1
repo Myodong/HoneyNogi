@@ -22,12 +22,13 @@ Check-Pattern '어비스 커스텀 GUI와 던전 커스텀 실행 상태 분리'
   '\$isDungeonCustom\s*=\s*\$isDungeon\s+-and\s+\$isCustom[\s\S]{0,120}\$isAbyssCustom\s*=\s*\$isAbyss\s+-and\s+\$isCustom'
 Check-Pattern '어비스 커스텀 혼자하기·함께하기 입력' `
   '\$rbAcrSolo\.Text\s*=\s*''혼자하기''[\s\S]{0,500}\$rbAcrParty\.Text\s*=\s*''함께하기'''
-Check-Pattern '어비스 커스텀 난이도 드롭다운' `
-  '\$cboAcrDifficulty\s*=\s*New-Object System\.Windows\.Forms\.ComboBox[\s\S]{0,1500}''게임 그대로'',\s*''입문'',\s*''어려움'',\s*''매우 어려움'''
-Check-Pattern '함께하기에서 지옥 난이도 추가' `
-  'if\s*\(\$rbAcrParty\.Checked\)[\s\S]{0,250}지옥\$acrHellLevel'
-Check-Pattern '어비스 던전 드롭다운 3종' `
-  '\$cboAcrDungeon\s*=\s*New-Object System\.Windows\.Forms\.ComboBox[\s\S]{0,700}''허상의 정박지'',\s*''광기의 동굴'',\s*''흩어진 물길'''
+# 난이도 · 던전 목록은 패널의 던전 표 하나에서 나옵니다 (시즌3 - 2026-12-23). 그 표와 함수의 값은 test_abyss_dungeon_pick ⑦ 이 봅니다
+Check-Pattern '어비스 커스텀 난이도 드롭다운 = 고른 던전에 있는 난이도만' `
+  '\$updateAcrDifficultyItems = \{[\s\S]{0,400}\$cboAcrDifficulty\.Items\.Clear\(\)[\s\S]{0,120}Get-AbyssDifficultyOptions -Dungeon \$pickedAcrDungeon -Party \(\[bool\]\$rbAcrParty\.Checked\)'
+Check-Pattern '어비스 던전 드롭다운 = 던전 표의 이름 앞에 시즌' `
+  '\$cboAcrDungeon\s*=\s*New-Object System\.Windows\.Forms\.ComboBox[\s\S]{0,700}\$script:abyssDungeonTable\.Keys[\s\S]{0,80}Get-AbyssDungeonLabel'
+Check-Absent '난이도 · 던전 이름을 목록 자리에 따로 적은 곳 없음' `
+  'foreach \(\$acr(Dungeon|Difficulty)Name in @\(\s*'''
 Check-Pattern '함께하기 매칭 3종' `
   '\$rbAcrChance\.Text\s*=\s*''우연한 만남''[\s\S]{0,600}\$rbAcrFindParty\.Text\s*=\s*''파티 찾기''[\s\S]{0,600}\$rbAcrPartyLead\.Text\s*=\s*''파티장'''
 Check-Pattern '함께하기일 때만 매칭 줄 표시' `

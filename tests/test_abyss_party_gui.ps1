@@ -61,10 +61,11 @@ $script:harnessControlNames = @('grpContentDetail', 'grpRepeat', 'rbModeSolo', '
 $script:layoutNames = @('isEtc', 'isLife', 'isDungeon', 'isDeep', 'isAbyss', 'isAbyssCustom') + $script:harnessControlNames
 $script:automaticVariableNames = @('true', 'false', 'null', '_', 'PSItem', 'this', 'args', 'input', 'PSBoundParameters',
   'MyInvocation', 'Matches', 'PSCmdlet', 'LASTEXITCODE')
-# D5 표의 네 상태 + 단일 줄 모두 숨김. 방식 · 난이도 줄은 D5 에 Top 이 없어 보임/숨김만(자리 겹침은 L9 가 실제 Top 으로 봄)
-$TEXT_SOLO = '방식 보임 · 난이도 보임 · 매칭 숨김 · 역할 숨김 · 던전 84 · 높이 122 · 반복 보임'
-$TEXT_OPEN = '방식 보임 · 난이도 보임 · 매칭 84 · 역할 숨김 · 던전 116 · 높이 150 · 반복 보임'
-$TEXT_LEADER = '방식 보임 · 난이도 보임 · 매칭 84 · 역할 110 · 던전 142 · 높이 176 · 반복 보임'
+# D5 표의 네 상태 + 단일 줄 모두 숨김. 방식 · 난이도 · 던전 줄은 배치 함수가 자리를 정하지 않아 보임/숨김만(자리 겹침은 L9 가 실제 자리로 봄)
+# 2026-12-23 시즌3: 던전이 여섯 곳이 되어 라디오 한 줄 대신 펼침 목록이 되고 난이도와 한 줄에 나란히 놓였습니다(사용자가 시안에서 고름) - 던전 줄이 없어진 만큼 그룹 높이가 32 낮아졌습니다
+$TEXT_SOLO = '방식 보임 · 난이도 보임 · 매칭 숨김 · 역할 숨김 · 던전 보임 · 높이 90 · 반복 보임'
+$TEXT_OPEN = '방식 보임 · 난이도 보임 · 매칭 84 · 역할 숨김 · 던전 보임 · 높이 118 · 반복 보임'
+$TEXT_LEADER = '방식 보임 · 난이도 보임 · 매칭 84 · 역할 110 · 던전 보임 · 높이 144 · 반복 보임'
 $TEXT_MEMBER = '방식 보임 · 난이도 숨김 · 매칭 52 · 역할 78 · 던전 숨김 · 높이 116 · 반복 보임'
 $TEXT_ALL_HIDDEN = '방식 숨김 · 난이도 숨김 · 매칭 숨김 · 역할 숨김 · 던전 숨김 · 반복 보임'
 # 줄 안 자식(Get-LineChildFitText): 매칭 줄 = 라벨 + 라디오 셋 · 역할 줄 = 라벨 + 라디오 둘 - 생성 직후(C8 · C9)와 배치 뒤(L10)가 같은 글
@@ -81,10 +82,15 @@ $functionContracts = [ordered]@{
   'Get-AbyssCustomItemsFromList'       = @{ Inputs = @('lvAcrList', 'script:customViewShuffled'); Commands = @('Sort-Object') }
   'Get-AbyssListLock'                  = @{ Inputs = @(); Commands = @() }
   'Set-AbyssCustomRepeatOnConfig'      = @{ Inputs = @('chkAcrRandom', 'rbAcrCount', 'numAcrLaps'); Commands = @('Get-AbyssCustomItemsFromList', 'Add-Member') }
+  # 시즌3(2026-12-23) - 불러올 때 지금 고를 수 있는 난이도로 바꾸는 두 순수 함수. 던전 표는 아래에서 소스 대입 그대로 올립니다
+  'Get-AbyssDifficultyOptions'         = @{ Inputs = @('script:abyssDungeonTable'); Commands = @() }
+  'Resolve-AbyssDifficulty'            = @{ Inputs = @('script:abyssDungeonTable'); Commands = @('Get-AbyssDifficultyOptions', 'ForEach-Object') }
 }
+Invoke-Expression (Get-SourceAssignmentText -Path $guiPath -Name '$script:abyssDungeonTable')
 $script:prepState = @{}
 $script:harnessEventCalls = 0
 $script:harnessInputLockCalls = 0
+$script:harnessLoadLogs = @()
 # GUI 조각 · 실물 함수가 $script: 로 읽고 쓰는 이름 - 점소싱한 조각과 Invoke-Expression 으로 올린 함수의 '스크립트 범위' 는 이 시험 파일의 범위입니다.
 # 반대로 $cfg · 컨트롤 이름은 스크립트 범위 · 하니스 함수 지역에 두지 않습니다(동적 범위라 조각이 못 받은 이름을 부모에서 읽어 준비 검사를 비켜감)
 $script:crLoading = $false
@@ -369,28 +375,31 @@ function Format-RowPosition {
 }
 
 function Get-LayoutText {
-  # D5 표의 칸: 방식 · 난이도 보임/숨김 · 매칭 · 역할 · 던전 Top · 그룹 높이 · 반복 그룹
+  # D5 표의 칸: 방식 · 난이도 · 던전 보임/숨김 · 매칭 · 역할 Top · 그룹 높이 · 반복 그룹
   param([hashtable]$Controls, [switch]$NoHeight)
   $parts = @(
     ('방식 ' + (Format-RowPosition $Controls['pnlMode'] -VisibilityOnly)),
     ('난이도 ' + (Format-RowPosition $Controls['pnlDifficulty'] -VisibilityOnly)),
     ('매칭 ' + (Format-RowPosition $Controls['pnlAbyssMatching'])),
     ('역할 ' + (Format-RowPosition $Controls['pnlAbyssPartyRole'])),
-    ('던전 ' + (Format-RowPosition $Controls['pnlDungeon'])))
+    ('던전 ' + (Format-RowPosition $Controls['pnlDungeon'] -VisibilityOnly)))
   if (-not $NoHeight) { $parts += ('높이 ' + $Controls['grpContentDetail'].Height) }
   $parts += ('반복 ' + $(if ($Controls['grpRepeat'].Visible) { '보임' } else { '숨김' }))
   return ($parts -join ' · ')
 }
 
 function Get-LayoutFitText {
-  # 보이는 줄을 실제 Top 순으로 놓고 앞 줄 아래끝 > 뒤 줄 Top(겹침) · 마지막 줄 아래끝 ≥ 그룹 높이(넘침)를 셈
+  # 보이는 줄 가운데 서로 겹치는 쌍의 수(맞닿음은 겹침 아님) · 가장 아래 줄 아래끝 ≥ 그룹 높이(넘침)를 셈. 난이도와 던전은 한 줄에 나란히 있어(2026-12-23) 세로 차례가 아니라 실제 네모가 겹치는지로 봅니다
   param([hashtable]$Controls)
-  $visibleRows = @($script:layoutPanelNames | ForEach-Object { $Controls[$_] } | Where-Object { $_.Visible } | Sort-Object Top)
+  $visibleRows = @($script:layoutPanelNames | ForEach-Object { $Controls[$_] } | Where-Object { $_.Visible })
   $overlapCount = 0
-  for ($rowIndex = 1; $rowIndex -lt $visibleRows.Count; $rowIndex++) {
-    if ($visibleRows[$rowIndex - 1].Bottom -gt $visibleRows[$rowIndex].Top) { $overlapCount++ }
+  for ($firstIndex = 0; $firstIndex -lt $visibleRows.Count; $firstIndex++) {
+    for ($secondIndex = $firstIndex + 1; $secondIndex -lt $visibleRows.Count; $secondIndex++) {
+      if ($visibleRows[$firstIndex].Bounds.IntersectsWith($visibleRows[$secondIndex].Bounds)) { $overlapCount++ }
+    }
   }
-  $overflowCount = $(if (($visibleRows.Count -gt 0) -and ($visibleRows[-1].Bottom -ge $Controls['grpContentDetail'].Height)) { 1 } else { 0 })
+  $lowestBottom = $(if ($visibleRows.Count -gt 0) { [int](@($visibleRows | ForEach-Object { $_.Bottom } | Measure-Object -Maximum)[0].Maximum) } else { 0 })
+  $overflowCount = $(if (($visibleRows.Count -gt 0) -and ($lowestBottom -ge $Controls['grpContentDetail'].Height)) { 1 } else { 0 })
   return ('겹침 {0} · 넘침 {1}' -f $overlapCount, $overflowCount)
 }
 
@@ -421,19 +430,19 @@ function Get-LineChildFitText {
 }
 
 function Set-LayoutPrestate {
-  # 배치 전 초기값: R · L · H 가 상태마다 반드시 다시 써야 하는 자리(다섯 줄 Visible · 매칭 · 역할 · 던전 Top · 그룹 높이 · 반복 그룹 Visible)만 흔듦
+  # 배치 전 초기값: R · L · H 가 상태마다 반드시 다시 써야 하는 자리(다섯 줄 Visible · 매칭 · 역할 Top · 그룹 높이 · 반복 그룹 Visible)만 흔듦
   param([hashtable]$Controls, [hashtable]$Prestate)
   foreach ($panelName in $script:layoutPanelNames) { $Controls[$panelName].Visible = $Prestate.Visible }
-  foreach ($panelName in @('pnlAbyssMatching', 'pnlAbyssPartyRole', 'pnlDungeon')) { $Controls[$panelName].Top = $Prestate.Top }
+  foreach ($panelName in @('pnlAbyssMatching', 'pnlAbyssPartyRole')) { $Controls[$panelName].Top = $Prestate.Top }
   $Controls['grpContentDetail'].Height = $Prestate.Height
   $Controls['grpRepeat'].Visible = $Prestate.Repeat
 }
 
 function Get-LayoutVariables {
   # 배치 조각이 읽는 이름: 카테고리 여섯(어비스 단일이면 높이 if 의 앞 다섯 절이 모두 거짓) + 하니스 컨트롤 전부
-  param([hashtable]$Controls, [bool]$AbyssOn, [bool]$AbyssCustomOn)
+  param([hashtable]$Controls, [bool]$AbyssOn, [bool]$AbyssCustomOn, [bool]$HuntingOn = $false)
   $layoutVariables = @{
-    isEtc = $false; isLife = $false; isDungeon = (-not $AbyssOn); isDeep = $false
+    isEtc = $false; isLife = $false; isDungeon = ((-not $AbyssOn) -and (-not $HuntingOn)); isDeep = $false
     isAbyss = $AbyssOn; isAbyssCustom = ($AbyssOn -and $AbyssCustomOn)
   }
   foreach ($controlName in $script:harnessControlNames) { $layoutVariables[$controlName] = $Controls[$controlName] }
@@ -444,7 +453,7 @@ function Invoke-LayoutCase {
   # 배치 행 하나: 실제 컨트롤로 상태를 만든 뒤 R → L → H(커스텀 · 어비스 아님은 R → L)를 반대 초기값 두 벌로 따로 돌려 같은 글일 때만 받음.
   #   -Read: layout = D5 칸 · fit = 줄끼리 겹침 · 넘침(L9) · hiddenRole = 숨은 파티원 Checked(H4) · childFit = 배치 뒤 두 파티 줄의 줄 안 자식(L10 - 숨은 줄은 '숨김')
   param([ValidateSet('solo', 'party')][string]$Mode, [ValidateSet('chance', 'find', 'party')][string]$Matching,
-    [ValidateSet('leader', 'member')][string]$Role, [bool]$AbyssOn = $true, [bool]$AbyssCustomOn = $false, [switch]$NoHeight,
+    [ValidateSet('leader', 'member')][string]$Role, [bool]$AbyssOn = $true, [bool]$AbyssCustomOn = $false, [bool]$HuntingOn = $false, [switch]$NoHeight,
     [ValidateSet('layout', 'fit', 'hiddenRole', 'childFit')][string]$Read = 'layout')
   $prestates = @(
     @{ Visible = $true; Top = -7; Height = 1; Repeat = $false },
@@ -457,7 +466,7 @@ function Invoke-LayoutCase {
       Set-LayoutPrestate -Controls $controls -Prestate $prestate
       $layoutBlocks = @($script:repeatBlock, $script:layoutBlock)
       if (-not $NoHeight) { $layoutBlocks += $script:heightBlock }
-      Invoke-HarnessSlices -HarnessVariables (Get-LayoutVariables -Controls $controls -AbyssOn $AbyssOn -AbyssCustomOn $AbyssCustomOn) -HarnessBlocks $layoutBlocks
+      Invoke-HarnessSlices -HarnessVariables (Get-LayoutVariables -Controls $controls -AbyssOn $AbyssOn -AbyssCustomOn $AbyssCustomOn -HuntingOn $HuntingOn) -HarnessBlocks $layoutBlocks
       if ($Read -eq 'fit') { $texts += Get-LayoutFitText -Controls $controls }
       elseif ($Read -eq 'hiddenRole') { $texts += ('숨은 파티원 {0}' -f $controls['rbAbyssRoleMember'].Checked) }
       elseif ($Read -eq 'childFit') {
@@ -511,14 +520,14 @@ function New-CfgJson {
 }
 
 function Get-SavedDungeonsText {
-  # 저장 결과 글 'matching/partyRole/partyState 유무'(-Detail 이면 selected · profiles 수까지). partyState 는 _partyState 까지 둘 다 없어야 '없음'
+  # 저장 결과 글 'matching/partyRole/partyState 유무'(-Detail 이면 selected · profiles 유무까지 - 던전별 카드 자리는 스키마 16 에서 없앴으니 새로 만들지 않아야 함). partyState 는 _partyState 까지 둘 다 없어야 '없음'
   param($Config, [switch]$Detail)
   if ($null -eq $Config.dungeons) { return 'dungeons 없음' }
   $savedNode = $Config.dungeons
   $roleText = $(if ($savedNode.PSObject.Properties['partyRole']) { [string]$savedNode.partyRole } else { 'partyRole 없음' })
   $stateText = $(if ($savedNode.PSObject.Properties['partyState'] -or $savedNode.PSObject.Properties['_partyState']) { 'partyState 남음' } else { 'partyState 없음' })
   $savedText = '{0}/{1}/{2}' -f [string]$savedNode.matching, $roleText, $stateText
-  if ($Detail) { $savedText += (' · selected {0} · profiles {1}' -f [string]$savedNode.selected, @($savedNode.profiles.PSObject.Properties).Count) }
+  if ($Detail) { $savedText += (' · selected {0} · profiles {1}' -f [string]$savedNode.selected, $(if ($savedNode.PSObject.Properties['profiles']) { '있음' } else { '없음' })) }
   return $savedText
 }
 
@@ -563,12 +572,12 @@ function Invoke-SaveCase {
 
 function Invoke-CustomLoadCase {
   # G7 행: 스키마 13 cfg 의 abyssCustomRepeat.items(같은 매칭 둘)를 CU 조각으로 실제 ListView 에 불러오고 칸 · 잠금 · 저장 가운데 하나를 읽음
-  param([string]$ItemMatching, [ValidateSet('cells', 'lock', 'saved')][string]$Read)
+  param([string]$ItemMatching, [ValidateSet('cells', 'lock', 'saved', 'difficulty')][string]$Read, [string[]]$Difficulties = @('어려움', '어려움'), [string]$SecondDungeon = '광기의 동굴')
   $listView = New-Object System.Windows.Forms.ListView
   try {
     $customItems = @(
-      [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '어려움'; dungeon = '허상의 정박지'; matching = $ItemMatching },
-      [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '어려움'; dungeon = '광기의 동굴'; matching = $ItemMatching })
+      [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = $Difficulties[0]; dungeon = '허상의 정박지'; matching = $ItemMatching },
+      [pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = $Difficulties[1]; dungeon = $SecondDungeon; matching = $ItemMatching })
     $customVariables = @{
       cfg           = [pscustomobject]@{ configSchemaVersion = 13; abyssCustomRepeat = [pscustomobject]@{
           items = $customItems; randomOrder = $false; listRepeat = 'infinite'; listRepeatCount = 1; progress = $null; progressGeneration = 0 } }
@@ -581,7 +590,9 @@ function Invoke-CustomLoadCase {
     $script:crLoading = $false
     $script:customViewShuffled = $false
     $script:harnessInputLockCalls = 0
+    $script:harnessLoadLogs = @()
     $readBlock = switch ($Read) {
+      'difficulty' { { '난이도 {0} · 던전 {1} · 안내 {2}' -f ((@($lvAcrList.Items) | ForEach-Object { $_.SubItems[3].Text }) -join ','), ((@($lvAcrList.Items) | ForEach-Object { $_.SubItems[4].Text }) -join ','), $(if ($script:harnessLoadLogs.Count) { $script:harnessLoadLogs -join ' / ' } else { '없음' }) } }
       'cells' { { '칸 {0} · 잠금 갱신 {1}' -f ((@($lvAcrList.Items) | ForEach-Object { $_.SubItems[5].Text }) -join ','), $script:harnessInputLockCalls } }
       'lock' { { $listLock = Get-AbyssListLock -Items @(Get-AbyssCustomItemsFromList); '{0}/{1}/{2}' -f $listLock.Mode, $listLock.Matching, $listLock.Fixed } }
       'saved' { { $savedCopy = [pscustomobject]@{ configSchemaVersion = 13 }; Set-AbyssCustomRepeatOnConfig -Config $savedCopy
@@ -798,7 +809,7 @@ Test-SlicePrep -Key 'E' -Statements $eventStatements -AllowedInputs ($script:par
 Test-SlicePrep -Key 'LD' -Statements $loadStatements -ExpectedCount 1 -AllowedInputs (@('cfg') + $script:partyRadioNames) -AllowedCommands @('Resolve-AbyssPartyConfig') -ExtraProblems $loadProblems
 Test-SlicePrep -Key 'SV' -Statements $saveStatements -AllowedInputs (@('cfg', 'dungeonName', 'modeValue', 'difficultyValue') + $script:partyRadioNames) -AllowedCommands @('Add-Member') -ExtraProblems $saveProblems
 Test-SlicePrep -Key 'CU' -Statements $customLoadStatements -ExpectedCount 1 -AllowedInputs @('cfg', 'lvAcrList', 'rbAcrCount', 'rbAcrInfinite', 'numAcrLaps') `
-  -AllowedCommands @('Add-AbyssCustomListRow', 'ConvertTo-AbyssCustomMatchingValue', 'Update-AbyssCustomListNumbers', 'Update-AbyssInputLock')
+  -AllowedCommands @('Add-AbyssCustomListRow', 'ConvertTo-AbyssCustomMatchingValue', 'Update-AbyssCustomListNumbers', 'Update-AbyssInputLock', 'Resolve-AbyssDifficulty', 'Add-GuiLog', 'Select-Object')
 Test-SlicePrep -Key 'SU' -Statements $runLockStatements -ExpectedCount 1 `
   -AllowedInputs @('IsRunning', 'grpContentDetail', 'lvCrList', 'lvAcrList', 'lvDcrList', 'lvLcrList', 'script:contentDetailEnabledSnapshot')
 
@@ -813,6 +824,8 @@ foreach ($functionName in @($functionContracts.Keys)) {
 # 잠금 갱신 스텁 - 실물은 커스텀 입력 라디오 · 툴팁을 읽어 모형이 커지고 그 동작은 test_abyss_matching_uniform 이 봄.
 # 호출 수 1 = CU 조각이 끝까지 돌았다(바깥 catch 가 오류를 삼키지 않았다)
 function Update-AbyssInputLock { $script:harnessInputLockCalls++ }
+# 불러오기가 난이도를 바꾸면 남기는 안내 한 줄(시즌3 - 2026-12-23)을 모읍니다
+function Add-GuiLog { param([string]$Message) $script:harnessLoadLogs += $Message }
 
 # ── 블록 ────────────────────────────────────────────────────────────────────
 $script:rowBlock = New-SliceBlock $rowStatements
@@ -971,6 +984,7 @@ try {
     Invoke-Row 'H4 배치가 숨은 파티원 값을 지우지 않음' '숨은 파티원 True' { Invoke-LayoutCase -Mode 'party' -Matching 'chance' -Role 'member' -Read 'hiddenRole' }
     Invoke-Row 'LC 커스텀 반복(어비스) - 단일 줄 모두 숨김' $TEXT_ALL_HIDDEN { Invoke-LayoutCase -Mode 'party' -Matching 'party' -Role 'member' -AbyssCustomOn $true -NoHeight }
     Invoke-Row 'LX 어비스 아님(던전) - 단일 줄 모두 숨김' $TEXT_ALL_HIDDEN { Invoke-LayoutCase -Mode 'party' -Matching 'party' -Role 'member' -AbyssOn $false -NoHeight }
+    Invoke-Row 'LH 사냥터 - 어비스 단일 줄 모두 숨김 · 높이 122 (어비스 혼자하기 90 과 같은 절에서 갈림)' ($TEXT_ALL_HIDDEN -replace ' · 반복 보임$', ' · 높이 122 · 반복 보임') { Invoke-LayoutCase -Mode 'solo' -Matching 'chance' -Role 'leader' -AbyssOn $false -HuntingOn $true }
     foreach ($fitRow in @($layoutRows | Select-Object -First 5)) {
       Invoke-Row ('L9-' + $fitRow.Name.Split(' ')[0] + ' 겹침 · 넘침') '겹침 0 · 넘침 0' { Invoke-LayoutCase -Mode $fitRow.Mode -Matching $fitRow.Matching -Role $fitRow.Role -Read 'fit' }
     }
@@ -1040,9 +1054,9 @@ try {
   else {
     $saveRows = @(
       @{ Name = 'SV2-a dungeons 있음 · partyRole 없음(M10 스키마 12) + 파티원'; Cfg = (New-CfgJson -Matching '파티(파티원)'); Matching = 'party'; Role = 'member'; Detail = $false; Expect = '파티/member/partyState 없음' },
-      @{ Name = 'SV2-b dungeons 없음 + 파티원'; Cfg = (New-CfgJson -NoDungeons); Matching = 'party'; Role = 'member'; Detail = $true; Expect = '파티/member/partyState 없음 · selected 허상의 정박지 · profiles 3' },
+      @{ Name = 'SV2-b dungeons 없음 + 파티원'; Cfg = (New-CfgJson -NoDungeons); Matching = 'party'; Role = 'member'; Detail = $true; Expect = '파티/member/partyState 없음 · selected 허상의 정박지 · profiles 없음' },
       @{ Name = 'SV2-c dungeons 있음 · partyRole 없음 + 파티장'; Cfg = (New-CfgJson -Matching '파티(파티장)'); Matching = 'party'; Role = 'leader'; Detail = $false; Expect = '파티/leader/partyState 없음' },
-      @{ Name = 'SV2-c2 dungeons 없음 + 파티장'; Cfg = (New-CfgJson -NoDungeons); Matching = 'party'; Role = 'leader'; Detail = $true; Expect = '파티/leader/partyState 없음 · selected 허상의 정박지 · profiles 3' },
+      @{ Name = 'SV2-c2 dungeons 없음 + 파티장'; Cfg = (New-CfgJson -NoDungeons); Matching = 'party'; Role = 'leader'; Detail = $true; Expect = '파티/leader/partyState 없음 · selected 허상의 정박지 · profiles 없음' },
       @{ Name = 'SV2-d partyRole 있음(스키마 13 leader) + 파티원'; Cfg = (New-CfgJson -Schema 13 -Matching '파티' -PartyRole 'leader'); Matching = 'party'; Role = 'member'; Detail = $false; Expect = '파티/member/partyState 없음' },
       @{ Name = 'SV2-e 우연한 만남 + 숨은 파티원'; Cfg = (New-CfgJson -Matching '우연한 만남'); Matching = 'chance'; Role = 'member'; Detail = $false; Expect = '우연한 만남/member/partyState 없음' })
     foreach ($saveRow in $saveRows) {
@@ -1052,7 +1066,7 @@ try {
 
   # ── 커스텀 불러오기 (G7 · G17 · M8) - ConvertTo 준비는 요구하지 않음(빠지면 행동 행이 잡게) ──
   $blocker = Get-BundleBlocker @('P0', 'Z', 'CU', 'FN:Set-AbyssListRowTexts', 'FN:Add-AbyssCustomListRow', 'FN:Update-AbyssCustomListNumbers',
-    'FN:Get-AbyssCustomItemsFromList', 'FN:Get-AbyssListLock', 'FN:Set-AbyssCustomRepeatOnConfig')
+    'FN:Get-AbyssCustomItemsFromList', 'FN:Get-AbyssListLock', 'FN:Set-AbyssCustomRepeatOnConfig', 'FN:Get-AbyssDifficultyOptions', 'FN:Resolve-AbyssDifficulty')
   if ($blocker) { Assert-Case 'G7-준비 커스텀 불러오기 묶음' ('준비 안 됨: ' + $blocker) '준비됨' }
   else {
     Invoke-Row 'G7-1 옛 파티(파티장) × 2 → 리스트 칸' '칸 파티장,파티장 · 잠금 갱신 1' { Invoke-CustomLoadCase -ItemMatching '파티(파티장)' -Read 'cells' }
@@ -1060,6 +1074,13 @@ try {
     Invoke-Row 'G7-3 → 저장 items' '저장 파티장,파티장' { Invoke-CustomLoadCase -ItemMatching '파티(파티장)' -Read 'saved' }
     Invoke-Row 'G7-4a 손 편집 파티(파티원) × 2 → 칸 그대로(M8)' '칸 파티(파티원),파티(파티원) · 잠금 갱신 1' { Invoke-CustomLoadCase -ItemMatching '파티(파티원)' -Read 'cells' }
     Invoke-Row 'G7-4b → 저장 그대로' '저장 파티(파티원),파티(파티원)' { Invoke-CustomLoadCase -ItemMatching '파티(파티원)' -Read 'saved' }
+    # G7-5 저장돼 있던 난이도(시즌3 - 2026-12-23 사용자 결정): 지금 고를 수 있는 것이면 그대로, 없어진 지옥이나 그 던전에 없는 것은 그 던전의 가장 높은 난이도 - 바꾼 것은 안내 한 줄
+    Invoke-Row 'G7-5a 그대로 쓸 수 있는 난이도 → 안 바꿈 · 안내 없음' '난이도 매우 어려움2,입문 · 던전 허상의 정박지,광기의 동굴 · 안내 없음' {
+      Invoke-CustomLoadCase -ItemMatching '우연한 만남' -Read 'difficulty' -Difficulties @('매우 어려움2', '입문') }
+    Invoke-Row 'G7-5b 지옥1 둘 → 매우 어려움2 · 안내는 한 줄(같은 바꿈은 한 번만 적음)' '난이도 매우 어려움2,매우 어려움2 · 던전 허상의 정박지,광기의 동굴 · 안내 [안내] 어비스 커스텀 항목 2개의 난이도를 지금 고를 수 있는 것으로 바꿨습니다 (지옥1 → 매우 어려움2)' {
+      Invoke-CustomLoadCase -ItemMatching '우연한 만남' -Read 'difficulty' -Difficulties @('지옥1', '지옥1') }
+    Invoke-Row 'G7-5c 지옥3 · 새 던전에 없는 매우 어려움 → 각각 바꾸고 둘 다 적음' '난이도 매우 어려움2,어려움 · 던전 허상의 정박지,환영의 닻 · 안내 [안내] 어비스 커스텀 항목 2개의 난이도를 지금 고를 수 있는 것으로 바꿨습니다 (지옥3 → 매우 어려움2 · 매우 어려움 → 어려움)' {
+      Invoke-CustomLoadCase -ItemMatching '우연한 만남' -Read 'difficulty' -Difficulties @('지옥3', '매우 어려움') -SecondDungeon '환영의 닻' }
   }
   $script:bodyCompleted = $true
 } finally {

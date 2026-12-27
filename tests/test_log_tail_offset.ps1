@@ -275,7 +275,7 @@ Check-Equal 'GUI: 괄호가 줄 끝에서 닫히지 않는 기준좌표는 보�
   (Convert-WorkerLogLineForGui '12:00:00 [파티원] 다시 펼침 (1/2, 기준좌표 (1,2)) 후속문구' $false) `
   '12:00:00 [파티원] 다시 펼침 (1/2, 기준좌표 (1,2)) 후속문구'
 
-# 워커 소스 전수 가드: '기준좌표' 를 담은 워커 문자열을 AST 로 모두 찾아 정확히 아래 8곳의 Write-RunLog 첫 인자인지,
+# 워커 소스 전수 가드: '기준좌표' 를 담은 워커 문자열을 AST 로 모두 찾아 정확히 아래 9곳의 Write-RunLog 첫 인자인지,
 # 소속 함수와 템플릿이 그대로인지 고정하고, 표본 값으로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 둘 다 정확
 # 일치로 단언합니다 - 실측이 없는 모양(퇴장 절차의 패널 다시 펼침)도 소스에서 잡고, 새 정적 '기준좌표' 문자열이
 # 생기거나 문구·따옴표·변수 이름이 바뀌면 여기서 실패합니다 (그때는 화면 표시를 다시 확인한 뒤 기대값을 갱신할 것).
@@ -304,6 +304,9 @@ $coordExpected = @(
      Template = '[어비스] 권장 인원 팝업 ''도전하기'' 클릭 - 글자 탐색 기준좌표 ($($challengeRead.Point.X),$($challengeRead.Point.Y))' }
   @{ Function = 'Invoke-AbyssReadyCancelClick'
      Template = '[어비스] ''준비 취소'' 클릭 - 글자 탐색 기준좌표 ($($cancelRead.Point.X),$($cancelRead.Point.Y))' }
+  # 2026-12-23 시즌3: 던전 목록에서 이름으로 찾은 카드를 누르는 줄 - 꼬리는 파일에만 남고 창에서는 지움
+  @{ Function = 'Open-AbyssDungeonDetail'
+     Template = '[어비스] $selectedDungeon 카드 클릭 - 글자 탐색 기준좌표 ($abyssListCardX,$([int]$targetCard.Y))' }
 )
 $coordNodes = @($workerAst.FindAll({ param($node)
       ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
@@ -322,9 +325,9 @@ $coordActual = @(foreach ($coordNode in $coordNodes) {
     '{0}|{1}|{2}' -f $isFirstArg, $ownerName, $coordNode.Extent.Text
   })
 # 소스 토큰 원문(Extent.Text)으로 비교합니다 - .Value 는 바깥 따옴표("…"/'…')나 `$ 이스케이프가 달라도 같게 나와
-# 확장 여부가 바뀐 변이를 놓칩니다 (구현 리뷰 P2). 여덟 곳 모두 큰따옴표 확장 문자열입니다.
+# 확장 여부가 바뀐 변이를 놓칩니다 (구현 리뷰 P2). 모두 큰따옴표 확장 문자열입니다.
 $coordWant = @(foreach ($coordItem in $coordExpected) { 'True|{0}|"{1}"' -f $coordItem.Function, $coordItem.Template })
-Check-Equal "워커: '기준좌표' 문자열 = Write-RunLog 첫 인자 8곳 (소속 함수·템플릿 그대로)" `
+Check-Equal "워커: '기준좌표' 문자열 = Write-RunLog 첫 인자 9곳 (소속 함수·템플릿 그대로)" `
   ((@($coordActual) | Sort-Object) -join "`n") ((@($coordWant) | Sort-Object) -join "`n")
 $read = @{ Point = @{ X = 491; Y = 662 } }
 $leaveWord = @{ X = 515; Y = 654 }
@@ -335,6 +338,7 @@ $reexpandAnchor = @{ X = 0; Y = 0 }   # 좌표는 0 이상 정수 - (0,0) 도 �
 $pairRead = @{ Other = @{ X = 778; Y = 654 }; Retry = @{ X = 636; Y = 654 } }   # '다른 던전 가기' 점 - 09-18 보관 프레임의 3버튼 점 (구현 명세 ⑤b3 3.4 펼침 표본) · '다시 하기' 점 - 관측 0 3버튼 점 (구현 명세 ⑤b4 3.4)
 $challengeRead = @{ Point = @{ X = 742; Y = 620 } }   # '도전하기' 점 - 09-26 준비패널4인 · 09-21 파티장2인 보관 프레임의 팝업 점 (구현 명세 ⑥d 12절)
 $cancelRead = @{ Point = @{ X = 990; Y = 656 } }      # '준비 취소' 점 - 같은 두 세트의 준비 패널 점
+$selectedDungeon = '진홍의 요람'; $abyssListCardX = 956; $targetCard = @{ Name = '진홍의 요람'; Y = 387.4 }   # 던전 카드 - 2026-12-23 고르는 화면의 셋째 자리
 $coordRenderCases = @(
   @{ Index = 0; LogPrefix = '[어비스]'; Context = '나가기 클릭'
      Raw = '[어비스] 나가기 클릭 - 글자 탐색 기준좌표 (491,662)'
@@ -363,6 +367,9 @@ $coordRenderCases = @(
   @{ Index = 7; LogPrefix = ''; Context = ''
      Raw = '[어비스] ''준비 취소'' 클릭 - 글자 탐색 기준좌표 (990,656)'
      Shown = '[어비스] ''준비 취소'' 클릭' }
+  @{ Index = 8; LogPrefix = ''; Context = ''
+     Raw = '[어비스] 진홍의 요람 카드 클릭 - 글자 탐색 기준좌표 (956,387)'
+     Shown = '[어비스] 진홍의 요람 카드 클릭' }
 )
 foreach ($coordCase in $coordRenderCases) {
   $LogPrefix = $coordCase.LogPrefix
@@ -374,7 +381,7 @@ foreach ($coordCase in $coordRenderCases) {
 }
 
 # 어비스 복귀 'ESC 클릭' 줄의 꼬리 (2026-11-04 구현 명세 ESC탐색 1절 로그 · 3.3): 접두 '[어비스] ESC 클릭' 은 그대로이고 꼬리는 ' (글자 탐색 …)' 로 시작해 GUI 의 진단 꼬리 규칙이 화면에서 지웁니다
-# ('기준좌표' 낱말을 쓰지 않아 위 전수 8곳과 무관). 꼬리 글자가 $escClickTail 대입 둘과 FoundBy 문자열 둘에 나뉘어 있어 표본 줄을 손으로 적으면 소스가 바뀌어도 안 움직입니다 - 워커 AST 에서
+# ('기준좌표' 낱말을 쓰지 않아 위 전수 9곳과 무관). 꼬리 글자가 $escClickTail 대입 둘과 FoundBy 문자열 둘에 나뉘어 있어 표본 줄을 손으로 적으면 소스가 바뀌어도 안 움직입니다 - 워커 AST 에서
 # Write-RunLog 인자 · 대입 둘의 우변 · FoundBy 문자열 둘을 캡처해, 표본 값으로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 정확 일치로 단언합니다. 꼬리를 다른 말로 시작하게 바꾸면 화면에 좌표가 남습니다
 $escFinderAst = $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Find-AbyssEscButtonPoint') }, $true)
 $escLoopAst = $workerAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Return-ToAbyssSelection') }, $true)
@@ -627,6 +634,7 @@ C2|이동 전 자리(|throw|Move-CursorOutsideGame|"SetCursorPos 가 먹지 않�
 C3|SetCursorPos 실패 (목표 |throw|Move-CursorOutsideGame|"SetCursorPos 실패 (목표 $($park.X),$($park.Y))"
 C4|연속 실패해 목표(|log|Click-ScreenPoint|"[경고] 커서 위치 확인이 ${cursorStreakNow}회 연속 실패해 목표(${X},${Y}) 클릭을 계속 보류하고 있습니다 - 마우스를 조작 중이면 잠시 놓아 주세요 (이후 연속 실패는 기록을 생략합니다)"
 C5|커서를 시작 지점(|log|Invoke-LifeListScroll|"[생활] 목록 스크롤: 커서를 시작 지점($([int]$fromPoint.X),$([int]$fromPoint.Y))으로 확인하지 못해 건너뜀"
+C6|커서를 시작 지점(|log|Invoke-AbyssListDrag|"[어비스] 던전 목록 끌기: 커서를 시작 지점($($fromPoint.X),$($fromPoint.Y))으로 확인하지 못해 건너뜀"
 W1|게임 창 정보: |log|(최상위)|"[준비] 게임 창 정보: ${infoW}x${infoH}@($($infoRect.Left),$($infoRect.Top)), 클라이언트 $infoClient, 제목줄·테두리 $infoTitleBar, 창 DPI $infoWindowDpi, 모니터 DPI $infoMonitorDpi"
 W2|게임 창 정보: |log|(최상위)|'[준비] 게임 창 정보: 측정 불가 (GetWindowRect 실패)'
 W3|게임 창 정보: |log|(최상위)|"[준비] 게임 창 정보: 측정 불가 ($($_.Exception.Message))"
@@ -713,6 +721,9 @@ $tidyRenderCases = @(
   @{ Id = 'C5'; Vars = @{ fromPoint = @{ X = -900; Y = 420 } }
      Raw = '[생활] 목록 스크롤: 커서를 시작 지점(-900,420)으로 확인하지 못해 건너뜀'
      Shown = '[생활] 목록 스크롤: 커서를 시작 지점으로 확인하지 못해 건너뜀' }
+  @{ Id = 'C6'; Vars = @{ fromPoint = @{ X = -324; Y = 458 } }
+     Raw = '[어비스] 던전 목록 끌기: 커서를 시작 지점(-324,458)으로 확인하지 못해 건너뜀'
+     Shown = '[어비스] 던전 목록 끌기: 커서를 시작 지점으로 확인하지 못해 건너뜀' }
   @{ Id = 'W1'; Vars = @{ infoW = 1038; infoH = 717; infoRect = @{ Left = -7; Top = 10 }; infoClient = '1022x678'; infoTitleBar = '39px'; infoWindowDpi = '96'; infoMonitorDpi = '96 (100%)' }
      Raw = '[준비] 게임 창 정보: 1038x717@(-7,10), 클라이언트 1022x678, 제목줄·테두리 39px, 창 DPI 96, 모니터 DPI 96 (100%)'
      Shown = '[준비] 게임 창 정보: 1038x717, 클라이언트 1022x678, 제목줄·테두리 39px, 창 DPI 96, 모니터 DPI 96 (100%)' }

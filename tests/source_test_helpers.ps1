@@ -38,3 +38,17 @@ function Remove-SourceComments {
   }
   return $builder.ToString()
 }
+
+function Get-SourceAssignmentText {
+  # 최상위 대입문 하나의 원문 (2026-12-23 신설). 표 · 상수를 시험에 손으로 베끼지 않고 소스 그대로 올릴 때 씁니다:
+  #   Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name '$abyssDungeonTable')
+  # 이름이 없거나 둘 이상이면 던집니다 - 조용히 빈 값으로 돌면 그 표를 읽는 함수가 오류만 내고 시험이 거짓으로 맞을 수 있습니다
+  param([string]$Path, [string]$Name)
+  $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
+  $tokens = $null; $errors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($resolved, [ref]$tokens, [ref]$errors)
+  if ($errors.Count -gt 0) { throw "소스 파서 오류($resolved): $($errors[0].Message)" }
+  $assignments = @($ast.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $Name) })
+  if ($assignments.Count -ne 1) { throw "소스 최상위 대입문이 1곳이 아닙니다: $Name ($($assignments.Count)곳 · $resolved)" }
+  return [string]$assignments[0].Extent.Text
+}

@@ -169,7 +169,7 @@ $FLOW_MOCK_NAMES = @(
     #   끝나므로 모의로 둡니다 - 루프 자체의 계약은 test_abyss_clear_retouch 가 봅니다
     'Invoke-AbyssClearRetouch')
 # 층 ② 구간이 원문에 품지만 어비스 행에서는 닿지 않아야 하는 함수 - 부르면 그 자리에서 예외(던전·사냥터 분기 · 복구 상세 갈래의 스크립트블록 안)
-$UNREACHABLE_NAMES = @('Invoke-NormalDungeonCycle', 'Invoke-HuntingGroundCycle', 'Invoke-AbyssBackRefocus', 'Test-DetailTitleMatches')
+$UNREACHABLE_NAMES = @('Invoke-NormalDungeonCycle', 'Invoke-HuntingGroundCycle', 'Invoke-AbyssBackRefocus', 'Open-AbyssDungeonDetail')
 # 의존 추출이 따라가지 않는 이름 - 이 파일이 직접 정의하는 모의·감시·종료 흉내·대기·설정 읽기(소스 값 캡처용)
 $TEST_DEFINED_NAMES = @($WORKER_MOCK_NAMES + $WORKER_SPY_NAMES + $FLOW_MOCK_NAMES + $UNREACHABLE_NAMES +
     @('Start-Sleep', 'Get-Date', 'Stop-WorkerTailExit', 'Get-ConfigInteger', 'Get-ConfigValue'))
@@ -4616,12 +4616,12 @@ function Test-StaticFlow {
             (@($menuElseStops | ForEach-Object { Get-CommandArgumentText -Command $_ -Parameter 'Kind' }) -join ','), @(Get-CommandNodes -Node $menuElse -Name 'Return-ToAbyssSelection').Count)) `
         (J @(1, 1, ($MENU_HEAD_STATEMENTS -join ' || '), 1, "'menu'", 0))
 
-    # R4-P15 - $roleNoneOrOwn 0 · 카드 클릭(run:18558) 자리의 Role 조건 0 · 보상·S 분기(run:18420·18434)의 next 가드 0(조건 원문 그대로)
-    $cardLogs = @(Get-CommandNodes -Node $workerAst -Name 'Write-RunLog' | Where-Object { (-not (Test-AstInsideFunction $_)) -and (@($_.CommandElements).Count -ge 2) -and $_.CommandElements[1].Extent.Text.Contains('카드 클릭') })
+    # R4-P15 - $roleNoneOrOwn 0 · 카드 찾는 줄(시즌3 - 옛 '카드 클릭' 줄 run:18558) 자리의 Role 조건 0 · 보상·S 분기(run:18420·18434)의 next 가드 0(조건 원문 그대로)
+    $cardLogs = @(Get-CommandNodes -Node $workerAst -Name 'Write-RunLog' | Where-Object { (-not (Test-AstInsideFunction $_)) -and (@($_.CommandElements).Count -ge 2) -and $_.CommandElements[1].Extent.Text.Contains('카드를 던전 목록에서 찾습니다') })
     $cardRoleConditions = @($cardLogs | ForEach-Object { Get-EnclosingConditions -Node $_ } | Where-Object { $_.Contains('handoff') -or $_.Contains('roleNone') })
     $rewardIfs = @($mainStatements | Where-Object { ($_ -is [IfStatementAst]) -and ((Get-NormalizedCode -Node $_.Clauses[0].Item1) -eq '$startExitDetected') -and $_.Extent.Text.Contains('보상 화면(나가기) 감지') })
     $promptIfs = @($mainStatements | Where-Object { ($_ -is [IfStatementAst]) -and ((Get-NormalizedCode -Node $_.Clauses[0].Item1) -eq '$startClearDetected') -and $_.Extent.Text.Contains('클리어 화면 감지 - 마무리부터 진행') })
-    Assert-Case 'R4-P15 $roleNoneOrOwn 0 · 카드 클릭 줄 1 · 그 자리 Role 조건 0 · 보상 분기 if ($startExitDetected) 1 · S 분기 if ($startClearDetected) 1 (next 가드 0)' `
+    Assert-Case 'R4-P15 $roleNoneOrOwn 0 · 카드 찾는 줄 1 · 그 자리 Role 조건 0 · 보상 분기 if ($startExitDetected) 1 · S 분기 if ($startClearDetected) 1 (next 가드 0)' `
         (J @([regex]::Matches($workerCode, [regex]::Escape('$roleNoneOrOwn')).Count, $cardLogs.Count, $cardRoleConditions.Count, $rewardIfs.Count, $promptIfs.Count)) (J @(0, 1, 0, 1, 1))
 
     # R4-P16 - 클리어 기록 호출 = 본류 1 + 시작 분기(보상 · S) 2 - 시작 분기 호출은 역할 조건 안 · 마커 문장 뒤 · 나가기 헬퍼 앞. 역할 조건은 분기마다 다릅니다(구현 단위 ⑤d -

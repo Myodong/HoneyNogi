@@ -28,7 +28,7 @@ function Check-Equal {
 $game = Get-Process -Id $PID
 
 # ── 공용 스텁 ────────────────────────────────────────────────────────────────
-$allDungeonKeywords = @('정박', '광기', '물길')
+$allDungeonKeywords = @('신전', '환영의', '요람', '정박', '광기', '물길')
 $script:screenCaptureFailing = $false
 $script:detailTitle = ''
 $script:enterButtonText = '입장하기'

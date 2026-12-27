@@ -933,15 +933,24 @@ foreach ($rl3 in @('a', 'b', 'c')) {
 Invoke-Expression $mockHelperDef   # 모의 헬퍼 되살림
 # RL4(b). Test-AbyssSelectionScreen 판독 순서 진리표 (09-30 리뷰4 P3-1 - 선택 화면 예외의 근거): 운영 함수를 이름을 바꿔 추출하고 카드·제목 판독·패널·
 #      접힌 패널을 호출별 결과(성공 글자/실패)로 모의합니다. 참인 행에서는 마지막 세 판독(증거·패널 배제·접힌 패널 배제)이 모두 성공이고 반환 때 플래그가
-#      거짓입니다 - 그래서 복귀 루프가 같은 회전 복구 회전의 선택 화면 양성을 무효 표본으로 치지 않아도 됩니다. 배제 판독 뒤 실패 검사를 지우면 넷째·다섯째 행이 참
+#      거짓입니다 - 그래서 복귀 루프가 같은 회전 복구 회전의 선택 화면 양성을 무효 표본으로 치지 않아도 됩니다. 배제 판독 뒤 실패 검사를 지우면 '패널 판독 실패' · '접힌 패널 판독 실패' 두 행이 참
 Invoke-Expression (([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssSelectionScreen'))) -replace 'function Test-AbyssSelectionScreen', 'function Test-AbyssSelectionScreenReal')
 $rl4Rows = @(
-  @{ Name = '카드 성공·키워드 → 패널 none → 접힌 패널 거짓'; Ocr = @('허상의정박지'); Panel = @('none'); Entry = @($false); Expect = $true },
+  @{ Name = '이름 둘 → (제목 판독 없음) 패널 none → 접힌 패널 거짓'; Ocr = @('허상의정박지광기의동굴'); Panel = @('none'); Entry = @($false); Expect = $true },
+  # 이름이 하나뿐이면 제목이 정합니다 (2026-12-24 - 필드에서 옆 사람의 길드 이름 '<신전>' 하나를 읽고 고르는 화면으로 봄. 카드 칸의 글은 그날 사진의 판독문, 제목 칸은 칭호와 레벨만 적음)
+  @{ Name = "이름 하나 → 제목 성공 '비스' → 패널 none → 접힌 패널 거짓"; Ocr = @('진홍의요람', '46!어비스'); Panel = @('none'); Entry = @($false); Expect = $true },
+  @{ Name = "이름 하나(옆 사람 '<신전>') → 제목에 '비스' 없음"; Ocr = @('-자니<신전s수[주간토', '크라마정복자100'); Panel = @(); Entry = @(); Expect = $false },
+  @{ Name = "이름 하나가 두 번(옆 사람 둘) → 제목에 '비스' 없음"; Ocr = @('파티1/4<신전노11仁인되심?수[주간트〈신전〉`', '크라마정복자100'); Panel = @(); Entry = @(); Expect = $false },
+  @{ Name = '이름 하나 → 제목 실패'; Ocr = @('이쌍인신전.1체는무엇일까?', 'FAIL'); Panel = @(); Entry = @(); Expect = $false },
+  # 카드 칸이 정상으로 읽혔는데 이름이 없을 때도 제목이 정합니다 (카드가 가려진 경우를 위해 전부터 있던 길 - 글은 만든 예)
+  @{ Name = "이름 없음 → 제목 성공 '비스' → 패널 none → 접힌 패널 거짓"; Ocr = @('가려진카드', '!힌어비스'); Panel = @('none'); Entry = @($false); Expect = $true },
+  @{ Name = "이름 없음 → 제목에 '비스' 없음"; Ocr = @('[주간목표]모험가길드의정기의뢰', '크라마정복자100'); Panel = @(); Entry = @(); Expect = $false },
+  @{ Name = '이름 없음 → 제목 실패'; Ocr = @('가려진카드', 'FAIL'); Panel = @(); Entry = @(); Expect = $false },
   @{ Name = "카드 실패('') → 제목 성공 '비스' → 패널 none → 접힌 패널 거짓 (실패 뒤 새 증거)"; Ocr = @('FAIL', '!힌어비스'); Panel = @('none'); Entry = @($false); Expect = $true },
   @{ Name = '카드 실패 → 제목 실패'; Ocr = @('FAIL', 'FAIL'); Panel = @(); Entry = @(); Expect = $false },
-  @{ Name = '카드 성공 → 패널 판독 실패'; Ocr = @('허상의정박지'); Panel = @('FAIL'); Entry = @(); Expect = $false },
-  @{ Name = '카드 성공 → 패널 none → 접힌 패널 판독 실패'; Ocr = @('허상의정박지'); Panel = @('none'); Entry = @('FAIL'); Expect = $false },
-  @{ Name = "카드 성공 → 패널 'ready'"; Ocr = @('허상의정박지'); Panel = @('ready'); Entry = @(); Expect = $false })
+  @{ Name = '이름 둘 → 패널 판독 실패'; Ocr = @('허상의정박지광기의동굴'); Panel = @('FAIL'); Entry = @(); Expect = $false },
+  @{ Name = '이름 둘 → 패널 none → 접힌 패널 판독 실패'; Ocr = @('허상의정박지광기의동굴'); Panel = @('none'); Entry = @('FAIL'); Expect = $false },
+  @{ Name = "이름 둘 → 패널 'ready'"; Ocr = @('허상의정박지광기의동굴'); Panel = @('ready'); Entry = @(); Expect = $false })
 foreach ($row in $rl4Rows) {
   Reset-Case -Screen 'unknown'
   $script:rl4Mode = $true; $script:rl4Queues = @{ ocr = @($row.Ocr); panel = @($row.Panel); entry = @($row.Entry) }

@@ -9,6 +9,10 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
     -Names @('ConvertFrom-AbyssCustomItemSpec', 'Format-AbyssCustomItemLabel', 'Test-CustomCleanupOnly')) {
   Invoke-Expression $definition
 }
+# 커스텀 해석이 받는 던전 이름의 원본 표 (시즌3 - 2026-12-23) - 소스 대입 그대로
+$dungeonTableAssign = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null).Find({ param($node)
+    ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$abyssDungeonTable') }, $true)
+Invoke-Expression ([string]$dungeonTableAssign.Extent.Text)
 
 # ★ 10차 추가 계약: 어비스 시작 상태를 **재판독으로 뒤집을 때는 그 값에 매달린 판단도
 #   함께 다시 내려야 합니다.** $startInsideDetected 만 덮어쓰고 customCleanupOnly /
@@ -54,6 +58,10 @@ Assert-Case '난이도 빈 값 거부' (Describe-AbyssItem (ConvertFrom-AbyssCus
 Assert-Case '혼자하기 지옥 난이도 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo|지옥1|허상의 정박지|없음')) 'null'
 Assert-Case '지원하지 않는 난이도 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|전설|허상의 정박지|우연한 만남')) 'null'
 Assert-Case '지원하지 않는 어비스 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo|어려움|미등록 던전|없음')) 'null'
+Assert-Case '새 던전 셋 받음 (시즌3)' ((@('해저에 버려진 신전', '환영의 닻', '진홍의 요람') | ForEach-Object { Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec "A|solo|어려움|$_|없음") }) -join ' ') `
+  'solo/어려움/해저에 버려진 신전/없음 solo/어려움/환영의 닻/없음 solo/어려움/진홍의 요람/없음'
+Assert-Case '매우 어려움2 받음 - 혼자하기 · 함께하기 (시즌3)' ("$(Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo|매우 어려움2|허상의 정박지|없음')) $(Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|party|매우 어려움2|광기의 동굴|파티장'))") `
+  'solo/매우 어려움2/허상의 정박지/없음 party/매우 어려움2/광기의 동굴/파티장'
 Assert-Case '조각 수 오류 거부' (Describe-AbyssItem (ConvertFrom-AbyssCustomItemSpec 'A|solo|어려움|허상의 정박지')) 'null'
 
 $partyItem = ConvertFrom-AbyssCustomItemSpec 'A|party|어려움|광기의 동굴|우연한 만남'
@@ -72,8 +80,8 @@ function Check-Pattern {
   else { "FAIL $Name"; $script:fails++ }
 }
 
-Check-Pattern '항목 던전이 프로파일 선택 전에 적용됨' `
-  'abyssCustomPreparsed[\s\S]{0,500}\$selectedDungeon\s*=\s*\[string\]\$script:abyssCustomPreparsed\.Dungeon[\s\S]{0,1000}\$builtinDungeonCards'
+Check-Pattern '항목 던전이 제목 조각을 정하기 전에 적용됨' `
+  'abyssCustomPreparsed[\s\S]{0,500}\$selectedDungeon\s*=\s*\[string\]\$script:abyssCustomPreparsed\.Dungeon[\s\S]{0,1000}\$dungeonMatch = '
 Check-Pattern '어비스 항목이 입장 방식·매칭·난이도 덮어씀' `
   '\$dungeonMode\s*=\s*\[string\]\$script:abyssCustomPreparsed\.Mode[\s\S]{0,300}\$abyssMatching\s*=\s*\[string\]\$script:abyssCustomPreparsed\.Matching[\s\S]{0,400}\$dungeonDifficulty'
 Check-Pattern '클리어 확정 후 완료 마커 기록' `

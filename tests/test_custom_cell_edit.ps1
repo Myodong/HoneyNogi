@@ -17,9 +17,12 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_gui.ps1') `
     -Names @('Get-CrCellEditPlan', 'Set-CrItemCellValue', 'Get-AcrCellEditPlan',
              'ConvertFrom-AcrModeOption', 'Convert-AcrItemsForGlobalSetting',
-             'Get-AbyssListLock', 'Get-AbyssMatchingIssues', 'Get-AbyssFixedItemNumbers')) {
+             'Get-AbyssListLock', 'Get-AbyssMatchingIssues', 'Get-AbyssFixedItemNumbers',
+             'Get-AbyssDungeonLabel', 'ConvertFrom-AbyssDungeonLabel', 'Get-AbyssDifficultyOptions', 'Resolve-AbyssDifficulty')) {
   Invoke-Expression $definition
 }
+# 어비스 던전 표 (시즌3 - 2026-12-23): 난이도 · 던전 칸의 목록이 여기서 나옵니다 - 소스 대입 그대로
+Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_gui.ps1') -Name '$script:abyssDungeonTable')
 # 칸 편집 결과 함수(2026-10-27)는 따로 올립니다 - 없으면 시험을 멈추지 않고 §7 의 행마다 '함수 없음' FAIL 로 남깁니다(고치기 전 코드로
 # 돌린 재현도 행 단위로 남게). §9 하니스용 원문(Invoke-AcrCellEdit · 리스트 표시/읽기 셋)은 §9 에서 올립니다 - Invoke-AcrCellEdit 는
 # MessageBox 를 가로챈 뒤에만 정의합니다(지금은 칸 편집에 MessageBox 가 없지만, 회귀 · 변이로 창이 되살아나 실제 모달 창이 뜨면 무인 러너가 멈춤).
@@ -77,10 +80,15 @@ $plan = Get-AcrCellEditPlan -ColumnIndex 2 -Item $acrParty
 Assert-Case '어비스: 방식 열은 방식+매칭 원자 옵션 4개' (@($plan.Options).Count) 4
 Assert-Case '어비스: 방식 열 현재값 (함께+매칭 결합)' $plan.Current '함께하기 · 우연한 만남'
 Assert-Case '어비스: 방식 열도 행 단위(2026-10-27 일괄 변경 없앰 — 계획 Scope 는 정보 값)' $plan.Scope 'row'
-Assert-Case '어비스: 혼자 난이도 옵션 4개 (지옥 없음)' (@((Get-AcrCellEditPlan -ColumnIndex 3 -Item $acrSolo).Options).Count) 4
-Assert-Case '어비스: 함께 난이도 옵션 14개 (지옥1~10 포함)' (@((Get-AcrCellEditPlan -ColumnIndex 3 -Item $acrParty).Options).Count) 14
+# 난이도 목록은 그 줄의 던전에 있는 것만 나옵니다 (시즌3 - 2026-12-23). 지옥은 게임에서 없어져 목록에서 숨겼습니다 - 다시 생기면 표의 HellLevels 만 올립니다
+Assert-Case '어비스: 혼자 난이도 옵션 = 그 던전의 난이도 (매우 어려움2 까지)' (@((Get-AcrCellEditPlan -ColumnIndex 3 -Item $acrSolo).Options) -join ',') '게임 그대로,입문,어려움,매우 어려움,매우 어려움2'
+Assert-Case '어비스: 함께 난이도 옵션도 같음 (지옥은 숨김)' (@((Get-AcrCellEditPlan -ColumnIndex 3 -Item $acrParty).Options) -join ',') '게임 그대로,입문,어려움,매우 어려움,매우 어려움2'
+Assert-Case '어비스: 새 던전 줄의 난이도 옵션은 셋' (@((Get-AcrCellEditPlan -ColumnIndex 3 -Item ([pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '어려움'; dungeon = '환영의 닻'; matching = '우연한 만남' })).Options) -join ',') '게임 그대로,입문,어려움'
 Assert-Case '어비스: 난이도 열은 행 단위' ((Get-AcrCellEditPlan -ColumnIndex 3 -Item $acrParty).Scope) 'row'
-Assert-Case '어비스: 던전 열 옵션 3개' (@((Get-AcrCellEditPlan -ColumnIndex 4 -Item $acrSolo).Options).Count) 3
+$plan = Get-AcrCellEditPlan -ColumnIndex 4 -Item $acrSolo
+Assert-Case '어비스: 던전 열 옵션 6개 · 이름 맨 앞에 시즌' (@($plan.Options) -join ',') `
+  '(시즌3) 해저에 버려진 신전,(시즌3) 환영의 닻,(시즌3) 진홍의 요람,(시즌2) 허상의 정박지,(시즌2) 광기의 동굴,(시즌2) 흩어진 물길'
+Assert-Case '어비스: 던전 열 현재값도 같은 글자(목록에서 골라진 채 열림)' $plan.Current '(시즌2) 허상의 정박지'
 Assert-Case '어비스: 혼자 항목의 매칭 열은 편집 불가' ($null -eq (Get-AcrCellEditPlan -ColumnIndex 5 -Item $acrSolo)) $true
 Assert-Case '어비스: 함께 매칭 열 옵션 3개 + 행 단위' `
   "$(@((Get-AcrCellEditPlan -ColumnIndex 5 -Item $acrParty).Options).Count)/$((Get-AcrCellEditPlan -ColumnIndex 5 -Item $acrParty).Scope)" '3/row'
@@ -424,6 +432,27 @@ if ($hbReady) {
   Assert-Case 'HW7 어긋난 [혼자, 찾기] 2행 매칭 칸 → 같은 값 = 아무 일 없음(경고도 없음 - 같음 검사가 먼저)' (HbState $hbr) '그대로 · 저장 0 · 잠금 0 · 알림 0(-) · 로그 0'
   $hbr = Invoke-Hb @($soloHard, $findHard) 1 3 '입문'
   Assert-Case 'HW9 어긋난 [혼자, 찾기] 2행 난이도 칸 = 그 행만 · 경고 없음(규칙 판정은 방식·매칭 칸만)' (HbState $hbr) 'solo/어려움/없음 · party/입문/파티 찾기 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1'
+  # HC 던전 칸 (시즌3 - 2026-12-23 사용자가 시안에서 정함): 고르는 글자는 '(시즌3) 이름' 이지만 목록과 저장에는 이름만 남습니다. 새 던전에 없는 난이도였으면 그 던전의 가장 높은 난이도로 함께
+  #   바꾸고 로그 한 줄에 적습니다. 저장에 실패하면 던전과 난이도를 함께 되돌립니다
+  function HcRow { param($R) return ('{0} · {1} | {2}' -f (HbState $R), (HbDungeons), [string]@($R.Log)[0]) }
+  $hcTwo = NewAcr 'party' '우연한 만남' '매우 어려움2' '광기의 동굴'
+  $hbr = Invoke-Hb @($solo, $hcTwo) 0 4 '(시즌3) 환영의 닻'
+  Assert-Case 'HC1 던전 칸 → 새 던전 · 그 던전에도 있는 난이도(어려움) = 던전만 바뀜 · 목록에는 이름만' (HcRow $hbr) `
+    '그대로 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1 · 환영의 닻,광기의 동굴 | [안내] 어비스 항목 1 수정: 어려움/환영의 닻'
+  $hbr = Invoke-Hb @($solo, $hcTwo) 1 4 '(시즌3) 진홍의 요람'
+  Assert-Case "HC2 던전 칸 → 새 던전 · 그 던전에 없는 난이도(매우 어려움2) = 그 던전의 가장 높은 '어려움' 으로 함께 바꾸고 로그에 적음" (HcRow $hbr) `
+    "solo/어려움/없음 · party/어려움/우연한 만남 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1 · 허상의 정박지,진홍의 요람 | [안내] 어비스 항목 2 수정: 어려움/진홍의 요람 (이 던전에 없는 난이도 '매우 어려움2' → '어려움')"
+  $hbr = Invoke-Hb @($solo, $hcTwo) 1 4 '(시즌2) 흩어진 물길'
+  Assert-Case 'HC3 던전 칸 → 매우 어려움2 가 있는 던전 = 난이도 그대로' (HcRow $hbr) `
+    '그대로 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1 · 허상의 정박지,흩어진 물길 | [안내] 어비스 항목 2 수정: 매우 어려움2/흩어진 물길'
+  $hbr = Invoke-Hb @($solo, $hcTwo) 1 4 '(시즌2) 광기의 동굴'
+  Assert-Case 'HC4 던전 칸 → 지금과 같은 던전 = 아무 일 없음' (HcRow $hbr) '그대로 · 저장 0 · 잠금 0 · 알림 0(-) · 로그 0 · 허상의 정박지,광기의 동굴 | '
+  $hbr = Invoke-Hb @($solo, $hcTwo) 1 4 '(시즌3) 진홍의 요람' 'Yes' $true
+  Assert-Case 'HC5 던전 칸 · 저장 실패 = 던전과 난이도를 함께 되돌림 · 로그는 저장 실패 한 줄뿐' (HcRow $hbr) `
+    '그대로 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1 · 허상의 정박지,광기의 동굴 | [경고] 셀 수정 저장에 실패해 항목을 되돌렸습니다.'
+  $hbr = Invoke-Hb @($solo, $hcTwo) 0 3 '매우 어려움2'
+  Assert-Case 'HC6 난이도 칸 → 매우 어려움2 = 난이도만 바뀜 · 꼬리 없음' (HcRow $hbr) `
+    'solo/매우 어려움2/없음 · party/매우 어려움2/우연한 만남 · 저장 1 · 잠금 0 · 알림 0(-) · 로그 1 · 허상의 정박지,광기의 동굴 | [안내] 어비스 항목 1 수정: 매우 어려움2/허상의 정박지'
 } else {
   # 하니스 준비 실패 - 실제 모달 창이 떠 무인 러너가 멈추지 않게 HB · HW · HD1 · 참고 줄을 부르지 않고 이 FAIL 한 줄만 남깁니다
   Assert-Case 'HB-준비 하니스 준비 실패(바꾼 뒤 남은 실제 MessageBox 호출 / 파서 오류 - HB · HW · HD1 을 부르지 않음)' ('{0}/{1}' -f $hbResidualShows, @($hbErrors).Count) '0/0'

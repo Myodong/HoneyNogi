@@ -526,6 +526,8 @@ foreach ($workerConstantName in @('$script:abyssPartyLeaderRetryEnabled', '$memb
     if ($workerConstantAssigns.Count -ne 1) { throw ('워커 상수의 스크립트 수준 대입이 1개가 아닙니다: {0} ({1}개)' -f $workerConstantName, $workerConstantAssigns.Count) }
     . ([scriptblock]::Create($workerConstantAssigns[0].Extent.Text))
 }
+# 커스텀 항목 해석이 받는 던전 이름의 원본 표 (시즌3 - 2026-12-23) = 워커 원문의 스크립트 수준 대입 그대로
+. ([scriptblock]::Create((Get-SourceAssignmentText -Path $workerPath -Name '$abyssDungeonTable')))
 function Convert-WorkerExitText {
     # 워커 원문 조각의 exit 토큰을 뒤에서부터 가로채는 함수(Stop-WorkerTailExit - 종료 코드를 실은 예외)로 바꿉니다. 파서 오류 · 바꾼 뒤 남은 exit 문이 있으면 멈춥니다
     param([string]$Text, [string]$Label)

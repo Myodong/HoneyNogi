@@ -448,12 +448,13 @@ function Click-ScreenPoint { param($X, $Y) $script:clicks += "screen:$X,$Y"; $sc
 $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0; $script:diagCalls = 0
 # '고치기 전' 판정 (재현용): 선택 화면 배제는 재매칭 패널만, 알려진 화면은 3버튼 + 재매칭 패널만 - 운영 소스를 텍스트 치환해 만듭니다
 $selectionBefore = ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssSelectionScreen'))) -replace 'function Test-AbyssSelectionScreen', 'function Test-AbyssSelectionScreenBefore' `
-  -replace "if \(\`$panelKindNow -ne 'none'\) \{ return \`$false \}", "if (`$panelKindNow -eq 'matching') { return `$false }" -replace 'if \(\$entryWaitingNow\) \{ return \$false \}', ''
+  -replace "if \(\`$panelKindNow -ne 'none'\) \{ return \`$false \}", "if (`$panelKindNow -eq 'matching') { return `$false }" -replace 'if \(\$entryWaitingNow\) \{ return \$false \}', '' `
+  -replace '\$cardNames\.Count -lt 2', '$cardNames.Count -lt 1'   # 그때는 카드 칸에 이름이 하나만 있어도 참 (2026-12-24 부터 둘 이상 - 하나면 제목까지)
 $knownBefore = ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-KnownScreen'))) -replace 'function Test-KnownScreen', 'function Test-KnownScreenBefore' `
   -replace 'Test-AbyssSelectionScreen -Game', 'Test-AbyssSelectionScreenBefore -Game' `
   -replace '\(Test-AbyssMemberRewardText -Text \$bottomText\) -or', '' -replace '\(Test-AbyssEntryWaitingText -Text \$bottomText\) -or \(Test-AbyssFewMembersPopupText -Text \$bottomText\)', '$false' `
   -replace "\(Get-AbyssPanelKind -Game \`$Game\) -ne 'none'", "(Get-AbyssPanelKind -Game `$Game) -eq 'matching'"
-Check-Equal '재현 준비: 고치기 전 판정 두 개를 소스 치환으로 만들었음 (치환이 빠지면 재현이 무의미)' (($selectionBefore -match "-eq 'matching'\) \{ return") -and ($knownBefore -notmatch 'Test-AbyssMemberRewardText') -and ($knownBefore -match "-eq 'matching'\) \{ return")) $true
+Check-Equal '재현 준비: 고치기 전 판정 두 개를 소스 치환으로 만들었음 (치환이 빠지면 재현이 무의미)' (($selectionBefore -match "-eq 'matching'\) \{ return") -and ($selectionBefore -match 'Count -lt 1\)') -and ($knownBefore -notmatch 'Test-AbyssMemberRewardText') -and ($knownBefore -match "-eq 'matching'\) \{ return")) $true
 Invoke-Expression $selectionBefore
 Invoke-Expression $knownBefore
 

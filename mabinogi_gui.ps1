@@ -1095,6 +1095,64 @@ function ConvertTo-AbyssCustomMatchingValue {
   return $Matching
 }
 
+# 어비스 던전 표 (시즌3 - 2026-12-23). 이름은 게임 · 설정 · 커스텀 목록 · 워커가 함께 쓰는 글자 그대로입니다. 새 던전이 나오면 여기와 워커(mabinogi_run_once.ps1)의
+# 같은 표에 한 줄씩 넣습니다 - 두 표의 이름과 차례가 같은지는 tests\test_abyss_dungeon_pick.ps1 이 견줍니다.
+#  Season       = 이름 앞에 보여 줄 시즌
+#  Difficulties = 그 던전의 상세 화면에 실제로 있는 난이도. 낮은 것부터 적습니다 - 고른 난이도가 그 던전에 없으면 맨 뒤의 것(가장 높은 것)으로 바꿉니다
+#  HellLevels   = 지옥 난이도의 단계 수. 0 이면 목록에 안 보입니다 - 12-17 업데이트로 게임에서 사라졌지만 다시 나올 수 있어 지우지 않고 숨겼습니다(사용자 결정). 다시 나오면
+#                 그 던전의 숫자만 바꾸면 됩니다 (지금까지처럼 함께하기에서만 보임)
+$script:abyssDungeonTable = [ordered]@{
+  '해저에 버려진 신전' = @{ Season = '시즌3'; Difficulties = @('입문', '어려움'); HellLevels = 0 }
+  '환영의 닻'          = @{ Season = '시즌3'; Difficulties = @('입문', '어려움'); HellLevels = 0 }
+  '진홍의 요람'        = @{ Season = '시즌3'; Difficulties = @('입문', '어려움'); HellLevels = 0 }
+  '허상의 정박지'      = @{ Season = '시즌2'; Difficulties = @('입문', '어려움', '매우 어려움', '매우 어려움2'); HellLevels = 0 }
+  '광기의 동굴'        = @{ Season = '시즌2'; Difficulties = @('입문', '어려움', '매우 어려움', '매우 어려움2'); HellLevels = 0 }
+  '흩어진 물길'        = @{ Season = '시즌2'; Difficulties = @('입문', '어려움', '매우 어려움', '매우 어려움2'); HellLevels = 0 }
+}
+
+function Get-AbyssDungeonLabel {
+  # 던전 이름 → 화면에 보일 글자 '(시즌3) 이름'. 표에 없는 이름은 그대로 돌려줍니다 (순수).
+  # 시즌 표기는 보이는 글자일 뿐입니다 - 설정 · 커스텀 목록 · 완료 기록 · 워커에는 이름만 씁니다
+  param([string]$Dungeon)
+  if ($script:abyssDungeonTable.Contains($Dungeon)) { return "($($script:abyssDungeonTable[$Dungeon].Season)) $Dungeon" }
+  return $Dungeon
+}
+
+function ConvertFrom-AbyssDungeonLabel {
+  # 화면에서 고른 글자 → 던전 이름. 글자를 잘라 내지 않고 표에서 찾아 되돌립니다. 표에 없으면 받은 글자 그대로입니다 (순수)
+  param([string]$Label)
+  foreach ($tableName in $script:abyssDungeonTable.Keys) {
+    if ((Get-AbyssDungeonLabel -Dungeon $tableName) -eq $Label) { return [string]$tableName }
+  }
+  return $Label
+}
+
+function Get-AbyssDifficultyOptions {
+  # 그 던전에서 고를 수 있는 난이도 - 단일 설정 · 커스텀 추가 줄 · 커스텀 목록의 칸이 모두 이 함수로 채웁니다 (순수 - 호출부는 @() 로 모음)
+  param([string]$Dungeon, [bool]$Party)
+  $options = @('게임 그대로')
+  if ($script:abyssDungeonTable.Contains($Dungeon)) {
+    $dungeonEntry = $script:abyssDungeonTable[$Dungeon]
+    $options += @($dungeonEntry.Difficulties)
+    if ($Party) {
+      for ($hellLevel = 1; $hellLevel -le [int]$dungeonEntry.HellLevels; $hellLevel++) { $options += "지옥$hellLevel" }
+    }
+  }
+  return $options
+}
+
+function Resolve-AbyssDifficulty {
+  # 저장돼 있던(또는 던전 · 방식을 바꾸기 전의) 난이도 → 지금 그 던전에서 고를 수 있는 난이도 (순수). 목록에 있으면 그대로, 없으면 그 던전의 가장 높은 난이도입니다
+  # (2026-12-23 결정). 게임에서 사라진 지옥도 같은 규칙이라 시즌2 셋은 '매우 어려움2', 시즌3 셋은 '어려움' 이 됩니다.
+  # 빈 값 · 어느 던전에도 없는 이름 · 표에 없는 던전은 '게임 그대로' 입니다 (설정 파일은 '게임 그대로' 를 빈 값으로 적음)
+  param([string]$Dungeon, [string]$Difficulty, [bool]$Party)
+  $options = @(Get-AbyssDifficultyOptions -Dungeon $Dungeon -Party $Party)
+  if ($options -contains $Difficulty) { return $Difficulty }
+  $knownDifficulties = @($script:abyssDungeonTable.Values | ForEach-Object { $_.Difficulties })
+  if (($Difficulty -like '지옥*') -or ($knownDifficulties -contains $Difficulty)) { return [string]$options[-1] }
+  return '게임 그대로'
+}
+
 function Update-ConfigToLatest {
   # exe 업데이트 자동 이전: 사용자 config 의 좌표 버전(coordsVersion) 또는 설정 구조 버전
   # (configSchemaVersion)이 내장 최신 config(config.default.json)보다 낮으면 최신 config 를 기반으로
@@ -1114,7 +1172,7 @@ function Update-ConfigToLatest {
     $usrSchema = 0; if ($usr.PSObject.Properties['configSchemaVersion']) { $usrSchema = [int]$usr.configSchemaVersion }
     if ($usrVer -ge $defVer -and $usrSchema -ge $defSchema) { return $false }
 
-    # 1) 어비스 선택/카테고리 (프로파일 좌표는 최신 것 유지, 선택 값만 이전)
+    # 1) 어비스 선택/카테고리 (선택 값만 이전 - 던전별 좌표는 스키마 16 에서 없앰)
     if ($usr.PSObject.Properties['contentCategory']) { $def.contentCategory = $usr.contentCategory }
     # 대분류(전투/생활)도 최상위 키로 이전 (v2.0.0 - 구 config 에 없으면 기본값 battle 유지)
     if ($usr.PSObject.Properties['mainCategory']) { $def.mainCategory = $usr.mainCategory }
@@ -3138,12 +3196,33 @@ $rbModeParty.Location = New-Object System.Drawing.Point(140, 2)
 $rbModeParty.Size = New-Object System.Drawing.Size(200, 22)
 $pnlMode.Controls.Add($rbModeParty)
 
-# 상세 설정 2줄: 난이도 선택 (드롭다운). 워커가 상세 화면에서 같은 이름의 난이도 버튼을
-#      OCR로 찾아 클릭합니다. '게임 그대로'는 난이도를 건드리지 않고 현재 선택된 상태로 입장.
-#      새 난이도가 추가되면 아래 목록에 이름만 추가하면 됩니다 (워커는 글자 탐색이라 수정 불필요).
+# 상세 설정 2줄 왼쪽: 던전 선택 (펼침 목록). 시즌3부터 던전이 여섯 곳이라 라디오로는 한 줄에 안 들어갑니다 (2026-12-23 사용자가 시안에서 고른 모양 - 던전과 난이도를
+#      한 줄에 나란히, 이름 맨 앞에 시즌). 목록은 던전 표($script:abyssDungeonTable)가 원본입니다. 난이도보다 먼저 만듭니다 - 난이도 목록이 고른 던전을 봅니다.
+$pnlDungeon = New-Object System.Windows.Forms.Panel
+$pnlDungeon.Location = New-Object System.Drawing.Point(15, 52)
+$pnlDungeon.Size = New-Object System.Drawing.Size(235, 26)
+$grpContentDetail.Controls.Add($pnlDungeon)
+
+$lblDungeon = New-Object System.Windows.Forms.Label
+$lblDungeon.Text = '던전:'
+$lblDungeon.Location = New-Object System.Drawing.Point(0, 5)
+$lblDungeon.Size = New-Object System.Drawing.Size(42, 20)
+$pnlDungeon.Controls.Add($lblDungeon)
+
+$cboDungeon = New-Object System.Windows.Forms.ComboBox
+$cboDungeon.Location = New-Object System.Drawing.Point(45, 1)
+$cboDungeon.Size = New-Object System.Drawing.Size(188, 24)
+$cboDungeon.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+foreach ($dungeonTableName in $script:abyssDungeonTable.Keys) { [void]$cboDungeon.Items.Add((Get-AbyssDungeonLabel -Dungeon $dungeonTableName)) }
+$cboDungeon.SelectedItem = (Get-AbyssDungeonLabel -Dungeon '허상의 정박지')
+$pnlDungeon.Controls.Add($cboDungeon)
+
+# 상세 설정 2줄 오른쪽: 난이도 선택 (펼침 목록). 워커가 상세 화면에서 그 난이도 단추를 찾아 누릅니다.
+#      '게임 그대로'는 난이도를 건드리지 않고 현재 선택된 상태로 입장.
+#      난이도가 늘거나 줄면 던전 표만 고칩니다 (자리로 가려 찾는 난이도라면 워커의 Resolve-AbyssDifficultyPills 도).
 $pnlDifficulty = New-Object System.Windows.Forms.Panel
-$pnlDifficulty.Location = New-Object System.Drawing.Point(15, 52)
-$pnlDifficulty.Size = New-Object System.Drawing.Size(524, 26)
+$pnlDifficulty.Location = New-Object System.Drawing.Point(258, 52)
+$pnlDifficulty.Size = New-Object System.Drawing.Size(250, 26)
 $grpContentDetail.Controls.Add($pnlDifficulty)
 
 $lblDifficulty = New-Object System.Windows.Forms.Label
@@ -3156,26 +3235,21 @@ $cboDifficulty = New-Object System.Windows.Forms.ComboBox
 $cboDifficulty.Location = New-Object System.Drawing.Point(58, 1)
 $cboDifficulty.Size = New-Object System.Drawing.Size(150, 24)
 $cboDifficulty.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-# 난이도 목록은 입장 방식에 따라 달라집니다: 지옥 난이도는 함께하기(파티) 전용이라
-# 혼자하기에서는 '매우 어려움'까지만 선택할 수 있습니다. 방식 전환 시 목록을 갈아끼우고,
-# 선택 중이던 난이도가 새 목록에 없으면 '게임 그대로'로 되돌립니다.
+# 난이도 목록은 고른 던전과 입장 방식에 따라 달라집니다(Get-AbyssDifficultyOptions). 던전이나 방식을 바꾸면 목록을 갈아끼우고,
+# 선택 중이던 난이도가 새 목록에 없으면 그 던전의 가장 높은 난이도로 바꿉니다(Resolve-AbyssDifficulty - 바뀐 값이 바로 옆에 보여 로그는 남기지 않음).
 $updateDifficultyItems = {
   $currentDifficulty = [string]$cboDifficulty.SelectedItem
+  $pickedDungeon = ConvertFrom-AbyssDungeonLabel -Label ([string]$cboDungeon.SelectedItem)
   $cboDifficulty.Items.Clear()
-  [void]$cboDifficulty.Items.Add('게임 그대로')
-  foreach ($difficultyName in @('입문', '어려움', '매우 어려움')) { [void]$cboDifficulty.Items.Add($difficultyName) }
-  if ($rbModeParty.Checked) {
-    for ($hellLevel = 1; $hellLevel -le 10; $hellLevel++) { [void]$cboDifficulty.Items.Add("지옥$hellLevel") }
+  foreach ($difficultyName in @(Get-AbyssDifficultyOptions -Dungeon $pickedDungeon -Party ([bool]$rbModeParty.Checked))) {
+    [void]$cboDifficulty.Items.Add($difficultyName)
   }
-  if ($currentDifficulty -and $cboDifficulty.Items.Contains($currentDifficulty)) {
-    $cboDifficulty.SelectedItem = $currentDifficulty
-  } else {
-    $cboDifficulty.SelectedIndex = 0
-  }
+  $cboDifficulty.SelectedItem = (Resolve-AbyssDifficulty -Dungeon $pickedDungeon -Difficulty $currentDifficulty -Party ([bool]$rbModeParty.Checked))
 }
 & $updateDifficultyItems
 $pnlDifficulty.Controls.Add($cboDifficulty)
 
+$cboDungeon.Add_SelectedIndexChanged({ & $updateDifficultyItems })
 $rbModeSolo.Add_CheckedChanged({
     & $updateDifficultyItems
     if ($null -ne $updateCategoryPanels) { & $updateCategoryPanels }
@@ -3185,36 +3259,9 @@ $rbModeParty.Add_CheckedChanged({
     if ($null -ne $updateCategoryPanels) { & $updateCategoryPanels }
   })
 
-# 3줄: 세부 던전 목록 (1줄에서 고른 종류에 따라 내용이 바뀌는 자리.
-#      지금은 어비스만 있으므로 어비스 던전 3종을 표시. 추후 던전/심층던전이
-#      개발되면 카테고리 CheckedChanged 에서 이 패널의 항목을 갈아끼우면 됨)
-$pnlDungeon = New-Object System.Windows.Forms.Panel
-$pnlDungeon.Location = New-Object System.Drawing.Point(15, 84)
-$pnlDungeon.Size = New-Object System.Drawing.Size(524, 26)
-$grpContentDetail.Controls.Add($pnlDungeon)
-
-$rbDgHeosang = New-Object System.Windows.Forms.RadioButton
-$rbDgHeosang.Text = '허상의 정박지'
-$rbDgHeosang.Location = New-Object System.Drawing.Point(0, 2)
-$rbDgHeosang.Size = New-Object System.Drawing.Size(120, 22)
-$rbDgHeosang.Checked = $true
-$pnlDungeon.Controls.Add($rbDgHeosang)
-
-$rbDgMadness = New-Object System.Windows.Forms.RadioButton
-$rbDgMadness.Text = '광기의 동굴'
-$rbDgMadness.Location = New-Object System.Drawing.Point(140, 2)
-$rbDgMadness.Size = New-Object System.Drawing.Size(185, 22)
-$pnlDungeon.Controls.Add($rbDgMadness)
-
-$rbDgScattered = New-Object System.Windows.Forms.RadioButton
-$rbDgScattered.Text = '흩어진 물길'
-$rbDgScattered.Location = New-Object System.Drawing.Point(340, 2)
-$rbDgScattered.Size = New-Object System.Drawing.Size(155, 22)
-$pnlDungeon.Controls.Add($rbDgScattered)
-
-# 함께하기 전용 매칭 방식 줄 (우연한 만남 / 파티 찾기 / 파티). 함께하기를 선택하면 난이도
-# 아래에 나타나고, 세부 던전 목록이 한 줄 아래로 내려갑니다 - 매칭 '파티'면 바로 아래 역할 줄이 붙어 두 줄
-# (역할 '파티원'은 난이도·던전 줄을 숨기고 매칭·역할 줄을 난이도 자리부터 올림. 배치는 updateCategoryPanels - 2026-12-10 ⑥b).
+# 함께하기 전용 매칭 방식 줄 (우연한 만남 / 파티 찾기 / 파티). 함께하기를 선택하면 던전·난이도 줄
+# 아래에 나타납니다 - 매칭 '파티'면 바로 아래 역할 줄이 붙어 두 줄
+# (역할 '파티원'은 던전·난이도 줄을 숨기고 매칭·역할 줄을 그 자리부터 올림. 배치는 updateCategoryPanels - 2026-12-10 ⑥b).
 $pnlAbyssMatching = New-Object System.Windows.Forms.Panel
 $pnlAbyssMatching.Location = New-Object System.Drawing.Point(15, 84)
 $pnlAbyssMatching.Size = New-Object System.Drawing.Size(524, 26)
@@ -4058,55 +4105,44 @@ $pnlAcrInput.Controls.Add($rbAcrSolo)
 $rbAcrParty = New-Object System.Windows.Forms.RadioButton
 $rbAcrParty.Text = '함께하기'
 $rbAcrParty.Location = New-Object System.Drawing.Point(85, 2)
-$rbAcrParty.Size = New-Object System.Drawing.Size(86, 22)
+$rbAcrParty.Size = New-Object System.Drawing.Size(80, 22)
 $pnlAcrInput.Controls.Add($rbAcrParty)
 
 $lblAcrDifficulty = New-Object System.Windows.Forms.Label
 $lblAcrDifficulty.Text = '난이도:'
-$lblAcrDifficulty.Location = New-Object System.Drawing.Point(175, 5)
-$lblAcrDifficulty.Size = New-Object System.Drawing.Size(50, 20)
+$lblAcrDifficulty.Location = New-Object System.Drawing.Point(166, 5)
+$lblAcrDifficulty.Size = New-Object System.Drawing.Size(44, 20)
 $pnlAcrInput.Controls.Add($lblAcrDifficulty)
 
 $cboAcrDifficulty = New-Object System.Windows.Forms.ComboBox
-$cboAcrDifficulty.Location = New-Object System.Drawing.Point(225, 1)
-$cboAcrDifficulty.Size = New-Object System.Drawing.Size(96, 24)
+$cboAcrDifficulty.Location = New-Object System.Drawing.Point(210, 1)
+$cboAcrDifficulty.Size = New-Object System.Drawing.Size(94, 24)
 $cboAcrDifficulty.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
 $pnlAcrInput.Controls.Add($cboAcrDifficulty)
 
-$lblAcrDungeon = New-Object System.Windows.Forms.Label
-$lblAcrDungeon.Text = '어비스:'
-$lblAcrDungeon.Location = New-Object System.Drawing.Point(330, 5)
-$lblAcrDungeon.Size = New-Object System.Drawing.Size(50, 20)
-$pnlAcrInput.Controls.Add($lblAcrDungeon)
-
+# 던전 목록은 단일 설정과 같은 표에서 채웁니다 (시즌 표기까지 보이게 폭을 넓히느라 앞의 '어비스:' 글자는 뺌 - 2026-12-23 시안 확정)
 $cboAcrDungeon = New-Object System.Windows.Forms.ComboBox
-$cboAcrDungeon.Location = New-Object System.Drawing.Point(380, 1)
-$cboAcrDungeon.Size = New-Object System.Drawing.Size(115, 24)
+$cboAcrDungeon.Location = New-Object System.Drawing.Point(310, 1)
+$cboAcrDungeon.Size = New-Object System.Drawing.Size(186, 24)
 $cboAcrDungeon.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-foreach ($acrDungeonName in @('허상의 정박지', '광기의 동굴', '흩어진 물길')) {
-  [void]$cboAcrDungeon.Items.Add($acrDungeonName)
+foreach ($acrDungeonName in $script:abyssDungeonTable.Keys) {
+  [void]$cboAcrDungeon.Items.Add((Get-AbyssDungeonLabel -Dungeon $acrDungeonName))
 }
-$cboAcrDungeon.SelectedIndex = 0
+$cboAcrDungeon.SelectedItem = (Get-AbyssDungeonLabel -Dungeon '허상의 정박지')
 $pnlAcrInput.Controls.Add($cboAcrDungeon)
 
+# 던전 · 방식을 바꾸면 난이도 목록을 갈아끼웁니다 (고른 난이도가 새 목록에 없으면 단일 설정과 같은 규칙)
 $updateAcrDifficultyItems = {
   $currentAcrDifficulty = [string]$cboAcrDifficulty.SelectedItem
+  $pickedAcrDungeon = ConvertFrom-AbyssDungeonLabel -Label ([string]$cboAcrDungeon.SelectedItem)
   $cboAcrDifficulty.Items.Clear()
-  foreach ($acrDifficultyName in @('게임 그대로', '입문', '어려움', '매우 어려움')) {
+  foreach ($acrDifficultyName in @(Get-AbyssDifficultyOptions -Dungeon $pickedAcrDungeon -Party ([bool]$rbAcrParty.Checked))) {
     [void]$cboAcrDifficulty.Items.Add($acrDifficultyName)
   }
-  if ($rbAcrParty.Checked) {
-    for ($acrHellLevel = 1; $acrHellLevel -le 10; $acrHellLevel++) {
-      [void]$cboAcrDifficulty.Items.Add("지옥$acrHellLevel")
-    }
-  }
-  if ($currentAcrDifficulty -and $cboAcrDifficulty.Items.Contains($currentAcrDifficulty)) {
-    $cboAcrDifficulty.SelectedItem = $currentAcrDifficulty
-  } else {
-    $cboAcrDifficulty.SelectedIndex = 0
-  }
+  $cboAcrDifficulty.SelectedItem = (Resolve-AbyssDifficulty -Dungeon $pickedAcrDungeon -Difficulty $currentAcrDifficulty -Party ([bool]$rbAcrParty.Checked))
 }
 & $updateAcrDifficultyItems
+$cboAcrDungeon.Add_SelectedIndexChanged({ & $updateAcrDifficultyItems })
 
 # 함께하기에서만 표시되는 어비스 커스텀 매칭 줄 (파티원 모드는 목록 대상에서 제외).
 $pnlAcrMatching = New-Object System.Windows.Forms.Panel
@@ -4258,7 +4294,7 @@ $lvCrList.Add_MouseUp($cellEditMouseUp)
 
 $lvAcrList = New-Object System.Windows.Forms.ListView
 $lvAcrList.Location = New-Object System.Drawing.Point(15, 52)
-$lvAcrList.Size = New-Object System.Drawing.Size(392, 174)   # 아래끝을 [랜덤] 버튼 아래끝(listTop+174)과 일치 (2026-08-04 요청)
+$lvAcrList.Size = New-Object System.Drawing.Size(410, 174)   # 아래끝을 [랜덤] 버튼 아래끝(listTop+174)과 일치 (2026-08-04 요청)
 $lvAcrList.View = [System.Windows.Forms.View]::Details
 $lvAcrList.GridLines = $true
 $lvAcrList.CheckBoxes = $true
@@ -4266,12 +4302,13 @@ $lvAcrList.FullRowSelect = $true
 $lvAcrList.MultiSelect = $false
 $lvAcrList.HideSelection = $false
 $lvAcrList.Visible = $false
-[void]$lvAcrList.Columns.Add('', 28)
-[void]$lvAcrList.Columns.Add('#', 30)
-[void]$lvAcrList.Columns.Add('방식', 65)
-[void]$lvAcrList.Columns.Add('난이도', 72)
-[void]$lvAcrList.Columns.Add('어비스 던전', 90)
-[void]$lvAcrList.Columns.Add('매칭', 82)
+# 칸 폭의 합 389 = 목록 폭 410 - 테두리 4 - 세로 스크롤 17. 합이 이보다 크면 줄이 많을 때 가로 스크롤이 생깁니다 (가장 긴 글자: '해저에 버려진 신전' · '매우 어려움2' · '우연한 만남')
+[void]$lvAcrList.Columns.Add('', 24)
+[void]$lvAcrList.Columns.Add('#', 28)
+[void]$lvAcrList.Columns.Add('방식', 62)
+[void]$lvAcrList.Columns.Add('난이도', 82)
+[void]$lvAcrList.Columns.Add('어비스 던전', 117)
+[void]$lvAcrList.Columns.Add('매칭', 76)
 $grpContentDetail.Controls.Add($lvAcrList)
 $lvAcrList.Add_MouseUp($cellEditMouseUp)   # 셀 편집 - 생성 직후 연결 (위 던전 리스트와 공용 핸들러)
 
@@ -4290,29 +4327,29 @@ $lvAcrList.Add_ItemCheck({
 
 $btnAcrAdd = New-Object System.Windows.Forms.Button
 $btnAcrAdd.Text = '추가'
-$btnAcrAdd.Location = New-Object System.Drawing.Point(413, 52)
-$btnAcrAdd.Size = New-Object System.Drawing.Size(94, 30)
+$btnAcrAdd.Location = New-Object System.Drawing.Point(431, 52)
+$btnAcrAdd.Size = New-Object System.Drawing.Size(76, 30)
 $btnAcrAdd.Visible = $false
 $grpContentDetail.Controls.Add($btnAcrAdd)
 
 $btnAcrDelete = New-Object System.Windows.Forms.Button
 $btnAcrDelete.Text = '삭제(체크)'
-$btnAcrDelete.Location = New-Object System.Drawing.Point(413, 88)
-$btnAcrDelete.Size = New-Object System.Drawing.Size(94, 30)
+$btnAcrDelete.Location = New-Object System.Drawing.Point(431, 88)
+$btnAcrDelete.Size = New-Object System.Drawing.Size(76, 30)
 $btnAcrDelete.Visible = $false
 $grpContentDetail.Controls.Add($btnAcrDelete)
 
 $btnAcrUp = New-Object System.Windows.Forms.Button
 $btnAcrUp.Text = '↑ 위로'
-$btnAcrUp.Location = New-Object System.Drawing.Point(413, 124)
-$btnAcrUp.Size = New-Object System.Drawing.Size(94, 30)
+$btnAcrUp.Location = New-Object System.Drawing.Point(431, 124)
+$btnAcrUp.Size = New-Object System.Drawing.Size(76, 30)
 $btnAcrUp.Visible = $false
 $grpContentDetail.Controls.Add($btnAcrUp)
 
 $btnAcrDown = New-Object System.Windows.Forms.Button
 $btnAcrDown.Text = '↓ 아래로'
-$btnAcrDown.Location = New-Object System.Drawing.Point(413, 160)
-$btnAcrDown.Size = New-Object System.Drawing.Size(94, 30)
+$btnAcrDown.Location = New-Object System.Drawing.Point(431, 160)
+$btnAcrDown.Size = New-Object System.Drawing.Size(76, 30)
 $btnAcrDown.Visible = $false
 $grpContentDetail.Controls.Add($btnAcrDown)
 
@@ -4321,8 +4358,8 @@ $chkAcrRandom = New-Object System.Windows.Forms.CheckBox
 $chkAcrRandom.Appearance = 'Button'
 $chkAcrRandom.Text = '랜덤'
 $chkAcrRandom.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-$chkAcrRandom.Location = New-Object System.Drawing.Point(413, 196)
-$chkAcrRandom.Size = New-Object System.Drawing.Size(94, 30)
+$chkAcrRandom.Location = New-Object System.Drawing.Point(431, 196)
+$chkAcrRandom.Size = New-Object System.Drawing.Size(76, 30)
 $chkAcrRandom.FlatStyle = 'Flat'
 $chkAcrRandom.FlatAppearance.BorderColor = $script:themeBorder
 $chkAcrRandom.FlatAppearance.BorderSize = 1
@@ -4346,7 +4383,7 @@ $btnAcrAdd.Add_Click({
       else { $acrMatchingText = '우연한 만남' }
     }
     Add-AbyssCustomListRow -Mode $acrMode -Difficulty ([string]$cboAcrDifficulty.SelectedItem) `
-      -Dungeon ([string]$cboAcrDungeon.SelectedItem) -Matching $acrMatchingText
+      -Dungeon (ConvertFrom-AbyssDungeonLabel -Label ([string]$cboAcrDungeon.SelectedItem)) -Matching $acrMatchingText
     Update-AbyssCustomListNumbers
     # 입력 잠금을 다시 맞춥니다 (파티 찾기·파티장 리스트는 다섯 다, 혼자하기·우연한 만남 리스트는 파티 찾기·파티장만 - 2026-10-26)
     Update-AbyssInputLock
@@ -7032,7 +7069,7 @@ function Show-CellEditCombo {
   $ListView.Controls.Add($script:cellEditCombo)
   $script:cellEditCombo.SetBounds($cellBounds.X, $cellBounds.Y, [Math]::Max($cellBounds.Width, 48), $cellBounds.Height)
   $script:cellEditCombo.DropDownWidth = [Math]::Max($cellBounds.Width, 170)   # '함께하기 · 우연한 만남' 등 긴 문구 대응
-  # 기본 8줄이면 생활 횟수(99개)·약초 대상(16개)·어비스 함께 난이도(14개)가 전부 스크롤에
+  # 기본 8줄이면 생활 횟수(99개)·약초 대상(16개)이 전부 스크롤에
   # 갇힙니다. 상한 16 = 가장 긴 대상 목록(약초)이 딱 들어오는 값이며, 그 이상은 드롭다운이
   # 패널을 덮어 오히려 답답합니다(20줄로 실기해 보고 낮춤 - 2026-08-08). 짧은 목록은 그대로
   $script:cellEditCombo.MaxDropDownItems = [Math]::Max(8, [Math]::Min(16, @($Options).Count))
@@ -7159,10 +7196,15 @@ function Invoke-AcrCellEdit {
   if ($RowIndex -ge $editItems.Count) { return }
   if ($ColumnIndex -eq 3 -or $ColumnIndex -eq 4) {
     $beforeItem = $editItems[$RowIndex]
+    # 던전을 바꿔 그 줄의 난이도가 새 던전에 없으면 그 던전의 가장 높은 난이도로 함께 바꾸고 로그에 적습니다 (2026-12-23 결정)
+    $newDungeon = $(if ($ColumnIndex -eq 4) { ConvertFrom-AbyssDungeonLabel -Label $Value } else { [string]$beforeItem.dungeon })
+    $newDifficulty = $(if ($ColumnIndex -eq 3) { $Value } else {
+        Resolve-AbyssDifficulty -Dungeon $newDungeon -Difficulty ([string]$beforeItem.difficulty) -Party ([string]$beforeItem.mode -eq 'party')
+      })
     $afterItem = [pscustomobject]@{
       kind = 'abyss'; mode = [string]$beforeItem.mode
-      difficulty = $(if ($ColumnIndex -eq 3) { $Value } else { [string]$beforeItem.difficulty })
-      dungeon = $(if ($ColumnIndex -eq 4) { $Value } else { [string]$beforeItem.dungeon })
+      difficulty = $newDifficulty
+      dungeon = $newDungeon
       matching = [string]$beforeItem.matching
     }
     if (([string]$beforeItem.difficulty -eq [string]$afterItem.difficulty) -and
@@ -7179,7 +7221,9 @@ function Invoke-AcrCellEdit {
       Add-GuiLog '[경고] 셀 수정 저장에 실패해 항목을 되돌렸습니다.'
       return
     }
-    Add-GuiLog ('[안내] 어비스 항목 {0} 수정: {1}/{2}' -f ($RowIndex + 1), [string]$afterItem.difficulty, [string]$afterItem.dungeon)
+    $difficultyTag = $(if ($ColumnIndex -eq 4 -and [string]$afterItem.difficulty -ne [string]$beforeItem.difficulty) {
+        " (이 던전에 없는 난이도 '$([string]$beforeItem.difficulty)' → '$([string]$afterItem.difficulty)')" } else { '' })
+    Add-GuiLog ('[안내] 어비스 항목 {0} 수정: {1}/{2}{3}' -f ($RowIndex + 1), [string]$afterItem.difficulty, [string]$afterItem.dungeon, $difficultyTag)
     return
   }
   if ($ColumnIndex -ne 2 -and $ColumnIndex -ne 5) { return }
@@ -7304,13 +7348,15 @@ function Get-AcrCellEditPlan {
                 Current = $planCurrent; Scope = 'row' }
     }
     3 {
-      $planOptions = @('게임 그대로', '입문', '어려움', '매우 어려움')
-      if ($planMode -eq 'party') {
-        for ($hellLevel = 1; $hellLevel -le 10; $hellLevel++) { $planOptions += "지옥$hellLevel" }
-      }
-      return @{ Options = $planOptions; Current = [string]$Item.difficulty; Scope = 'row' }
+      # 그 줄의 던전에 있는 난이도만 보여 줍니다
+      return @{ Options = @(Get-AbyssDifficultyOptions -Dungeon ([string]$Item.dungeon) -Party ($planMode -eq 'party'))
+                Current = [string]$Item.difficulty; Scope = 'row' }
     }
-    4 { return @{ Options = @('허상의 정박지', '광기의 동굴', '흩어진 물길'); Current = [string]$Item.dungeon; Scope = 'row' } }
+    4 {
+      # 고르는 목록에는 시즌 표기를 붙입니다(적용 쪽 Invoke-AcrCellEdit 가 이름으로 되돌림 - 목록과 설정에는 이름만)
+      return @{ Options = @($script:abyssDungeonTable.Keys | ForEach-Object { Get-AbyssDungeonLabel -Dungeon $_ })
+                Current = (Get-AbyssDungeonLabel -Dungeon ([string]$Item.dungeon)); Scope = 'row' }
+    }
     5 {
       if ($planMode -ne 'party') { return $null }
       return @{ Options = @('우연한 만남', '파티 찾기', '파티장'); Current = [string]$Item.matching; Scope = 'row' }
@@ -8465,7 +8511,7 @@ function Set-CustomListRandomView {
     # 생활 = RegisteredIndex(비랜덤이면 sourceIndex = 등록 순번) - getter 계약 그대로.
     # 정지 시 색 복원은 랜덤과 같은 공용 경로(Restore-CustomListRegisteredView)를 쓰도록
     # Tag(등록 인덱스 identity)와 플래그를 동일하게 세팅합니다 - 복원의 Tag 순 정렬은
-    # 비랜덤에서 순서 불변이고, 열 폭 30/32 재설정도 원값이라 무해 (설계 합의).
+    # 비랜덤에서 순서 불변이고, 열 폭 28/32 재설정도 원값이라 무해 (설계 합의).
     $plainTotal = [int]$Context.RegisteredTotal
     $plainIndex = $(if ([string]$Context.SectionName -eq 'lifeCustomRepeat') { [int]$Context.RegisteredIndex } else { [int]$Context.Index })
     if ($view.Items.Count -ne $plainTotal) { return }              # 화면-config 불일치면 표시만 생략 (안전)
@@ -8552,7 +8598,7 @@ function Restore-CustomListRegisteredView {
         $restoreRows[$vi].BackColor = $script:themeListRow
         $restoreRows[$vi].Tag = $null
       }
-      $view.Columns[1].Width = $(if ($view -eq $lvAcrList) { 30 } else { 32 })
+      $view.Columns[1].Width = $(if ($view -eq $lvAcrList) { 28 } else { 32 })
     } finally {
       $view.EndUpdate()
       $script:crLoading = $prevLoading
@@ -9273,13 +9319,11 @@ function Load-SettingsToUi {
   } else {
     $chkAssist.Checked = $true
   }
-  # 저장된 선택 던전 복원 (해당 라디오가 활성화된 경우에만)
-  try {
-    $savedDungeon = [string]$cfg.dungeons.selected
-    if ($savedDungeon -eq '광기의 동굴' -and $rbDgMadness.Enabled) { $rbDgMadness.Checked = $true }
-    elseif ($savedDungeon -eq '흩어진 물길' -and $rbDgScattered.Enabled) { $rbDgScattered.Checked = $true }
-    else { $rbDgHeosang.Checked = $true }
-  } catch { $rbDgHeosang.Checked = $true }
+  # 저장된 선택 던전 복원 (던전 표에 있는 이름만 - 없거나 모르는 이름이면 지금까지처럼 허상의 정박지)
+  $savedDungeon = ''
+  try { $savedDungeon = [string]$cfg.dungeons.selected } catch { }
+  if (-not $script:abyssDungeonTable.Contains($savedDungeon)) { $savedDungeon = '허상의 정박지' }
+  $cboDungeon.SelectedItem = (Get-AbyssDungeonLabel -Dungeon $savedDungeon)
   # 저장된 입장 방식 복원
   try {
     if ([string]$cfg.dungeons.mode -eq 'party') { $rbModeParty.Checked = $true } else { $rbModeSolo.Checked = $true }
@@ -9455,16 +9499,25 @@ function Load-SettingsToUi {
       $script:crLoading = $true
       try {
         $lvAcrList.Items.Clear()
+        $acrDifficultyChanges = @()
         if ($acr.PSObject.Properties['items']) {
           foreach ($acrSavedItem in @($acr.items)) {
             if ($null -eq $acrSavedItem) { continue }
+            # 지금 고를 수 없는 난이도(게임에서 사라진 지옥 등)는 고를 수 있는 것으로 바꿔 올리고 아래에서 한 줄로 알립니다 (2026-12-23 사용자 결정)
+            $acrSavedDifficulty = [string]$acrSavedItem.difficulty
+            $acrUsableDifficulty = Resolve-AbyssDifficulty -Dungeon ([string]$acrSavedItem.dungeon) -Difficulty $acrSavedDifficulty `
+              -Party ([string]$acrSavedItem.mode -eq 'party' -or [string]$acrSavedItem.mode -eq '함께하기')
+            if ($acrUsableDifficulty -ne $acrSavedDifficulty) { $acrDifficultyChanges += "$acrSavedDifficulty → $acrUsableDifficulty" }
             # 옛 매칭 토큰 '파티(파티장)' 은 '파티장' 으로 바꿔 올립니다(그 밖의 값은 글자 그대로). 스키마 13 이전(2-0c)이 돌지 않는 갈래(이전
             # 저장 실패 · 되돌린 뒤 다시 새 버전)에서는 여기가 유일한 정규화입니다 - 빠지면 옛 토큰이 [시작] 저장으로 그대로 쓰여 시작 게이트가
             # 막거나(항목 2개 이상) 워커 항목 해석이 형식 오류로 받아 코드 1 로 끝납니다(항목 1개) (2026-12-10 ⑥b)
             Add-AbyssCustomListRow -Mode ([string]$acrSavedItem.mode) `
-              -Difficulty ([string]$acrSavedItem.difficulty) -Dungeon ([string]$acrSavedItem.dungeon) `
+              -Difficulty $acrUsableDifficulty -Dungeon ([string]$acrSavedItem.dungeon) `
               -Matching (ConvertTo-AbyssCustomMatchingValue -Matching ([string]$acrSavedItem.matching))
           }
+        }
+        if ($acrDifficultyChanges.Count -gt 0) {
+          Add-GuiLog "[안내] 어비스 커스텀 항목 $($acrDifficultyChanges.Count)개의 난이도를 지금 고를 수 있는 것으로 바꿨습니다 ($(@($acrDifficultyChanges | Select-Object -Unique) -join ' · '))"
         }
         Update-AbyssCustomListNumbers
         if ([string]$acr.listRepeat -eq 'count') { $rbAcrCount.Checked = $true } else { $rbAcrInfinite.Checked = $true }
@@ -9552,22 +9605,14 @@ function Load-SettingsToUi {
   Update-CustomRandomToggleStyle -Toggle $chkLcrRandom
   Update-CustomRandomMixGate -Toggle $chkCrRandom -Items @(Get-CustomItemsFromList) -SectionName 'customRepeat'
   Update-CustomRandomMixGate -Toggle $chkDcrRandom -Items @(Get-DeepCustomItemsFromList) -SectionName 'deepCustomRepeat'
-  # 저장된 난이도 복원 (없거나 빈 값이면 '게임 그대로'. 목록에 없는 이름이 저장돼
-  # 있으면 - 예: config 에 직접 적은 새 난이도 - 목록에 추가한 뒤 선택합니다.
-  # 단, 지옥 난이도는 함께하기 전용이라 혼자하기 상태면 '게임 그대로'로 되돌립니다)
+  # 저장된 난이도 복원 (없거나 빈 값이면 '게임 그대로'). 지금 그 던전에서 고를 수 없는 난이도(게임에서 사라진 지옥 등)는 고를 수 있는 것으로 바꾸고
+  # 한 줄로 알립니다 (2026-12-23 사용자 결정). 던전과 입장 방식을 먼저 복원한 뒤라야 난이도 목록이 맞습니다
   try {
     $savedDifficulty = [string]$cfg.dungeons.difficulty
-    if ($savedDifficulty) {
-      if ($cboDifficulty.Items.Contains($savedDifficulty)) {
-        $cboDifficulty.SelectedItem = $savedDifficulty
-      } elseif ($rbModeSolo.Checked -and $savedDifficulty -match '^지옥') {
-        $cboDifficulty.SelectedIndex = 0
-      } else {
-        [void]$cboDifficulty.Items.Add($savedDifficulty)
-        $cboDifficulty.SelectedItem = $savedDifficulty
-      }
-    } else {
-      $cboDifficulty.SelectedIndex = 0
+    $usableDifficulty = Resolve-AbyssDifficulty -Dungeon $savedDungeon -Difficulty $savedDifficulty -Party ([bool]$rbModeParty.Checked)
+    $cboDifficulty.SelectedItem = $usableDifficulty
+    if ($savedDifficulty -and $usableDifficulty -ne $savedDifficulty) {
+      Add-GuiLog "[안내] 저장된 어비스 난이도를 지금 고를 수 있는 것으로 바꿨습니다 ('$savedDifficulty' → '$usableDifficulty')"
     }
   } catch { $cboDifficulty.SelectedIndex = 0 }
   try { $numClearWait.Value = [int]$cfg.timeoutsSeconds.dungeonClear } catch { }
@@ -9713,10 +9758,8 @@ function Save-SettingsFromUi {
   if ($cfg.repeat.PSObject.Properties['untilTime']) { $cfg.repeat.untilTime = $repeatUntil }
   else { $cfg.repeat | Add-Member -NotePropertyName 'untilTime' -NotePropertyValue $repeatUntil }
 
-  # 선택된 던전을 config 에 기록 (워커가 이 값으로 카드 클릭 대상을 정함)
-  $dungeonName = '허상의 정박지'
-  if ($rbDgMadness.Checked) { $dungeonName = '광기의 동굴' }
-  elseif ($rbDgScattered.Checked) { $dungeonName = '흩어진 물길' }
+  # 선택된 던전을 config 에 기록 (워커가 이 이름의 카드를 목록에서 찾음). 시즌 표기는 떼고 이름만 씁니다
+  $dungeonName = ConvertFrom-AbyssDungeonLabel -Label ([string]$cboDungeon.SelectedItem)
   $modeValue = 'solo'
   if ($rbModeParty.Checked) { $modeValue = 'party' }
   # 선택된 난이도 ('' = 게임 그대로, 난이도 클릭 안 함)
@@ -9831,31 +9874,14 @@ function Save-SettingsFromUi {
     # 과도기 버전이 남긴 partyState 키는 더 이상 쓰지 않으므로 제거합니다 (매칭에 통합)
     if ($cfg.dungeons.PSObject.Properties['partyState']) { $cfg.dungeons.PSObject.Properties.Remove('partyState') }
     if ($cfg.dungeons.PSObject.Properties['_partyState']) { $cfg.dungeons.PSObject.Properties.Remove('_partyState') }
-    # 세 던전 모두 전체 자동화(full)로 보정합니다 (구버전 config 의 detail 값도 갱신)
-    try {
-      foreach ($profileName in @($cfg.dungeons.profiles.PSObject.Properties.Name)) {
-        $profileNode = $cfg.dungeons.profiles.$profileName
-        if ($profileNode.PSObject.Properties['stage']) {
-          $profileNode.stage = 'full'
-        } else {
-          $profileNode | Add-Member -NotePropertyName 'stage' -NotePropertyValue 'full'
-        }
-      }
-    } catch { }
   } else {
-    # 예전 config 에는 dungeons 항목이 없으므로 기본 프로파일과 함께 새로 만듭니다
-    $defaultProfiles = [pscustomobject]@{
-      '허상의 정박지' = [pscustomobject]@{ card = @(956, 157); stage = 'full'; match = '정박' }
-      '광기의 동굴'   = [pscustomobject]@{ card = @(956, 272); stage = 'full'; match = '광기' }
-      '흩어진 물길'   = [pscustomobject]@{ card = @(956, 387); stage = 'full'; match = '물길' }
-    }
+    # 예전 config 에는 dungeons 항목이 없으므로 새로 만듭니다
     $cfg | Add-Member -NotePropertyName 'dungeons' -NotePropertyValue ([pscustomobject]@{
         selected   = $dungeonName
         mode       = $modeValue
         difficulty = $difficultyValue
         matching   = $abyssMatchingValue
         partyRole  = $abyssPartyRoleValue
-        profiles   = $defaultProfiles
       })
   }
   # 커스텀 반복 설정도 같은 config 객체에 함께 동기화합니다 (progress 는 보존 -
@@ -13055,9 +13081,9 @@ $updateCategoryPanels = {
     $lblSaveInfo.Size = New-Object System.Drawing.Size(156, 20)
     $grpSettings.Height = 150
   }
-  # 어비스용 패널 (함께하기일 때만 매칭 줄이 난이도 아래에 나타나고 던전 목록이 내려감)
-  # 매칭 '파티'면 매칭 줄 바로 아래에 역할 줄이 붙어 던전 목록이 한 줄 더 내려갑니다. 역할 '파티원'은 난이도/던전
-  # 선택이 의미가 없어(파티장이 결정) 두 줄을 숨기고 매칭·역할 줄을 난이도 자리부터 올립니다.
+  # 어비스용 패널 (던전·난이도는 한 줄에 나란히. 함께하기일 때만 그 아래에 매칭 줄이 나타남)
+  # 매칭 '파티'면 매칭 줄 바로 아래에 역할 줄이 붙습니다. 역할 '파티원'은 던전/난이도
+  # 선택이 의미가 없어(파티장이 결정) 그 줄을 숨기고 매칭·역할 줄을 그 자리부터 올립니다.
   # 역할 라디오는 줄을 숨겨도 Checked 가 남으므로 파티원 판정에 매칭 '파티' 항이 꼭 있어야 합니다 - 빠지면
   # 우연한 만남 + 숨은 파티원 라디오가 난이도·던전 줄을 숨깁니다 (2026-12-10 ⑥b)
   $abyssSingleOn = $isAbyss -and -not $isAbyssCustom
@@ -13071,7 +13097,6 @@ $updateCategoryPanels = {
   $pnlAbyssPartyRole.Visible = $abyssPartyMatchOn
   $pnlAbyssPartyRole.Top = $(if ($abyssMemberOn) { 78 } else { 110 })
   $pnlDungeon.Visible = $abyssSingleOn -and -not $abyssMemberOn
-  $pnlDungeon.Top = $(if ($abyssPartyMatchOn) { 142 } elseif ($abyssPartyOn) { 116 } else { 84 })
   # 던전용 패널 (더블 루팅은 은동전 사용 체크박스 옆, 2단계 소진 대응은 해당 조건에서만 표시.
   # 커스텀 반복 선택 시 단일 모드 줄들은 전부 숨기고 리스트 빌더로 전환합니다)
   $ndSingleOn = $isDungeon -and -not $isDungeonCustom
@@ -13134,8 +13159,8 @@ $updateCategoryPanels = {
   $pnlHtCoin.Visible = $isHunting
   $pnlHtParty.Visible = $isHunting
   # 줄 수에 맞춰 배치/그룹 높이를 조절하고 아래 요소들을 내리거나 올립니다
-  # (어비스 혼자하기/사냥터 3줄 = 122 / 어비스 함께하기(우연한 만남·파티 찾기)·던전 4줄 = 150 /
-  #  어비스 매칭 '파티' · 파티장 5줄(역할 줄 포함) = 176 / 파티 · 파티원 3줄(입장 방식·매칭·역할) = 116 (2026-12-10 ⑥b) /
+  # (어비스 혼자하기 2줄 = 90 / 어비스 함께하기(우연한 만남·파티 찾기) 3줄 = 118 / 어비스 매칭 '파티' · 파티장 4줄(역할 줄 포함) = 144 /
+  #  파티 · 파티원 3줄(입장 방식·매칭·역할) = 116 (2026-12-10 ⑥b · 던전과 난이도를 한 줄로 2026-12-23) / 사냥터 3줄 = 122 / 던전 4줄 = 150 /
   #  던전 + 소진 대응 5줄 = 182 / 더블 불가 대응까지 6줄 = 208 /
   #  던전 커스텀 반복 = 입력 줄 + 라디오 줄 0~2개 + 리스트 + 리스트 반복 줄: 라디오 줄 수에
   #  따라 리스트/버튼 열/하단 줄을 내리고 그룹 높이를 244~296 으로 재계산)
@@ -13207,11 +13232,12 @@ $updateCategoryPanels = {
     $pnlAcrRepeat.Top = $acrListTop + 186
     $grpContentDetail.Height = $pnlAcrRepeat.Top + 36
   } elseif ($abyssPartyOn) {
-    # 우연한 만남 · 파티 찾기는 4줄 = 150. 매칭 '파티' · 파티장은 역할 줄이 더해져 5줄 = 176, 파티원은 입장 방식 + 매칭 + 역할
-    # 3줄만 남아 116 으로 줄입니다 (2026-12-10 ⑥b)
-    $grpContentDetail.Height = $(if ($abyssMemberOn) { 116 } elseif ($abyssPartyMatchOn) { 176 } else { 150 })
+    # 우연한 만남 · 파티 찾기는 3줄 = 118. 매칭 '파티' · 파티장은 역할 줄이 더해져 4줄 = 144, 파티원은 던전·난이도 줄 없이
+    # 입장 방식 + 매칭 + 역할 3줄 = 116 입니다
+    $grpContentDetail.Height = $(if ($abyssMemberOn) { 116 } elseif ($abyssPartyMatchOn) { 144 } else { 118 })
   } else {
-    $grpContentDetail.Height = 122
+    # 어비스 혼자하기 2줄 · 사냥터 3줄
+    $grpContentDetail.Height = $(if ($isAbyss) { 90 } else { 122 })
   }
   # ----- 탭 토글 줄 이하 배치 (2026-08-04 시안 확정: 순수 계산 Get-TabToggleLayout + 여기서 적용) -----
   # 직전 레이아웃이 '로그 열림'이었을 때만 현재 로그 높이를 뷰포트 기억값으로 흡수합니다

@@ -441,6 +441,7 @@ try {
     $timeoutEntry = [int](Get-SourceAssignmentValue 'timeoutEntry')
     $timeoutPartyMatch = [int](Get-SourceAssignmentValue 'timeoutPartyMatch')
     $refocusEverySeconds = [int](Get-SourceAssignmentValue 'refocusEverySeconds')
+    $abyssDungeonTable = Get-SourceAssignmentValue 'abyssDungeonTable'           # 커스텀 항목 해석(§6b)이 받는 던전 이름의 원본 표 (시즌3 - 2026-12-23)
     $allDungeonKeywords = @(Get-SourceAssignmentValue 'allDungeonKeywords')       # 첫 대입(내장 목록) - 추적기 판독문을 원문 Test-InDungeonQuest 로 판정
     $rgQuestTracker = @(Get-SourceAssignmentValue 'rgQuestTracker')
     $rgAbyssMenu = @(Get-SourceAssignmentValue 'rgAbyssMenu')
@@ -3473,7 +3474,7 @@ Check-RowCommon 'FC-L24' $row
 # 첫 입장 루프의 화면은 목표 던전 · 함께하기 · 토글 꺼짐이 기본입니다(화면표 Title · Toggle). 조작 양보 · 팝업 정리 · 캡처 실패 · 전송이 낀 뒤의 클릭 앞에는 재확정 회전 하나(제목 · 토글
 #   판독 · 클릭 0)가 끼고, 재확정이 참이면 대기 없이 새 회전으로 가므로 다시 누른 시각은 재확정 시각과 같습니다(판독은 가상 시간을 쓰지 않음 - 'slow:초' 규칙을 받은 판독만 씀).
 # 기대 시각은 되도록 판독 회전 기록과 소스 캡처 상수에서 셈합니다(§7 과 같음 - 명세 3.2.8). 리터럴은 입력(화면 · 조작 · 실패 창)을 그 시각에 맞춘 행에만 씁니다(회전 박자 0.7초 · 복구 2초)
-$dungeonMatch = '허상'   # 목표 던전 이름의 앞 두 글자 - 재확정의 제목 확인이 읽음(화면표 Title '허상의정박지')
+$dungeonMatch = '정박'   # 목표 던전의 이름 조각(던전 표) - 재확정의 제목 확인이 읽음(화면표 Title '허상의정박지')
 $LEADER_ORIGINAL_NAMES = @('Invoke-AbyssPartyEnterClick', 'Invoke-AbyssReadyCancelClick', 'Confirm-AbyssPartyEnterTarget', 'Get-AbyssPartyEnterEvidenceLabel', 'Get-AbyssReadyButtonState',
     'Test-AbyssPartyNeededPopupText', 'Find-AbyssReadyCancelPoint', 'Select-AbyssReadyCancelAnchor', 'Test-AbyssDetailTargetConfirmed', 'Find-AbyssChanceTogglePoint', 'Select-DgChanceToggleAnchor',
     'Get-AbyssChanceToggleState')
@@ -8668,7 +8669,7 @@ $leaderBannedText = @(foreach ($leaderBannedName in @('Press-KeyOnce', 'Press-Ke
 $leaderClickUntil = @(Get-CommandNodes -Node $workerAst -Name 'Invoke-ClickUntil')
 Check-Equal '6D-S7 (R5-P15) 새 함수들 안 키 · 나가기 헬퍼 · 옛 클릭 헬퍼 · 이벤트 정리 · 파일 지우기 0 / 워커 전체 나가기 헬퍼 호출 · 옛 클릭 헬퍼 호출(-Game 을 준 것)' `
     ('{0} / {1} · {2}({3})' -f $leaderBannedText, @(Get-CommandNodes -Node $workerAst -Name 'Invoke-AbyssExitClick').Count, $leaderClickUntil.Count, @($leaderClickUntil | Where-Object { $null -ne (Get-CommandArgument -Command $_ -Name 'Game' -PositionalNames @()) }).Count) `
-    'Press-KeyOnce 0 · Press-KeyVerified 0 · Invoke-AbyssExitClick 0 · Invoke-ClickUntil 0 · Clear-EventOverlay 0 · Remove-Item 0 / 6 · 9(9)'
+    'Press-KeyOnce 0 · Press-KeyVerified 0 · Invoke-AbyssExitClick 0 · Invoke-ClickUntil 0 · Clear-EventOverlay 0 · Remove-Item 0 / 6 · 8(8)'
 
 # 6D-S8 (12절) - 재입장 대기 호출 여섯의 도전 · 마감 유예 스위치와 목표: 도전 넷(재개 C · 이어받기 B2 · 다시 하기 뒤 · 첫 입장) · 안 붙임 둘(폴백 ② E · 취소 뒤 확인) / 유예 넷(재개 C · 다시 하기 뒤 · 취소 뒤 확인 · 첫 입장)
 function Format-SwitchValue { param($Command, [string]$Name) $switchNode = @($Command.CommandElements | Where-Object { ($_ -is [CommandParameterAst]) -and ($_.ParameterName -eq $Name) }); if ($switchNode.Count -eq 0) { return '-' }; if ($null -eq $switchNode[0].Argument) { return '켬' }; return (Get-NodeCode $switchNode[0].Argument) }

@@ -818,7 +818,7 @@ foreach ($settingLeft in @('$timeoutClear', '$timeoutExit', '$timeoutHud', '$tim
         '$abyssReadyCancelLimitSeconds', '$abyssReadyCancelConfirmSeconds',
         '$abyssReentryDiagSeconds', '$abyssReturnTotalLimitSeconds', '$timeoutEntry',
         '$abyssLocationMarkers', '$abyssLocationNameFragments', '$abyssLocationClearTokens', '$abyssLocationClearSkipPrefixes', '$abyssLocationClearProgressPattern',
-        '$abyssLocationTimerPattern')) {
+        '$abyssLocationTimerPattern', '$abyssDungeonTable')) {   # 던전 표 = 커스텀 항목 해석이 받는 던전 이름의 원본 (시즌3 - 2026-12-23)
     $settingAssign = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $settingLeft) }) | Select-Object -First 1
     if ($null -eq $settingAssign) { $extractionProblems.Add("워커 최상위 값 대입 $settingLeft 을(를) 찾지 못했습니다"); continue }
     try { Invoke-Expression $settingAssign.Extent.Text } catch { $extractionProblems.Add("워커 값 대입 $settingLeft 실행 실패: $($_.Exception.Message)") }

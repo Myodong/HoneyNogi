@@ -231,20 +231,19 @@ if ($cardIfs.Count -eq 1) {
 }
 $timeoutTemplate = $null
 if ($null -ne $cardTry) {
-  # 시간 초과 문구는 테스트에 다시 박지 않고 Invoke-ClickUntil 원문의 throw 로 만듭니다 - 헬퍼 문구가 바뀌면(진단 꼬리 · 맞춤법) catch 의 정확 일치가
-  # 조용히 꺼져 월요일 팝업이 다시 코드 1 로 끝나는데, 사본 문구로는 그것을 못 잡습니다(구현 리뷰 P2 - 2026-11-17)
-  $clickUntilThrows = @($functionAsts['Invoke-ClickUntil'].FindAll({ param($node) $node -is [System.Management.Automation.Language.ThrowStatementAst] }, $true))
-  Check-Equal '§4 전제: Invoke-ClickUntil 의 throw = 1곳(대기 시간 초과)' $clickUntilThrows.Count 1
-  if (($clickUntilThrows.Count -eq 1) -and ($null -ne $clickUntilThrows[0].Pipeline)) {
-    $timeoutTemplate = [scriptblock]::Create('param($Description, $TimeoutSeconds) ' + $clickUntilThrows[0].Pipeline.Extent.Text)
-  }
+  # 시간 초과 문구는 테스트에 다시 박지 않고 던전 찾기 함수(Open-AbyssDungeonDetail) 원문의 throw 로 만듭니다 - 문구가 바뀌면(진단 꼬리 · 맞춤법) catch 의 정확 일치가
+  # 조용히 꺼져 월요일 팝업이 다시 코드 1 로 끝나는데, 사본 문구로는 그것을 못 잡습니다(구현 리뷰 P2 - 2026-11-17 · 시즌3에서 카드 누르기가 이 함수로 옮겨 옴 - 2026-12-23)
+  $openThrows = @($functionAsts['Open-AbyssDungeonDetail'].FindAll({ param($node) ($node -is [System.Management.Automation.Language.ThrowStatementAst]) -and ($null -ne $node.Pipeline) }, $true))
+  Check-Equal '§4 전제: 던전 찾기 함수가 글을 던지는 곳 = 1곳(대기 시간 초과)' $openThrows.Count 1
+  if ($openThrows.Count -eq 1) { $timeoutTemplate = [scriptblock]::Create('param($selectedDungeon) ' + $openThrows[0].Pipeline.Extent.Text) }
 }
 if (($null -ne $cardTry) -and ($null -ne $timeoutTemplate)) {
-  # 대기 모의는 원문 param 블록으로 만들어 try 몸통의 인자가 실제 서명에 묶이는지까지 봅니다. 'timeout' 모드는 받은 Description · 한도로 원문 throw 를 그대로 던집니다
-  Invoke-Expression ("function Invoke-ClickUntil {`n" + $functionAsts['Invoke-ClickUntil'].Body.ParamBlock.Extent.Text + "`n" +
-    '  $script:clickUntilDescriptions.Add($Description)' + "`n" +
-    '  if ($script:clickUntilThrow -ceq ''timeout'') { throw (& $timeoutTemplate $Description $TimeoutSeconds) }' + "`n" +
-    '  if ($script:clickUntilThrow) { throw $script:clickUntilThrow }' + "`n}")
+  # 던전 찾기 모의는 원문 param 블록으로 만들어 try 몸통의 인자가 실제 서명에 묶이는지까지 봅니다. 'timeout' 모드는 원문 throw 를 그대로 던집니다
+  Invoke-Expression ("function Open-AbyssDungeonDetail {`n" + $functionAsts['Open-AbyssDungeonDetail'].Body.ParamBlock.Extent.Text + "`n" +
+    '  $script:openCalls++' + "`n" +
+    '  if ($script:openThrow -ceq ''timeout'') { throw (& $timeoutTemplate $selectedDungeon) }' + "`n" +
+    '  if ($script:openThrow) { throw $script:openThrow }' + "`n" +
+    '  return @{ Result = ''opened''; Name = $selectedDungeon; Seen = @() }' + "`n}")
   function Test-AbyssWeeklyLootPopup {
     param($Game)
     $script:popupReads++
@@ -253,9 +252,9 @@ if (($null -ne $cardTry) -and ($null -ne $timeoutTemplate)) {
   }
   function Stop-AbyssWeeklyLootPopup { param($Game) $script:stopCalls++; throw '__STOP__' }
   $cardTryBlock = [scriptblock]::Create($cardTry.Extent.Text)
-  $selectedDungeon = '허상의 정박지'; $game = $null; $dungeonCard = @(957, 160); $timeoutDetail = 15
-  $exactTimeout = [string](& $timeoutTemplate "$selectedDungeon 상세 화면" $timeoutDetail)
-  $otherDungeonTimeout = [string](& $timeoutTemplate '광기의 동굴 상세 화면' $timeoutDetail)
+  $selectedDungeon = '허상의 정박지'; $game = $null
+  $exactTimeout = [string](& $timeoutTemplate $selectedDungeon)
+  $otherDungeonTimeout = [string](& $timeoutTemplate '광기의 동굴')
   $windowRectError = 'OCR용 게임 창 좌표를 읽지 못했습니다.'
   foreach ($catchRow in @(
       @{ Name = '정확한 시간 초과 + 팝업 → 안내 정지'; Throw = 'timeout'; Popup = $true; PopupThrow = ''; Want = '__STOP__|1|1' },
@@ -266,8 +265,8 @@ if (($null -ne $cardTry) -and ($null -ne $timeoutTemplate)) {
       # 지금 동작 고정(구현 리뷰 P3 · 규칙 8 - 관측 없는 방어는 넣지 않음): 시간 초과 뒤 팝업 판독이 창 좌표 예외를 던지면 그 예외가 원래 시간 초과 대신 올라갑니다.
       # 종료 코드는 둘 다 1(최상위 catch)이라 행동은 같고 [오류] 문구만 다릅니다 - 바꾸려면 설계부터
       @{ Name = '정확한 시간 초과 + 판독이 창 좌표 예외 → 그 예외가 올라감(종료 코드 1 은 같음)'; Throw = 'timeout'; Popup = $true; PopupThrow = $windowRectError; Want = ('{0}|1|0' -f $windowRectError) })) {
-    $script:clickUntilDescriptions = New-Object System.Collections.Generic.List[string]
-    $script:clickUntilThrow = $catchRow.Throw
+    $script:openCalls = 0
+    $script:openThrow = $catchRow.Throw
     $script:popupValue = $catchRow.Popup
     $script:popupThrow = $catchRow.PopupThrow
     $script:popupReads = 0
@@ -275,7 +274,7 @@ if (($null -ne $cardTry) -and ($null -ne $timeoutTemplate)) {
     $catchOutcome = ''
     try { . $cardTryBlock } catch { $catchOutcome = [string]$_.Exception.Message }
     Check-Equal ('§4 {0} (결과|팝업 판독|정지)' -f $catchRow.Name) ('{0}|{1}|{2}' -f $catchOutcome, $script:popupReads, $script:stopCalls) $catchRow.Want
-    Check-Equal ('§4 {0} - 대기 Description 그대로' -f $catchRow.Name) ($script:clickUntilDescriptions -join ',') "$selectedDungeon 상세 화면"
+    Check-Equal ('§4 {0} - 던전 찾기 1번' -f $catchRow.Name) $script:openCalls 1
   }
 }
 
@@ -293,13 +292,12 @@ if ($null -ne $cardTry) {
   $catchLast = $(if ($catchStatements.Count -ge 1) { Get-CodeOnly $catchStatements[-1].Extent.Text } else { '' })
   Check-Equal '§5 catch 마지막 문장 = 다시 던지기(인자 없음 - 원래 예외 그대로)' ('{0}|{1}' -f $catchStatements.Count, $catchLast) '2|throw'
   $tryBody = Get-CodeOnly $cardTry.Body.Extent.Text
-  Check-Equal '§5 try 몸통 = 카드 클릭 대기 원문 그대로(인자 · 조건 · 재클릭 허가)' $tryBody `
-    ('{ Invoke-ClickUntil -Game $game -Point $dungeonCard -Description "$selectedDungeon 상세 화면" ` -TimeoutSeconds $timeoutDetail -Condition { Test-DetailTitleMatches -Game $game } ` -SourceCondition { Test-AbyssSelectionScreen -Game $game } }')
+  Check-Equal '§5 try 몸통 = 던전 찾기 한 번(결과를 받음)' $tryBody '{ $openedDetail = Open-AbyssDungeonDetail -Game $game }'
   $cardBody = @($cardIfs[0].Clauses[0].Item2.Statements)
-  $cardLogAt = [Array]::IndexOf($cardBody, @($cardBody | Where-Object { (Get-CodeOnly $_.Extent.Text) -ceq 'Write-RunLog "[어비스] $selectedDungeon 카드 클릭"' })[0])
-  # 카드 클릭 줄을 지우면 그 위치가 -1 이 되고 try 가 맨 앞(0 = -1 + 1)으로 와 '바로 다음' 비교가 빈 채로 참이 되므로, 그 줄이 있는지(0 이상)도 함께 봅니다(구현 리뷰 P3)
-  Check-True '§5 카드 클릭 줄 있음 · 바로 다음이 그 try 문' (($cardLogAt -ge 0) -and ([Array]::IndexOf($cardBody, $cardTry) -eq ($cardLogAt + 1))) `
-    ('카드 클릭 줄 위치 {0} · try 위치 {1}' -f $cardLogAt, [Array]::IndexOf($cardBody, $cardTry))
+  $cardLogAt = [Array]::IndexOf($cardBody, @($cardBody | Where-Object { (Get-CodeOnly $_.Extent.Text) -ceq 'Write-RunLog "[어비스] $selectedDungeon 카드를 던전 목록에서 찾습니다"' })[0])
+  # 카드 찾는 줄을 지우면 그 위치가 -1 이 되고 try 가 맨 앞(0 = -1 + 1)으로 와 '바로 다음' 비교가 빈 채로 참이 되므로, 그 줄이 있는지(0 이상)도 함께 봅니다(구현 리뷰 P3)
+  Check-True '§5 카드 찾는 줄 있음 · 바로 다음이 그 try 문' (($cardLogAt -ge 0) -and ([Array]::IndexOf($cardBody, $cardTry) -eq ($cardLogAt + 1))) `
+    ('카드 찾는 줄 위치 {0} · try 위치 {1}' -f $cardLogAt, [Array]::IndexOf($cardBody, $cardTry))
 }
 # 영역은 스크립트 상수 하나 - 워커 전체에서 대입 1곳이고, 오른쪽은 숫자 상수 4칸 배열(변수 · 명령 0)입니다. 설정 키가 아니라 좌표 · 설정 스키마 버전과 무관합니다
 $regionAssigns = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -match '(?i)rgAbyssWeeklyLootPopup') }, $true))
@@ -315,6 +313,14 @@ $probeCode = Get-CodeOnly (Get-WorkerFunctionText 'Test-AbyssWeeklyLootPopup')
 Check-True '§5 판독 함수 = 그 영역 · 배율 2 · 한국어 엔진 1회 → 순수 판정' (($probeCode.Contains('-ReferenceX $rgAbyssWeeklyLootPopup[0] -ReferenceY $rgAbyssWeeklyLootPopup[1]')) -and
   $probeCode.Contains('-Scale 2 -Engine $ocrKoreanEngine') -and ([regex]::Matches($probeCode, 'Get-GameRegionOcrText').Count -eq 1) -and $probeCode.Contains('Test-AbyssWeeklyLootPopupText -Text $popupText')) $probeCode
 $callOwners = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and (@('Test-AbyssWeeklyLootPopup', 'Stop-AbyssWeeklyLootPopup') -contains $node.GetCommandName()) }, $true))
-Check-Equal '§5 판독 · 정지 함수를 부르는 곳 = 그 catch 안 각 1곳(대기 중 판독 늘림 0)' ('{0}|{1}' -f $callOwners.Count, @($callOwners | Where-Object { ($null -ne $cardTry) -and ($_.Extent.StartOffset -ge $cardTry.CatchClauses[0].Extent.StartOffset) -and ($_.Extent.EndOffset -le $cardTry.CatchClauses[0].Extent.EndOffset) }).Count) '2|2'
+# 판독 3곳 · 정지 2곳: 그 catch(상세 화면 시간 초과) 각 1 + 목록에 없음일 때 부르는 쪽 각 1(팝업이 먼저 떠 이름을 가린 채 시작) + 던전 찾기 함수의 '끌기 전' 판독 1.
+# 셋 다 카드를 못 찾거나 상세 화면이 안 열린 길에서만 읽습니다 - 바로 찾아 누르는 길의 팝업 판독이 0 인 것은 test_abyss_dungeon_pick 이 봅니다 (시즌3 - 2026-12-23)
+$callPlaces = @($callOwners | ForEach-Object {
+    $callOwner = $_.Parent; while ($callOwner -and -not ($callOwner -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $callOwner = $callOwner.Parent }
+    $inCatch = ($null -ne $cardTry) -and ($_.Extent.StartOffset -ge $cardTry.CatchClauses[0].Extent.StartOffset) -and ($_.Extent.EndOffset -le $cardTry.CatchClauses[0].Extent.EndOffset)
+    $inCardIf = ($cardIfs.Count -eq 1) -and ($_.Extent.StartOffset -ge $cardIfs[0].Extent.StartOffset) -and ($_.Extent.EndOffset -le $cardIfs[0].Extent.EndOffset)
+    '{0}:{1}' -f $(if ($_.GetCommandName() -like 'Test-*') { '판독' } else { '정지' }), $(if ($callOwner) { $callOwner.Name } elseif ($inCatch) { 'catch' } elseif ($inCardIf) { '목록에 없음' } else { '그 밖' }) } | Sort-Object)
+Check-Equal '§5 판독 · 정지 함수를 부르는 곳 = catch 각 1 · 목록에 없음 각 1 · 던전 찾기 함수의 판독 1' ($callPlaces -join ', ') `
+  '정지:catch, 정지:목록에 없음, 판독:catch, 판독:Open-AbyssDungeonDetail, 판독:목록에 없음'
 
 exit $fails

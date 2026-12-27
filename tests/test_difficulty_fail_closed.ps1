@@ -49,9 +49,9 @@ Assert-Case '던전 선택: 일반/어려움 확인 실패도 정지 (신설)' `
 
 # ── 어비스 상세 ──
 # v2.1.7: 양보 재개는 목표 던전 확정(Test-AbyssDetailTargetConfirmed)으로, 커서 미확인 재전송은 기존
-# Test-DetailTitleMatches 유지 - 둘 다 루프 안에 있어야 함
+# 같은 확인 (시즌3 - 2026-12-23: 이름이 다른 던전도 통과시키던 Test-DetailTitleMatches 를 없앰) - 둘 다 루프 안에 있어야 함
 Assert-Case '어비스: 생략 재전송 루프 (상세 제목 일치일 때만)' `
-  ([bool]($workerRaw -match '(?s)\$abyssDiffClicked = \$false.{0,1600}Test-AbyssDetailTargetConfirmed -Game \$game.{0,900}Test-DetailTitleMatches -Game \$game')) 'True'
+  ([bool]($workerRaw -match '(?s)\$abyssDiffClicked = \$false.{0,1600}Test-AbyssDetailTargetConfirmed -Game \$game.{0,900}Start-Sleep -Milliseconds 700\s*if \(-not \(Test-AbyssDetailTargetConfirmed -Game \$game\)\) \{ \$abyssDiffStopReason = ''다시 누르기 앞에서 목표 던전 상세 화면을 확인하지 못함''; break \}')) 'True'
 Assert-Case '어비스: 확인 실패는 커스텀 여부와 무관하게 정지' `
   ([bool]($workerRaw -match "(?s)if \(-not \`$abyssDiffConfirmed\) \{[^}]*선택을 확정하지 못했습니다[^}]*exit 4")) 'True'
 Assert-Case '어비스: 옛 커스텀 한정 게이트가 남아 있지 않음' `

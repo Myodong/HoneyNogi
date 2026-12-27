@@ -410,7 +410,7 @@ Check-Equal 'B 원문: 제한 catch 조건 = 플래그 · 이번 판독 등록 �
 
 # ── B'. 목표 확인 함수의 끊기 스위치 (소스 Test-AbyssDetailTargetConfirmed) ──
 Invoke-Expression (Get-WorkerFunctionText 'Test-AbyssDetailTargetConfirmed')
-$dungeonMatch = '광기의'
+$dungeonMatch = '광기'
 function Get-DetailTitleText {
   param($Game)
   Note-Game 'titletext' $Game

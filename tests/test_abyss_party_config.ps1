@@ -967,6 +967,8 @@ try {
 
     # ── §6 커스텀 해석(워커 실물) ──
     try {
+        # 커스텀 해석이 받는 던전 이름의 원본 표 (시즌3 - 2026-12-23) - 소스 대입 그대로
+        Invoke-Expression ([string]$workerModel.Ast.Find({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$abyssDungeonTable') }, $true).Extent.Text)
         Invoke-Expression $facts['워커 커스텀 해석'].First.Extent.Text
     } catch {
         "FAIL §6 정의 실패: $($_.Exception.Message)"

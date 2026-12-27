@@ -44,8 +44,9 @@ if (-not $ocrKoreanEngine) { 'SKIP 한국어 OCR 엔진을 만들 수 없어 진
 
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $workerPath = Join-Path $projectRoot 'mabinogi_run_once.ps1'
-# 본체 함수는 소스에서 그대로 (OCR 브리지 2 + 글자 위치 탐색 - 워커 $selectDungeonDifficulty 가 쓰는 바로 그 함수)
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Find-GameTextPoint')) {
+# 본체 함수는 소스에서 그대로 (OCR 브리지 2 + 글자 위치 탐색 + 낱말 판독 · 가로 자리 판정). 워커는 네 난이도를 낱말의 가로 자리로 가르고(시즌3 - 2026-12-23),
+# 자리를 재지 않은 이름(지옥)만 글자 위치 탐색으로 찾습니다
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Find-GameTextPoint', 'Get-GameRegionOcrWords', 'Resolve-AbyssDifficultyPills')) {
   Invoke-Expression $definition
 }
 # 영역은 소스 대입식에서 캡처 (config 미정의 → 기본값)
@@ -90,7 +91,7 @@ function Get-GameRegionCapture {
 }
 function Use-Capture { param([string]$Path) if ($script:sourceBitmap) { $script:sourceBitmap.Dispose() }; $script:sourceBitmap = [System.Drawing.Bitmap]::FromFile($Path) }
 function Find-Difficulty {
-  # 워커 $selectDungeonDifficulty 와 같은 호출 규칙: 앞 2글자 부분 일치 + 전체 정확 일치, 기본 배율 3
+  # 글자로 찾는 길의 호출 규칙: 앞 2글자 부분 일치 + 전체 정확 일치, 기본 배율 3 (워커는 자리를 재지 않은 이름(지옥)만 이 길로 찾음 - 시즌3 2026-12-23)
   param([int[]]$Region, [string]$Key)
   $search = $Key.Substring(0, [Math]::Min(2, $Key.Length))
   return Find-GameTextPoint -Game $null -ReferenceX $Region[0] -ReferenceY $Region[1] `
@@ -133,6 +134,10 @@ Assert-Case '통과(현행 영역): 왼쪽부터 입문 < 어려움 < 매우 (�
   (($null -ne $easyPoint) -and ($null -ne $hardPoint) -and ($null -ne $newPoint) -and ($easyPoint.X -lt $hardPoint.X) -and ($hardPoint.X -lt $newPoint.X)) $true
 Assert-Case '새 경로(제보): 매우 를 담은 단어가 알약 하나뿐 (위쪽 띠 유입 없음)' (@($newWords | Where-Object { $_.Contains('매우') }).Count) 1
 Assert-Case '새 경로(제보): 입문 을 담은 단어가 알약 하나뿐' (@($newWords | Where-Object { $_.Contains('입문') }).Count) 1
+# 워커가 실제로 쓰는 길: 낱말의 가로 자리로 가름 (제보 PC 는 난이도 단추가 개발 PC 보다 30픽셀쯤 위에 있지만 가로 자리는 같음 - '매우' 와 '어려움' 이 나뉘어 읽혀도 '어려움' 자리와 안 섞임)
+$reportWords = @(Get-GameRegionOcrWords -Game $null -ReferenceX $currentRegion[0] -ReferenceY $currentRegion[1] -RegionWidth $currentRegion[2] -RegionHeight $currentRegion[3] -Scale 3 -Engine $ocrKoreanEngine)
+"  (낱말: $(@($reportWords | ForEach-Object { "$($_.Text)@$($_.X),$($_.Y)" }) -join ' '))"
+Assert-Case '통과(가로 자리): 제보 화면의 세 난이도가 제 이름으로 갈림' (@(Resolve-AbyssDifficultyPills -Words $reportWords | ForEach-Object { "$($_.Name)@$($_.X)" }) -join ' / ') '입문@64 / 어려움@121 / 매우 어려움@209'
 
 # ── 2. 개발 PC 배치 보존 (탭별 캡처 3장) ──
 foreach ($devKey in @('Dev1', 'Dev2', 'Dev3')) {

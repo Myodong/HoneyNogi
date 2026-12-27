@@ -153,6 +153,9 @@ function Click-ScreenPoint { param($X, $Y)
   if ($r -eq 'sent') { $script:clicksSent++ }
 }
 # 파티 영역 판독(하단 버튼 판정 함수의 첫 판독 -First party) - 부른 수 · 사건 차례를 셈 (2026-12-18)
+# 다른 던전이 열렸는지(시즌3 - 2026-12-23): 여기서는 고른 던전 화면이라 빈 글입니다(이름 판정은 test_abyss_dungeon_pick). otherFail = 이름을 찍다 캡처가 끊겼다가 뒤 판독이 되살린 회전 -
+#   일련번호만 오르고 플래그는 풀려 있음
+function Get-AbyssOtherDetailName { param($Game) Note-Game 'other' $Game; if ($script:otherFail) { $script:captureFailSerial++ }; return '' }
 function Test-PartyDetailScreen { param($Game) $script:partyReads++; $script:events += 'party'; return $script:detailVisible }
 function Test-AbyssPartyNeededPopup { param($Game)
   $script:events += 'popup'
@@ -201,7 +204,7 @@ function Reset-Case {
   $script:abyssPartyPopupAnchorMissLogged = $false
   $script:clickUntilCalls = 0; $script:clickUntilCondition = $null; $script:clickUntilSource = $null
   $script:abyssPartyButtonSecondHitKey = ''; $script:secondText = ''; $script:secondReads = 0; $script:secondArgs = @()   # 2026-12-18 하단 버튼 판정
-  $script:partyReads = 0; $script:baseReads = 0; $script:events = @(); $script:popupFail = $false
+  $script:partyReads = 0; $script:baseReads = 0; $script:events = @(); $script:popupFail = $false; $script:otherFail = $false
 }
 function Count-Log { param([string]$Pattern) @($script:logs | Where-Object { $_ -match $Pattern }).Count }
 function Run-Clause {
@@ -357,7 +360,7 @@ Check-Equal "전송 뒤 라벨 소실: '토글 켬' 없음 · 기존 경고 · e
 
 #    게임 객체 전달 (위 1 ~ 4b 의 모든 행): 대역마다 시험이 넘긴 그 객체를 받음
 Check-Equal '게임 객체: 갈래 · 읽기 함수가 부른 대역이 모두 같은 객체를 받음 (틀린 대역)' (@($script:wrongGameCallers | Select-Object -Unique) -join ',') ''
-Check-Equal '게임 객체: 확인한 대역 종류' (@($script:gameArgSeen.Keys | Sort-Object) -join ',') 'click,find,focus,park,probe,state,title,yield'
+Check-Equal '게임 객체: 확인한 대역 종류' (@($script:gameArgSeen.Keys | Sort-Object) -join ',') 'click,find,focus,other,park,probe,state,title,yield'
 
 # ── 5. 입장하기 클릭 확인 배선: 팝업이 뜨면 종료 조건 + 재클릭 금지 ──
 # 판독이 어느 조건 안인지는 사건 차례로 셉니다: 'cond' 뒤 ~ 'source' 앞 = 종료 조건, 'source' 뒤 = 재클릭 조건 (2026-12-18)
@@ -410,6 +413,12 @@ Reset-Case -ToggleSeq @('on')
 $script:popupVisible = $false; $script:detailVisible = $false; $script:secondText = '입장하기'; $script:popupFail = $true
 Run-Clause
 Check-Equal '팝업 판독 실패: 종료 조건 거짓 · 종료 조건 안 파티 영역 판독 0 · 재클릭 조건 거짓(둘째 판독 0)' (Get-EnterWiring) 'False/False|파티 0+1|둘째 0+0|기존 0|진단 0'
+#    이름만 못 찍은 회전 (구현 리뷰 2026-12-24): 고른 던전 화면이 그대로 있어도 누르지 않음 - 못 찍은 이름은 빈 글이라 '이름을 못 읽음' 과 같고, 뒤의 단추 판독이 캡처를 되살려
+#    플래그가 풀리므로 재클릭 조건이 일련번호를 앞뒤로 견줍니다
+Reset-Case -ToggleSeq @('on')
+$script:popupVisible = $false; $script:detailVisible = $true; $script:otherFail = $true
+Run-Clause
+Check-Equal '이름만 못 찍은 회전: 종료 조건 거짓 · 재클릭 조건 거짓 (단추 글자는 그대로 읽힘)' (Get-EnterWiring) 'False/False|파티 1+1|둘째 0+0|기존 0|진단 0'
 
 # ── 6. 팝업 판정 순수 함수 진리표 ──
 Check-Equal "팝업 판정: 실측 원문 '취소 Space 우연한 만남으로 입장' → 참" (Test-AbyssPartyNeededPopupText -Text '취소 Space 우연한 만남으로 입장') $true
@@ -469,10 +478,10 @@ $enterClickCalls = @($chanceClause.FindAll({ param($n) $n -is [System.Management
 $findClause = $(if ($chanceIfAst) { $chanceIfAst.ElseClause } else { $null })
 $findClickCalls = @(if ($findClause) { $findClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-ClickUntil' -and $n.Extent.Text.Contains('-Point $ptPartyFind') }, $true) })
 $expectedEnterCall = @'
-Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { $popupSerial = $script:captureFailSerial $popupShown = Test-AbyssPartyNeededPopup -Game $game if ($script:captureFailSerial -ne $popupSerial) { return $false } $popupShown -or ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -ne 'enter') } -SourceCondition { ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game $game) }
+Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { $popupSerial = $script:captureFailSerial $popupShown = Test-AbyssPartyNeededPopup -Game $game if ($script:captureFailSerial -ne $popupSerial) { return $false } $popupShown -or ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -ne 'enter') } -SourceCondition { $enterSerial = $script:captureFailSerial (-not (Get-AbyssOtherDetailName -Game $game)) -and ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game $game) -and ($script:captureFailSerial -eq $enterSerial) }
 '@
 $expectedFindCall = @'
-Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } -SourceCondition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter' }
+Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } -SourceCondition { $enterSerial = $script:captureFailSerial (-not (Get-AbyssOtherDetailName -Game $game)) -and ((Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter') -and ($script:captureFailSerial -eq $enterSerial) }
 '@
 Check-Equal '구조: 입장하기 클릭 확인(우연한 만남 절 안 1곳) 원문 - 종료 조건 일련번호 → 팝업 → 실패 거짓 → 팝업 -or 버튼, 재클릭 조건 버튼 먼저' `
   ('{0}|{1}' -f $enterClickCalls.Count, $(if ($enterClickCalls.Count -eq 1) { Get-NormalizedCommandText $enterClickCalls[0] } else { '' })) ('1|' + $expectedEnterCall)

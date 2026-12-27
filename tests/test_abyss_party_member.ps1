@@ -155,7 +155,7 @@ foreach ($name in $pureNames) {
 # 워커와 같은 영역·배율·엔진(clearAndExitText (430,570,420,125) 배율 3 ko / partyEnterButton (900,630,260,48) 배율 4 / questTracker 배율 3)으로
 # 오프라인 판독한 문자열 그대로입니다 (tools\ocr_offline_regions.ps1 - 2026-10-01 재판독, 설계 작성자 주의 재생 결과와 글자 단위 일치).
 function W { param([string]$Text, [int]$X, [int]$Y = 654) @{ Text = $Text; X = $X; Y = $Y } }
-# 추적기 판독문 → 던전 안 여부는 운영 Test-InDungeonQuest(내장 키워드 '정박'·'광기'·'물길')로 판정합니다 - 오독 문자열이 실제로 거짓이 되는지까지 봄
+# 추적기 판독문 → 던전 안 여부는 운영 Test-InDungeonQuest(던전 표의 이름 조각 $allDungeonKeywords)로 판정합니다 - 오독 문자열이 실제로 거짓이 되는지까지 봄
 $script:pureOcrText = ''
 function Get-GameRegionOcrText { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine, [switch]$BinaryWhiteText) return [string]$script:pureOcrText }
 function Get-TrackerQuest { param([string]$Text) $script:pureOcrText = $Text; return [bool](Test-InDungeonQuest -Game $null) }

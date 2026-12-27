@@ -341,8 +341,8 @@ Assert-Case '어비스: 난이도 루프 재개(대기 → 목표 던전 확정 
   (($workerCode.Contains("if (`$script:lastClickSkipReason -eq 'user-active') { `$abyssDiffTry--; `$abyssDiffRefind = `$true; continue }")) -and
    ($workerCode.Contains("`$abyssDiffStopReason = '양보 후 난이도 글자 재탐색 실패'; break")) -and
    ($workerCode.Contains("`$abyssDiffStopReason = '양보 후 목표 던전 상세 화면을 확인하지 못함'; break"))) 'True'
-# 제목이 읽히면 목표 일치 필수, 안 읽히면 3회 재판독 후 거짓 (Test-DetailTitleMatches 의 '입장 버튼만으로
-# 통과'는 양보 재개에 쓰면 다른 던전도 통과 - Codex P1)
+# 제목이 읽히면 목표 일치 필수, 안 읽히면 3회 재판독 후 거짓 ('입장 버튼만으로 통과' 는
+# 양보 재개에 쓰면 다른 던전도 통과 - 리뷰 P1. 그렇게 통과시키던 Test-DetailTitleMatches 는 2026-12-23 에 없앰)
 # 2026-11-25: 두 거리를 '공백이 아닌 글자 수' 로 잽니다 - 주석 제거 사본에서 함수 머리 설명 주석이 같은 길이의 공백으로 남아, 옛 글자 수 창은
 #   주석 몇 줄만 더해도 코드가 그대로인데 닿지 않았습니다.
 # 2026-12-13: 끝을 '반복문을 닫은 뒤 함수 끝의 return $false' 로 잡습니다 - 어비스 토글 읽기용 -StopOnCaptureFailure 줄(제목 일치 검사 뒤 '{ return $false }')이

@@ -204,10 +204,10 @@ function ConvertFrom-AbyssCustomItemSpec {
   if ($parts.Count -ne 5 -or $parts[0] -ne 'A') { return $null }
   if ($parts[1] -ne 'solo' -and $parts[1] -ne 'party') { return $null }
   if ([string]::IsNullOrWhiteSpace($parts[2]) -or [string]::IsNullOrWhiteSpace($parts[3])) { return $null }
-  # config 직접 편집이나 손상된 토큰으로 존재하지 않는 카드 좌표를 누르지 않게, GUI가 실제로
-  # 제공하는 던전·난이도만 허용합니다. 새 어비스/난이도를 지원할 때 GUI 목록과 함께 갱신합니다.
-  if ($parts[3] -notin @('허상의 정박지', '광기의 동굴', '흩어진 물길')) { return $null }
-  $allowedDifficulties = @('게임 그대로', '입문', '어려움', '매우 어려움')
+  # config 직접 편집이나 손상된 토큰을 거르려고, GUI가 실제로 제공하는 던전·난이도만 허용합니다.
+  # 던전은 표($abyssDungeonTable)의 이름만 받습니다. 난이도를 늘릴 때는 GUI 의 같은 표와 함께 고칩니다.
+  if (-not $abyssDungeonTable.Contains([string]$parts[3])) { return $null }
+  $allowedDifficulties = @('게임 그대로', '입문', '어려움', '매우 어려움', '매우 어려움2')
   if ($parts[1] -eq 'party') {
     $allowedDifficulties += @(1..10 | ForEach-Object { "지옥$_" })
   }
@@ -582,66 +582,40 @@ $nyanTargetCoins = Get-ConfigInteger $config @('etc', 'nyanTargetCoins') 10 1 99
 $nyanGoldLimitEnabled = Get-ConfigBoolean $config @('etc', 'goldLimitEnabled') $false
 $nyanGoldLimit = Get-ConfigInteger $config @('etc', 'goldLimitGold') 1000000 1000 999999999
 
-$ptAbyssCard   = @(Get-ConfigValue $config @('clickPoints', 'abyssCard') @(956, 157))
+# 어비스 던전 표 (시즌3 - 2026-12-23): 이름은 게임 · 설정 · 커스텀 목록이 함께 쓰는 글자 그대로, 값은 화면 글(빈칸 뺌)에서 찾을 조각입니다.
+# 고르는 화면의 카드 찾기 · 상세 화면 제목 · 던전 안 추적기 · 복귀와 파티원 대기의 화면 판정이 모두 이 표 하나를 씁니다. 새 던전이 나오면 여기와 컨트롤 패널의
+# 같은 표에 한 줄씩 넣습니다 (두 표의 이름과 차례가 같은지는 tests\test_abyss_dungeon_pick.ps1 이 견줍니다).
+# '닻' 은 한 글자라 거의 안 읽히고 저장된 판독문에도 섞여 나와 쓰지 않습니다. 나머지도 필드의 옆 사람 이름 · 로딩 글에 나올 수 있어(2026-12-24 실기), 고르는 화면은
+# 이름 둘 이상이나 제목까지 보고(Test-AbyssSelectionScreen) 보통 낱말인 조각은 던전 안 판정에 긴 꼴을 따로 둡니다(Test-InDungeonQuest - 새 조각을 더할 때 함께 봄)
+$abyssDungeonTable = [ordered]@{
+  '해저에 버려진 신전' = '신전'
+  '환영의 닻'          = '환영의'
+  '진홍의 요람'        = '요람'
+  '허상의 정박지'      = '정박'
+  '광기의 동굴'        = '광기'
+  '흩어진 물길'        = '물길'
+}
+# 고르는 화면의 던전 목록 (기준좌표). 시즌3부터 목록이 한 화면에 다 안 들어와, 카드 자리를 적어 두지 않고 이름이 읽힌 높이를 누릅니다.
+# 그림으로 잰 값(2026-12-23 · 1272 창): 카드 사이 114, 시즌 경계 162, 목록 전체가 움직이는 거리 193
+$rgAbyssDungeonList = @(690, 110, 260, 590)   # 이름 글자가 놓이는 칸 (배율 3 - 배율 2 는 '신전' 을 놓친 그림이 있음)
+$abyssListCardX = 956                          # 카드를 누르고 끄는 가로 자리
+$abyssListDragDistance = 250                   # 한 번에 끄는 거리 - 움직이는 거리보다 길어 한 번이면 끝까지 갑니다
 
-# 선택된 던전 프로파일: config.dungeons.selected 로 대상 던전이 정해지고,
-# 카드 클릭 좌표와 로그 문구가 그 던전 기준으로 바뀝니다. (UI에서 선택 시 자동 기록)
+# 고른 던전: config.dungeons.selected (커스텀 항목이면 그 항목의 던전). 로그 문구와 아래 조각이 이 이름 기준입니다 (UI에서 선택 시 자동 기록)
 $selectedDungeon = [string](Get-ConfigValue $config @('dungeons', 'selected') '허상의 정박지')
 if ([string]::IsNullOrWhiteSpace($selectedDungeon)) { $selectedDungeon = '허상의 정박지' }
-# 어비스 커스텀 항목은 프로파일 좌표를 고르기 전에 먼저 파싱해야 해당 던전의 카드/제목
-# 키워드가 정확히 준비됩니다. 형식 오류는 로그 경로가 준비된 뒤 명확한 오류로 종료합니다.
+# 어비스 커스텀 항목은 던전 조각을 정하기 전에 먼저 파싱해야 해당 던전의 제목 조각이 정확히
+# 준비됩니다. 형식 오류는 로그 경로가 준비된 뒤 명확한 오류로 종료합니다.
 $script:abyssCustomPreparsed = $null
 if ($contentCategory -eq 'abyss' -and -not [string]::IsNullOrWhiteSpace($env:HONEYNOGI_CUSTOM_ITEM)) {
   $script:abyssCustomPreparsed = ConvertFrom-AbyssCustomItemSpec -Spec ([string]$env:HONEYNOGI_CUSTOM_ITEM)
   if ($script:abyssCustomPreparsed) { $selectedDungeon = [string]$script:abyssCustomPreparsed.Dungeon }
 }
-# 내장 최신 어비스 카드 좌표 (config.json profiles 와 동일 값 유지).
-# 좌표 버전 게이트가 발동하면 구버전 profiles.<던전>.card 대신 이 값을 씁니다.
-$builtinDungeonCards = @{
-  '허상의 정박지' = @(956, 157)
-  '광기의 동굴'   = @(956, 272)
-  '흩어진 물길'   = @(956, 387)
-}
-$dungeonCard = $ptAbyssCard
-$dungeonStage = 'full'   # full = 전체 자동화 / detail = 상세 화면 진입까지만(이후 미개발)
-$dungeonMatch = $selectedDungeon.Substring(0, [Math]::Min(2, $selectedDungeon.Length))  # 제목 확인용 키워드(기본: 이름 앞 2글자)
-$dungeonProfiles = Get-ConfigValue $config @('dungeons', 'profiles') $null
-if ($dungeonProfiles) {
-  $selectedProfile = $dungeonProfiles.PSObject.Properties[$selectedDungeon]
-  if ($selectedProfile) {
-    if ($selectedProfile.Value.PSObject.Properties['card']) {
-      $dungeonCard = @(Resolve-ConfigCoordinateArray -Value $selectedProfile.Value.card -Default $ptAbyssCard `
-        -Kind point -Name "dungeons.profiles.$selectedDungeon.card" `
-        -ReferenceWidth $referenceWidth -ReferenceHeight $referenceHeight)
-    }
-    if ($selectedProfile.Value.PSObject.Properties['stage'] -and $selectedProfile.Value.stage) {
-      $dungeonStage = [string]$selectedProfile.Value.stage
-    }
-    if ($selectedProfile.Value.PSObject.Properties['match'] -and $selectedProfile.Value.match) {
-      $dungeonMatch = [string]$selectedProfile.Value.match
-    }
-  }
-}
-# 좌표 버전 게이트 보강 (2026-07-19 개선점): ocrRegions/clickPoints 는 위에서 통째로
-# 무시되지만 어비스 카드 좌표는 dungeons.profiles.<던전>.card 에도 있어 게이트를
-# 빠져나갔음. 게이트 발동 시 카드 좌표만 내장 최신값으로 대체하고, 사용자 선택값
-# (selected/stage/match)은 좌표가 아니므로 그대로 유지합니다.
-# (내장 목록에 없는 미래 던전이면 대체할 값이 없어 profiles 값을 그대로 씀 - 한계 명시)
-if ($script:staleCoordsIgnored -and $builtinDungeonCards.ContainsKey($selectedDungeon)) {
-  $dungeonCard = @($builtinDungeonCards[$selectedDungeon])
-}
-
-# 모든 던전의 제목 키워드 목록: "지금 화면이 (어느 던전이든) 상세 화면인가"를 판단할 때 사용
-$allDungeonKeywords = @('정박', '광기', '물길')
-if ($dungeonProfiles) {
-  $keywordList = @()
-  foreach ($profileProp in $dungeonProfiles.PSObject.Properties) {
-    if ($profileProp.Value.PSObject.Properties['match'] -and $profileProp.Value.match) {
-      $keywordList += [string]$profileProp.Value.match
-    }
-  }
-  if ($keywordList.Count -gt 0) { $allDungeonKeywords = $keywordList }
-}
+# 고른 던전의 조각. 표에 없는 이름이면 이름 전체(빈칸 뺌)를 씁니다 - 화면에 있을 리 없어 '목록에 없음' 으로 멈춥니다(앞 두 글자만 쓰면 다른 글에 걸릴 수 있음)
+$dungeonMatch = $(if ($abyssDungeonTable.Contains($selectedDungeon)) { [string]$abyssDungeonTable[$selectedDungeon] } else { $selectedDungeon -replace '\s', '' })
+# 모든 던전의 조각 목록: "지금 화면이 (어느 던전이든) 상세 화면인가" 와 던전 안 추적기 판정이 씁니다. 위 표의 조각과 같아야 합니다
+# (시험 여럿이 이 줄만 떼어 실행하므로 표에서 뽑지 않고 글자로 적고, 표와 같은지는 tests\test_abyss_dungeon_pick.ps1 이 견줍니다)
+$allDungeonKeywords = @('신전', '환영의', '요람', '정박', '광기', '물길')
 # 어비스 위치 표본 분류 상수 (필드 표본 분류기 C - Resolve-AbyssLocationSample · 설계 .claude\설계\필드표본분류기\설계_v1.2.md 1.1 · 11-23 실측 그림 265장 ·
 # 판독문 103개). 설정 키가 아니라 코드 상수입니다(좌표 · 설정 스키마 버전 무관). 바꾸면 tests\test_abyss_location_sample.ps1 의 진리표로 다시 잽니다
 $abyssLocationMarkers = @('[주간', '주간목표', '모험가')    # 필드 주간 목표 표지 - 이 앞부분에서만 조각을 봄('[주간' 이 깨져도 '모험가' 가 받음)
@@ -685,7 +659,7 @@ $rgHomeEndEsc  = @(Get-ConfigValue $config @('ocrRegions', 'homeEndEsc') @(875, 
 # 위쪽을 배너 아래(180)에서 시작하는 것은 **의도한 것**입니다: 배너까지 포함하면
 # '어비스 신규 던전 오픈' 같은 광고 문구를 어비스 항목으로 잘못 잡아 광고를 누릅니다.
 $rgAbyssMenu   = @(Get-ConfigValue $config @('ocrRegions', 'abyssMenu') @(850, 180, 350, 520))
-$rgAbyssCards  = @(Get-ConfigValue $config @('ocrRegions', 'abyssCards') @(690, 110, 280, 310)) # 어비스 선택 화면 우측 던전 배너 3장의 제목 영역 (2026-07-16 개편 화면 실측)
+$rgAbyssCards  = @(Get-ConfigValue $config @('ocrRegions', 'abyssCards') @(690, 110, 280, 310)) # 어비스 선택 화면인지 알아보는 칸 - 우측 던전 목록 위쪽의 이름 글자 (2026-07-16 개편 화면 실측)
 $rgMenuExitLabel = @(Get-ConfigValue $config @('ocrRegions', 'menuExitLabel') @(1160, 600, 112, 90)) # ESC 메뉴 우하단 '게임 종료' 문구 (메뉴 열림 2차 신호, 두 창 크기 실측)
 $rgNoticeTabs    = @(170, 495, 930, 62)   # 공지 게시판 팝업 하단 탭 줄(공지사항/이벤트/쿠폰 입력/FAQ) - 2026-07-19 타 PC 캡처 실측
 # 공지 게시판 우상단 X 자리 (2026-11-05 실기): 공지 창은 클라이언트 높이에 비례하고 가로 가운데에 놓여 기준 좌표가 창마다 다릅니다 - 고정점 (1092,135) 는 1908 150% 에서 글자 위였고
@@ -4843,18 +4817,6 @@ function Get-DetailTitleText {
   return ($ocrText -replace '\s', '')
 }
 
-function Test-DetailTitleMatches {
-  param([System.Diagnostics.Process]$Game)
-
-  # 지금 열린 상세 화면이 "선택한 던전"의 것이 맞는지 확인합니다.
-  # 1순위: 제목에 던전 키워드가 있으면 확정.
-  # 2순위: 혼자하기 탭이 활성이면 좌상단 제목이 회색으로 흐려져 OCR이 실패할 수 있는데,
-  #   이때 하단 '입장하기' 버튼이 읽히면 상세 화면에 도착한 것으로 인정합니다
-  #   (다른 던전 상세로 잘못 들어간 경우는 시작 시 제목 검사에서 이미 걸러집니다).
-  if ((Get-DetailTitleText -Game $Game).Contains($dungeonMatch)) { return $true }
-  return (Test-DetailScreen -Game $Game)
-}
-
 function Invoke-AbyssBackRefocus {
   param([System.Diagnostics.Process]$Game)
 
@@ -4904,13 +4866,12 @@ function Test-AbyssKnownDetailScreen {
 
 function Test-AbyssDetailTargetConfirmed {
   # 사용자 양보 후 재개 전용: 지금 열린 상세 화면이 **목표 던전**의 것인지 확정합니다.
-  # Test-DetailTitleMatches 는 제목이 안 읽히면 입장 버튼만으로 통과시켜(혼자하기 탭 회색 제목 대응),
-  # 사용자가 양보 중 다른 던전 상세로 옮긴 경우를 못 잡습니다 (2026-09-08 리뷰 P1). 여기서는
+  # 입장 버튼만 보고 통과시키면 사용자가 양보 중 다른 던전 상세로 옮긴 경우를 못 잡습니다 (2026-09-08 리뷰 P1). 여기서는
   # 제목이 읽히면 일치 필수, 안 읽히면 재판독 3회 후 **거짓**(fail-closed - 오난이도·오던전 입장보다
-  # 정지가 안전). 재개 경로 전용이라 평시 흐름(회색 제목 인정)은 그대로입니다.
-  # -StopOnCaptureFailure (2026-12 어비스 토글 읽기 전용): 판독 도중 캡처 실패가 등록되면 남은 재판독 없이 곧바로 거짓 -
+  # 정지가 안전). 재개 경로 전용입니다 - 평시에는 이름을 못 읽어도 멈추지 않습니다(Get-AbyssOtherDetailName).
+  # -StopOnCaptureFailure (2026-12 - 어비스 토글 읽기와 난이도 글자 찾기): 판독 도중 캡처 실패가 등록되면 남은 재판독 없이 곧바로 거짓 -
   #   실패 플래그가 선 채 돌아가 호출부(Read-AbyssChanceToggle)의 동결이 받습니다(실패마다 안전 검사 - 설계 리뷰 2차).
-  #   캡처가 실패한 판독은 공용 OCR 헬퍼가 빈 글자를 돌려주므로 일치 검사 뒤에 두어도 뜻이 같습니다. 스위치 없는 호출(난이도 경로)은 그대로.
+  #   캡처가 실패한 판독은 공용 OCR 헬퍼가 빈 글자를 돌려주므로 일치 검사 뒤에 두어도 뜻이 같습니다. 스위치 없는 호출(난이도 클릭 뒤 확인)은 그대로.
   param([System.Diagnostics.Process]$Game, [switch]$StopOnCaptureFailure)
   $entrySerial = $script:captureFailSerial
   foreach ($titleProbe in 1..3) {
@@ -4920,6 +4881,392 @@ function Test-AbyssDetailTargetConfirmed {
     if ($titleProbe -lt 3) { Start-Sleep -Milliseconds 700 }
   }
   return $false
+}
+
+function Resolve-AbyssDungeonName {
+  param([string]$Text)
+
+  # 화면 글(상세 화면 제목 · 목록의 낱말) → 어비스 던전 이름. 아는 조각이 없으면 '' 입니다 (순수 - 진리표 대상).
+  # '' 는 '다른 던전' 이 아니라 '못 읽음' 입니다 - 부르는 쪽이 둘을 다르게 다룹니다
+  $compactText = ([string]$Text) -replace '\s', ''
+  foreach ($dungeonName in $abyssDungeonTable.Keys) {
+    if ($compactText.Contains([string]$abyssDungeonTable[$dungeonName])) { return [string]$dungeonName }
+  }
+  return ''
+}
+
+function Resolve-AbyssDungeonCards {
+  param($Words)
+
+  # 고르는 화면 목록의 낱말(Get-GameRegionOcrWords - 기준좌표) → 지금 보이는 던전 @{ Name; Y } 목록, 위에서 아래 차례 (순수 - 진리표 대상).
+  # 누를 높이와 '보이는 어비스' 안내에 함께 씁니다. 호출부는 @() 로 모읍니다
+  $cards = @()
+  foreach ($word in @($Words)) {
+    if ($null -eq $word) { continue }
+    $cardName = Resolve-AbyssDungeonName -Text ([string]$word.Text)
+    if ((-not $cardName) -or (@($cards | Where-Object { $_.Name -eq $cardName }).Count -gt 0)) { continue }
+    $cards += , @{ Name = $cardName; Y = [int]$word.Y }
+  }
+  return @($cards | Sort-Object { [int]$_.Y })
+}
+
+function Resolve-AbyssListDragStart {
+  param($Cards, [bool]$Down)
+
+  # 목록을 끌 때 잡을 높이 - 방금 읽은 카드 이름 가운데 끄는 거리가 목록 안에 다 들어가는 것 (순수 - 진리표 대상 · 없으면 $null).
+  # 아래쪽 카드를 보려면(-Down 참) 위로 끌어올리므로 가장 아래 이름, 위쪽 카드를 보려면 가장 위 이름을 잡습니다. 고정된 높이를 쓰면 목록이 중간에 멈춰
+  # 있을 때 카드 사이 빈틈을 잡아 안 끌릴 수 있습니다. 목록이 움직인 거리 0 ~ 193 을 모두 세면, 찾는 던전을 뺀 이름만으로도 잡을 것이 있습니다 - 다만 정박지를 찾는데
+  # 그 이름만 안 읽힐 때 27 ~ 41 에서는 아래로 잡을 이름이 없고, 그때는 끌지 않고 다시 읽습니다
+  $names = @(@($Cards) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_.Y } | Sort-Object)
+  if ($Down) {
+    $fits = @($names | Where-Object { $_ -ge 380 -and $_ -le 640 })
+    if ($fits.Count -gt 0) { return $fits[-1] }
+  } else {
+    $fits = @($names | Where-Object { $_ -ge 130 -and $_ -le 440 })
+    if ($fits.Count -gt 0) { return $fits[0] }
+  }
+  return $null
+}
+
+function Resolve-AbyssDifficultyPills {
+  param($Words)
+
+  # 상세 화면 난이도 줄의 낱말(기준좌표) → 보이는 난이도 @{ Name; X; Y } 목록 (순수 - 진리표 대상). 글자가 아니라 **가로 자리**로 가릅니다 -
+  # '매우 어려움2' 는 '2' 가 떨어지거나 '매우' 와 나뉘어 읽혀 글자만으로는 '매우 어려움' · '어려움' 과 섞입니다. 저장된 상세 화면 162장으로 견주니 글자 전체 일치 →
+  # 앞 두 글자 방식은 다른 난이도 자리를 151번 골랐고, 가로 자리 방식은 0번입니다. 자리는 입장 방식 · 던전 · 창 크기 · 고른 난이도와 상관없이 같습니다
+  # (낱말 가운데 x: 입문 64 ~ 79 · 어려움 121 ~ 154 · 매우 어려움 209 ~ 262 · 매우 어려움2 337 ~ 373)
+  $pills = @()
+  foreach ($word in @($Words)) {
+    if ($null -eq $word) { continue }
+    $wordText = [string]$word.Text
+    $wordX = [int]$word.X
+    $pillName = ''
+    if ($wordText.Contains('입문')) {
+      if ($wordX -lt 100) { $pillName = '입문' }
+    } elseif ($wordText.Contains('려움') -or $wordText.Contains('어려')) {
+      if ($wordX -ge 100 -and $wordX -lt 185) { $pillName = '어려움' }
+      elseif ($wordX -ge 185 -and $wordX -lt 280) { $pillName = '매우 어려움' }
+      elseif ($wordX -ge 280 -and $wordX -lt 420) { $pillName = '매우 어려움2' }
+    }
+    if ((-not $pillName) -or (@($pills | Where-Object { $_.Name -eq $pillName }).Count -gt 0)) { continue }
+    $pills += , @{ Name = $pillName; X = $wordX; Y = [int]$word.Y }
+  }
+  return $pills
+}
+
+function Find-AbyssDifficultyPoint {
+  param(
+    [System.Diagnostics.Process]$Game,
+    [string]$Difficulty
+  )
+
+  # 어비스 상세 화면에서 난이도 알약을 찾아 @{ Point; Seen; Lost } 를 돌려줍니다 (Point = 누를 화면 좌표 · 끝까지 없으면 $null / Seen = 그동안 읽힌 난이도 이름 /
+  # Lost = 찾는 사이 화면이 바뀌어 고른 던전인지 확인하지 못함).
+  # 못 읽은 까닭이 대개 잠깐이라(저장된 162장에서 배율 3 으로 '입문' 을 놓친 4장: 커서가 덮음 2 · 화면이 밝아지는 중 1 · 배율 3 에서만 놓침 1) 여러 번 다시 읽습니다 -
+  # 커서를 창 밖으로 빼고 배율 3 → 2 → 4, 찾는 난이도가 없으면 0.7초 뒤 다시, 모두 5번 (사용자 결정 2026-12-23. 끝까지 없을 때의 처리는 부르는 쪽).
+  # 화면을 못 찍은 회전은 세지 않고 멈춰 기다립니다(규칙 15). 그런 회전이 섞여 이어져도 끝나도록 전체 상한을 둡니다(조작 양보 · 캡처 실패 시간 제외)
+  $seenNames = @()
+  $readTurns = 0
+  $startYieldMs = [double]$script:userYieldTotalMs
+  $startSerial = $script:captureFailSerial
+  $findClock = New-AbyssMemberClock -LimitSeconds 60
+  while ($readTurns -lt 5) {
+    if ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Test-CaptureRecovered -Game $Game)
+      continue
+    }
+    if (Test-AbyssMemberClockExpired -Clock $findClock) { break }
+    Move-CursorOutsideGame -Game $Game | Out-Null   # 판독 직전 대피 (사용자가 조작 중이면 여기서 끝날 때까지 기다림)
+    $foundPoint = $null
+    if (@('입문', '어려움', '매우 어려움', '매우 어려움2') -contains $Difficulty) {
+      foreach ($readScale in @(3, 2, 4)) {
+        $pillWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgDifficultyTabs[0] -ReferenceY $rgDifficultyTabs[1] `
+            -RegionWidth $rgDifficultyTabs[2] -RegionHeight $rgDifficultyTabs[3] -Scale $readScale -Engine $ocrKoreanEngine)
+        foreach ($pill in @(Resolve-AbyssDifficultyPills -Words $pillWords)) {
+          if ($seenNames -notcontains $pill.Name) { $seenNames += [string]$pill.Name }
+          if ($pill.Name -eq $Difficulty) { $foundPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX ([int]$pill.X) -ReferenceY ([int]$pill.Y) }
+        }
+        if ($foundPoint -or $script:screenCaptureFailing) { break }
+      }
+    } else {
+      # 가로 자리를 재지 않은 난이도(지옥 등)는 글자로 찾습니다. 낱말 전체 일치가 먼저 - '지옥1' 을 찾을 때 '지옥10' 을 잡지 않게
+      $difficultyKey = $Difficulty -replace '\s', ''
+      $foundPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgDifficultyTabs[0] -ReferenceY $rgDifficultyTabs[1] `
+        -RegionWidth $rgDifficultyTabs[2] -RegionHeight $rgDifficultyTabs[3] `
+        -SearchText $difficultyKey.Substring(0, [Math]::Min(2, $difficultyKey.Length)) -ExactText $difficultyKey
+    }
+    if ($foundPoint) {
+      if (([double]$script:userYieldTotalMs -eq $startYieldMs) -and ($script:captureFailSerial -eq $startSerial)) {
+        return @{ Point = $foundPoint; Seen = $seenNames; Lost = $false }
+      }
+      # 찾는 사이 조작을 기다렸거나 화면이 끊겼습니다 - 그동안 다른 던전으로 바뀌었어도 난이도 자리는 같으므로, 고른 던전을 확인한 뒤에만 자리를 돌려줍니다
+      $targetConfirmed = Test-AbyssDetailTargetConfirmed -Game $Game -StopOnCaptureFailure
+      if (-not $script:screenCaptureFailing) {
+        return @{ Point = $(if ($targetConfirmed) { $foundPoint } else { $null }); Seen = $seenNames; Lost = (-not $targetConfirmed) }
+      }
+    }
+    if (-not $script:screenCaptureFailing) { $readTurns++ }
+    if ($readTurns -lt 5) { Start-Sleep -Milliseconds 700 }
+  }
+  return @{ Point = $null; Seen = $seenNames; Lost = $false }
+}
+
+function Invoke-AbyssListDrag {
+  param(
+    [System.Diagnostics.Process]$Game,
+    [int]$FromY,
+    [int]$ToY
+  )
+
+  # 고르는 화면의 던전 목록을 손으로 끌듯 한 번 움직입니다 (시즌3 - 2026-12-23). 돌려주는 값: 'done'(끌었음) · 'user-active'(조작 중이라 안 함) · 'failed'(전면화 · 커서 실패).
+  # 근거: 사용자가 이 목록을 끌어 내린 그림 56장 - 카드 위를 눌러 끌어도 상세 화면이 열리지 않고 1초 안에 끝까지 갑니다. 누르고 떼는 방식은 채집 목록 끌기
+  # (Invoke-LifeListScroll)와 같습니다. 그 함수는 채집 로그 · 거리 · 표시 변수에 묶여 있어 함께 쓰지 않습니다. 휠은 쓰지 않습니다(채집 목록에서 위로 안 먹었음)
+  if (Test-UserRecentlyActive) { return 'user-active' }
+  Wait-GameRestoredIfMinimized -Game $Game | Out-Null
+  if (-not (Test-GameForeground -Game $Game)) {
+    Focus-Game -Game $Game | Out-Null
+    Start-Sleep -Milliseconds 400
+    if (-not (Test-GameForeground -Game $Game)) {
+      Write-RunLog '[어비스] 던전 목록 끌기: 게임 전면화 실패로 건너뜀'
+      return 'failed'
+    }
+  }
+  $fromPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX $abyssListCardX -ReferenceY $FromY
+  $toPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX $abyssListCardX -ReferenceY $ToY
+  # 시작 자리에 커서가 정말 갔는지 확인한 뒤에만 누릅니다 (Click-ScreenPoint 와 같은 규칙)
+  $cursorReady = $false
+  foreach ($cursorTry in 1..2) {
+    [HoneyNogiInput]::SetCursorPos($fromPoint.X, $fromPoint.Y) | Out-Null
+    Start-Sleep -Milliseconds 80
+    $cursorNow = New-Object HoneyNogiInput+POINT
+    if ([HoneyNogiInput]::GetCursorPos([ref]$cursorNow) -and
+        [Math]::Abs($cursorNow.X - $fromPoint.X) -le 3 -and [Math]::Abs($cursorNow.Y - $fromPoint.Y) -le 3) {
+      $cursorReady = $true
+      break
+    }
+  }
+  if (-not $cursorReady) {
+    Write-RunLog "[어비스] 던전 목록 끌기: 커서를 시작 지점($($fromPoint.X),$($fromPoint.Y))으로 확인하지 못해 건너뜀"   # 패널은 '커서를 시작 지점(x,y)으로' 라는 말에서만 좌표를 지움 - 생활 목록 스크롤 줄과 같은 글
+    return 'failed'
+  }
+  $dragMoved = $false
+  Register-SelfInput            # 커서를 옮긴 것도 우리 입력 - 원격 접속에서는 SetCursorPos 가 사용자 조작으로 잡힙니다 (Click-ScreenPoint · 커서 대피와 같음)
+  Update-UserInputObservation   # 주입 전 사용자 입력 증거 보존
+  [HoneyNogiInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)   # 왼쪽 버튼 누름 - 아래 finally 가 무슨 일이 있어도 뗍니다
+  try {
+    Start-Sleep -Milliseconds 150
+    # 잘게 나눠 옮기고 끝에서 잠깐 멈춥니다 - 한 번에 옮기면 카드 누름으로, 바로 떼면 던지기로 받아들일 수 있습니다
+    foreach ($moveStep in 1..16) {
+      [HoneyNogiInput]::SetCursorPos($fromPoint.X, $fromPoint.Y + [int](($toPoint.Y - $fromPoint.Y) * $moveStep / 16.0)) | Out-Null
+      Start-Sleep -Milliseconds 45
+    }
+    Start-Sleep -Milliseconds 250
+    # 정말 옮겨졌는지 확인합니다 - 안 움직였으면 같은 자리 누름 · 뗌이라 카드를 누른 것이 됩니다(다음 회전이 제목부터 읽어 가립니다)
+    $cursorEnd = New-Object HoneyNogiInput+POINT
+    if ([HoneyNogiInput]::GetCursorPos([ref]$cursorEnd) -and
+        [Math]::Abs($cursorEnd.Y - $toPoint.Y) -le 6 -and [Math]::Abs($cursorEnd.Y - $fromPoint.Y) -ge 40) {
+      $dragMoved = $true
+    }
+  } finally {
+    [HoneyNogiInput]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # 버튼 뗌 (항상)
+    Register-SelfInput
+  }
+  if (-not $dragMoved) {
+    Write-RunLog '[어비스] 던전 목록 끌기: 커서가 끝 자리까지 간 것을 확인하지 못했습니다 - 화면을 다시 읽습니다'
+    Start-Sleep -Milliseconds 400
+    return 'failed'
+  }
+  Start-Sleep -Milliseconds 900   # 미끄러짐이 멎은 뒤 읽도록
+  return 'done'
+}
+
+function Open-AbyssDungeonDetail {
+  param(
+    [System.Diagnostics.Process]$Game,
+    [string]$Context = '던전 목록에서 카드 찾기'   # 양보 안내 문맥 (Wait-UserYieldEnd)
+  )
+
+  # 고르는 화면에서 고른 던전($selectedDungeon)의 카드를 **이름으로 찾아** 누르고 그 상세 화면이 열릴 때까지를 맡습니다 (시즌3 - 2026-12-23).
+  # 옛 방식은 던전마다 정해 둔 자리를 눌렀는데, 시즌3에서 목록 맨 위에 새 던전 셋이 들어오면서 고르지 않은 던전이 열렸습니다. 약속 다섯:
+  #  ① 결과 @{ Result; Name; Seen } - 'opened'(제목이 고른 던전) / 'untitled'(이름은 못 읽었지만 우리가 누른 뒤 열린 상세 화면) / 'other'(다른 던전 상세 · Name = 그
+  #     던전) / 'missing'(목록을 끝까지 봐도 없음 · 월요일 팝업이 이름을 가림 · Pressed = 그 앞에 카드를 누른 적이 있음). 멈춤 문구와 종료는 부르는 쪽. 시간이 지나면
+  #     옛 대기와 같은 문구로 던집니다(부르는 쪽 catch 가 월요일 '입장 불가' 팝업을 그 문구로 가림)
+  #  ② 누르는 자리는 그 회전에 새로 읽은 이름 높이뿐이고, 바로 앞에 읽은 높이와 같을 때(±4 - 목록이 멎음)만 누릅니다. 다시 누르기는 고르는 화면이 그대로이고
+  #     카드가 그대로 보일 때 5초 간격입니다
+  #  ③ 누른 뒤에는 목록을 끌지 않습니다 - 그때 이름이 안 보이는 것은 화면이 바뀌는 중이거나 팝업이 가린 것입니다
+  #  ④ 사용자가 조작했거나 화면을 못 찍었으면 앞 회전의 기억($memory - 높이 · 연속 수 · 눌렀다는 근거)을 모두 버립니다. 그사이 사람이 다른 던전을 열었거나
+  #     목록을 옮겼을 수 있습니다 (규칙 4 · 15)
+  #  ⑤ 마감($timeoutDetail)은 끌 때마다(최대 4번)와 첫 누름 뒤에만 다시 잽니다 - 양보 · 캡처 실패 시간은 시계가 뺍니다
+  $forgetAll = { @{ LastY = $null; Misses = 0; Clicked = $false; UntitledStreak = 0; OtherStreak = 0; OtherName = '' } }
+  $memory = & $forgetAll
+  $openClock = New-AbyssMemberClock -LimitSeconds $timeoutDetail
+  $resendClock = New-AbyssMemberClock -LimitSeconds 5 -Paused
+  $sends = 0
+  $drags = 0
+  $seenNames = @()
+  $probeRecovered = $false
+  while ($true) {
+    $turnSerial = $script:captureFailSerial
+    $script:lastClickSkipReason = ''
+    # 1) 동결 - 화면을 못 찍는 동안에는 판정하지 않고 안전 확인과 복구 탐침만
+    if ($script:screenCaptureFailing) {
+      $memory = & $forgetAll
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    # 2) 조작 양보 - 끝나면 새로 읽습니다
+    if (Test-UserRecentlyActive) {
+      $memory = & $forgetAll
+      Wait-UserYieldEnd -Game $Game -Context $Context
+      continue
+    }
+    $turnRecovered = $probeRecovered   # 탐침이 되살린 다음 회전은 읽지 않고 마감만 봅니다
+    $probeRecovered = $false
+    $titleName = ''
+    $onList = $false
+    $cards = @()
+    $targetCard = $null
+    $weeklyPopup = $false
+    $enterVisible = $false
+    if (-not $turnRecovered) {
+      # 3) 읽기 - 커서를 창 밖으로 뺀 뒤 제목 → (아는 이름이 없으면) 고르는 화면인지 → 목록의 카드 이름. 고르는 화면이 아니고 누른 적이 있으면 입장 단추
+      try {
+        $parkYieldMs = [double]$script:userYieldTotalMs
+        Move-CursorOutsideGame -Game $Game | Out-Null
+        if ([double]$script:userYieldTotalMs -ne $parkYieldMs) { $memory = & $forgetAll }   # 커서를 빼다 조작이 끝나길 기다렸음 - 아래는 그 뒤의 새 판독
+        $titleText = Get-DetailTitleText -Game $Game
+        if ($titleText.Contains($dungeonMatch)) { return @{ Result = 'opened'; Name = $selectedDungeon; Seen = $seenNames } }
+        $titleName = Resolve-AbyssDungeonName -Text $titleText
+        if (-not $titleName) {
+          $onList = Test-AbyssSelectionScreen -Game $Game
+          if ($onList) {
+            $cards = @(Resolve-AbyssDungeonCards -Words @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgAbyssDungeonList[0] -ReferenceY $rgAbyssDungeonList[1] `
+                  -RegionWidth $rgAbyssDungeonList[2] -RegionHeight $rgAbyssDungeonList[3] -Scale 3 -Engine $ocrKoreanEngine))
+            $targetCard = @($cards | Where-Object { $_.Name -eq $selectedDungeon }) | Select-Object -First 1
+            if (($null -eq $targetCard) -and (-not $memory.Clicked) -and ($drags -eq 0)) {
+              # 월요일 '입장 불가' 팝업이 떠 있으면 카드 이름이 가려집니다(새 목록에서는 정박지) - 끌기 전에 확인합니다. 이름이 보이는 길은 판독 수가 그대로입니다
+              $weeklyPopup = Test-AbyssWeeklyLootPopup -Game $Game
+            }
+          } elseif ($memory.Clicked) {
+            $enterVisible = Test-DetailScreen -Game $Game
+          }
+        }
+      } catch {
+        # 창 좌표를 못 읽은 캡처 실패 중의 두 문구만 정확 일치로 받아 다음 회전 동결로 보냅니다 (Wait-AbyssOtherSelection 과 같은 제한 catch)
+        if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+          throw
+        }
+      }
+      if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial)) {
+        # 읽는 중 화면이 끊긴 회전 - 판정하지 않습니다. 아직 끊겼으면 위 동결로, 되살아났으면 마감만
+        $memory = & $forgetAll
+        if ($script:screenCaptureFailing) { continue }
+        $turnRecovered = $true
+      }
+    }
+    if (-not $turnRecovered) {
+      # 4) 판정 - 다른 던전 · 이름 없는 상세 화면은 두 번 이어질 때만 (화면이 바뀌는 순간의 한 장으로 정하지 않음)
+      $memory.OtherStreak = $(if (-not $titleName) { 0 } elseif ($titleName -eq $memory.OtherName) { [int]$memory.OtherStreak + 1 } else { 1 })
+      $memory.OtherName = $titleName
+      if ($memory.OtherStreak -ge 2) { return @{ Result = 'other'; Name = $titleName; Seen = $seenNames } }
+      $memory.UntitledStreak = $(if ($enterVisible) { [int]$memory.UntitledStreak + 1 } else { 0 })
+      if ($memory.UntitledStreak -ge 2) { return @{ Result = 'untitled'; Name = ''; Seen = $seenNames } }
+    }
+    # 5) 마감 - 마감 회전은 누르지도 끌지도 않습니다
+    if (Test-AbyssMemberClockExpired -Clock $openClock) { throw "$selectedDungeon 상세 화면 대기 시간이 초과됐습니다." }
+    if ($turnRecovered) {
+      Start-Sleep -Seconds 2
+      continue
+    }
+    # 6) 카드 누르기 · 목록 끌기
+    foreach ($card in $cards) { if ($seenNames -notcontains $card.Name) { $seenNames += [string]$card.Name } }
+    if ($null -ne $targetCard) {
+      $memory.Misses = 0
+      $cardSettled = ($null -ne $memory.LastY) -and ([Math]::Abs([int]$targetCard.Y - [int]$memory.LastY) -le 4)
+      $memory.LastY = [int]$targetCard.Y
+      if ($cardSettled -and ((-not $memory.Clicked) -or (Test-AbyssMemberClockExpired -Clock $resendClock))) {
+        Focus-Game -Game $Game
+        Click-GamePoint -Game $Game -ReferenceX $abyssListCardX -ReferenceY ([int]$targetCard.Y)
+        if ($script:lastClickPerformed) {
+          $sends++
+          $memory.Clicked = $true
+          Write-RunLog "[어비스] $selectedDungeon 카드 클릭 - 글자 탐색 기준좌표 ($abyssListCardX,$([int]$targetCard.Y))"
+          Set-AbyssMemberClock -Clock $resendClock
+          if ($sends -eq 1) { Set-AbyssMemberClock -Clock $openClock }
+        } elseif ($script:lastClickSkipReason -eq 'user-active') {
+          $memory = & $forgetAll
+          Wait-UserYieldEnd -Game $Game -Context $Context
+          continue
+        } else {
+          Start-Sleep -Milliseconds 700   # 커서 미확인 - 다음 회전에 새로 읽고 다시 (마감 시간이 예산)
+          continue
+        }
+      }
+    } elseif ($onList) {
+      $memory.LastY = $null
+      if (-not $memory.Clicked) { $memory.Misses = [int]$memory.Misses + 1 }
+      if ($memory.Misses -ge 2) {
+        if ($weeklyPopup -or ($drags -ge 4)) { return @{ Result = 'missing'; Name = ''; Seen = $seenNames; Pressed = ($sends -gt 0) } }
+        # 아래로 두 번 → 위로 두 번. 잡을 이름이 하나도 안 읽히면 끌지 않고 기다립니다(마감 시간이 예산)
+        $dragDown = ($drags -lt 2)
+        $grabY = Resolve-AbyssListDragStart -Cards $cards -Down $dragDown
+        if ($null -ne $grabY) {
+          $dragResult = Invoke-AbyssListDrag -Game $Game -FromY ([int]$grabY) -ToY ([int]$grabY + $(if ($dragDown) { -$abyssListDragDistance } else { $abyssListDragDistance }))
+          $memory.Misses = 0
+          if ($dragResult -eq 'done') {
+            $drags++
+            Write-RunLog "[어비스] $selectedDungeon 이(가) 안 보여 던전 목록을 $(if ($dragDown) { '아래' } else { '위' })로 넘겼습니다 ($drags/4)"
+            Set-AbyssMemberClock -Clock $openClock
+          } elseif ($dragResult -eq 'user-active') {
+            $memory = & $forgetAll
+            Wait-UserYieldEnd -Game $Game -Context $Context
+            continue
+          }
+        }
+      }
+    }
+    # 7) 쉼
+    Start-Sleep -Milliseconds 400
+  }
+}
+
+function Get-AbyssOtherDetailName {
+  param([System.Diagnostics.Process]$Game)
+
+  # 지금 열린 상세 화면이 고른 던전이 아닌 **아는 다른 던전**이면 그 이름을, 아니면 '' 를 돌려줍니다 (시즌3 - 2026-12-23).
+  # '' 는 고른 던전이거나 이름을 못 읽은 것입니다 - 못 읽은 것을 다른 던전으로 치지 않습니다
+  $titleText = Get-DetailTitleText -Game $Game
+  if ($titleText.Contains($dungeonMatch)) { return '' }
+  return (Resolve-AbyssDungeonName -Text $titleText)
+}
+
+function Stop-AbyssDungeonPick {
+  param([System.Diagnostics.Process]$Game, [string]$Reason)
+
+  # 고른 던전을 찾지 못했거나 다른 던전이 열렸을 때의 정지 - 들어가지 않고 그림 1장과 까닭을 남깁니다. 입장 전이라 계상은 없습니다.
+  # 오류(코드 1)로 하지 않는 까닭: 커스텀 반복이 같은 항목을 두 번 더 다시 시작합니다
+  Write-LifeDiagnostics -Game $Game -Context '어비스 던전 고르기' -CaptureOnly
+  Write-RunLog "[완료] $Reason"
+  exit 4
+}
+
+function Assert-AbyssDetailDungeon {
+  param([System.Diagnostics.Process]$Game)
+
+  # 아는 다른 던전의 상세 화면이 0.7초 사이를 두고 두 번 읽히면 들어가지 않고 멈춥니다 (시즌3 - 2026-12-23). 이름을 못 읽었거나 한 번만 다르게 읽혔으면 그대로
+  # 돌아갑니다 - 이름이 안 읽히는 PC 를 막지 않습니다. 난이도 선택의 첫머리와, 난이도를 끝내 못 찾아 골라져 있는 난이도로 이어 가기 바로 앞에서 부릅니다
+  # (찾는 데 여러 초가 걸려 그사이 사용자가 다른 던전을 열었을 수 있음)
+  if (-not (Get-AbyssOtherDetailName -Game $Game)) { return }
+  Start-Sleep -Milliseconds 700
+  $otherDetailName = Get-AbyssOtherDetailName -Game $Game
+  if ($otherDetailName) {
+    Stop-AbyssDungeonPick -Game $Game -Reason "고른 던전은 '$selectedDungeon' 인데 '$otherDetailName' 이(가) 열려 정지합니다 - 들어가지 않았습니다. 화면을 확인하고 다시 시작해 주세요"
+  }
 }
 
 function Test-DungeonEntered {
@@ -6726,8 +7073,8 @@ function Test-AbyssWeeklyLootPopupText {
 function Test-AbyssWeeklyLootPopup {
   param([System.Diagnostics.Process]$Game)
 
-  # 주간 전리품 정산 전 '입장 불가' 팝업이 지금 보이는가 - 영역($rgAbyssWeeklyLootPopup) 1회 판독(한국어 · 배율 2). 카드 클릭의 상세 화면 대기가 시간 초과로
-  # 끝난 뒤에만 부릅니다(정상 카드 클릭 경로의 판독 수 불변). 캡처 실패로 빈 문자열이면 거짓 → 부르는 쪽이 원래 시간 초과를 다시 던지고(지금과 같은 코드 1),
+  # 주간 전리품 정산 전 '입장 불가' 팝업이 지금 보이는가 - 영역($rgAbyssWeeklyLootPopup) 1회 판독(한국어 · 배율 2). 부르는 곳은 셋입니다: 카드 이름이 안 보여 목록을 끌기 전 ·
+  # 상세 화면 대기가 시간 초과로 끝난 뒤 · 목록에 없음으로 끝난 뒤 (카드 이름이 보이는 길의 판독 수는 그대로). 캡처 실패로 빈 문자열이면 거짓 → 부르는 쪽이 원래 시간 초과를 다시 던지고(지금과 같은 코드 1),
   # 창 좌표를 못 읽으면 공용 판독의 예외가 그대로 올라가 최상위 코드 1 입니다(규칙 15 - 나빠지지 않음)
   $popupText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssWeeklyLootPopup[0] -ReferenceY $rgAbyssWeeklyLootPopup[1] `
     -RegionWidth $rgAbyssWeeklyLootPopup[2] -RegionHeight $rgAbyssWeeklyLootPopup[3] -Scale 2 -Engine $ocrKoreanEngine
@@ -7526,16 +7873,15 @@ function Test-AbyssSelectionScreen {
   param([System.Diagnostics.Process]$Game)
 
   # 2026-07-16 UI 개편 대응: 좌상단 '어비스' 제목은 장식 폰트+아이콘 탓에 OCR이 불안정합니다
-  # (실측: scale 3 '!힌 어비스' / scale 4 '0!切스' 로 깨짐). 우측 던전 배너 3장의 제목
-  # (허상의 정박지/광기의 동굴/흩어진 물길)은 안정적으로 읽히므로 그쪽을 1차 기준으로 삼고,
+  # (실측: scale 3 '!힌 어비스' / scale 4 '0!切스' 로 깨짐). 우측 던전 카드의 이름
+  # ($abyssDungeonTable)은 안정적으로 읽히므로 그쪽을 1차 기준으로 삼고,
   # 기존 제목 '비스' 검사는 보조 기준으로 유지합니다 (배너가 가려진 경우 대비).
+  # 이름이 하나뿐이면 제목까지 봅니다 (2026-12-24 실기: 필드에서 옆 사람의 길드 이름 '<신전>' 을 읽고 고르는 화면으로 봐 멈춤).
+  # 저장된 그림 39,410장에서 진짜 고르는 화면 318장은 모두 둘 이상 읽혔고, 하나뿐인 49장(옆 사람 이름 · 로딩 글 · 상점)은 모두 다른 화면이었습니다
   $cardsText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssCards[0] -ReferenceY $rgAbyssCards[1] `
     -RegionWidth $rgAbyssCards[2] -RegionHeight $rgAbyssCards[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-  $cardsMatched = $false
-  foreach ($titleKeyword in $allDungeonKeywords) {
-    if ($cardsText.Contains($titleKeyword)) { $cardsMatched = $true; break }
-  }
-  if (-not $cardsMatched) {
+  $cardNames = @($allDungeonKeywords | Where-Object { $cardsText.Contains($_) })
+  if ($cardNames.Count -lt 2) {
     $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssSelect[0] -ReferenceY $rgAbyssSelect[1] `
       -RegionWidth $rgAbyssSelect[2] -RegionHeight $rgAbyssSelect[3] -Scale 3 -Engine $ocrKoreanEngine
     $normalized = $ocrText -replace '\s', ''
@@ -7643,14 +7989,17 @@ function Test-InDungeonQuest {
   param([System.Diagnostics.Process]$Game)
 
   # 던전 안에서는 우측 퀘스트 추적기 맨 위에 '<던전 이름> 클리어' 목표가 고정 표시됩니다.
-  # 이 영역에 던전 키워드(정박/광기/물길...)가 보이면 '던전 안'으로 판정합니다.
+  # 이 영역에 던전 이름 조각($allDungeonKeywords)이 보이면 '던전 안'으로 판정합니다 ('신전' · '요람' 은 더 긴 꼴만 - 아래).
   # (실측 검증: 던전 안 '허상의 정박지 클리어' → True / 필드 '[주간 목표]...' → False)
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
     -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine
   $normalized = $ocrText -replace '\s', ''
   $script:lastQuestTrackerText = $normalized   # 진단 · 분류 입력 - 키워드 판정에는 쓰지 않음(복귀 루프 아이콘 클릭 로그 꼬리 · 클리어 감시 · 복귀 루프 · 이어받기 선분기 · 재입장 대기 · 나가기 헬퍼 · 본류 시작(Role none 첫 표본 · 미정 재판독) · 파티원 퇴장 절차 P · 관측 루프 D · 사망 퇴장은 이 판독 뒤 지역값으로 떠 Resolve-AbyssLocationSample 에 넘김)
+  # '신전' · '요람' 은 보통 낱말이라 이름의 앞 글자나 뒤의 '클리어' 에 붙어 읽힌 것만 셉니다. 필드에서는 옆 사람의 이름표가 이 칸에 들어옵니다
+  # (2026-12-24: 옆 사람의 별명이 '요람이…' 로 읽힌 필드 그림 8장. 새 던전 안 그림은 '신전' 33장 · '요람' 25장 모두 이 꼴)
   foreach ($titleKeyword in $allDungeonKeywords) {
-    if ($normalized.Contains($titleKeyword)) { return $true }
+    $insideForm = $(switch ($titleKeyword) { '신전' { '진신전|신전클' } '요람' { '의요람|요람클' } default { $titleKeyword } })
+    if ($normalized -match $insideForm) { return $true }
   }
   return $false
 }
@@ -9942,7 +10291,8 @@ function Resume-DgOptionDifficultyAfterYield {
 function Test-TabSelectedAt {
   param(
     [System.Diagnostics.Process]$Game,
-    [int[]]$Point
+    [int[]]$Point,
+    [string]$Label
   )
 
   # 상세 화면의 입장 방식 탭(혼자하기/함께하기)이 선택 상태인지 확인합니다.
@@ -9950,6 +10300,8 @@ function Test-TabSelectedAt {
   # 실측 2026-07-17: 선택 5/8, 비선택 0/8), 선택 안 된 탭은 어둡습니다.
   # 탭 글자 주변 배경을 표본 조사해 '밝고 채도 높은' 픽셀이 2개 이상이면 선택으로 판단합니다.
   # (dx를 좌우로 벌려 흰 글자를 피하고, 두 탭 사이 중앙의 장식 아이콘과 겹치지 않는 범위)
+  # 탭 고유의 색까지 봅니다 (시즌3 - 2026-12-23): 던전 배경이 밝으면 안 고른 탭 자리에서도 위 조건이 맞아 두 탭이 모두 '선택' 으로 나왔습니다(새 던전 그림 11장 가운데 3장 ·
+  # 옛 그림 8장). 혼자하기(청록)는 초록이 가장 센 점만, 함께하기(보라)는 초록이 가장 약한 점만 셉니다 - 저장된 상세 화면 162장에서 고른 탭 3점 이상, 안 고른 탭 0점
   $hits = 0
   foreach ($dx in @(-35, -15, 15, 35)) {
     foreach ($dy in @(-6, 6)) {
@@ -9958,7 +10310,8 @@ function Test-TabSelectedAt {
       } catch { continue }
       $chMax = [Math]::Max([int]$c.R, [Math]::Max([int]$c.G, [int]$c.B))
       $chMin = [Math]::Min([int]$c.R, [Math]::Min([int]$c.G, [int]$c.B))
-      if ($chMax -gt 150 -and ($chMax - $chMin) -gt 60) { $hits++ }
+      $tabGreen = $(if ($Label -eq '혼자하기') { $chMax } else { $chMin })   # 그 탭 색에서 초록이 있어야 할 자리
+      if ($chMax -gt 150 -and ($chMax - $chMin) -gt 60 -and [int]$c.G -eq $tabGreen) { $hits++ }
     }
   }
   return ($hits -ge 2)
@@ -9985,7 +10338,7 @@ function Confirm-TabSelected {
       $tryNo--
       continue
     }
-    if (Test-TabSelectedAt -Game $Game -Point $Point) {
+    if (Test-TabSelectedAt -Game $Game -Point $Point -Label $Label) {
       if ($tryNo -gt 1) { Write-RunLog "$($script:contentTag) $Label 탭 재클릭으로 선택 확인" }
       return $true
     }
@@ -18507,7 +18860,8 @@ function Invoke-AbyssPartyEnterClick {
   $sweepStreak = 0
   $probeRecovered = $false
   $lastFocus = Get-Date    # 가려진 창을 앞으로 가져오는 주기 (공용 대기 Wait-ForScreen 과 같은 뜻)
-  # 누를 화면의 확정 - 부르기 바로 앞의 난이도 선택이 목표 화면을, 끄기 함수가 꺼짐을 확정했으므로 참에서 시작합니다. 조작 · 팝업 정리 · 캡처 실패 · 전송이 끼면 누르기 전에 다시 확정합니다 (⑪)
+  # 누를 화면의 확정 - 참에서 시작합니다: 첫 누름은 부르기 바로 앞의 난이도 선택이 본 던전(아는 다른 던전이면 거기서 멈춤 - Assert-AbyssDetailDungeon)과 끄기 함수가 확정한
+  # 꺼짐을 믿습니다. 거짓에서 시작하면 던전 이름이 안 읽히는 PC 가 끝내 못 들어갑니다. 여기 들어온 뒤 조작 · 팝업 정리 · 캡처 실패 · 전송이 끼면 누르기 전에 다시 확정합니다 (⑪)
   $targetVerified = $true
   $verifiedYieldMs = [double]$script:userYieldTotalMs
   $verifiedSerial = $script:captureFailSerial
@@ -23143,7 +23497,7 @@ try {
     foreach ($sectionName in @('dungeons', 'normalDungeon', 'huntingGround', 'life', 'etc', 'timeoutsSeconds', 'afterEntry', 'revive', 'rdp', 'window', 'diagnostics')) {
       $section = $config.$sectionName
       if ($null -eq $section) { continue }
-      # 설명용 '_' 키와 부피 큰 profiles(좌표)는 빼고 실제 값만 한 줄 JSON으로 남깁니다
+      # 설명용 '_' 키와 옛 설정에만 남아 있는 profiles(던전별 좌표)는 빼고 실제 값만 한 줄 JSON으로 남깁니다
       $clean = [ordered]@{}
       foreach ($prop in $section.PSObject.Properties) {
         if ($prop.Name -like '_*' -or $prop.Name -eq 'profiles') { continue }
@@ -23828,41 +24182,48 @@ try {
       }
     }
     if ($needCardClick) {
-      Write-RunLog "[어비스] $selectedDungeon 카드 클릭"
+      Write-RunLog "[어비스] $selectedDungeon 카드를 던전 목록에서 찾습니다"
       try {
-        Invoke-ClickUntil -Game $game -Point $dungeonCard -Description "$selectedDungeon 상세 화면" `
-          -TimeoutSeconds $timeoutDetail -Condition { Test-DetailTitleMatches -Game $game } `
-          -SourceCondition { Test-AbyssSelectionScreen -Game $game }
+        $openedDetail = Open-AbyssDungeonDetail -Game $game
       } catch {
         # 주간 전리품 정산 전 '입장 불가' 팝업(2026-11-16 월요일 관측 둘 - 상세 화면 대신 그 팝업이 떠 이 대기가 시간 초과 → 코드 1 · 밤샘 무한 반복이 06시에 멈춤).
         # 정확히 이 대기의 시간 초과 문구일 때만 팝업을 한 번 읽어, 맞으면 계상 없이 안내 정지(코드 4 - Stop-AbyssWeeklyLootPopup), 그 밖의 예외·팝업 아님은
-        # 그대로 다시 던집니다(지금의 코드 1 그대로). 대기 중 판독은 늘리지 않습니다(정상 카드 클릭 경로 불변 - 사용자 결정 (가) · 설계 합의 2026-11-17)
+        # 그대로 다시 던집니다(지금의 코드 1 그대로). 카드 이름이 보이는 길에서는 팝업을 읽지 않습니다(사용자 결정 (가) · 설계 합의 2026-11-17)
         if (([string]$_.Exception.Message -ceq "$selectedDungeon 상세 화면 대기 시간이 초과됐습니다.") -and (Test-AbyssWeeklyLootPopup -Game $game)) {
           Stop-AbyssWeeklyLootPopup -Game $game
         }
         throw
       }
+      if ($openedDetail.Result -eq 'missing') {
+        # 그 팝업이 이미 떠 있는 채 시작하면 카드 이름이 가려져 '목록에 없음' 이 됩니다 - 월요일 안내가 먼저입니다
+        if (Test-AbyssWeeklyLootPopup -Game $game) { Stop-AbyssWeeklyLootPopup -Game $game }
+        # 카드를 누른 뒤 사용자가 만지거나 화면이 끊겨 처음부터 다시 찾은 때에는 '누르지 않았습니다' 를 적지 않습니다
+        $untouchedText = $(if ($openedDetail.Pressed) { '' } else { ' - 아무 던전도 누르지 않았습니다' })
+        Stop-AbyssDungeonPick -Game $game -Reason "어비스 목록에서 '$selectedDungeon' 을(를) 찾지 못해 정지합니다$untouchedText (보이는 어비스: $(if (@($openedDetail.Seen).Count -gt 0) { @($openedDetail.Seen) -join ' · ' } else { '읽힌 이름 없음' }))"
+      }
+      if ($openedDetail.Result -eq 'other') {
+        Stop-AbyssDungeonPick -Game $game -Reason "고른 던전은 '$selectedDungeon' 인데 '$($openedDetail.Name)' 이(가) 열려 정지합니다 - 들어가지 않았습니다. 화면을 확인하고 다시 시작해 주세요"
+      }
+      if ($openedDetail.Result -eq 'untitled') {
+        Write-RunLog "[안내] 상세 화면의 던전 이름을 읽지 못했습니다 - '$selectedDungeon' 카드를 누른 뒤 열린 화면이라 그대로 진행합니다"
+      }
     }
     Write-RunLog "[어비스] $selectedDungeon 상세 화면 확인"
 
-    # 미개발 던전: 상세 화면 진입까지만 지원하고 여기서 정상 종료합니다(종료 코드 3).
-    if ($dungeonStage -ne 'full') {
-      Write-RunLog "[안내] $selectedDungeon 은(는) 상세 화면 진입까지만 구현되어 있습니다. 이후 자동화는 미개발이라 여기서 종료합니다."
-      exit 3
-    }
-
-    # 난이도 선택 동작 (설정된 난이도가 있으면 상세 화면에서 글자를 OCR로 찾아 클릭).
+    # 난이도 선택 동작 (설정된 난이도가 있으면 상세 화면에서 그 알약을 찾아 클릭).
     # 혼자하기/함께하기 공용 - 사람이 하는 순서처럼 이동/입장 전에 먼저 난이도를 확정합니다.
-    # (지옥1 등 난이도가 새로 추가되어 버튼 위치가 바뀌어도 글자 탐색이라 그대로 동작합니다.
+    # (알약은 가로 자리로 가려 찾습니다 - Find-AbyssDifficultyPoint. 자리를 재지 않은 난이도(지옥 등)는 글자로 찾습니다.
     #  이미 선택돼 있는 난이도를 다시 클릭해도 부작용이 없어 상태 확인 없이 클릭합니다.)
     $selectDungeonDifficulty = {
+      # 들어가기 전에 열린 던전을 한 번 더 봅니다 - 난이도가 '게임 그대로' 여도 지나는 자리입니다 (시즌3 - 2026-12-23)
+      Assert-AbyssDetailDungeon -Game $game
       if ($dungeonDifficulty) {
-        $difficultyKey = $dungeonDifficulty -replace '\s', ''
-        $difficultySearch = $difficultyKey.Substring(0, [Math]::Min(2, $difficultyKey.Length))
-        # 정확 일치 우선: '지옥1'을 찾을 때 '지옥10'을 잘못 잡지 않도록 단어 전체 일치를 먼저 봅니다.
-        $difficultyPoint = Find-GameTextPoint -Game $game -ReferenceX $rgDifficultyTabs[0] -ReferenceY $rgDifficultyTabs[1] `
-          -RegionWidth $rgDifficultyTabs[2] -RegionHeight $rgDifficultyTabs[3] -SearchText $difficultySearch -ExactText $difficultyKey
-        if ($difficultyPoint) {
+        $difficultyFound = Find-AbyssDifficultyPoint -Game $game -Difficulty $dungeonDifficulty
+        $difficultyPoint = $difficultyFound.Point
+        $difficultySeen = $(if (@($difficultyFound.Seen).Count -gt 0) { @($difficultyFound.Seen) -join ' · ' } else { '읽힌 것 없음' })
+        if ($difficultyFound.Lost) {
+          Stop-AbyssDungeonPick -Game $game -Reason "난이도 '$dungeonDifficulty' 을(를) 찾는 사이 화면이 바뀌어 '$selectedDungeon' 상세 화면을 확인하지 못했습니다 - 들어가지 않고 정지합니다. 화면을 확인하고 다시 시작해 주세요"
+        } elseif ($difficultyPoint) {
           # 클릭 생략 시 상세 화면이 그대로일 때만 재전송 (2026-08-11 ③ - 사냥터/던전과 같은 계약).
           # 사용자 조작 생략은 시도를 소모하지 않고 대기 후 **상세 화면 확인 → 난이도 재탐색**부터 다시
           # (2026-09-08 22:51 실사고: 마우스 사용 중 3회가 소진돼 코드 4 정지 - 던전·사냥터 1차 배치와
@@ -23877,8 +24238,9 @@ try {
               # 목표 던전 확정 (제목 불일치·불명이면 거짓 - 양보 중 다른 던전으로 옮긴 경우 차단)
               Move-CursorOutsideGame -Game $game   # 방금 클릭한 글자를 커서가 가리지 않게 (판독 직전 대피)
               if (-not (Test-AbyssDetailTargetConfirmed -Game $game)) { $abyssDiffStopReason = '양보 후 목표 던전 상세 화면을 확인하지 못함'; break }
-              $abyssDiffFresh = Find-GameTextPoint -Game $game -ReferenceX $rgDifficultyTabs[0] -ReferenceY $rgDifficultyTabs[1] `
-                -RegionWidth $rgDifficultyTabs[2] -RegionHeight $rgDifficultyTabs[3] -SearchText $difficultySearch -ExactText $difficultyKey
+              $abyssDiffAgain = Find-AbyssDifficultyPoint -Game $game -Difficulty $dungeonDifficulty
+              if ($abyssDiffAgain.Lost) { $abyssDiffStopReason = '양보 후 목표 던전 상세 화면을 확인하지 못함'; break }
+              $abyssDiffFresh = $abyssDiffAgain.Point
               if (-not $abyssDiffFresh) { $abyssDiffStopReason = '양보 후 난이도 글자 재탐색 실패'; break }
               $difficultyPoint = $abyssDiffFresh
             }
@@ -23886,8 +24248,9 @@ try {
             Click-ScreenPoint -X $difficultyPoint.X -Y $difficultyPoint.Y
             if ($script:lastClickPerformed) { $abyssDiffClicked = $true; break }
             if ($script:lastClickSkipReason -eq 'user-active') { $abyssDiffTry--; $abyssDiffRefind = $true; continue }
+            if ($abyssDiffTry -eq 3) { break }   # 다시 누를 차례가 없음 - 까닭은 커서 그대로
             Start-Sleep -Milliseconds 700
-            if (-not (Test-DetailTitleMatches -Game $game)) { break }
+            if (-not (Test-AbyssDetailTargetConfirmed -Game $game)) { $abyssDiffStopReason = '다시 누르기 앞에서 목표 던전 상세 화면을 확인하지 못함'; break }
           }
           if (-not $abyssDiffClicked) {
             Write-RunLog "[완료] 난이도 '$dungeonDifficulty' 클릭을 전송하지 못했습니다 ($abyssDiffStopReason) - 오난이도 판 방지를 위해 정지합니다"
@@ -23902,8 +24265,7 @@ try {
               -RefindPoint {
                 # 양보 후 재탐색: **목표 던전** 상세 화면일 때만 (다른 던전·불명이면 $null → 재클릭 없이 확인 실패)
                 if (-not (Test-AbyssDetailTargetConfirmed -Game $game)) { return $null }
-                Find-GameTextPoint -Game $game -ReferenceX $rgDifficultyTabs[0] -ReferenceY $rgDifficultyTabs[1] `
-                  -RegionWidth $rgDifficultyTabs[2] -RegionHeight $rgDifficultyTabs[3] -SearchText $difficultySearch -ExactText $difficultyKey
+                (Find-AbyssDifficultyPoint -Game $game -Difficulty $dungeonDifficulty).Point
               })
           if (-not $abyssDiffConfirmed) {
             # 비커스텀도 확인 실패면 정지 (2026-08-11 ③ - 사냥터 실측과 같은 결함 사슬 차단)
@@ -23912,10 +24274,11 @@ try {
           }
         } elseif ($script:customMode) {
           # 커스텀 격상: 명시 난이도 글자를 못 찾으면 현재 난이도로 진행하지 않습니다
-          Write-RunLog "[완료] 상세 화면에서 난이도 '$dungeonDifficulty' 글자를 찾지 못했습니다 - 오난이도 판 방지를 위해 정지합니다"
+          Write-RunLog "[완료] 상세 화면에서 난이도 '$dungeonDifficulty' 글자를 여러 번 읽어도 찾지 못했습니다 (보이는 난이도: $difficultySeen) - 오난이도 판 방지를 위해 정지합니다"
           exit 4
         } else {
-          Write-RunLog "[경고] 상세 화면에서 난이도 '$dungeonDifficulty' 글자를 찾지 못했습니다 - 현재 선택된 난이도로 진행합니다"
+          Assert-AbyssDetailDungeon -Game $game   # 찾는 몇 초 사이 다른 던전이 열렸으면 여기서 멈춤 - 파티장은 이 뒤 첫 누름까지 던전 이름을 다시 보지 않습니다
+          Write-RunLog "[경고] 상세 화면에서 난이도 '$dungeonDifficulty' 글자를 여러 번 읽어도 찾지 못했습니다 (보이는 난이도: $difficultySeen) - 게임에 골라져 있는 난이도로 들어갑니다"
         }
       }
     }
@@ -24163,6 +24526,9 @@ try {
         # 매칭 문구를 새 '입장' 으로 더하지 않습니다. 종료 조건은 팝업 판독 앞에서 캡처 실패 일련번호를 떠 두어, 팝업 판독이 실패를 등록한 회전은 거짓으로
         # 끝냅니다(뒤의 버튼 판독 성공이 플래그를 풀어 그 회전에 종료 · 클릭할 수 있었음 - 설계 리뷰). 들어올 때 실패 중이면 팝업 판정은 캡처 없이 거짓이라
         # 버튼 판독이 복구 탐침을 맡습니다. 재클릭 조건은 판독 뒤의 플래그를 Invoke-ClickUntil 이 봅니다.
+        # 재클릭 조건은 맨 앞에서 열린 화면이 다른 던전인지 봅니다 (시즌3 - 2026-12-23) - 단추 글자는 어느 던전이든 같아, 사용자가 만지는 사이 다른 던전을 열었으면 그 던전에 들어가게
+        # 됩니다. 이름을 찍다 끊긴 화면은 빈 글이라 '이름을 못 읽음' 과 같고 뒤의 단추 판독이 되살리면 플래그까지 풀리므로, 여기서도 일련번호를 앞뒤로 견주어 판독이 하나라도
+        # 끊긴 회전은 누르지 않습니다(구현 리뷰 2026-12-24). 이름을 뒤로 옮기면 이번에는 팝업 판독의 실패를 이름 판독이 가립니다. 파티 찾기 · 혼자하기의 클릭 확인도 같은 꼴입니다
         Write-RunLog '[어비스] 입장하기 클릭 - 파티원 대기 (모이면 자동 입장)'
         Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' `
           -TimeoutSeconds 30 -Condition {
@@ -24171,7 +24537,11 @@ try {
             if ($script:captureFailSerial -ne $popupSerial) { return $false }
             $popupShown -or ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -ne 'enter')
           } `
-          -SourceCondition { ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game $game) }
+          -SourceCondition {
+            $enterSerial = $script:captureFailSerial
+            (-not (Get-AbyssOtherDetailName -Game $game)) -and ((Get-AbyssPartyButtonKind -Game $game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and
+              -not (Test-AbyssPartyNeededPopup -Game $game) -and ($script:captureFailSerial -eq $enterSerial)
+          }
       } else {
         # 파티찾기: 토글이 켜져 있으면 '파티 찾기' 버튼이 없고 그 자리가 넓은 입장하기라
         # 잘못 누르면 우연한 만남으로 입장돼 버립니다. 반드시 토글을 먼저 끕니다.
@@ -24184,7 +24554,10 @@ try {
         Write-RunLog '[어비스] 파티 찾기 클릭 - 매칭 대기'
         Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' `
           -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } `
-          -SourceCondition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter' }
+          -SourceCondition {
+            $enterSerial = $script:captureFailSerial
+            (-not (Get-AbyssOtherDetailName -Game $game)) -and ((Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -eq 'enter') -and ($script:captureFailSerial -eq $enterSerial)
+          }
       }
 
       # 매칭 완료 → 자동 입장 감지: 매칭 중에는 캐릭터가 필드에 있어 HUD로는 구분이
@@ -24319,7 +24692,10 @@ try {
     # 사라진 것(=입장이 접수되어 로딩 시작)이 확인될 때까지 5초마다 다시 클릭합니다.
     Invoke-ClickUntil -Game $game -Point $ptEnter -Description '입장하기 클릭 확인(상세 화면 종료)' `
       -TimeoutSeconds 30 -Condition { -not (Test-DetailScreen -Game $game) } `
-      -SourceCondition { Test-DetailScreen -Game $game }
+      -SourceCondition {
+        $enterSerial = $script:captureFailSerial
+        (-not (Get-AbyssOtherDetailName -Game $game)) -and (Test-DetailScreen -Game $game) -and ($script:captureFailSerial -eq $enterSerial)
+      }
     Write-RunLog '[어비스] 던전 로딩 중...'
     Start-Sleep -Seconds 1
     Wait-ForScreen -Game $game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {

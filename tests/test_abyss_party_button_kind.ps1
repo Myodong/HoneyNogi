@@ -201,11 +201,11 @@ Check-Equal 'S3 ⑤⑥ 우연한 만남 입장 클릭 원문 (종료 조건 넷�
   ("1|Invoke-ClickUntil -Game `$game -Point `$ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 -Condition { " +
     "`$popupSerial = `$script:captureFailSerial `$popupShown = Test-AbyssPartyNeededPopup -Game `$game if (`$script:captureFailSerial -ne `$popupSerial) { return `$false } " +
     "`$popupShown -or ((Get-AbyssPartyButtonKind -Game `$game -First party -Site '우연한 만남 입장 클릭') -ne 'enter') } " +
-    "-SourceCondition { ((Get-AbyssPartyButtonKind -Game `$game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game `$game) }")
+    "-SourceCondition { `$enterSerial = `$script:captureFailSerial (-not (Get-AbyssOtherDetailName -Game `$game)) -and ((Get-AbyssPartyButtonKind -Game `$game -First party -Site '우연한 만남 입장 클릭') -eq 'enter') -and -not (Test-AbyssPartyNeededPopup -Game `$game) -and (`$script:captureFailSerial -eq `$enterSerial) }")
 Check-Equal 'S3 ⑦⑧ 파티 찾기 클릭 원문' ('{0}|{1}' -f $findCalls.Count, (Invoke-Safe { Get-NormalizedCode $findCalls[0].Extent.Text })) `
   ("1|Invoke-ClickUntil -Game `$game -Point `$ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' -TimeoutSeconds 30 " +
     "-Condition { (Get-AbyssPartyButtonKind -Game `$game -First party -Site '파티 찾기 클릭') -ne 'enter' } " +
-    "-SourceCondition { (Get-AbyssPartyButtonKind -Game `$game -First party -Site '파티 찾기 클릭') -eq 'enter' }")
+    "-SourceCondition { `$enterSerial = `$script:captureFailSerial (-not (Get-AbyssOtherDetailName -Game `$game)) -and ((Get-AbyssPartyButtonKind -Game `$game -First party -Site '파티 찾기 클릭') -eq 'enter') -and (`$script:captureFailSerial -eq `$enterSerial) }")
 Check-Equal 'S4 혼자하기 절: Get-EnterButtonText 3곳 · Get-AbyssPartyButtonKind 0곳 (결정 ② - 혼자하기 판독은 그대로)' `
   ('{0}/{1}' -f @(Find-CommandAsts -Root $soloBody -Name 'Get-EnterButtonText').Count, @(Find-CommandAsts -Root $soloBody -Name 'Get-AbyssPartyButtonKind').Count) '3/0'
 
@@ -684,6 +684,14 @@ function Get-EventSpan {
 }
 
 # ── C. 클릭 결합 (진짜 Invoke-ClickUntil · 진짜 판독 사슬 · 진짜 실패 등록 - 공용 판독 하나만 대역) ──
+# 입장 · 파티 찾기 재클릭 조건 맨 앞의 '다른 던전이 열렸는지' 판독(시즌3 - 2026-12-23): C 행은 고른 던전 화면이라 빈 글입니다(이름 판정은 test_abyss_dungeon_pick). -NameFail 이면 첫 판독이
+# 캡처 실패를 등록하고 빈 글을 돌려줍니다 - 뒤의 단추 판독이 캡처를 되살려 플래그는 풀리므로, 그 회전을 가르는 것은 일련번호뿐입니다
+function Get-AbyssOtherDetailName { param($Game)
+  Note-CaseGame $Game
+  $script:otherNameReads++
+  if ($script:otherNameFail) { $script:otherNameFail = $false; Register-CaptureFailure }
+  return ''
+}
 # C 가 쓰는 진짜 함수를 싣습니다 - 스크립트 스코프에 남은 T 의 대역(Test-PartyDetailScreen · Get-EnterButtonText)을 덮어씀 (M 의 대역은 Invoke-MoveCase 안 지역 함수라 남지 않음)
 foreach ($functionName in @('Invoke-ClickUntil', 'Get-YieldAdjustedDeadline', 'Test-AbyssPartyNeededPopup', 'Test-AbyssPartyNeededPopupText', 'Get-GameOcrText', 'Test-PartyDetailScreen', 'Get-EnterButtonText', 'Get-AbyssPartyButtonKind')) {
   Invoke-Expression (Get-WorkerFunctionText $functionName)
@@ -703,8 +711,9 @@ $partyBroken150 = 'Space일장6\기'   # 150% 창 2버튼 '입장하기' 의 파
 $popupText = '취소Space우연한만남으로입장'   # '같이 할 동료가 필요합니다' 팝업의 하단 판독
 function Invoke-ClickCase {
   # 기본값(150% 꼴): 클릭 전 = 하단 '' · 파티 깨짐 · 기존 '' · R1 '입장하기', 클릭 뒤 = 전부 '' (상세 화면 닫힘)
-  param([scriptblock]$Block, [hashtable]$Queues = @{}, [hashtable]$Defaults = @{})
+  param([scriptblock]$Block, [hashtable]$Queues = @{}, [hashtable]$Defaults = @{}, [switch]$NameFail)
   Reset-CaseState
+  $script:otherNameReads = 0; $script:otherNameFail = [bool]$NameFail
   $script:regionDefaults = @{ 'before|하단' = ''; 'before|파티' = $partyBroken150; 'before|기존' = ''; 'before|R1' = '입장하기'; 'after|하단' = ''; 'after|파티' = ''; 'after|기존' = ''; 'after|R1' = '' }
   foreach ($key in @($Defaults.Keys)) { $script:regionDefaults[$key] = $Defaults[$key] }
   foreach ($name in @($Queues.Keys)) { Set-RegionQueue $name $Queues[$name] }
@@ -718,6 +727,7 @@ function Invoke-ClickCase {
     R1After         = [int]$script:regionPhaseReads['after|R1']
     ClickGapSeconds = $(if ($script:clickTimes.Count -ge 2) { ($script:clickTimes[1] - $script:clickTimes[0]).TotalSeconds } else { -1 })
     WrongGame       = $script:wrongGameCalls
+    NameReads       = $script:otherNameReads
   }
 }
 $enterPointText = '{0},{1}' -f $ptPartyEnter[0], $ptPartyEnter[1]
@@ -747,7 +757,13 @@ Check-Equal "C8 ⑤⑥ 클릭 뒤 폴에서 팝업 판독 실패: 안쪽 폴을 
 $c9 = Invoke-ClickCase -Block $enterBlock -Queues @{ '하단' = @('', '<fail>') }
 Check-Equal "C9 ⑥ 'enter' 뒤 팝업 판독 실패: 그 회전 클릭 없음 → 다음 회전 ⑤(팝업은 캡처 없이 거짓 · 파티 판독이 탐침 복구) → ⑥(버튼 먼저 · 팝업 다음) → 클릭 1" `
   ('{0}|{1}' -f $c9.Row, (Get-EventSpan $c9.Events '하단!' 1)) "끝|클릭 $enterPointText|안전 0|기존 0|하단!,파티,R1,파티,R1,하단,click"
-Check-Equal 'C 대역이 받은 게임 객체가 모두 같은 객체 (행 합계)' ((@($c0, $c1, $c2, $c3, $c4, $c5, $c6, $c7, $c8, $c9) | ForEach-Object { $_.WrongGame } | Measure-Object -Sum).Sum) 0
+$c10 = Invoke-ClickCase -Block $enterBlock -NameFail
+Check-Equal 'C10 ⑥ 던전 이름만 못 찍은 회전: 뒤의 버튼 · 팝업 판독이 캡처를 되살려도 그 회전은 누르지 않고 다음 회전에 누름 → 클릭 1 · 이름 판독 2' `
+  ('{0}|이름 {1}' -f $c10.Row, $c10.NameReads) "끝|클릭 $enterPointText|안전 0|기존 0|이름 2"
+$c11 = Invoke-ClickCase -Block $findBlock -NameFail
+Check-Equal 'C11 ⑧ 던전 이름만 못 찍은 회전: 뒤의 버튼 판독이 캡처를 되살려도 그 회전은 누르지 않고 다음 회전에 누름 → 클릭 1 · 이름 판독 2' `
+  ('{0}|이름 {1}' -f $c11.Row, $c11.NameReads) "끝|클릭 $findPointText|안전 0|기존 0|이름 2"
+Check-Equal 'C 대역이 받은 게임 객체가 모두 같은 객체 (행 합계)' ((@($c0, $c1, $c2, $c3, $c4, $c5, $c6, $c7, $c8, $c9, $c10, $c11) | ForEach-Object { $_.WrongGame } | Measure-Object -Sum).Sum) 0
 
 # ── W. 이동 갈래 판독 함수 (진짜 Read-AbyssMoveBranchKind - 호출 자리는 S3) ──
 foreach ($functionName in @('Read-AbyssMoveBranchKind', 'Get-FreezeAdjustedDeadline')) { Invoke-Expression (Get-WorkerFunctionText $functionName) }
@@ -971,14 +987,14 @@ Check-Equal 'E8 대피가 값을 내도 도착으로 보지 않음: 필드가 �
 Check-Equal 'E 대역이 받은 게임 객체가 모두 같은 객체 (행 합계)' ((@($e0, $e1, $e2, $e2b, $e3, $e3b, $e4, $e5, $e6, $e6b, $e7, $e8) | ForEach-Object { $_.WrongGame } | Measure-Object -Sum).Sum) 0
 
 # ── LM. 파티장의 시작 화면 판독 (구현 단위 ⑥d · 명세 8.3 - 파티 없이 시작해 멈춘 판을 그 화면 그대로 다시 시작하면 '<' · 카드 · 탭을 누르기 전에 같은 안내로 멈춤) ──
-foreach ($functionName in @('Get-DetailTitleText', 'Test-AbyssKnownDetailScreen', 'Test-DetailTitleMatches', 'Invoke-AbyssBackRefocus', 'Test-AbyssPartyLeaderRun')) { Invoke-Expression (Get-WorkerFunctionText $functionName) }
+foreach ($functionName in @('Get-DetailTitleText', 'Test-AbyssKnownDetailScreen', 'Invoke-AbyssBackRefocus', 'Test-AbyssPartyLeaderRun')) { Invoke-Expression (Get-WorkerFunctionText $functionName) }
 # 새 판독 함수는 본문 그대로 새 이름으로 싣고, 원래 이름은 부른 수만 세는 얇은 감싸개로 둡니다 (우연한 만남 · 파티 찾기 · 혼자하기는 부르지 않아야 함)
 $leaderStartText = Get-WorkerFunctionText 'Read-AbyssLeaderStartScreen'
 $leaderStartHead = 'function Read-AbyssLeaderStartScreen {'
 Check-Equal 'LM 셋업: 시작 화면 판독 함수 머리 1곳 (새 이름으로 바꿀 자리)' ([regex]::Matches($leaderStartText, [regex]::Escape($leaderStartHead)).Count) 1
 Invoke-Expression ($leaderStartText.Replace($leaderStartHead, 'function Invoke-WorkerLeaderStartScreen {'))
 function Read-AbyssLeaderStartScreen { param($Game) $script:leaderStartCalls++; return (Invoke-WorkerLeaderStartScreen -Game $Game) }
-foreach ($constantName in @('$rgDetailTitle', '$ptDetailBack', '$ptPartyTab', '$ptSoloTab', '$timeoutAbyssSelect', '$timeoutDetail', '$ptAbyssCard')) {
+foreach ($constantName in @('$rgDetailTitle', '$ptDetailBack', '$ptPartyTab', '$ptSoloTab', '$timeoutAbyssSelect', '$timeoutDetail')) {
   $sourceAssignments = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $constantName) })
   if ($sourceAssignments.Count -ne 1) { "FAIL LM 셋업: 워커 최상위의 $constantName 대입문이 1곳이 아닙니다 ($($sourceAssignments.Count)곳)"; exit 1 }
   Invoke-Expression $sourceAssignments[0].Extent.Text
@@ -1078,9 +1094,11 @@ function Invoke-LeaderStartCase {
   $script:leaderStartCalls = 0; $script:leaderDiagnostics = 0
   # 본류가 쓰는 이름들 (이 함수의 지역 변수 - 점소싱한 글과 그 안에서 부르는 함수들에만 보임)
   $dungeonMode = $Mode; $abyssMatching = $Matching
-  $selectedDungeon = '허상의 정박지'; $dungeonMatch = '정박'; $allDungeonKeywords = @('정박', '광기', '물길'); $dungeonStage = 'full'; $dungeonCard = $ptAbyssCard; $dungeonDifficulty = ''
+  $selectedDungeon = '허상의 정박지'; $dungeonMatch = '정박'; $allDungeonKeywords = @('신전', '환영의', '요람', '정박', '광기', '물길'); $dungeonDifficulty = ''
   function Test-AbyssSelectionScreen { param($Game) Note-CaseGame $Game; return ($script:leaderScreen -ceq '선택') }
   function Write-LifeDiagnostics { $script:leaderDiagnostics++ }
+  # 던전 카드는 이름으로 찾아 누릅니다(시즌3 - 2026-12-23) - 여기서는 불렸는지와 차례만 봅니다(찾고 누르는 회전은 test_abyss_dungeon_pick)
+  function Open-AbyssDungeonDetail { param($Game) Note-CaseGame $Game; $script:clicks.Add('카드'); Add-CaseEvent 'card'; Set-LeaderScreen '목표'; return @{ Result = 'opened'; Name = $selectedDungeon; Seen = @() } }
   function Click-GamePoint {
     param($Game, [int]$ReferenceX, [int]$ReferenceY)
     Note-CaseGame $Game
@@ -1088,7 +1106,6 @@ function Invoke-LeaderStartCase {
     $script:clicks.Add($pointText); Add-CaseEvent 'click'
     $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''
     if ($pointText -ceq ($ptDetailBack -join ',')) { Set-LeaderScreen '선택' }
-    elseif ($pointText -ceq ($ptAbyssCard -join ',')) { Set-LeaderScreen '목표' }
     else { throw '__TAB__' }
   }
   $run = Invoke-VirtualCase -Body { . $leaderCutBlock }
@@ -1098,9 +1115,9 @@ function Invoke-LeaderStartCase {
     WrongGame = $script:wrongGameCalls
   }
 }
-$leaderBackText = $ptDetailBack -join ','; $leaderCardText = $ptAbyssCard -join ','; $leaderTabText = $ptPartyTab -join ','; $leaderSoloTabText = $ptSoloTab -join ','
+$leaderBackText = $ptDetailBack -join ','; $leaderCardText = '카드'; $leaderTabText = $ptPartyTab -join ','; $leaderSoloTabText = $ptSoloTab -join ','
 $leaderFreeze = '하단!,safestop,probe:fail,safestop,probe:ok'                          # 첫 회전의 하단 실패 → 동결 두 회전 → 탐침이 되살림 (그다음 회전은 판독 없음)
-$leaderOtherPath = '제목,click,제목,기존,click,제목,click'                              # '<' 앞 재확인 → '<' → 카드 앞 확인(제목 · 기존) → 카드 → 상세 확인 → 탭
+$leaderOtherPath = '제목,click,card,click'                              # '<' 앞 재확인 → '<' → 카드 찾아 누르기(대역) → 탭
 $leaderStartRows = @(
   @('LM6 (가) 파티장 · 목표 던전 상세 화면 + 동료 필요 팝업 → 클릭 0 · M4 · 코드 4', @{ Screen = '목표+팝업' }, 'EXIT4||새 1|정지 1|진단 0|제목,하단'),
   @('LM6 (나) 파티장 · 다른 던전 상세 화면 + 같은 팝업 → 클릭 0 · M4 · 코드 4', @{ Screen = '다른+팝업' }, 'EXIT4||새 1|정지 1|진단 0|제목,하단'),
@@ -1119,7 +1136,7 @@ $leaderStartRows = @(
   @('LM7 (가) 우연한 만남 · 같은 팝업 화면 → 새 함수 0 · 시작 판독은 제목 1 · 하단 0 · 탭', @{ Screen = '목표+팝업'; Matching = '우연한 만남' }, "__TAB__|$leaderTabText|새 0|정지 0|진단 0|제목,click"),
   @('LM7 (가) 파티 찾기 · 같은 팝업 화면 → 같음', @{ Screen = '목표+팝업'; Matching = '파티찾기' }, "__TAB__|$leaderTabText|새 0|정지 0|진단 0|제목,click"),
   @('LM7 (가) 혼자하기(매칭 값은 파티장으로 남아 있음) · 같은 팝업 화면 → 새 함수 0 · 혼자하기 탭', @{ Screen = '목표+팝업'; Mode = 'solo' }, "__TAB__|$leaderSoloTabText|새 0|정지 0|진단 0|제목,click"),
-  @('LM7 (나) 파티장이 선택 화면에서 시작 → 시작 판독은 제목 1 · 하단 1 · 정지 0 → 카드 → 탭', @{ Screen = '선택' }, "__TAB__|$leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,하단,제목,기존,click,제목,click")
+  @('LM7 (나) 파티장이 선택 화면에서 시작 → 시작 판독은 제목 1 · 하단 1 · 정지 0 → 카드 → 탭', @{ Screen = '선택' }, "__TAB__|$leaderCardText $leaderTabText|새 1|정지 0|진단 0|제목,하단,card,click")
 )
 $leaderWrongGame = 0; $leaderExtraDone = 0
 foreach ($leaderRow in $leaderStartRows) {

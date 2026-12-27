@@ -226,7 +226,7 @@ try {
     $toggleSecond = Update-ConfigToLatest
     Assert-Case "스키마 14(사용자 스키마 $toggleUserSchema + 옛 토글 키): 이전 실행 · 최신 스키마 · 키 둘 다 삭제 · 사용자 값 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3}/{4}/{5}' -f $toggleMigrated, [int]$toggleResult.configSchemaVersion, [bool]$toggleResult.clickPoints.PSObject.Properties['abyssChanceToggle'],
-        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/15/False/False/44/False'
+        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/16/False/False/44/False'
   }
   # 2026-12-20 스키마 15: 어시스트 스위치 · 자동사냥 버튼의 고정점 키 넷 삭제 (모양으로 찾게 되어 워커가 읽지 않음) - 같은 방법으로 옛 키를 실제로 넣고 봅니다.
   #   12 = 마지막 배포본(v2.1.12)의 스키마
@@ -244,7 +244,29 @@ try {
     $hudSecond = Update-ConfigToLatest
     Assert-Case "스키마 15(사용자 스키마 $hudUserSchema + 옛 고정점 키 넷): 이전 실행 · 최신 스키마 · 남은 옛 키 0 · 어시스트 끔 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3}/{4}' -f $hudMigrated, [int]$hudResult.configSchemaVersion, @($hudOldKeys | Where-Object { $hudResult.clickPoints.PSObject.Properties[$_] }).Count,
-        $hudResult.assist.autoEnable, $hudSecond) 'True/15/0/False/False'
+        $hudResult.assist.autoEnable, $hudSecond) 'True/16/0/False/False'
+  }
+  # 2026-12-23 스키마 16: 어비스 던전별 카드 자리(dungeons.profiles · clickPoints.abyssCard)와 그 설명 키 삭제 (목록에서 이름으로 찾게 되어 워커가 읽지 않음) - 같은 방법으로
+  #   옛 키를 실제로 넣고 봅니다. 고른 던전 · 난이도와 커스텀 목록은 사용자 값이라 그대로여야 합니다 (지옥 → '매우 어려움2' 는 이전이 아니라 불러올 때 바꿈 - 단일은 test_abyss_dungeon_pick ⑦ · 커스텀은 test_abyss_party_gui G7-5)
+  foreach ($cardUserSchema in 12, 13, 14, 15) {
+    $cardUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $cardUser.configSchemaVersion = $cardUserSchema
+    $cardUser.dungeons.selected = '광기의 동굴'
+    $cardUser.dungeons.difficulty = '지옥3'
+    $cardUser.dungeons | Add-Member -NotePropertyName '_profiles' -NotePropertyValue '던전별 설정 (옛 키)' -Force
+    $cardUser.dungeons | Add-Member -NotePropertyName 'profiles' -NotePropertyValue ([pscustomobject]@{ '광기의 동굴' = [pscustomobject]@{ match = '광기'; card = @(956, 272); stage = 'full' } }) -Force
+    $cardUser.clickPoints | Add-Member -NotePropertyName '_abyssCard' -NotePropertyValue '던전 카드 자리 (옛 키)' -Force
+    $cardUser.clickPoints | Add-Member -NotePropertyName 'abyssCard' -NotePropertyValue @(956, 157) -Force
+    $cardUser.abyssCustomRepeat.items = @([pscustomobject]@{ kind = 'abyss'; mode = 'party'; difficulty = '지옥1'; dungeon = '흩어진 물길'; matching = '우연한 만남' })
+    [System.IO.File]::WriteAllText($configPath, ($cardUser | ConvertTo-Json -Depth 20), $utf8Bom)
+    $cardMigrated = Update-ConfigToLatest
+    $cardResult = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cardSecond = Update-ConfigToLatest
+    $cardOldKeys = @(@('_profiles', 'profiles') | Where-Object { $cardResult.dungeons.PSObject.Properties[$_] }) + @(@('_abyssCard', 'abyssCard') | Where-Object { $cardResult.clickPoints.PSObject.Properties[$_] })
+    $cardItem = @($cardResult.abyssCustomRepeat.items)[0]
+    Assert-Case "스키마 16(사용자 스키마 $cardUserSchema + 옛 카드 자리 키 넷): 이전 실행 · 최신 스키마 · 남은 옛 키 0 · 고른 던전과 난이도 · 커스텀 항목 보존 · 두 번째 기동은 이전 안 함" `
+      ('{0}/{1}/{2}/{3} {4}/{5} {6}/{7}' -f $cardMigrated, [int]$cardResult.configSchemaVersion, $cardOldKeys.Count, $cardResult.dungeons.selected, $cardResult.dungeons.difficulty, $cardItem.dungeon, $cardItem.difficulty, $cardSecond) `
+      'True/16/0/광기의 동굴 지옥3/흩어진 물길 지옥1/False'
   }
   # ★ 좌표 버전만 낮은 실배포 config (v15, 2026-09-15): 기존 좌표 키 값을 바꾸며 coordsVersion 만 올린 배포에서
   #   스키마가 같은 기존 사용자가 새 좌표를 실제로 받는지. 위 검증은 스키마만 낮춰서 이 경로를 보지 못했습니다.

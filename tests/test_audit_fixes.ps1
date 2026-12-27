@@ -432,8 +432,9 @@ $auditConfigJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Enco
 # 스키마 9 (2026-08-15): etc(기타 - 고양이 상인) 섹션 신설 → 10 (09-25 거점 부활 상한) → 11 (10-08 커스텀 진행 세대 progressGeneration) → 12 (ui.theme) → 13 (12-10 ⑥b 어비스 partyRole)
 #   → 14 (12-13 어비스 '우연한 만남' 토글 라벨 자기앵커 - clickPoints.abyssChanceToggle 키 삭제)
 #   → 15 (12-20 어시스트 스위치 · 자동사냥 버튼을 모양으로 찾음 - clickPoints.autoHuntIcon · assistToggle 키 삭제)
-Assert-Case 'config: 스키마 15 + mainCategory 기본 battle + life/etc 섹션' `
-  (([int]$auditConfigJson.configSchemaVersion -eq 15) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
+#   → 16 (12-23 어비스 카드를 이름으로 찾음 - dungeons.profiles · clickPoints.abyssCard 키 삭제)
+Assert-Case 'config: 스키마 16 + mainCategory 기본 battle + life/etc 섹션' `
+  (([int]$auditConfigJson.configSchemaVersion -eq 16) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
    ($null -ne $auditConfigJson.life) -and ([string]$auditConfigJson.life.skill -eq 'daily') -and
    ($null -ne $auditConfigJson.etc) -and ([string]$auditConfigJson.etc.content -eq 'catMerchant')) $true
 # 버전 번호를 고정값으로 박으면 올릴 때마다 이 테스트가 깨집니다 (2026-08-09 v2.0.1 에서 발생).
