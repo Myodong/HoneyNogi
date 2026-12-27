@@ -3067,7 +3067,10 @@ $btnManual.Add_Click({
       "[사냥터 자동화 사용법]`n" +
       " 1) 게임을 창 모드로 변경합니다.`n" +
       " 2) 원하는 사냥터의 석상을 클릭하여 사냥터 구역 선택 화면을 열어둡니다.`n" +
-      " 3) [시작] 버튼을 클릭 후 마우스를 잠시 움직이지 마세요."
+      "    임무 목록을 내려 두었다면 맨 위로 올려 주세요.`n" +
+      " 3) [시작] 버튼을 클릭 후 마우스를 잠시 움직이지 마세요.`n`n" +
+      " - '매우 어려움'은 일부 사냥터에만 있습니다.`n" +
+      "   고른 난이도가 없으면 들어가지 않고 멈춥니다."
       [System.Windows.Forms.MessageBox]::Show($manualText, '사냥터 설명서',
         [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
       return
@@ -3608,7 +3611,7 @@ $rbDdWeeklyVeryHard.Add_CheckedChanged({
 #  '사냥터' 카테고리 전용 상세 설정 (특정 사냥터에 매이지 않는 범용 방식 -
 #  사용자가 원하는 사냥터의 첫 화면을 열어 두면 그 사냥터로 동작합니다)
 # ============================================================
-# 1줄: 난이도 (일반 / 어려움)
+# 1줄: 난이도 (일반 / 어려움 / 매우 어려움)
 $pnlHtDifficulty = New-Object System.Windows.Forms.Panel
 $pnlHtDifficulty.Location = New-Object System.Drawing.Point(15, 20)
 $pnlHtDifficulty.Size = New-Object System.Drawing.Size(524, 26)
@@ -3634,8 +3637,8 @@ $rbHtHard.Location = New-Object System.Drawing.Point(128, 2)
 $rbHtHard.Size = New-Object System.Drawing.Size(75, 22)
 $pnlHtDifficulty.Controls.Add($rbHtHard)
 
-# 매우 어려움은 일부 사냥터에만 있습니다. 없는 사냥터에서 선택하면
-# 해당 글자를 찾지 못해 현재 선택된 난이도로 진행합니다(중단 없음).
+# 매우 어려움은 일부 사냥터에만 있습니다. 없는 사냥터에서 고르면 워커가 글자를 찾지 못해
+# 누르지 않고 멈춥니다 (코드 4 - 2026-08-13 사고 뒤로 '지금 난이도로 진행' 을 없앰).
 $rbHtVeryHard = New-Object System.Windows.Forms.RadioButton
 $rbHtVeryHard.Text = '매우 어려움'
 $rbHtVeryHard.Location = New-Object System.Drawing.Point(213, 2)

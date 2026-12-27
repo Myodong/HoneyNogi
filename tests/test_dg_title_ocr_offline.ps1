@@ -462,6 +462,172 @@ if (-not (Test-Path -LiteralPath $huntCapturePath)) {
   }
 }
 
+# ── 2026-12-23 시즌3 사냥터 첫 화면 그림 18장 (개발 PC 1272x717 · 배율 150%): 새 사냥터 '거인의 무덤' 11장 · '매우 어려움' 이 새로 생긴 '창백한 산' 7장.
+#    고친 것은 없고, 지금 코드로 되던 것을 지키는 행입니다. 사냥터 흐름(Invoke-HuntingGroundCycle)의 판독 문장을 원문 그대로 꺼내 그림 위에서 돌립니다 -
+#    첫 화면 → 난이도 글자와 골라진 색 → 은동전 · 더블 루팅 카드 → 입장 단추 숫자 → 입장 뒤 기다리는 조건(첫 화면에서는 거짓이어야 함).
+#    누르는 문장도 그대로 돌려, 누르려 한 자리가 그림에서 잰 그 단추 안인지 봅니다 (자리 값만 보면 두 단추가 뒤바뀌거나 문장이 다른 값을 넘겨도 지나감 - 12-24 리뷰에서 확인).
+#    카드 · 숫자 판독과 '파티 찾기' 자리는 던전과 함께 씁니다. 던전 쪽을 고치다 사냥터가 달라지면 여기서 걸립니다.
+#    '-' 는 보지 않는 칸입니다: 안내 글이 난이도를 덮은 그림의 난이도 · 임무 목록을 내려 다른 임무 카드가 그 자리에 온 그림의 카드 둘
+$huntSeasonDir = Join-Path $projectRoot '던전이미지\사냥터'
+if (-not (Test-Path -LiteralPath $huntSeasonDir)) {
+  "SKIP 사냥터 그림 폴더가 없어 시즌3 첫 화면 재생을 건너뜁니다: $huntSeasonDir"
+} else {
+  # 자식 스코프에서 돌립니다 - 여기서 정의하는 판독 함수와 대역이 아래 블록에 남지 않습니다
+  & {
+    $huntTwo = '일반/어려움'; $huntThree = '일반/어려움/매우 어려움'
+    $huntRows = @(
+      @{ Name = '거인의무덤_첫화면_일반_소탕안함';                    Has = $huntTwo;   Picked = '일반';        Coin = '도전';   Loot = '도전';   Cost = '없음' }
+      @{ Name = '거인의무덤_첫화면_어려움_소탕안함';                  Has = $huntTwo;   Picked = '어려움';      Coin = '도전';   Loot = '도전';   Cost = '없음' }
+      @{ Name = '거인의무덤_첫화면_일반_소탕선택_은동전부족';         Has = $huntTwo;   Picked = '일반';        Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_일반_소탕선택_추천글자뜸';         Has = $huntTwo;   Picked = '일반';        Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_어려움_소탕선택_추천글자뜸';       Has = $huntTwo;   Picked = '어려움';      Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_일반_은동전부족안내창';            Has = '-';        Picked = '-';           Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_일반_임무목록내림';                Has = $huntTwo;   Picked = '일반';        Coin = '-';      Loot = '-';      Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_일반_소탕선택_더블루팅가능';       Has = $huntTwo;   Picked = '일반';        Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_일반_더블루팅선택';                Has = $huntTwo;   Picked = '일반';        Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+      @{ Name = '거인의무덤_첫화면_어려움_소탕선택_더블루팅가능';     Has = $huntTwo;   Picked = '어려움';      Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '거인의무덤_첫화면_어려움_더블루팅선택';              Has = $huntTwo;   Picked = '어려움';      Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+      @{ Name = '창백한산_첫화면_일반_소탕선택_더블루팅가능';         Has = $huntThree; Picked = '일반';        Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '창백한산_첫화면_일반_더블루팅선택';                  Has = $huntThree; Picked = '일반';        Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+      @{ Name = '창백한산_첫화면_어려움_소탕선택_더블루팅가능';       Has = $huntThree; Picked = '어려움';      Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '창백한산_첫화면_어려움_더블루팅선택';                Has = $huntThree; Picked = '어려움';      Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+      @{ Name = '창백한산_첫화면_매우어려움_소탕선택_더블루팅가능';   Has = $huntThree; Picked = '매우 어려움'; Coin = '선택됨'; Loot = '도전';   Cost = '10' }
+      @{ Name = '창백한산_첫화면_매우어려움_더블루팅선택';            Has = $huntThree; Picked = '매우 어려움'; Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+      @{ Name = '창백한산_첫화면_매우어려움_더블루팅선택_추천글자뜸'; Has = $huntThree; Picked = '매우 어려움'; Coin = '선택됨'; Loot = '선택됨'; Cost = '20' }
+    )
+    # 단추 자리는 그림에서 화소로 잰 값입니다: 왼쪽 · 오른쪽 · 위 · 아래. 임무 목록을 내린 그림의 카드 둘만 빼고 모두 같습니다
+    $huntButtons = @{
+      '일반' = @(622, 675, 104, 137); '어려움' = @(685, 754, 104, 137); '매우 어려움' = @(765, 869, 104, 137)
+      '은동전' = @(400, 525, 321, 367); '더블 루팅' = @(388, 513, 523, 569); '파티 찾기' = @(685, 863, 625, 683); '입장하기' = @(878, 1153, 625, 683)
+    }
+
+    # 본체에서 꺼내는 것: 자리 값(최상위 대입문) · 흐름의 판독 문장 · 판독 함수. 바꾸는 곳은 화면을 뜨는 두 줄뿐입니다
+    foreach ($huntValueName in @('rgHtDifficulty', 'rgHtCardButton', 'rgHtCardButtonAlt', 'rgHtLootButton', 'rgHtLootButtonAlt', 'rgHtEnterBtn', 'ptHtCardButton', 'ptHtLootButton',
+        'ptDgPartyFind', 'ptDgEnterFinal', 'rgDgTributeCost', 'rgDgTributeCostAlt', 'dgValidCosts', 'rgImePopup', 'rgQuestTracker')) {
+      $huntAssign = @($sourceAst.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq ('$' + $huntValueName)) }) | Select-Object -First 1
+      if (-not $huntAssign) { "FAIL 본체에서 `$$huntValueName 정의를 찾지 못했습니다"; $script:fails++; return }
+      Invoke-Expression $huntAssign.Extent.Text
+    }
+    $huntCycleAst = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-HuntingGroundCycle') }, $true)
+    $huntStatements = @{}
+    foreach ($huntStatementName in @('onEntryScreen', 'difficultyKey', 'difficultySearch', 'difficultyPoint', 'coinToggleOk', 'lootToggleOk', 'actualCost')) {
+      $huntStatement = $huntCycleAst.Find({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq ('$' + $huntStatementName)) }, $true)
+      if (-not $huntStatement) { "FAIL 사냥터 흐름에서 `$$huntStatementName 문장을 찾지 못했습니다"; $script:fails++; return }
+      $huntStatements[$huntStatementName] = [scriptblock]::Create($huntStatement.Extent.Text)
+    }
+    # 누르는 문장 셋도 원문 그대로 꺼냅니다. 카드 둘은 위의 판독 문장이 스스로 누릅니다
+    foreach ($huntClickRow in @(@('난이도', 'Click-ScreenPoint', '$difficultyPoint'), @('파티 찾기', 'Click-GamePoint', '$ptDgPartyFind'), @('입장하기', 'Click-GamePoint', '$ptDgEnterFinal'))) {
+      $huntClickAst = $huntCycleAst.Find({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq $huntClickRow[1]) -and $node.Extent.Text.Contains($huntClickRow[2]) }, $true)
+      if (-not $huntClickAst) { "FAIL 사냥터 흐름에서 '$($huntClickRow[0])' 을(를) 누르는 문장을 찾지 못했습니다"; $script:fails++; return }
+      $huntStatements[$huntClickRow[0]] = [scriptblock]::Create($huntClickAst.Extent.Text)
+    }
+    # '입장하기' 를 누른 뒤 들어갔는지 보는 조건 블록 (목표 글자의 '소탕' · '정찰'). 낱말을 여기 베껴 적지 않고 원문을 돌립니다
+    $huntEnterWait = $huntCycleAst.Find({ param($node) ($node -is [System.Management.Automation.Language.CommandAst]) -and ($node.GetCommandName() -eq 'Wait-ForScreen') -and $node.Extent.Text.Contains("'사냥터 입장 완료'") }, $true)
+    $huntEnterCondition = $(if ($huntEnterWait) { @($huntEnterWait.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.ScriptBlockExpressionAst] }) | Select-Object -First 1 })
+    if (-not $huntEnterCondition) { "FAIL 사냥터 흐름에서 입장을 기다리는 조건을 찾지 못했습니다"; $script:fails++; return }
+    $huntEntered = $huntEnterCondition.ScriptBlock.GetScriptBlock()
+    $huntSource = (@(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-GameRegionCapture', 'Get-GamePixel', 'Get-ScaledScreenPoint', 'Get-GameRegionOcrText', 'Get-GameRegionOcrWords',
+          'Find-GameTextPoint', 'Find-HtEntryButtonPoint', 'Test-DifficultySelectedAt', 'Set-DgToggleCard', 'Get-DgTributeCost', 'Test-DgImePopupVisible', 'Test-ImeOverlayText')) -join "`n").
+      Replace('$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)', 'Copy-HuntImage $sourceGraphics $cropLeft $cropTop $cropWidth $cropHeight').
+      Replace('$graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)', 'Copy-HuntImage $graphics $point.X $point.Y 1 1')
+    $huntReplaced = '{0}/{1}' -f [regex]::Matches($huntSource, 'Copy-HuntImage').Count, [regex]::Matches($huntSource, 'CopyFromScreen\(').Count
+    Assert-Case '시즌3 사냥터 전제: 화면을 뜨는 두 줄을 그림으로 바꿨고 실제 화면을 읽는 줄이 남지 않음' $huntReplaced '2/0'
+    if ($huntReplaced -ne '2/0') { return }   # 남은 채로 이어 가면 그림 대신 이 PC 의 실제 화면을 읽습니다
+    Invoke-Expression $huntSource
+    if (-not ('HoneyNogiInput' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System;
+public static class HoneyNogiInput {
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public static int WindowWidth, WindowHeight;
+  public static bool GetWindowRect(IntPtr windowHandle, out RECT rect) { rect = new RECT(); rect.Right = WindowWidth; rect.Bottom = WindowHeight; return true; }
+  public static bool IsIconic(IntPtr windowHandle) { return false; }
+}
+'@
+    }
+    function Copy-HuntImage {
+      param($Graphics, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
+      $Graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+      $Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+      $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+      $Graphics.DrawImage($huntImage, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
+    }
+    function Test-BlankCapture { param($Bitmap) return $false }
+    function Register-CaptureSuccess { }
+    function Move-CursorOutsideGame { param($Game) }
+    function Test-UserRecentlyActive { return $false }
+    function Save-DgCardDiagnostics { }
+    function Invoke-PurchasePopupSweep { param($Game) return $false }
+    function Write-RunLog { param([string]$Message) }
+    function Start-Sleep { }
+    function Focus-Game { param($Game) }
+    # 누르기 대역: 누르려 한 자리만 적고 빠져나옵니다. 그림의 창이 (0,0) 에 기준 크기라 화면 좌표와 기준 좌표가 같습니다
+    $huntClick = @{ At = $null }
+    function Click-GamePoint { param($Game, [int]$ReferenceX, [int]$ReferenceY) $huntClick.At = @($ReferenceX, $ReferenceY); throw '누르려 함' }
+    function Click-ScreenPoint { param([int]$X, [int]$Y) $huntClick.At = @($X, $Y); throw '누르려 함' }
+    function Read-HuntCard {
+      # 그림과 같은 상태를 바라고 부릅니다 - 누르지 않고 '확인' 까지 끝나야 그 상태로 읽은 것입니다
+      param([scriptblock]$Statement, [string]$State)
+      if ($State -eq '-') { return '-' }
+      $coinToggleOk = $lootToggleOk = $script:dgToggleRechecked = $false   # 앞 그림의 결과가 남아 맞은 것으로 보이지 않게
+      $huntClick.At = $null
+      try { . $Statement } catch { return $(if ($huntClick.At) { "반대로 읽고 ($($huntClick.At -join ',')) 를 누르려 함" } else { $_.Exception.Message }) }
+      return $(if (($coinToggleOk -or $lootToggleOk) -and $script:dgToggleRechecked) { $State } else { '모름' })
+    }
+    function Get-HuntMissedClick {
+      # 누르는 문장을 그대로 돌립니다. 누르려 한 자리가 그 단추 안이면 아무것도 돌려주지 않고, 아니면 단추 이름과 까닭을 돌려줍니다.
+      # 테두리에서 5 안쪽이어야 합니다 - 창 크기에 맞춰 옮기며 1 ~ 2 는 어긋나므로 딱 걸친 자리는 밖으로 봅니다 (지금 가장 빠듯한 더블 루팅 위쪽이 7)
+      param([string]$Button, [scriptblock]$Statement)
+      $huntClick.At = $null
+      try { . $Statement } catch { if (-not $huntClick.At) { return "$Button($($_.Exception.Message))" } }
+      if (-not $huntClick.At) { return "$Button(누르지 않음)" }
+      $huntX, $huntY = $huntClick.At; $huntLeft, $huntRight, $huntTop, $huntBottom = $huntButtons[$Button]
+      if (($huntX -lt $huntLeft + 5) -or ($huntX -gt $huntRight - 5) -or ($huntY -lt $huntTop + 5) -or ($huntY -gt $huntBottom - 5)) { return "$Button($huntX,$huntY)" }
+    }
+    $script:screenCaptureFailing = $false
+    $ocrEnglishEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language('en-US')))
+    if (-not $ocrEnglishEngine) { $ocrEnglishEngine = $ocrKoreanEngine }   # 본체와 같은 대체
+    $Game = [System.Diagnostics.Process]::GetCurrentProcess()   # 판독 함수의 형식이 Process 라 이 프로세스를 넘깁니다 - 창은 위 가짜 클래스가 답합니다
+
+    foreach ($huntRow in $huntRows) {
+      $huntImagePath = Join-Path $huntSeasonDir "20261223_시즌3_$($huntRow.Name)_1272.png"
+      if (-not (Test-Path -LiteralPath $huntImagePath)) { "FAIL 시즌3 사냥터 그림이 없습니다: $huntImagePath"; $script:fails++; continue }
+      $huntImage = [System.Drawing.Bitmap]::FromFile($huntImagePath)
+      try {
+        [HoneyNogiInput]::WindowWidth = $huntImage.Width; [HoneyNogiInput]::WindowHeight = $huntImage.Height
+        . $huntStatements['onEntryScreen']
+        $huntHas = @(); $huntPicked = @()
+        if ($huntRow.Has -eq '-') { $huntHas = $huntPicked = @('-') }
+        else {
+          foreach ($htDifficulty in @('일반', '어려움', '매우 어려움')) {
+            . $huntStatements['difficultyKey']; . $huntStatements['difficultySearch']; . $huntStatements['difficultyPoint']
+            if (-not $difficultyPoint) { continue }
+            $huntMissed = Get-HuntMissedClick -Button $htDifficulty -Statement $huntStatements['난이도']
+            $huntHas += $(if ($huntMissed) { "단추 밖 $huntMissed" } else { $htDifficulty })
+            if (Test-DifficultySelectedAt -Game $Game -ScreenPoint $difficultyPoint) { $huntPicked += $htDifficulty }
+          }
+        }
+        $effectiveCoin = ($huntRow.Coin -eq '선택됨'); $effectiveLoot = ($huntRow.Loot -eq '선택됨')   # 바라는 값 둘을 그림대로 따로 넣습니다
+        $huntCoin = Read-HuntCard -Statement $huntStatements['coinToggleOk'] -State $huntRow.Coin
+        $huntLoot = Read-HuntCard -Statement $huntStatements['lootToggleOk'] -State $huntRow.Loot
+        . $huntStatements['actualCost']
+        # 카드는 그 카드의 바라는 값만 뒤집어 다시 부릅니다 - 이번에는 그 카드의 단추를 누르려 해야 합니다
+        $huntOutside = @(
+          if ($huntRow.Coin -ne '-') { & { $effectiveCoin = -not $effectiveCoin; Get-HuntMissedClick -Button '은동전' -Statement $huntStatements['coinToggleOk'] } }
+          if ($huntRow.Loot -ne '-') { & { $effectiveLoot = -not $effectiveLoot; Get-HuntMissedClick -Button '더블 루팅' -Statement $huntStatements['lootToggleOk'] } }
+          foreach ($huntButtonName in @('파티 찾기', '입장하기')) { Get-HuntMissedClick -Button $huntButtonName -Statement $huntStatements[$huntButtonName] }
+        )
+        $huntActual = '첫 화면 {0} · 난이도 {1} 중 {2} · 은동전 {3} · 더블 루팅 {4} · 숫자 {5} · 단추 밖을 누름 {6} · 들어간 것으로 봄 {7}' -f $onEntryScreen, ($huntHas -join '/'), ($huntPicked -join '/'), $huntCoin, $huntLoot,
+          $(if ($null -eq $actualCost) { '없음' } else { $actualCost }), $(if ($huntOutside.Count) { $huntOutside -join '/' } else { '없음' }), [bool](& $huntEntered)
+        $huntExpected = '첫 화면 True · 난이도 {0} 중 {1} · 은동전 {2} · 더블 루팅 {3} · 숫자 {4} · 단추 밖을 누름 없음 · 들어간 것으로 봄 False' -f $huntRow.Has, $huntRow.Picked, $huntRow.Coin, $huntRow.Loot, $huntRow.Cost
+        Assert-Case "시즌3 사냥터 [$($huntRow.Name)]" $huntActual $huntExpected
+      } finally {
+        $huntImage.Dispose()
+      }
+    }
+  }
+}
+
 # ── 2026-09-16 19:43 실사고 캡처 3장 (개발 PC 1273x718 심층 옵션 페카 2-1): 난이도 '어려움' 알약이
 #    배율 4·3·2 에서 빈 판독, 배율 5 만 '이己1움'@(662,129) 로 깨져 이형 목록에 없어 3회 미탐 → 코드 1 × 3
 #    (커스텀 자동 재시작 포함) 정지. 19:44 수동 재시작 뒤엔 같은 화면 정상 판독 = 프레임 특이 깨짐.
