@@ -495,7 +495,8 @@ if (Test-Path -LiteralPath $configPath) {
 # 진행 기록 초기화 1회 - 같은 커밋의 다른 좌표 변경과 묶어 한 번만).
 # v17(2026-09-25 퇴장 팝업 제목 영역 abyssExitPopupTitle 값 변경 - 같은 날 먼저 배포된 사본(v16, 좁은 영역)이 사용자 config 에 남아
 # 실기 3 에서 나가기 미클릭. 규칙 5: 기존 좌표 키 값 변경 = +1).
-$coordsVersionCurrent = 18   # v18 (2026-12-23): 쓰러진 화면 안내 영역 deathStatus 높이 120 → 140 - 게임 화면이 바뀌어 글자가 약 12픽셀 아래로 내려옴
+# v18(2026-12-23 쓰러진 화면 안내 영역 deathStatus 높이 120 → 140 - 게임 화면이 바뀌어 글자가 약 12픽셀 아래로 내려옴).
+$coordsVersionCurrent = 19   # v19 (2026-12-25): 은동전 잔량 영역 dgCoinBalance 를 위아래로 넓힘(52 ~ 86 → 45 ~ 89) - 1908 창은 숫자가 더 위에 있어 잘렸음
 $script:staleCoordsIgnored = $false
 $configCoordsVersion = Get-ConfigInteger $config @('coordsVersion') 0 0 100000
 if ($config -and $configCoordsVersion -lt $coordsVersionCurrent) {
@@ -1883,8 +1884,10 @@ $ptDgResultExit = @(515, 654)      # 결과 화면 '나가기' 버튼 (안전 �
 # 하단 333·x 불변(구 범위가 신 범위의 부분집합이라 1272 회귀 면 0), 새 대역(265~293)은
 # 카드 위 빈 배경. v8/v9/v10과 동일 패턴.
 $rgDgLootReveal = @(Get-ConfigValue $config @('ocrRegions', 'dgLootReveal') @(520, 265, 240, 68))  # '발견한 전리품' 라벨 영역
-# 우상단 재화 표시줄(골드 + 은동전): 마지막 숫자 그룹이 은동전 잔량입니다 (실측 검증됨)
-$rgDgCoinBalance = @(Get-ConfigValue $config @('ocrRegions', 'dgCoinBalance') @(1040, 52, 225, 34))   # 2026-07-17 확장: 결과 화면은 재화 바가 우측 끝까지 밀려 175 폭으론 은동전 숫자가 잘림 (실측)
+# 우상단 재화 표시줄(골드 + 은동전). 어느 수가 은동전 잔량인지는 Resolve-DgBalanceText 가 고릅니다.
+# 위 52 → 45 · 높이 34 → 44 (2026-12-25, coordsVersion 19): 1908 창(배율 100%)은 숫자가 기준 y 47 부터라 위쪽이 잘려 결과 화면도 옵션 화면도 하나도 못 읽었습니다.
+# 1272 창(기준 y 59 ~ 76)에서 나빠진 것은 없습니다 (저장 그림 2,636장을 두 칸으로 나란히 읽음)
+$rgDgCoinBalance = @(Get-ConfigValue $config @('ocrRegions', 'dgCoinBalance') @(1040, 45, 225, 44))   # 2026-07-17 확장: 결과 화면은 재화 바가 우측 끝까지 밀려 175 폭으론 은동전 숫자가 잘림 (실측)
 # '입장하기' 버튼의 공물(은동전) 소모량 표시: 소탕만 10 / 더블 루팅까지 20.
 # 아이콘+'입장하기' 텍스트까지 함께 읽어야 숫자가 안정적으로 잡힘 (실측 검증됨).
 # 하단 버튼이 '파티 찾기'+'입장하기' 2버튼 ↔ 넓은 단일 '입장하기'로 바뀌면 숫자 위치도
@@ -1898,11 +1901,10 @@ $rgDgTributeCostAlt = $null
 #   지우고 있었습니다. 즉 2026-07-28 에 만든 아이콘 제외 영역이 배포 이후 한 번도 쓰인 적이
 #   없습니다 (2026-08-10 8차 점검). 두 값 모두 심층 실측 전용이라 config 키를 쓰지 않습니다.
 if ($deepMode) {
-  # 공물 잔량 표시 영역 (옵션 화면 우상단). 재화줄은 골드(950)·은동전(1039)·마족공물(1087)·
-  # 하트토큰(1146) 순서 고정 (2026-07-28 사용자 제보 + 캡처 2장 단어 좌표 실측 - 07-27 실측
-  # (1088,67)과 일치). 이 영역(1056~1120)은 공물만 잡고 은동전/하트토큰은 밖이라 오독 없음.
-  # Get-DgCoinBalance 가 마지막 숫자 그룹을 읽음.
-  $rgDgCoinBalance = @(1056, 45, 64, 44)
+  # 공물 잔량을 읽을 재화 줄 전체 (골드 · 은동전 · 마족공물 · 하트토큰 순서 고정 - 2026-07-28 사용자 제보). 줄이 오른쪽에 붙어 있어 하트토큰
+  # 자릿수가 늘면 앞의 것이 왼쪽으로 밀립니다 - 공물만 오려 읽던 칸(1056~1120)과 화면 자리(1080~1110) 고르기는 하트토큰이 다섯 자리가 되자
+  # 2개를 0개로 읽었습니다 (2026-12-25 실측 - 공물 x 1087 → 1078). 줄을 한 번에 읽고 차례로 고릅니다 (Resolve-DgBalanceText)
+  $rgDgCoinBalance = @(880, 45, 380, 44)
   # 입장 버튼 소모량 판독 영역: 공물 뿔 아이콘을 제외하고 숫자+'입장하기'만 읽습니다
   # (2026-07-28 22:40 실기: 아이콘이 'V'/'7' 등으로 오독돼 소모량 1이 7로 읽혀 안전 정지 -
   # 'VI입장하기'/'Space72입장하기' 실측. 아이콘 x953~977, 숫자 x980~ 픽셀 실측으로 경계 확정.
@@ -8652,47 +8654,100 @@ function Resolve-DgEnterConfirmPopup {
   return $true
 }
 
-function Get-DgCoinBalance {
-  param([System.Diagnostics.Process]$Game)
+function Resolve-DgBalanceText {
+  # 우상단 재화 줄에서 읽은 글로 잔량(은동전, 심층은 마족공물)을 고릅니다 (순수). 모양이 안 맞으면 $null = 모름.
+  #
+  # 2026-12-25 실사고: 게임이 결과 화면의 재화를 '가진 수/최대 수'(은동전 5/150 · 공물 2/15)로 적게 바뀌어, 맨 끝 수를 고르던 예전 방식이
+  # 5개를 150개로 읽고 다음 판으로 갔습니다. 옵션 · 선택 화면은 전처럼 수만 나와 두 꼴을 모두 봅니다.
+  #  - '/' 가 있으면: 금화 바로 뒤에 오는 쌍의 **앞의 수**입니다(심층은 은동전 쌍 다음의 공물 쌍). 최대 수는 보지 않습니다 - 가진 수가 더 클 수
+  #    있고(160/100 실측) 최대 수는 게임이 바꿉니다. 금화와 쌍 사이에 다른 숫자가 끼면('14/150' 이 '1 4/150' 으로 갈라진 꼴) 적게 읽고 잘못
+  #    멈추지 않게 모름으로 둡니다.
+  #  - 수만 있으면: 은동전은 맨 끝 숫자 묶음입니다. 쉼표(OCR 이 마침표로 읽기도 함)를 먼저 빼야 금화가 [10][994][078]로 쪼개져 그 조각이 맨 끝
+  #    묶음이 되는 일이 없고(실측: 잔량 0 오판), 6자리를 넘으면 금화가 붙은 것이라 모름입니다. 은동전 그림이 '0' 으로 붙은 '026' 은 정수로 정리됩니다.
+  #    공물은 금화 → 은동전 → 공물 차례의 셋째이고, 공물 그림이 글자 하나로 읽혀 수에 붙은 꼴('뗳2' · '폏2' · 'V2' - 실측)이어야 합니다.
+  #  - 보유 상한($PlainMax)을 넘는 수는 수만 있을 때만 오독으로 봅니다(하트토큰 · 금화 조각을 읽은 실측 대응 - 2026-07-28).
+  # -PairOnly = 쌍일 때만 받습니다. 결과 화면은 늘 쌍이라, 수만 보이면 이미 다음 화면으로 넘어갔거나 '/' 를 놓친 것입니다
+  param([AllowEmptyString()][string]$Text, [bool]$Deep, [int]$PlainMax, [switch]$PairOnly)
+  $goldEnd = '[,\.]\d{3}\s+'                          # 금화의 끝 세 자리
+  $pair = '[^\d\s/]{0,2}\s*(\d{1,4})\s*/\s*\d{1,4}'   # (재화 그림이 글자로 읽힌 것) 가진 수/최대 수
+  if ($Text.Contains('/')) {
+    $shape = $goldEnd + $pair
+    if ($Deep) { $shape += '\s+' + $pair }
+    $found = [regex]::Match($Text, $shape + '(?![\d,\.])')
+    if (-not $found.Success) { return $null }
+    return [int]$found.Groups[$found.Groups.Count - 1].Value
+  }
+  if ($PairOnly) { return $null }
+  if ($Deep) {
+    $found = [regex]::Match($Text, $goldEnd + '[^\d\s]{0,2}\d{1,5}\s+[^\d\s](\d{1,3})(?!\S)')
+    if (-not $found.Success) { return $null }
+    $value = [int]$found.Groups[1].Value
+  } else {
+    $numberGroups = [regex]::Matches(($Text -replace '[,\.]', ''), '\d+')
+    if ($numberGroups.Count -eq 0) { return $null }
+    $lastGroup = $numberGroups[$numberGroups.Count - 1].Value
+    if ($lastGroup.Length -gt 6) { return $null }
+    $value = [int]$lastGroup
+  }
+  if ($value -gt $PlainMax) { return $null }
+  return $value
+}
 
-  # 우상단 재화 표시줄을 읽어 은동전 잔량을 얻습니다. 골드 뒤의 마지막 숫자 그룹이
-  # 은동전입니다 (은동전 아이콘이 '0'으로 붙어 '026'처럼 읽혀도 정수 변환으로 정리됨).
-  # 읽기 실패 시 $null 을 돌려주고, 호출한 쪽에서 '알 수 없음'으로 처리합니다.
-  if ($deepMode) {
-    # 심층 공물 잔량: 좁은 영역(숫자만)은 '0'/'1' 같은 한 자리 고립 숫자가 OCR 미검출
-    # (2026-07-30 01:42 / 07-29 20:02 두 환경 실측 - 사전 소진 감지가 생략됨).
-    # 재화줄을 넓게 읽으면 공물 아이콘이 '뗳'으로 오독되며 값과 한 단어로 붙어 나옴
-    # ('뗳0'/'뗳1'/'뗳3' - 캡처 6장 스윕 전수 일관). 단어 중심 x가 공물 자리(1080~1110)인
-    # 단어의 끝 숫자를 채택하면 정답률 100%, 이웃(은동전 x≈1038·하트토큰 잡음 x≈1122)은
-    # x 범위 밖이라 자연 배제 (리뷰 승인). 전 스케일 실패 시 아래 기존 방식으로 폴백.
-    foreach ($balScale in @(4, 5, 3)) {
-      $balWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX 960 -ReferenceY 45 `
-          -RegionWidth 175 -RegionHeight 44 -Scale $balScale -Engine $ocrKoreanEngine)
-      foreach ($balWord in $balWords) {
-        $balText = ([string]$balWord.Text) -replace '[,\.]', ''
-        if ([int]$balWord.X -ge 1080 -and [int]$balWord.X -le 1110 -and $balText -match '(\d{1,3})$') {
-          $balValue = [int]$Matches[1]
-          if ($balValue -le $dgBalanceMax) { return $balValue }
-        }
-      }
+function Get-DgCoinBalance {
+  # 옵션 · 선택 화면의 재화 줄에서 잔량을 읽습니다. 못 읽으면 $null 이고 부르는 쪽은 '알 수 없음'(확인을 건너뛰고 진행)으로 다룹니다.
+  # 심층은 배율에 따라 공물이 빠질 때가 있어 셋을 차례로 봅니다 (실측 순서 4 → 5 → 3)
+  param([System.Diagnostics.Process]$Game)
+  foreach ($scale in $(if ($deepMode) { @(4, 5, 3) } else { @(4) })) {
+    $text = Get-GameRegionOcrText -Game $Game -ReferenceX $rgDgCoinBalance[0] -ReferenceY $rgDgCoinBalance[1] `
+      -RegionWidth $rgDgCoinBalance[2] -RegionHeight $rgDgCoinBalance[3] -Scale $scale -Engine $ocrKoreanEngine
+    $value = Resolve-DgBalanceText -Text ([string]$text) -Deep ([bool]$deepMode) -PlainMax $dgBalanceMax
+    if ($null -ne $value) { return $value }
+  }
+  return $null
+}
+
+function Read-DgBalancePair {
+  # 결과 화면의 재화 줄을 한 번 읽어 '가진 수/최대 수'의 가진 수를 얻습니다. 글로 읽는 함수는 창 좌표를 못 읽으면 예외를 던져 방금 끝낸 판이
+  # 오류로 끝나므로, 그때 빈 배열이 오는 낱말 판독을 이어 씁니다 (빈 글 = 모름)
+  param([System.Diagnostics.Process]$Game, [int]$Scale)
+  $words = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgDgCoinBalance[0] -ReferenceY $rgDgCoinBalance[1] `
+      -RegionWidth $rgDgCoinBalance[2] -RegionHeight $rgDgCoinBalance[3] -Scale $Scale -Engine $ocrKoreanEngine)
+  return (Resolve-DgBalanceText -Text (@($words | ForEach-Object { [string]$_.Text }) -join ' ') -Deep ([bool]$deepMode) -PlainMax $dgBalanceMax -PairOnly)
+}
+
+function Get-DgResultCoinBalance {
+  # 결과 화면의 잔량 - '모자라 멈춤'을 정하는 두 자리(사냥터 8-1 · 던전과 심층 14-1)만 부릅니다. 모르면 $null(멈추지 않음)입니다.
+  # 사용자가 결과 화면을 직접 넘긴 판에는 부르지 않습니다 - 읽을 재화 줄이 이미 없고, 모자란지는 다음 판이 다시 봅니다.
+  # 모자라지 않은데 나가 버리는 쪽이 더 나빠, 두 카드 몫보다 적게 읽히면 0.7초 뒤 다른 배율(4 → 5)로 한 번 더 읽고 **같은 수일 때만** 그 수로
+  # 정합니다. 진짜 모자란 것을 놓쳐도 사냥터는 첫 화면의 색이, 던전 · 심층은 다음 판 시작의 확인이 다시 잡습니다.
+  # 두 번 모두 읽기 직전에 커서를 창 밖으로 뺍니다: 게임 커서가 장면 넘기기를 누른 자리(1195, 66)에 남아 수를 덮으면 '5/150' 이 '50' 으로, '14/150' 이
+  # '4/150' 으로 읽힐 수 있습니다 (2026-12-25 01:26:26 실측 '50').
+  # 결과 화면이 이미 넘어갔을 수 있으면(못 읽음 - 화면을 못 뜬 때도 · 두 번 읽은 수가 다름 · 사용자 조작을 기다림) $script:resultScreenSkippedByUser 를
+  # 세웁니다. 부른 쪽은 그 표시를 보고 옛 자리를 누르지 않고, 결과 화면이 보일 때만 누르는 복귀 대기로 갑니다 (규칙 4 · 15)
+  param([System.Diagnostics.Process]$Game)
+  $yieldBefore = [double]$script:userYieldTotalMs
+  $unsureReason = ''
+  Move-CursorOutsideGame -Game $Game   # 결과 화면 잔량 판독 직전 대피
+  $balance = Read-DgBalancePair -Game $Game -Scale 4
+  if ($null -eq $balance) {
+    $unsureReason = '잔량을 읽지 못했습니다'
+  } elseif ($balance -lt $dgFullCost) {
+    Start-Sleep -Milliseconds 700
+    Move-CursorOutsideGame -Game $Game   # 그사이 사용자가 커서를 도로 넣었으면 다시 뺌 - 두 번 다 덮인 채 읽으면 같은 오독을 확인으로 침
+    $secondRead = Read-DgBalancePair -Game $Game -Scale 5
+    if ($secondRead -ne $balance) {
+      $unsureReason = "잔량이 ${balance}개로 읽혔다가 $(if ($null -eq $secondRead) { '다시 읽히지 않아' } else { "${secondRead}개로 읽혀" }) 멈추지 않습니다"
+      $balance = $null
     }
   }
-  $text = Get-GameRegionOcrText -Game $Game -ReferenceX $rgDgCoinBalance[0] -ReferenceY $rgDgCoinBalance[1] `
-    -RegionWidth $rgDgCoinBalance[2] -RegionHeight $rgDgCoinBalance[3] -Scale 4 -Engine $ocrKoreanEngine
-  # 금화 자릿수 구분(쉼표, OCR이 마침표로 읽기도 함)을 먼저 제거합니다.
-  # 안 그러면 '10,994,078'이 [10][994][078]로 쪼개져 금화 조각이 '마지막 그룹'이 되고,
-  # 은동전 숫자가 영역 밖으로 잘린 화면에서 그 조각을 잔량으로 오인합니다 (실측 재현: 잔량 0 오판).
-  $cleaned = $text -replace '[,\.]', ''
-  $numberGroups = [regex]::Matches($cleaned, '\d+')
-  if ($numberGroups.Count -eq 0) { return $null }
-  $lastGroup = $numberGroups[$numberGroups.Count - 1].Value
-  # 6자리 초과면 은동전이 아니라 금화가 병합된 것(은동전 숫자가 안 읽힘)이므로 실패 처리
-  if ($lastGroup.Length -gt 6) { return $null }
-  $value = [int]$lastGroup
-  # 게임 보유 상한(은동전 150 / 마족공물 15 - 2026-07-28 사용자 제보)을 넘는 판독은 오독
-  # 확정(하트토큰/골드 조각 오인 등)이므로 실패 처리합니다 - null = 검사 생략 진행(안전측)
-  if ($value -gt $dgBalanceMax) { return $null }
-  return $value
+  if (-not $unsureReason -and [double]$script:userYieldTotalMs -gt $yieldBefore) {
+    $unsureReason = '잔량을 읽는 동안 사용자 조작을 기다렸습니다'
+  }
+  if ($unsureReason) {
+    $script:resultScreenSkippedByUser = $true
+    Write-RunLog "$($script:contentTag) $dgCurrencyName $unsureReason - 결과 화면이 그대로인지 다시 보고 누릅니다"
+  }
+  return $balance
 }
 
 function Get-DgTributeCost {
@@ -8947,7 +9002,7 @@ function Invoke-VerifiedContentExit {
 }
 
 function Exit-HuntingGroundExhausted {
-  param([System.Diagnostics.Process]$Game, [string]$Reason)
+  param([System.Diagnostics.Process]$Game, [string]$Reason, [switch]$CycleDone)
 
   # 은동전 소진 시 사냥터를 완전히 벗어나고 자동화를 마칩니다 (사용자 결정 2026-07-18).
   # 첫 화면이면 X로 닫는데, 첫 화면이 결과 화면 위에 열려 있던 경우('새 임무 선택' 경유)
@@ -8955,7 +9010,9 @@ function Exit-HuntingGroundExhausted {
   # 보이면 나가기 버튼까지 눌러 사냥터 밖(필드)으로 나갑니다.
   # ★ 2026-08-11 ⑤: 클릭 확인 없이 즉시 종료하던 것을 필드 복귀 확인 후 종료로 격상.
   #   클릭은 상태 기반(그 화면이 보일 때만)이라 생략돼도 다음 회전에서 자기 회복합니다.
-  Write-RunLog "[완료] $Reason - 사냥터에서 나가고 자동화를 마칩니다"
+  # -CycleDone = 방금 한 판을 끝낸 결과 화면에서 멈춤. 줄 끝 꼬리를 보고 패널이 그 판을 1회로 셉니다 (패널 창에서는 꼬리를 지움)
+  if ($CycleDone) { Write-RunLog "[완료] $Reason - 사냥터에서 나가고 자동화를 마칩니다 (cycle-done)" }
+  else { Write-RunLog "[완료] $Reason - 사냥터에서 나가고 자동화를 마칩니다" }
   # 재클릭 로그 1회 억제 플래그 - 스크립트블록 안에서 지역 변수 대입은 밖에 안 보입니다
   # (PS 5.1 동적 스코프 함정) → script 스코프 사용
   $script:htExhaustExitLogged = $false
@@ -8992,6 +9049,119 @@ function Find-HtEntryButtonPoint {
     if ($point) { return $point }
   }
   return $null
+}
+
+# ── 사냥터 첫 화면에서 은동전이 모자란지 (2026-12-25) ──
+# 첫 화면에는 은동전 수가 거의 나오지 않아(10개 미만인 40장에서 0장) 게임이 칠하는 색으로 봅니다. 실측(기준 좌표 · 1272 창):
+#   10개 미만  : 사냥 임무 비용 '10' 이 빨강 · [입장하기] 흐림(78, 64, 164). 임무 카드를 꺼 두었으면 [입장하기]는 밝고 임무 단추가 회색(53, 59, 64)
+#   10 ~ 19개  : 임무 비용은 흰색 · 더블 루팅 비용 '10' 이 빨강이고 그 단추가 회색 · [입장하기] 밝음(129, 99, 255)
+# 저장 · 촬영 그림 1,052장에서 잘못 잡은 것 0 · 사냥터 첫 화면에서 놓친 것 0 (게임 커서가 빨간 '10' 을 덮은 순간은 못 알아봅니다 - 던전 옵션 화면 4장).
+# 큰 창(1788 · 1908)의 모자란 사냥터 첫 화면은 본 적이 없어, 넉넉한 그림에 색을 칠하고 본 적 있는 창 모양으로 옮겨 그려 재는 자리만 확인했습니다.
+# 재생 시험 tests\test_ht_coin_offline.ps1
+
+function Get-PixelAreaMean {
+  # Get-BitmapBgraBytes 가 뜬 화소에서 네모 한 칸의 평균 색 (순수)
+  param($Pixels, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
+  $sumRed = 0; $sumGreen = 0; $sumBlue = 0
+  for ($y = $Top; $y -lt $Top + $Height; $y++) {
+    $at = $y * $Pixels.Stride + $Left * 4
+    for ($x = 0; $x -lt $Width; $x++) {
+      $sumBlue += $Pixels.Bytes[$at]; $sumGreen += $Pixels.Bytes[$at + 1]; $sumRed += $Pixels.Bytes[$at + 2]
+      $at += 4
+    }
+  }
+  $count = $Width * $Height
+  return [pscustomobject]@{ R = [int]($sumRed / $count); G = [int]($sumGreen / $count); B = [int]($sumBlue / $count) }
+}
+
+function Test-ColorNear {
+  # 채널마다 16 안쪽이면 같은 색으로 봅니다 (순수). 색이 없으면($null) 거짓
+  param($Color, [int[]]$Want)
+  return ($null -ne $Color -and [Math]::Abs($Color.R - $Want[0]) -le 16 -and [Math]::Abs($Color.G - $Want[1]) -le 16 -and [Math]::Abs($Color.B - $Want[2]) -le 16)
+}
+
+function Get-HtCostCard {
+  # 비용 칸에서 빨간 '10' 을 찾아, 있으면 그 카드 단추의 바탕색을, 없으면 $null 을 돌려줍니다 (순수).
+  # 카드 자리가 작은 창과 큰 창에서 달라 칸은 두 자리를 함께 덮고, 단추는 찾은 숫자의 가운데에서 떨어진 거리로 봅니다.
+  # 숫자 크기(18 × 15 안팎)를 넘는 빨간 덩어리는 비용이 아닙니다
+  param($Pixels, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
+  $count = 0; $minX = 9999; $maxX = -1; $minY = 9999; $maxY = -1
+  for ($y = $Top; $y -lt $Top + $Height; $y++) {
+    $at = $y * $Pixels.Stride + $Left * 4
+    for ($x = $Left; $x -lt $Left + $Width; $x++) {
+      $blue = $Pixels.Bytes[$at]; $green = $Pixels.Bytes[$at + 1]; $red = $Pixels.Bytes[$at + 2]
+      if ($red -ge 190 -and ($red - $green) -ge 120 -and [Math]::Abs($green - $blue) -le 24) {
+        $count++
+        if ($x -lt $minX) { $minX = $x }
+        if ($x -gt $maxX) { $maxX = $x }
+        if ($y -lt $minY) { $minY = $y }
+        if ($y -gt $maxY) { $maxY = $y }
+      }
+      $at += 4
+    }
+  }
+  if ($count -lt 40 -or ($maxX - $minX) -ge 30 -or ($maxY - $minY) -ge 24) { return $null }
+  return (Get-PixelAreaMean -Pixels $Pixels -Left ([int](($minX + $maxX) / 2) - 95) -Top ([int](($minY + $maxY) / 2) + 42) -Width 12 -Height 20)
+}
+
+function Resolve-HtCoinShortage {
+  # 'short'(10개 미만) / 'doubleShort'(10 ~ 19개 - 더블 루팅만 못 씀) / 'none' (순수).
+  # MissionButton · DoubleButton = 비용이 빨간 카드의 단추 색 (빨갛지 않으면 $null). 아는 색이 아니면 모두 'none' = 지금처럼 진행
+  param($MissionButton, $DoubleButton, $EnterButton)
+  $greyButton = @(53, 59, 64)
+  $enterBright = Test-ColorNear -Color $EnterButton -Want @(129, 99, 255)
+  if ($null -ne $MissionButton) {
+    if (Test-ColorNear -Color $EnterButton -Want @(78, 64, 164)) { return 'short' }
+    if ($enterBright -and (Test-ColorNear -Color $MissionButton -Want $greyButton)) { return 'short' }
+    return 'none'
+  }
+  if ($enterBright -and (Test-ColorNear -Color $DoubleButton -Want $greyButton)) { return 'doubleShort' }
+  return 'none'
+}
+
+function Read-HtCoinShortage {
+  # 화면 한 장으로 카드 둘과 [입장하기]를 함께 봅니다. 못 뜨면 $null.
+  # 칸의 왼쪽 끝(340)은 더블 루팅 비용 칸의 왼쪽 끝(103)에서 단추까지(-95)도 화면 안에 들게 잡은 값입니다.
+  # [입장하기]는 글자 **왼쪽**의 빈 칸(기준 x 884 ~ 896)을 봅니다. 오른쪽 빈 칸은 1272 창의 글자와 큰 창의 단추 끝 사이가 좁아, 배율 150% 테두리나 낮은 창(1908x1015)에서는
+  # 단추 밖이 됩니다 (2026-12-25 저장 그림을 창 모양 열다섯으로 옮겨 그려 확인 - 오른쪽은 156장 중 16 ~ 28장을 놓치고 왼쪽은 0장)
+  param([System.Diagnostics.Process]$Game)
+  $area = Get-GameRegionCapture -Game $Game -ReferenceX 340 -ReferenceY 240 -RegionWidth 770 -RegionHeight 435 -Scale 1
+  if ($null -eq $area) { return $null }
+  try { $pixels = Get-BitmapBgraBytes -Bitmap $area.Bitmap } finally { $area.Bitmap.Dispose() }
+  return (Resolve-HtCoinShortage `
+      -MissionButton (Get-HtCostCard -Pixels $pixels -Left 115 -Top 6 -Width 80 -Height 58) `
+      -DoubleButton (Get-HtCostCard -Pixels $pixels -Left 103 -Top 191 -Width 77 -Height 75) `
+      -EnterButton (Get-PixelAreaMean -Pixels $pixels -Left 544 -Top 408 -Width 12 -Height 24))
+}
+
+function Get-HtCoinShortage {
+  # 첫 화면에서 은동전이 모자란지 정합니다. 0.7초 사이를 두고 **잇달아 두 번** 같은 모자람이 보일 때만 그대로 돌려주고, 그 밖은 'none'(그냥 진행)입니다.
+  # 화면을 못 뜬 판독은 판정이 아니라 동결입니다(규칙 15 - 되살리는 탐침도 같은 판독). 화면을 놓쳤던 회전에서는 아무것도 정하지 않고 다시 봅니다.
+  # 끊겼다 이어졌다를 되풀이해도 끝나도록 10초(끊긴 시간은 세지 않음) 안에 못 정하면 그냥 진행합니다. 끊기지 않으면 두 번(1초 안팎)으로 끝납니다
+  param([System.Diagnostics.Process]$Game)
+  $lastLook = ''
+  $lookDeadline = (Get-Date).AddSeconds(10)
+  $lookSeenYieldMs = [double]$script:userYieldTotalMs
+  $lookSeenFailMs = Get-CaptureFailTotalMs
+  while ((Get-Date) -lt (Get-FreezeAdjustedDeadline -Deadline ([ref]$lookDeadline) -SeenYieldMs ([ref]$lookSeenYieldMs) -SeenCaptureFailMs ([ref]$lookSeenFailMs))) {
+    $failSerialBefore = [int]$script:captureFailSerial
+    $look = Read-HtCoinShortage -Game $Game
+    while ($script:screenCaptureFailing) {
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Seconds 2
+      [void](Read-HtCoinShortage -Game $Game)
+    }
+    if ([int]$script:captureFailSerial -ne $failSerialBefore) {
+      $look = ''
+    } elseif ($look -eq 'none') {
+      return 'none'
+    } elseif ($lastLook) {
+      return $(if ($look -eq $lastLook) { $look } else { 'none' })
+    }
+    $lastLook = $look
+    Start-Sleep -Milliseconds 700
+  }
+  return 'none'
 }
 
 # ===== 어비스/던전/사냥터 공통 블록 (2026-07-18 기술 부채 정리: 복사 코드 → 헬퍼 통일) =====
@@ -14175,13 +14345,15 @@ function Invoke-NormalDungeonCycle {
   #       커스텀 연속 진행 전제(옵션 화면 잔류)를 깨며 ③마커 기록 후의 코드 4는 GUI가
   #       '전진 후 정지'로 처리해 다음 항목이 코인 불요여도 리스트가 서 버립니다.
   #       커스텀의 소진 판정은 다음 워커의 '시작 전 잔량 확인'(항목 기준)이 정확한 시점에 수행.
-  if (-not $script:customMode -and $ndUseCoin) {
-    $resultBalance = Get-DgCoinBalance -Game $Game
+  #       사용자가 결과 화면을 직접 넘긴 판도 생략합니다: 읽을 재화 줄이 이미 없고, 모자란지는 다음 판의 '시작 전 잔량 확인'이 봅니다.
+  if (-not $script:customMode -and $ndUseCoin -and -not $script:resultScreenSkippedByUser) {
+    $resultBalance = Get-DgResultCoinBalance -Game $Game
     $resultDecision = Get-CustomCoinDecision -UseCoin $ndUseCoin -DoubleLoot $ndDoubleLoot -Balance $resultBalance `
       -ExhaustContinue $ndCoinFallback -NoDoubleSweep $ndLootFallback `
       -SweepCost $dgSweepCost -FullCost $dgFullCost -CurrencyName $dgCurrencyName -ExhaustLabel $dgExhaustLabel
     if ($null -ne $resultBalance -and $resultDecision.Action -eq 'stop') {
-      Write-RunLog "[완료] $($resultDecision.Reason) - 나가기를 누르고 설정대로 자동화를 마칩니다"
+      # 줄 끝 꼬리 = 방금 끝낸 판을 패널이 1회로 셉니다 (패널 창에서는 꼬리를 지움)
+      Write-RunLog "[완료] $($resultDecision.Reason) - 나가기를 누르고 설정대로 자동화를 마칩니다 (cycle-done)"
       # 클릭 확인 없이 즉시 종료하던 것을 필드 복귀 확인 후 종료로 격상 (2026-08-11 ⑤)
       $exitVerified = Invoke-VerifiedContentExit -Game $Game -TimeoutSeconds 40 -ReclickIfSource {
         if (Find-DgRetryButtonPoint -Game $Game) {
@@ -14335,7 +14507,8 @@ function Invoke-NormalDungeonCycle {
   # 버려졌는데 '클릭'으로 기록됐고 대기 루프의 재클릭이 실제 복귀를 담당했음)
   $dgRetryClickSkipped = $false
   if ($script:resultScreenSkippedByUser) {
-    # 결과 화면을 사용자가 이미 넘김 - '다시 하기' 버튼이 없으므로 클릭 없이 복귀 대기부터 (옵션 화면이면 즉시 성공)
+    # 결과 화면을 사용자가 이미 넘김 - '다시 하기' 버튼이 없으므로 클릭 없이 복귀 대기부터 (옵션 화면이면 즉시 성공).
+    # 14-1 이 잔량을 읽는 사이 넘어갔을 수 있는 때도 같습니다 - 아래 대기가 결과 화면이 보일 때만 누릅니다
     $dgRetryClickSkipped = $true
   } elseif ($yieldedBeforeRetry -or (Test-UserRecentlyActive)) {
     Wait-UserYieldEnd -Game $Game -Context "'다시 하기' 클릭"
@@ -14515,6 +14688,15 @@ function Invoke-HuntingGroundCycle {
   $script:contentTag = '[사냥터]'
   Write-RunLog "[사냥터] 자동화 시작: 난이도 '$htDifficulty', 은동전 $(if ($htUseCoin) { '사용' } else { '미사용' })$(if ($htUseCoin -and $htDoubleLoot) { ' + 더블 루팅' }), 매칭 '$htMatching'"
 
+  # 은동전을 쓰지 않으면 사냥 임무 없이 들어가 추적기에 '소탕' · '정찰'이 뜨지 않습니다 (2026-12-25 01:29 · 01:30 실측 - 들어간 뒤에도 입장
+  # 대기에 머묾). 그대로 두면 45초(바로 입장)나 300초(파티찾기) 뒤 오류로 끝납니다. 패널이 [시작] 때 막지만(Test-HuntingStartBlocked) 워커만
+  # 따로 돌려도 같은 뜻으로 멈춥니다. 아래의 '은동전 미사용' 갈래들은 이제 지나지 않습니다 - 던전 · 심층의 같은 갈래와 짝으로 시험이 지키고 있어
+  # 남겨 둡니다
+  if (-not $htUseCoin) {
+    Write-RunLog "[완료] 사냥터는 '은동전 사용'을 켜야 시작할 수 있습니다 (한 판에 10개) - 컨트롤 패널의 사냥터 설정에서 켠 뒤 다시 시작해 주세요"
+    exit 4
+  }
+
   # 시작 화면 판정 전 전체 화면 팝업 정리 (던전/심층 시작부와 같은 계약 - 2026-08-01 실사고)
   # 스윕이 캡처 실패 중에 참이면 주간 리셋 팝업의 캡처 실패 게이트가 닫기 클릭을 미룬 회전입니다(구현 단위 ④′). 화면이 돌아올 때까지
   # 동결하고(규칙 15 - 공통 진입점·탐침) 시도를 되돌려 다시 스윕합니다 - 팝업을 덮어 둔 채 시작 판정으로 가면 덮인 화면을 오판합니다(08-17 꼴)
@@ -14674,22 +14856,19 @@ function Invoke-HuntingGroundCycle {
   }
 
   # 2. 은동전(사냥 임무)/더블 루팅 카드 설정 - 소탕 10개, 더블 루팅 +10개(합 20개).
-  #    잔량 10~19개는 옵션에 따라 더블 루팅만 끄고 계속, 10개 미만이면 나가서 마칩니다.
+  #    카드나 [파티 찾기] · [입장하기]를 누르기 전에 첫 화면의 색으로 모자란지 봅니다: 10개 미만이면 나가서 마치고,
+  #    10~19개면 옵션에 따라 더블 루팅만 끄고 계속하거나 나가서 마칩니다. 정확한 수는 화면에 없어 '10개 미만' · '20개 미만' 으로 적습니다.
   $effectiveCoin = $htUseCoin
   $effectiveLoot = ($htUseCoin -and $htDoubleLoot)
-  if ($htUseCoin) {
-    $coinBalance = Get-DgCoinBalance -Game $Game
-    if ($null -ne $coinBalance) {
-      if ($coinBalance -lt 10) {
-        Exit-HuntingGroundExhausted -Game $Game -Reason "은동전 잔량 ${coinBalance}개 (소탕에 10개 필요) - 소진"
-      } elseif ($effectiveLoot -and $coinBalance -lt 20) {
-        if ($htLootFallback) {
-          $effectiveLoot = $false
-          Write-RunLog "[사냥터] 은동전 잔량 ${coinBalance}개 (더블 루팅 포함 20개 필요) - 더블 루팅만 끄고 소탕(10개)으로 계속합니다"
-        } else {
-          Exit-HuntingGroundExhausted -Game $Game -Reason "은동전 잔량 ${coinBalance}개 (더블 루팅 포함 20개 필요, '소탕만 계속' 옵션 꺼짐)"
-        }
-      }
+  $coinShortage = Get-HtCoinShortage -Game $Game
+  if ($coinShortage -eq 'short') {
+    Exit-HuntingGroundExhausted -Game $Game -Reason '은동전 10개 미만 (소탕에 10개 필요) - 소진'
+  } elseif ($coinShortage -eq 'doubleShort' -and $effectiveLoot) {
+    if ($htLootFallback) {
+      $effectiveLoot = $false
+      Write-RunLog '[사냥터] 은동전 20개 미만 (더블 루팅 포함 20개 필요) - 더블 루팅만 끄고 소탕(10개)으로 계속합니다'
+    } else {
+      Exit-HuntingGroundExhausted -Game $Game -Reason "은동전 20개 미만 (더블 루팅 포함 20개 필요, '소탕만 계속' 옵션 꺼짐)"
     }
   }
   $coinToggleOk = [bool](Set-DgToggleCard -Game $Game -Region $rgHtCardButton -AltRegion $rgHtCardButtonAlt -ClickPoint $ptHtCardButton -WantSelected $effectiveCoin -Label '은동전(사냥 임무)')
@@ -15059,22 +15238,26 @@ function Invoke-HuntingGroundCycle {
     Write-RunLog '[사냥터] 결과 화면 확인 (나가기 / 머무르기 / 새 임무 선택)'
   }
 
-  # 8-1. 다음 임무 몫의 은동전이 없으면 '새 임무 선택'을 게임이 거부합니다
-  #      ('다음 임무에 사용할 은동전이 부족해요' 안내 - 2026-07-18 01:05 실측).
-  #      그래서 누르기 전에 잔량을 확인해 부족하면 여기서 나가기로 마칩니다.
-  if ($htUseCoin) {
-    $retryBalance = Get-DgCoinBalance -Game $Game
+  # 8. 안전 중지가 예약돼 있으면 나가기로 마칩니다. 아래 8-1 은 사용자 조작이 끝나기를 기다릴 수 있고 그사이 화면이 넘어가면 나가기를 찾지
+  #    못하므로 그 앞에서 봅니다 (던전의 14 → 14-1 과 같은 차례).
+  Invoke-SafeStopExitIfRequested -Game $Game
+
+  # 8-1. 다음 판 몫의 은동전이 없으면 여기서 나가기로 마칩니다 (결과 화면에도 '다음 임무에 사용할 은동전이 부족합니다.' 말풍선이 뜸).
+  #      2026-07-18 에는 '새 임무 선택'을 게임이 거부했지만 지금은 첫 화면으로 갑니다 (2026-12-25 01:26:32 실측 - 5개인 채 첫 화면).
+  #      그래서 여기서 놓쳐도 다음 판의 첫 화면 확인(위 2)이 다시 잡습니다. 방금 끝낸 판은 줄 끝 꼬리(-CycleDone)로 1회로 셉니다.
+  #      사용자가 결과 화면을 직접 넘긴 판은 읽을 재화 줄이 이미 없어 건너뜁니다.
+  if ($htUseCoin -and -not $script:resultScreenSkippedByUser) {
+    $retryBalance = Get-DgResultCoinBalance -Game $Game
     if ($null -ne $retryBalance) {
       if ($retryBalance -lt 10) {
-        Exit-HuntingGroundExhausted -Game $Game -Reason "은동전 잔량 ${retryBalance}개 (소탕에 10개 필요) - 소진"
+        Exit-HuntingGroundExhausted -Game $Game -CycleDone -Reason "은동전 잔량 ${retryBalance}개 (소탕에 10개 필요) - 소진"
       } elseif ($htDoubleLoot -and $retryBalance -lt 20 -and -not $htLootFallback) {
-        Exit-HuntingGroundExhausted -Game $Game -Reason "은동전 잔량 ${retryBalance}개 (더블 루팅 포함 20개 필요, '소탕만 계속' 옵션 꺼짐)"
+        Exit-HuntingGroundExhausted -Game $Game -CycleDone -Reason "은동전 잔량 ${retryBalance}개 (더블 루팅 포함 20개 필요, '소탕만 계속' 옵션 꺼짐)"
       }
     }
   }
 
-  # 9. 안전 중지가 예약돼 있으면 나가기로 마치고, 아니면 '새 임무 선택'으로 첫 화면 복귀 후 반복합니다.
-  Invoke-SafeStopExitIfRequested -Game $Game
+  # 9. 다음 판을 위해 첫 화면으로 돌아갑니다.
   # '새 임무 선택' 클릭 → 첫 화면(입장하기) 복귀 대기.
   # 주의: 첫 화면에서는 같은 자리(797,655 부근)가 '파티 찾기' 버튼입니다. 전환 로딩 중에
   # '입장하기'가 아직 안 읽힌다고 같은 자리를 무조건 재클릭하면 파티 찾기가 눌려 의도치
@@ -15082,10 +15265,15 @@ function Invoke-HuntingGroundCycle {
   # 그래서 결과 화면(새 임무 선택 버튼)이 그대로 보일 때만 다시 클릭하고, 전환 중에는
   # 기다리기만 합니다 (파티장 '입장 취소' 오클릭 방지와 같은 규칙).
   if (-not $script:resultScreenSkippedByUser) {
-    # 사용자가 결과 화면을 이미 넘겼으면 이 고정 좌표는 첫 화면의 '파티 찾기' 자리 - 클릭 생략 (Codex P2)
+    # 사용자가 결과 화면을 이미 넘겼으면 이 고정 좌표는 첫 화면의 '파티 찾기' 자리 - 클릭 생략.
+    # 8-1 이 잔량을 읽는 사이 넘어갔을 수 있는 때도 생략 - 아래 대기가 결과 화면이 보일 때만 누릅니다
     Focus-Game -Game $Game
     Click-GamePoint -Game $Game -ReferenceX $ptHtNewMission[0] -ReferenceY $ptHtNewMission[1]
-    Write-RunLog "[사냥터] '새 임무 선택' 클릭 - 첫 화면 복귀 대기"
+    if ($script:lastClickPerformed) {
+      Write-RunLog "[사냥터] '새 임무 선택' 클릭 - 첫 화면 복귀 대기"
+    } else {
+      Write-RunLog "[사냥터] '새 임무 선택' 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 복귀 대기 중 결과 화면이 남아 있으면 다시 누릅니다"
+    }
   }
   $returnDeadline = (Get-Date).AddSeconds(40)
   $returnSeenYieldMs = [double]$script:userYieldTotalMs   # 양보 마감 연장 기준값
@@ -22586,7 +22774,7 @@ function Invoke-LifeGatherCycle {
       #   3차 점검이 세운 계약은 "캡처 실패로 도는 모든 자리는 여기를 지난다" 인데,
       #   `while ($script:screenCaptureFailing)` 형태 7곳만 배선하고 이 `if … continue`
       #   형태 2곳(초기 확인 / 다른 대상 대기)이 빠져 있었습니다. 그 사이에는 F9 안전 중지가
-      #   소비되지 않고 게임이 죽어도 못 알아채, 채집 한도(권장 1200초)까지 조용히 돕니다.
+      #   소비되지 않고 게임이 죽어도 못 알아채, 채집 한도(기본 600초)까지 조용히 돕니다.
       Test-SafeStopDuringCaptureFail
       Start-Sleep -Seconds 3
       [void](Test-CaptureRecovered -Game $Game)   # 복구 탐침이 없으면 화면이 돌아와도 못 알아챔

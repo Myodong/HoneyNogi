@@ -575,10 +575,10 @@ Assert-Case "T4-e 10: '고르면 지금 시각' 두 줄 - 전투 · 생활 문�
     (Get-TextCount $battleParagraph $nowFillPair), (Get-TextCount $manualValue $nowFillLine), (Get-TextCount $lifeParagraph $nowFillPair), (Get-TextCount $lifeManualValue $nowFillLine), (Get-TextCount $etcManualAssign.Right '지금 시각이 들어갑니다')) '1/1/1/1/0'
 # 설명서의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 에 셈한 값을 12-25 05:5x 에 그 화면에서 실제로 잼: 41줄 = 높이 660, 아래 끝 668, 작업 영역 672).
 #   상자는 접은 높이가 작업 영역을 넘으면 넓어져 원문 한 줄이 한 줄로 보이고, 높이는 13px x 줄 수 + 127px 입니다. exe 에 배율 선언이 없어 그 화면의 작업 영역은 672px 입니다(41줄 = 660px).
-#   생활은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다 (사냥터는 30줄이라 안 봄).
-#   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄)
+#   생활은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다.
+#   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄). 2026-12-25 사냥터도 더함 - 은동전 안내 다섯 줄이 들어감
 $manualLineRows = @()
-foreach ($manualTitle in '[어비스 사용법]', '[던전 자동화 사용법]', '[심층던전 자동화 사용법]') {
+foreach ($manualTitle in '[어비스 사용법]', '[던전 자동화 사용법]', '[심층던전 자동화 사용법]', '[사냥터 자동화 사용법]') {
   $battleManualRights = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$manualText') -and $node.Right.Extent.Text.Contains($manualTitle) }, $true) | ForEach-Object { $_.Right.Extent.Text })
   $battleManualLines = $(if ($battleManualRights.Count -eq 1) { $manualCommon = $manualValue; @(([string](Invoke-Guarded { Invoke-Expression $battleManualRights[0] })) -split "`n").Count } else { 0 })
   $manualLineRows += @{ Title = $manualTitle; Found = $battleManualRights.Count; Lines = $battleManualLines }

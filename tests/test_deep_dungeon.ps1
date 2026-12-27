@@ -13,7 +13,7 @@ $ddWorker = [IO.File]::ReadAllText((Join-Path $ddRoot 'mabinogi_run_once.ps1'))
 $ddFails = 0
 foreach ($ddCase in @(
     @{ N = '심층: 전용 소모량 영역(아이콘 제외)'; P = '\$rgDgTributeCost = @\(966, 636, 152, 44\)' },
-    @{ N = '심층: 전용 잔량 영역'; P = '\$rgDgCoinBalance = @\(1056, 45, 64, 44\)' },
+    @{ N = '심층: 전용 잔량 영역 (재화 줄 전체)'; P = '\$rgDgCoinBalance = @\(880, 45, 380, 44\)' },
     @{ N = '심층: 두 버튼 레이아웃용 예비 영역'; P = '\$rgDgTributeCostAlt = @\(840, 636, 290, 44\)' },
     @{ N = '심층: 예비는 심층에서만(기본은 null)'; P = '\$rgDgTributeCostAlt = \$null' },
     @{ N = '판독: 주 → 예비 사다리를 실제로 순회'; P = 'foreach \(\$costRegion in \$costRegions\)' },
@@ -436,11 +436,12 @@ Assert-Case '배선(워커): 다중 스케일은 1~2회전 + 클릭 후 첫 재�
    ($workerSource -match 'elseif \(\$clicked -and -not \$clickedRecheckDone\)[\s\S]{0,120}\$clickedRecheckDone = \$true')) $true
 Assert-Case '배선(워커): 경고 로그가 빈 판독을 명시' `
   ($workerSource -match "\(판독 없음\)") $true
-# 2026-07-30 스윕: 공물 잔량 '0'/'1' 고립 숫자 미검출 → 재화줄 넓은 판독에서 공물 자리
-# (단어 중심 x 1080~1110) 단어의 끝 숫자 채택 (캡처 6장 정답률 100%). 실패 시 기존 좁은
-# 영역 폴백 유지, 일반 던전 경로 무접촉 (deepMode 분기)
-Assert-Case '배선(워커): 공물 잔량 공물 자리 단어 판독 + 기존 폴백 유지' `
-  ($workerSource -match 'function Get-DgCoinBalance[\s\S]{0,2200}?-ge 1080 -and [\s\S]{0,60}?-le 1110[\s\S]{0,1000}?rgDgCoinBalance') $true
+# 2026-07-30 스윕: 공물 잔량 '0'/'1' 은 좁은 칸에서 고립 숫자라 안 읽혀 재화 줄을 넓게 읽습니다.
+# 2026-12-25: 화면 자리(단어 중심 x 1080~1110)로 고르던 식은 하트토큰이 다섯 자리가 되자 2개를 0개로 읽어 뺐습니다. 줄 전체를 배율 4 → 5 → 3 으로
+# 읽고 차례로 고릅니다 (값은 test_ht_coin_stop 의 진리표 · test_ht_coin_offline 의 그림이 봅니다). 일반 던전은 배율 4 하나 그대로입니다
+Assert-Case '배선(워커): 공물 잔량은 재화 줄 전체를 배율 4 → 5 → 3 으로 읽어 차례로 고름' `
+  ($workerSource -match 'function Get-DgCoinBalance[\s\S]{0,400}?if \(\$deepMode\) \{ @\(4, 5, 3\) \} else \{ @\(4\) \}[\s\S]{0,400}?Resolve-DgBalanceText -Text \(\[string\]\$text\) -Deep \(\[bool\]\$deepMode\) -PlainMax \$dgBalanceMax') $true
+Assert-Case '배선(워커): 공물을 화면 자리로 고르던 식은 남지 않음' ($workerSource -match '-ge 1080 -and') $false
 # 2026-07-30 00:36 1908 타 PC 실기: 제목 오독 → ID 불명 → 라벨은 정상인데 적갈색 카드라
 # 남색 픽셀 확인 전멸 → 정지. 심층은 화이트리스트 라벨 신뢰(픽셀 미확인 채택) + 클릭 후
 # 진입 버튼/제목 2차 검증에 위임 (색 판별식은 카드 R24~103 vs 배경 R16~45 겹침으로 기각)
@@ -480,7 +481,7 @@ Assert-Case '배선(워커): 소모량 아이콘 결합 이형(7X) 보정' `
 # 2026-07-28 사용자 제보: 은동전 상한 150 / 마족공물 상한 15 → 잔량 판독 상한 검증
 Assert-Case '배선(워커): 잔량 판독 모드별 상한(150/15)' `
   (($workerSource -match '\$dgBalanceMax = 150') -and ($workerSource -match '\$dgBalanceMax = 15 ') -and
-   ($workerSource -match '\$value -gt \$dgBalanceMax')) $true
+   ($workerSource -match '\$value -gt \$PlainMax')) $true
 # 2026-07-28: 탭 게이트 = 자동 전환 (전환 확인 실패 시에만 코드 4 fail-closed + 전환 후 던전 재판별)
 Assert-Case '배선(워커): 탭 자동 전환 + 실패 시 정지 + 재판별' `
   (($workerSource -match "탭으로 자동 전환합니다") -and

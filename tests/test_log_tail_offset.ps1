@@ -1057,7 +1057,8 @@ if ($clearedSuccessTexts.Count -eq 1 -and $clearedWarningTexts.Count -eq 1 -and 
 # ── 이어받기 정지 표지 꼬리 · 개발자 메모 줄 숨김 (구현 명세 ② 2.7 G3 · 3.4 · 명세 ① B8 · 설계 R2 M9 · R4 3.7·Q-R4-14 · 명세 ② J10·J11·J22) ──
 # 워커 파일 원본과 판별(재전달·보류·코드 10 판별이 읽는 [완료] 사유)은 원문 그대로이고 창 줄에서만 정리합니다. 워커 문구는 사본을 박지 않고 전부 워커 AST 에서
 # 캡처합니다(확장 문자열의 변수 자리는 표본 값으로 채움) - 한쪽만 바뀌면(워커 문구·GUI 규칙) 개발자 메모가 창에 뜨므로(명세 ② 0.4 ⑤) 두 소스를 함께 지나는 단언입니다.
-#  ① 꼬리 6종 H1 ' (selection-overlay)' · H2 ' (menu-overlay)' · H3 ' (locked)' · H4 ' (start-unknown)' · H5 ' (ownFreshEntry)' · H12 ' (release)' (명세 ② 2.7 G3):
+#  ① 꼬리 7종 H1 ' (selection-overlay)' · H2 ' (menu-overlay)' · H3 ' (locked)' · H4 ' (start-unknown)' · H5 ' (ownFreshEntry)' · H12 ' (release)' (명세 ② 2.7 G3) ·
+#     H14 ' (cycle-done)' (2026-12-25 - 사냥터 · 던전 · 심층이 결과 화면에서 재화가 모자라 멈춤):
 #     Remove-WorkerDoneMarkerTails 가 줄 끝 꼬리 하나만 지우고(앞 공백 + 괄호 + 정확한 낱말 + 줄 끝) 본문은 그대로, 창 줄 변환도 같은 결과. 꼬리 없는 같은 줄 ·
 #     근접 변형(꼬리 뒤 글자 · 앞 공백 없음 · 비슷한 낱말 · 문장 중간 인용)은 그대로
 #  ② 줄 전체 숨김 7규칙 H6 R2 닫기 성공 · H7 own 닫기 성공 · H8 [어비스] 입장 계측 · H9 [어비스] 이어받기 시작 계측 · H10 [파티원] 입장 계측 · H11 입장 기록 저장 ·
@@ -1188,21 +1189,23 @@ Check-Equal '워커: 표본 값에 쓰는 소스 상수 2개(필드 확정 폭 W
 $hideSettleSeconds = [string]$hideConstants['memberFieldSettleSeconds']
 $hideUnknownSeconds = [string]$hideConstants['memberUnknownOverlaySeconds']
 
-# ① 꼬리 6종 - 워커에서 그 꼬리를 담은 문자열 노드 전부를 캡처합니다(명세 ② 2.7 G3 의 낱말 그대로)
-$doneTailKinds = [ordered]@{ H1 = ' (selection-overlay)'; H2 = ' (menu-overlay)'; H3 = ' (locked)'; H4 = ' (start-unknown)'; H5 = ' (ownFreshEntry)'; H12 = ' (release)' }
+# ① 꼬리 7종 - 워커에서 그 꼬리를 담은 문자열 노드 전부를 캡처합니다(명세 ② 2.7 G3 의 낱말 그대로)
+$doneTailKinds = [ordered]@{ H1 = ' (selection-overlay)'; H2 = ' (menu-overlay)'; H3 = ' (locked)'; H4 = ' (start-unknown)'; H5 = ' (ownFreshEntry)'; H12 = ' (release)'; H14 = ' (cycle-done)' }
 # 꼬리별 워커 문자열 수 = 명세 ② 2.5 선분기 로그 줄 표 · 2.1 Consume-Handoff 표 그대로: H1 S9·S10·S13·S14 / H2 S11·S12 / H3 Consume-Handoff ③·④ / H4 S15·S16 /
 # H5 S6 / H12 S17 두 변형·S18·S20(본류 키 지점의 같은 생성 실패 줄은 꼬리 0 - 명세 ② P22) + 추론 재입장 터치 끝 함수 reward-before-click 커스텀·비커스텀 두 줄
 # (2026-11-16 재입장대기_클리어화면 설계 8.8 - 선분기 next × 3버튼과 같은 사실이라 같은 놓아줌 표지). 뒤 단위가 표지 줄을 더하면 이 수를 함께 손볼 것
-$doneTailWant = [ordered]@{ H1 = 4; H2 = 2; H3 = 2; H4 = 2; H5 = 1; H12 = 6 }
+# H14 는 둘뿐입니다: 사냥터에서 나가는 함수(-CycleDone 일 때) · 던전과 심층의 결과 화면. 다른 자리에 붙으면 끝나지 않은 판까지 1회로 세므로 이 수로 지킵니다
+$doneTailWant = [ordered]@{ H1 = 4; H2 = 2; H3 = 2; H4 = 2; H5 = 1; H12 = 6; H14 = 2 }
 # 비슷한 낱말 - 그대로여야 함(꼬리 낱말 뒤 덧붙임 · 앞부분만 · 대소문자만 다름. 앞 둘은 ⑯ W9·W12 의 근접 낱말 '(start-unknown-x)'·'(start)'·'(released)'·
 # '(release-x)' 와 같은 모양, 셋째는 G3 의 '정확한 낱말' - 판별(Get-WorkerDoneMarkers 의 Contains)도 대소문자를 가립니다)
 $doneTailNearWords = @{
   H1 = @(' (selection-overlay-x)', ' (selection)', ' (Selection-Overlay)'); H2 = @(' (menu-overlay-x)', ' (menu)', ' (Menu-Overlay)')
   H3 = @(' (locked-x)', ' (lock)', ' (Locked)'); H4 = @(' (start-unknown-x)', ' (start)', ' (Start-Unknown)')
   H5 = @(' (ownFreshEntry-x)', ' (ownFresh)', ' (ownfreshentry)'); H12 = @(' (released)', ' (release-x)', ' (Release)')
+  H14 = @(' (cycle-done-x)', ' (cycle)', ' (Cycle-Done)')
 }
 # 확장 문자열 표본 값 - 조정 매칭 대기(기본 300초) · B2 라벨(워커가 고르는 넷 중 하나)
-$doneTailFill = @{ timeoutPartyMatch = '300'; b2Label = '준비 패널' }
+$doneTailFill = @{ timeoutPartyMatch = '300'; b2Label = '준비 패널'; Reason = '은동전 잔량 5개 (소탕에 10개 필요) - 소진' }
 $doneTailNodes = [ordered]@{}
 foreach ($doneTailId in @($doneTailKinds.Keys)) {
   $doneTailText = $doneTailKinds[$doneTailId]
@@ -1211,7 +1214,7 @@ foreach ($doneTailId in @($doneTailKinds.Keys)) {
          $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
         ([string]$node.Value).Contains($doneTailText) }, $true))
 }
-Check-Equal '워커: 꼬리 6종을 담은 문자열 수 = 명세 ② 표 (H1 S9·S10·S13·S14 · H2 S11·S12 · H3 Consume-Handoff ③④ · H4 S15·S16 · H5 S6 · H12 S17 두 변형·S18·S20 + 추론 재입장 터치 끝 reward-before-click 두 줄)' `
+Check-Equal '워커: 꼬리 7종을 담은 문자열 수 = 명세 ② 표 (H14 사냥터 나가기 · 던전 14-1 · H1 S9·S10·S13·S14 · H2 S11·S12 · H3 Consume-Handoff ③④ · H4 S15·S16 · H5 S6 · H12 S17 두 변형·S18·S20 + 추론 재입장 터치 끝 reward-before-click 두 줄)' `
   ((@($doneTailKinds.Keys) | ForEach-Object { '{0}={1}' -f $_, @($doneTailNodes[$_]).Count }) -join ' ') `
   ((@($doneTailKinds.Keys) | ForEach-Object { '{0}={1}' -f $_, $doneTailWant[$_] }) -join ' ')
 $doneTailShapeProblems = @(foreach ($doneTailId in @($doneTailKinds.Keys)) {
@@ -1222,14 +1225,15 @@ $doneTailShapeProblems = @(foreach ($doneTailId in @($doneTailKinds.Keys)) {
       }
     }
   })
-Check-Equal '워커: 꼬리 6종 문자열은 전부 Write-RunLog 첫 인자이고 그 꼬리로 끝남 (줄 끝 꼬리만 지우는 규칙의 전제)' ($doneTailShapeProblems -join ', ') ''
+Check-Equal '워커: 꼬리 7종 문자열은 전부 Write-RunLog 첫 인자이고 그 꼬리로 끝남 (줄 끝 꼬리만 지우는 규칙의 전제)' ($doneTailShapeProblems -join ', ') ''
 # 문자열마다: 꼬리 제거 함수 = 본문 · 창 줄 = 시각 + 본문 · 꼬리 없는 같은 줄은 둘 다 그대로. 꼬리별 첫 문자열은 아래 근접 변형·판별 원문 단언의 표본입니다
 $doneTailSamples = [ordered]@{}
 foreach ($doneTailId in @($doneTailKinds.Keys)) {
   $doneTailText = $doneTailKinds[$doneTailId]
   foreach ($doneTailNode in @($doneTailNodes[$doneTailId])) {
     $doneTailWhere = '{0} {1}:{2}' -f $doneTailId, (Get-WorkerOwnerFunctionName $doneTailNode), $doneTailNode.Extent.StartLineNumber
-    $doneTailRaw = Expand-WorkerStringSample -Node $doneTailNode -Values $doneTailFill
+    # H14 의 던전 줄은 사유 자리가 $($resultDecision.Reason) 이라 그 꼬리만 부분식 값을 줍니다 (다른 꼬리는 채울 값이 없는 자리를 지금처럼 실패로 봄)
+    $doneTailRaw = Expand-WorkerStringSample -Node $doneTailNode -Values $doneTailFill -SubValue $(if ($doneTailId -eq 'H14') { $doneTailFill.Reason } else { $null })
     if (($null -eq $doneTailRaw) -or -not $doneTailRaw.EndsWith($doneTailText)) {
       Check-Equal ('워커 {0}: 표본 값으로 채운 줄이 꼬리로 끝남 (채울 값이 없는 자리 확인)' -f $doneTailWhere) $false $true
       continue

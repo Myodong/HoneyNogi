@@ -1499,16 +1499,17 @@ function Remove-WorkerDoneMarkerTails {
   # 워커 줄 끝의 판별 표지 꼬리를 화면 표시용으로 지웁니다 (순수 - 구현 명세 ② 2.7 G3 · 구현 명세 ① 5절 B8 · 2026-10-08 사용자 결정 Q9 '새 표지 꼬리는
   # GUI 로그에서 숨김'). 부르는 곳 = 로그 줄 변환(Convert-WorkerLogLineForGui)과 타이머 코드 4 상태줄 사유 가공(지역 사본) 두 곳입니다. 판별
   # (Get-WorkerDoneMarkers)은 이 변환 전 원문($script:lastWorkerDoneReason)으로 하므로 지워도 재전달·보류·거점 퇴장 판별과 닿지 않고, 워커 파일 원본도 그대로입니다.
-  # 지우는 꼬리 = 아래 6종 중 하나가 줄 끝에 있을 때만입니다(앞 공백 + 괄호 + 정확한 낱말(대소문자 구분) + 닫는 괄호 - 뒤 공백은 함께 지움). 뒤에 글자가 더
+  # 지우는 꼬리 = 아래 7종 중 하나가 줄 끝에 있을 때만입니다(앞 공백 + 괄호 + 정확한 낱말(대소문자 구분) + 닫는 괄호 - 뒤 공백은 함께 지움). 뒤에 글자가 더
   # 붙은 꼴·앞 공백 없는 괄호·비슷한 낱말·문장 중간 인용은 그대로 두고, 줄 끝의 꼬리 하나만 지웁니다.
   #  ' (selection-overlay)' · ' (menu-overlay)' : 이어받기 시작의 선택 화면(상세 화면 포함)·ESC 메뉴 1회 정지 - 재전달 표지
   #  ' (locked)'                               : 시작 때 완료 기록을 읽지 못한 정지 - 재전달 표지
   #  ' (start-unknown)'                        : 이어받기 시작 화면을 확인하지 못한 정지 - 재전달 표지
   #  ' (ownFreshEntry)'                        : 받은 항목 없이 새 입장을 확인한 진행 줄(정지 아님)
   #  ' (release)'                              : 놓아줌 - 워커가 그 항목의 판이 끝났다고 정한 정지
+  #  ' (cycle-done)'                           : 사냥터 · 던전 · 심층이 한 판을 끝낸 결과 화면에서 재화가 모자라 멈춤 - 그 판을 1회로 셈 (2026-12-25)
   # (문자열 가공뿐인 순수 함수라 실패 경로가 없습니다)
   param([AllowEmptyString()][string]$Text)
-  $markerTails = @(' (selection-overlay)', ' (menu-overlay)', ' (locked)', ' (start-unknown)', ' (ownFreshEntry)', ' (release)')
+  $markerTails = @(' (selection-overlay)', ' (menu-overlay)', ' (locked)', ' (start-unknown)', ' (ownFreshEntry)', ' (release)', ' (cycle-done)')
   $tailPattern = '(?:' + (@($markerTails | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\s*$'
   return ($Text -creplace $tailPattern, '')
 }
@@ -1596,7 +1597,7 @@ function Convert-WorkerLogLineForGui {
   # 하므로(타이머 tail·공통 최종 수집이 [완료] 사유를 원문에서 갱신) 숨겨도 판별과 닿지 않고, 워커 파일 원본도 그대로입니다. 줄 끝에서만,
   # nonce 가 GUID 글자(16진수·하이픈)일 때만 지웁니다. 이 줄은 코드 0·11 이라 [완료] 원문을 쓰는 코드 4 상태줄로는 가지 않습니다.
   $Line = $Line -replace ' \[terminal=InsideHandoff nonce=[0-9A-Fa-f-]+\]\s*$', ''
-  # 이어받기 정지·진행 줄 끝의 판별 표지 꼬리(' (selection-overlay)' 등 6종 - Remove-WorkerDoneMarkerTails)도 화면에서만 지웁니다 (구현 명세 ② 2.7 G3).
+  # 이어받기 정지·진행 줄 끝의 판별 표지 꼬리(' (selection-overlay)' 등 7종 - Remove-WorkerDoneMarkerTails)도 화면에서만 지웁니다 (구현 명세 ② 2.7 G3).
   # 위 꼬리처럼 판별은 이 변환 전 원문으로 합니다. 정지 표지는 코드 4 상태줄 사유에도 남으므로 같은 함수를 타이머의 코드 4 사유 가공도 부릅니다
   $Line = Remove-WorkerDoneMarkerTails -Text $Line
   # 좌표·판독 근거 같은 진단 꼬리는 파일에만 남기고 화면에서는 지웁니다 (2026-08-11 사용자
@@ -3070,6 +3071,11 @@ $btnManual.Add_Click({
       " 2) 원하는 사냥터의 석상을 클릭하여 사냥터 구역 선택 화면을 열어둡니다.`n" +
       "    임무 목록을 내려 두었다면 맨 위로 올려 주세요.`n" +
       " 3) [시작] 버튼을 클릭 후 마우스를 잠시 움직이지 마세요.`n`n" +
+      " - '은동전 사용'을 켜야 시작할 수 있습니다.`n" +
+      "   한 판에 은동전 10개, 더블 루팅까지 쓰면 20개가 듭니다.`n" +
+      " - 은동전이 모자라면 사냥터에서 나가 스스로 마칩니다.`n" +
+      "   10 ~ 19개일 때 더블 루팅만 빼고 이어 가려면`n" +
+      "   '더블 루팅 불가 시 소탕만 계속'을 켜 두세요.`n" +
       " - '매우 어려움'은 일부 사냥터에만 있습니다.`n" +
       "   고른 난이도가 없으면 들어가지 않고 멈춥니다."
       [System.Windows.Forms.MessageBox]::Show($manualText, '사냥터 설명서',
@@ -5696,6 +5702,22 @@ function Test-LifeStartBlocked {
     return $true
   }
   return $false
+}
+
+function Test-HuntingStartBlocked {
+  # 사냥터 시작 게이트 (2026-12-25 사용자 결정): '은동전 사용'이 꺼져 있으면 안내 창 하나를 띄우고 시작하지 않습니다.
+  # 은동전 없이 들어가면 사냥 임무가 없어 워커가 들어간 것을 알 수 없습니다(12-25 실측). 그대로 두면 45초(바로 입장)나 300초(파티찾기) 뒤 오류입니다.
+  # 부르는 두 자리와 팝업 예외 근거는 위 Test-LifeStartBlocked 와 같습니다. 워커도 같은 뜻으로 멈춥니다(Invoke-HuntingGroundCycle 시작)
+  if ($script:mainCategory -ne 'battle' -or -not $rbCatHunting.Checked -or $chkHtCoin.Checked) { return $false }
+  [System.Windows.Forms.MessageBox]::Show(
+    ("사냥터는 '은동전 사용'을 켜야 시작할 수 있습니다." + [Environment]::NewLine +
+      '은동전을 쓰지 않으면 사냥 임무 없이 들어가게 되어 한 판이 시작되지 않습니다.' + [Environment]::NewLine +
+      '(한 판에 은동전 10개, 더블 루팅까지 쓰면 20개)' + [Environment]::NewLine + [Environment]::NewLine +
+      "'은동전 사용'을 켠 뒤 다시 [시작]을 눌러 주세요."),
+    '사냥터 - 시작 불가',
+    [System.Windows.Forms.MessageBoxButtons]::OK,
+    [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+  return $true
 }
 
 # --- 설정 (on/off) ---
@@ -9852,11 +9874,11 @@ function Save-SettingsFromUi {
   else { $cfg | Add-Member -NotePropertyName 'deepDungeon' -NotePropertyValue $ddSettings }
   # 사냥터 설정 저장 (특정 사냥터에 매이지 않음 - 원하는 사냥터 첫 화면을 열어 두고 시작)
   $htSettings = [pscustomobject]@{
-    '_설명'      = "'사냥터' 카테고리 설정입니다. 원하는 사냥터의 첫 화면을 열어 두고 시작하면 어느 사냥터든 동작합니다"
+    '_설명'      = "'사냥터' 카테고리 설정입니다. 원하는 사냥터의 첫 화면을 열어 두고 시작하면 어느 사냥터든 동작합니다. 은동전 사용(useOffering)을 켜야 시작할 수 있습니다 (한 판에 은동전 10개)"
     difficulty   = $(if ($rbHtVeryHard.Checked) { '매우 어려움' } elseif ($rbHtHard.Checked) { '어려움' } else { '일반' })
     useOffering  = [bool]$chkHtCoin.Checked
     doubleLoot   = [bool]($chkHtCoin.Checked -and $chkHtDoubleLoot.Checked)
-    '_continueSweepOnly' = 'true면 은동전이 10~19개(더블 루팅 불가, 소탕은 가능)일 때 더블 루팅만 끄고 소탕(10개)으로 계속합니다. 10개 미만이면 옵션과 무관하게 사냥터에서 나가고 자동화를 마칩니다'
+    '_continueSweepOnly' = 'true면 은동전이 10~19개(더블 루팅 불가, 소탕은 가능)일 때 더블 루팅만 끄고 소탕(10개)으로 계속합니다. false면 더블 루팅을 켠 경우 그때 사냥터에서 나가고 자동화를 마칩니다. 10개 미만이면 옵션과 무관하게 나가고 마칩니다'
     continueSweepOnly   = [bool]($chkHtCoin.Checked -and $chkHtDoubleLoot.Checked -and $chkHtLootFallback.Checked)
     matching     = $(if ($rbHtDirect.Checked) { '바로 입장' } else { '파티찾기' })
   }
@@ -10725,6 +10747,7 @@ function Get-WorkerDoneMarkers {
   #                      (구현 명세 ② 2.7 G2 · 설계 v11 R4 3.3 - 안·밖 불명이면 판 소유권을 바꾸는 기록 없이 넘긴 기록을 보존)
   #  - Release           ' (release)'           : 놓아줌 - 워커가 그 항목의 판이 끝났다고 스스로 정한 정지(next 의 3버튼 보상 화면 시작(S 는 ⑤d 부터 마무리) · 이어받기 입장 대기 마감 ·
   #                      새 판 기록 실패). 재전달 집합에 넣지 않고 지금처럼 닫습니다 - Test-AbyssKeepLaunchOnStop 의 열어 둠도 이 표지로 끕니다(구현 명세 ② J22)
+  #  - CycleDone         ' (cycle-done)'        : 사냥터 · 던전 · 심층의 결과 화면에서 재화가 모자라 멈춤 - 방금 끝난 판을 1회로 셈 (Invoke-Code4Accounting)
   #  - InsideHandoffNonce : 재입장 완료 줄 꼬리 '[terminal=InsideHandoff nonce=<guid>]' 의 nonce(없으면 빈 값)
   # 잠금 표지는 어비스 시작의 완료 기록 읽기(워커 Consume-Handoff)가, 선택 화면·ESC 메뉴·시작 화면 미확인·놓아줌 표지는 이어받기 기동(own·next - 선택 화면·ESC 메뉴 표지는 재개도)이 냅니다
   # (구현 명세 ② 2.1·2.5). 재입장 꼬리는 어비스 '다시 하기' 의 재입장 확인이 냅니다(구현 명세 ⑤b4·⑤b5).
@@ -10740,6 +10763,7 @@ function Get-WorkerDoneMarkers {
     MenuOverlay        = $markerText.Contains(' (menu-overlay)')
     StartUnknown       = $markerText.Contains(' (start-unknown)')
     Release            = $markerText.Contains(' (release)')
+    CycleDone          = $markerText.Contains(' (cycle-done)')
     InsideHandoffNonce = $handoffNonce
   }
 }
@@ -11296,6 +11320,7 @@ function Invoke-Code4Accounting {
   #    - 전진 뒤 위치로 소비하면 끝난 판(i)의 클리어 기록이 남습니다. 못 읽었으면 이 처리 안에서 다시 읽지 않습니다(명세 5절 B13 - 범위 안이고
   #    마커 경로가 세지 않았으면 대조를 건너뛴다는 [경고] 1줄, 아래 4 의 읽기 실패로 멈출 때도 그 정지 앞에)
   #  2 어비스 완료 기록 실행(Test-AbyssHandoffRunActive)이면 잠금 읽기 1번 → 결정 Get-Code4JournalPlan
+  #    (커스텀 · 어비스가 아니면 워커가 줄 끝에 붙인 ' (cycle-done)' 꼬리로 1회 - 결과 화면에서 재화가 모자라 멈춘 사냥터 · 던전 · 심층의 판)
   #  3 실행 - 'marker': 예전 마커 경로 그대로(+1 · 완료 줄 · PREV · 전진 · 마커 정리) / 'journal': +1 · 완료 줄 · (커스텀) 전진 - 전진 저장이
   #    실패하면 기록을 건드리지 않고 오류 정지(다음 시작이 그 기록으로 마무리를 복구) / 'none': 0
   #  4 읽기 실패(사용 중·손상·읽기 실패·예외)면 기록 규칙은 보류하고(마커 경로는 마커로 셈 - 설계 v10 6.1 'locked' 호출부 규칙) 오류 정지 - 코드 4
@@ -11389,6 +11414,10 @@ function Invoke-Code4Accounting {
       } else {
         Add-GuiLog "=== $($script:completedCycles)회차 완료 ==="
       }
+    } elseif ($doneMarkers.CycleDone -and (-not $script:customActive) -and (-not $inRange)) {
+      # 사냥터 · 던전 · 심층: 결과 화면에서 다음 판 재화가 모자라 멈춘 판입니다. 그 판은 끝났으므로 1회로 셉니다 (2026-12-25)
+      $script:completedCycles++
+      Add-GuiLog "=== $($script:completedCycles)회차 완료 ==="
     }
     # 진입 컨텍스트를 못 읽어 기록 대조를 건너뛴 사실(명세 5절 B13)은 아래 읽기 실패 정지보다 먼저 남깁니다 - 읽기도 실패해 멈추는 판에서도 대조를
     # 건너뛴 이유가 창에 남게(단계 2.7·2.8 구현 리뷰 P3). 조건은 그대로: 범위 안 ∧ 마커 경로가 세지 않음(셌으면 '다음 시작에서 이어받음' 이 틀린 안내)
@@ -12352,6 +12381,7 @@ function Invoke-StartAutomation {
     # 생활 대분류 재검사 (리뷰 조건 D): 승인 조회가 비동기라 '전투에서 시작 → 조회 중
     # 생활로 전환 → 콜백이 여기 직접 호출'로 버튼 게이트가 우회될 수 있음 - 서두에서 차단
     if (Test-LifeStartBlocked) { return }
+    if (Test-HuntingStartBlocked) { return }   # 조회 중 사냥터로 바꾸거나 '은동전 사용'을 끈 경우 (같은 이유)
     # 생활 대분류 시작: 전투 하위 라디오(던전/커스텀 체크 등)는 복귀 대비로 Checked 가
     # 보존돼 있어, 게이트 없이는 던전 안내·커스텀 시작 경로가 그대로 실행됩니다
     # (2026-08-06 00:06 실기 제보: 생활 시작인데 혼합 리스트 안내가 표시됨)
@@ -12733,6 +12763,7 @@ function Invoke-StartAutomation {
 $btnStart.Add_Click({
     # 생활 대분류 지원 범위 게이트 (가공/미지원 스킬 차단. F9 도 PerformClick 경유라 함께 검사)
     if (Test-LifeStartBlocked) { return }
+    if (Test-HuntingStartBlocked) { return }   # 사냥터는 '은동전 사용'을 켜야 시작 (F9 포함)
     # 창 크기 변경 진행 중 시작 금지 (2026-08-13 교차 리뷰): 비동기 리사이즈 헬퍼의
     # MoveWindow 가 워커 시작 직후 좌표 계산을 흔들 수 있음. pending 은 결과 타이머가
     # 결과 확인/타임아웃(최대 4초)에 반드시 해제하므로 잠깐만 막힙니다.

@@ -586,11 +586,15 @@ Assert-Case '어비스 메뉴: 클릭 후 검증 - 다른 화면이면 ESC 복�
   ($workerSource -match '어비스가 아닌 화면이 열렸습니다[\s\S]{0,900}Press-KeyOnce -VirtualKey 0x1B') $true
 Assert-Case '어비스 메뉴: 판독 영역이 타일 그리드 전체 (한 줄 아님)' `
   ($workerSource -match "\`$rgAbyssMenu\s*=\s*@\(Get-ConfigValue \`$config @\('ocrRegions', 'abyssMenu'\) @\(850, 180, 350, 520\)\)") $true
-Assert-Case '어비스 메뉴: 좌표 영역 변경이라 coordsVersion 인상 (v8~v14 네이티브 1908 계열, v15 트래커 재확장, v16 난이도 알약 상단 확장, v17 퇴장 팝업 제목 영역, v18 쓰러진 화면 안내 영역)' `
-  ($workerSource -match '\$coordsVersionCurrent = 18') $true
+Assert-Case '어비스 메뉴: 좌표 영역 변경이라 coordsVersion 인상 (v8~v14 네이티브 1908 계열, v15 트래커 재확장, v16 난이도 알약 상단 확장, v17 퇴장 팝업 제목 영역, v18 쓰러진 화면 안내 영역, v19 은동전 잔량 영역)' `
+  ($workerSource -match '\$coordsVersionCurrent = 19') $true
 $abyssMenuRegion = $auditConfigJson.ocrRegions.abyssMenu
 Assert-Case 'config: abyssMenu 영역이 워커 기본값과 일치' (($abyssMenuRegion -join ',')) '850,180,350,520'
-Assert-Case 'config: coordsVersion 18' ([int]$auditConfigJson.coordsVersion) 18
+Assert-Case 'config: coordsVersion 19' ([int]$auditConfigJson.coordsVersion) 19
+# v19 (2026-12-25): 1908 창(배율 100%)은 은동전 숫자가 더 위에 있어 위쪽이 잘려 하나도 못 읽음 - 위로 7 · 아래로 3 넓힘. 판독 재현은 test_ht_coin_offline
+Assert-Case 'v19: dgCoinBalance 워커 기본값 (1040,45,225,44)' `
+  ($workerSource -match "\`$rgDgCoinBalance = @\(Get-ConfigValue \`$config @\('ocrRegions', 'dgCoinBalance'\) @\(1040, 45, 225, 44\)\)") $true
+Assert-Case 'config: dgCoinBalance 영역이 워커 기본값과 일치' (($auditConfigJson.ocrRegions.dgCoinBalance -join ',')) '1040,45,225,44'
 # v18 (2026-12-23): 게임 화면이 바뀌어 쓰러진 화면의 글자가 약 12픽셀 아래로 내려옴 - 1272 창에서 횟수 줄이 잘려 아래로 20 늘림. 판독 재현은 test_death_status_offline
 Assert-Case 'v18: deathStatus 워커 기본값 (500,160,290,140)' `
   ($workerSource -match "\`$rgDeathStatus\s+= @\(Get-ConfigValue \`$config @\('ocrRegions', 'deathStatus'\) @\(500, 160, 290, 140\)\)") $true

@@ -117,7 +117,7 @@ $timeAssignText = '$dgTimeVerdict = Get-DgTimeVerdict -UntilTime $dgUntil -Now (
 # (1) 순서: 14 안전 중지 < 14-T 판단 < 14-0 '나가기' < 14-1 잔량 < '다시 하기'. 14 뒤 = F9 가 이김(횟수 지정과 같음), 14-1 앞 = 마지막 판에는
 #     '다음 판' 잔량 판단이 무의미 (14-1 정지는 코드 4·미계상, 14-0 은 코드 0·계상)
 $ndOrderAnchors = @('Invoke-SafeStopExitIfRequested -Game $Game', $timeAssignText, 'if ($script:dgLastRun -and -not $script:customCleanupOnly)',
-  'if (-not $script:customMode -and $ndUseCoin)', "'다시 하기' 클릭 - 옵션 화면 복귀 대기")
+  'if (-not $script:customMode -and $ndUseCoin -and -not $script:resultScreenSkippedByUser)', "'다시 하기' 클릭 - 옵션 화면 복귀 대기")
 $ndOrder = @($ndOrderAnchors | ForEach-Object { $ndCode.IndexOf($_) })
 $ndOrderOk = ($ndOrder[0] -ge 0)
 for ($i = 1; $i -lt $ndOrder.Count; $i++) { if ($ndOrder[$i] -le $ndOrder[$i - 1]) { $ndOrderOk = $false } }
