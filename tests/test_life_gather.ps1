@@ -1296,14 +1296,65 @@ foreach ($variantCase in @(
     @('헤OI즐넛', '헤이즐넛'), @('H*락나무', '벼락 나무'), @('호발꽃', '화살꽃'),
     @('고十OH', '광맥'), @('으과DH', '은 광맥'), @('A-IEY광DH', '석탄 광맥'),
     @('도과DH', '동 광맥'), @('BHE고十DH', '백동 광맥'), @('BHZ고十DH', '백금 광맥'),
-    @('고스0', '곱슬 양'), @('04기르0', '먹구름 양'), @('=츹', '끈기 풀'), @('0홀', '양'))) {
+    @('고스0', '곱슬 양'), @('04기르0', '먹구름 양'), @('=츹', '끈기 풀'), @('0홀', '양'),
+    @('^口', '순무'), @('-크0', '노을 양'))) {   # 이 줄은 2026-12-24 시즌3 사진
   Assert-Case "제목이형(실측): '$($variantCase[0])' → $($variantCase[1])" `
     (Test-LifeTitleNameMatches -Title $variantCase[0] -TargetName $variantCase[1]) 'True'
 }
 Assert-Case "이름: 무리 규칙이 다른 대상으로 번지지 않음" (Test-LifeNameMatches -RowText '설원빛부리' -TargetName '곤충 무리') 'False'
 Assert-Case "이름: 실측 이형 파스님 → 파스닙" (Test-LifeNameMatches -RowText '파스님' -TargetName '파스닙') 'True'
-Assert-Case '테이블: 추수 Order 는 밀→귀리 순서 (인덱스 계산 근거)' `
-  ((@($lifeSkillMenuTable['harvest'].Order) -join ',')) '밀,옥수수,콩,쌀,귀리'
+# ── 시즌3(2026-12-17 업데이트) 새 대상 열 개 (2026-12-24) ──
+# 이름이 안 읽히는 줄(추수의 밀·콩·쌀, 일상의 물)은 '목록에서 몇 번째인지'로 찾으므로 차례가 게임 목록과 똑같아야 합니다.
+# 아래 차례는 게임 화면 사진에서 눈으로 옮겨 적은 것입니다 (던전이미지\생활\20261224_시즌3_*)
+foreach ($orderCase in @(
+    @('wood', '나무,뾰족 나무,굵은 나무,쓸 만한 나무,갑옷 나무,어스름 나무,벼락 나무,흰 껍질 나무,비늘 나무'),
+    @('mining', '광맥,철 광맥,얼음,석탄 광맥,동 광맥,백동 광맥,은 광맥,운철 광맥,백금 광맥,흑철 광맥'),
+    @('herb', '허브,블러디 허브,화살꽃,마나 허브,새록 버섯,튼튼 버섯,끈기 풀,쑥쑥 버섯,숨숨꽃,깔끔 버섯,생채기꽃,증폭 버섯,진정초,끈적 풀,솔솔 버섯,선라이트 허브,산뜻 버섯,겹겹 버섯'),
+    @('wool', '양,곱슬 양,먹구름 양,구름털 양,복슬 양,노을 양'),
+    @('harvest', '밀,옥수수,콩,쌀,귀리,보리'),
+    @('hoe', '감자,양파,조개,파스닙,양배추,호박,개암 버섯,마늘,순무'),
+    @('insect', '빛 무리,설원 빛 무리,곤충 무리,설원 곤충 무리,고요한 빛 무리,따스한 빛 무리,차가운 빛 무리,삭막한 곤충 무리,황폐한 곤충 무리,일렁이는 빛 무리,메마른 곤충 무리'))) {
+  Assert-Case "시즌3: '$($orderCase[0])' 목록 차례 = 게임 목록 (사진)" ((@($lifeSkillMenuTable[$orderCase[0]].Order) -join ',')) $orderCase[1]
+}
+# 새 이름이 옛 이름을 품고 있어(흑철 광맥 ⊃ 철 광맥 ⊃ 광맥), 표에 없던 때에는 새 대상의 퀘스트를 옛 대상의 것으로 보았습니다
+$season3Targets = @($lifeSkillMenuTable.Keys | ForEach-Object { $lifeSkillMenuTable[$_].Order })
+foreach ($newTarget in @('비늘 나무', '흑철 광맥', '선라이트 허브', '겹겹 버섯', '노을 양', '보리', '마늘', '순무', '설원 곤충 무리', '메마른 곤충 무리')) {
+  Assert-Case "시즌3: '$newTarget' 퀘스트의 주인은 그 대상" `
+    (Get-LifeQuestOwner -QuestText "채집 장소 탐색 $newTarget 채집 3/100" -Order $season3Targets) $newTarget
+}
+# 곤충 목록의 넷째 줄이 '고요한 빛 무리' 에서 '설원 곤충 무리' 로 바뀌었습니다. 옛 차례로 세면 '고요한 빛 무리' 를 골랐는데
+# 맨 위 화면의 넷째 줄(Y=663, 앵커 3개)을 누르고 끝까지 진행했습니다 (사진 위에서 재현). 아래 줄은 그 사진의 판독 그대로입니다
+$insectTopRows = @(@{ Text = '곤충채집'; Y = 178 }, @{ Text = '곤충채집망으로작은곤충을잡습니다.'; Y = 212 }, @{ Text = 'LⅥ377,816'; Y = 315 },
+  @{ Text = '•국빛무리'; Y = 393 }, @{ Text = '설원빛부리'; Y = 484 }, @{ Text = '들곤충무리'; Y = 573 }, @{ Text = '설원곤춤무리'; Y = 664 })
+Assert-Case "시즌3: 맨 위 화면에 없는 '고요한 빛 무리' 를 넷째 줄로 짐작하지 않음" `
+  ($null -eq (Get-LifeTargetRowByOrder -Rows $insectTopRows -Order $lifeSkillMenuTable['insect'].Order -TargetName '고요한 빛 무리' -RowGap $lifeListRowGap)) 'True'
+# 목록에서 이름이 안 읽히는 새 대상 둘은 이웃 줄로 찾습니다 (맨 아래 화면의 판독 그대로)
+$turnipRows = @(@{ Text = '파스님'; Y = 188 }, @{ Text = '호박'; Y = 368 }, @{ Text = '개맘出섯'; Y = 459 }, @{ Text = '마늘'; Y = 549 })
+$turnipRow = Get-LifeTargetRowByOrder -Rows $turnipRows -Order $lifeSkillMenuTable['hoe'].Order -TargetName '순무' -RowGap $lifeListRowGap
+Assert-Case "시즌3: 안 읽히는 '순무' 줄을 이웃 줄로 찾음 (사진 642)" ('{0}/a{1}' -f $turnipRow.Y, $turnipRow.AnchorCount) '639/a3'
+$sunsetRows = @(@{ Text = '고스0'; Y = 276 }, @{ Text = '먹구름양'; Y = 371 }, @{ Text = '구름털양'; Y = 461 }, @{ Text = '보스0'; Y = 547 })
+$sunsetRow = Get-LifeTargetRowByOrder -Rows $sunsetRows -Order $lifeSkillMenuTable['wool'].Order -TargetName '노을 양' -RowGap $lifeListRowGap
+Assert-Case "시즌3: 안 읽히는 '노을 양' 줄을 이웃 줄로 찾음 (사진 642)" ('{0}/a{1}' -f $sunsetRow.Y, $sunsetRow.AnchorCount) '641/a2'
+# 두 대상의 작은 창 제목은 '^口' · '-크0' 로만 읽힙니다('노을 양' 은 배율 4 에서는 제목이 아예 빠짐). 등록해 두어야 자기 창은 지나가고
+# 남의 창에서는 멈춥니다. 첫 행은 이웃 줄이 2개뿐일 때 링크를 누르기 바로 앞에서 쓰는 확인입니다 (등록한 글자와 똑같을 때만 참)
+Assert-Case "시즌3: 등록한 제목과 똑같으면 '순무' · '노을 양' 의 창으로 봄" `
+  ('{0}/{1}' -f (Test-LifeTitleExplicitVariant -Title '^口' -TargetName '순무'), (Test-LifeTitleExplicitVariant -Title '-크0' -TargetName '노을 양')) 'True/True'
+Assert-Case "시즌3: '마늘' 을 고른 때 순무 창이 열리면 멈춤" `
+  (Get-LifeTitleVerdict -Title '^口' -TargetName '마늘' -Order $lifeSkillMenuTable['hoe'].Order) 'other'
+Assert-Case "시즌3: '복슬 양' 을 고른 때 노을 양 창이 열리면 멈춤" `
+  (Get-LifeTitleVerdict -Title '-크0' -TargetName '복슬 양' -Order $lifeSkillMenuTable['wool'].Order) 'other'
+# 패널은 이름을 넘기고 워커는 그 이름을 자기 표에서 찾습니다. 두 표가 같아야 패널에서 고른 것을 워커가 알고, 패널에 보이는 차례도 게임과 같습니다
+# (다른 줄을 누르게 되는 것은 워커 표의 차례가 게임 목록과 다를 때입니다 - 그것은 위의 '목록 차례 = 게임 목록' 행이 봅니다)
+$guiSkillAssign = ([System.Management.Automation.Language.Parser]::ParseFile((Join-Path $projectRoot 'mabinogi_gui.ps1'), [ref]$null, [ref]$null)).Find({
+    param($node)
+    ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$script:lifeSkills')
+  }, $true)
+if ($guiSkillAssign) { Invoke-Expression $guiSkillAssign.Extent.Text } else { 'FAIL 패널에서 $script:lifeSkills 정의를 찾지 못했습니다'; $fails++ }
+foreach ($skillKey in $expectedSkillKeys) {
+  $guiSkill = @($script:lifeSkills | Where-Object { $_.Id -eq $skillKey })
+  Assert-Case "표: 패널과 워커의 '$skillKey' 이름 · 대상 차례가 같음" ('{0}/{1}/{2}' -f $guiSkill.Count, $guiSkill[0].Name, (@($guiSkill[0].Targets) -join ',')) `
+    ('1/{0}/{1}' -f $lifeSkillMenuTable[$skillKey].Name, (@($lifeSkillMenuTable[$skillKey].Order) -join ','))
+}
 foreach ($skillKey in $expectedSkillKeys) {
   $entry = $lifeSkillMenuTable[$skillKey]
   $cellOk = (@($entry.Cell).Count -eq 2 -and [int]$entry.Cell[0] -gt 0 -and [int]$entry.Cell[0] -lt 1272 -and

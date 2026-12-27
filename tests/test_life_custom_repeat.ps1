@@ -285,7 +285,7 @@ Assert-Case '편집: 덧붙인 현재값은 마지막' (@($planFish.Options)[8])
 Assert-Case '편집: 낚시 행도 스킬 열은 편집 가능 (유일한 복구 경로)' ($null -ne $planFish) 'True'
 # 대상 열: 그 행의 스킬이 가진 목록만 (행 상태의 함수)
 Assert-Case '편집: 대상 옵션 = daily 10개' (@((Get-LcrCellEditPlan -ColumnIndex 3 -Item $editDaily).Options).Count) '10'
-Assert-Case '편집: 대상 옵션 = herb 16개 (스킬 따라 바뀜)' (@((Get-LcrCellEditPlan -ColumnIndex 3 -Item $editHerb).Options).Count) '16'
+Assert-Case '편집: 대상 옵션 = herb 18개 (스킬 따라 바뀜)' (@((Get-LcrCellEditPlan -ColumnIndex 3 -Item $editHerb).Options).Count) '18'
 Assert-Case '편집: 손상 행은 현재값을 끝에 덧붙여 11개' (@((Get-LcrCellEditPlan -ColumnIndex 3 -Item $editBroken).Options).Count) '11'
 Assert-Case '편집: 손상 행 덧붙인 값은 마지막' (@((Get-LcrCellEditPlan -ColumnIndex 3 -Item $editBroken).Options)[10]) '광맥'
 Assert-Case '편집: 모르는 스킬 Id 행의 대상 열은 편집 불가' ($null -eq (Get-LcrCellEditPlan -ColumnIndex 3 -Item $editUnknown)) 'True'

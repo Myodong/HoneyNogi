@@ -2,6 +2,7 @@
 # 캡처가 기준 좌표계(1272x717)와 1:1 이라 워커의 크롭→확대→OCR 을 그대로 재현합니다.
 # 검증: ① 내정보 신호 '생활력'은 1번 캡처에서만 (오탐 0건) ② 스킬 시그니처/대상 행 탐색
 #       ③ 상세 팝업 '채집물' ④ 퀘스트 present 5장 / 소멸 1장 ⑤ 카운트 추출(보조)
+#       ⑥ 시즌3 새 대상 (2026-12-24 사진 - 줄 찾기와 작은 창 제목)
 # 캡처 폴더가 없는 PC(부분 클론 등)에서는 건너뜁니다 (스킵 = 실패 아님).
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -32,13 +33,13 @@ if (-not $ocrKoreanEngine) {
 # ── 워커에서 함수/데이터 추출 (배포될 코드 그대로 검증) ──
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
-    -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Test-LifeWindowClosePixels')) {
+    -Names @('Invoke-OcrOnBitmap', 'Await-WinRt', 'Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Test-LifeWindowClosePixels', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan')) {
   Invoke-Expression $definition
 }
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 $config = $null
 $sourceAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
-foreach ($varName in @('lifeSkillMenuTable', 'lifeTargetVariants', 'lifeTitleVariants', 'lifeNameRepairPairs', 'lifeDetailLabelFragments', 'lifeDetailLabelMaxIndex', 'lifeDetailDescSignatures', 'rgLifeStats', 'rgLifeTargetList', 'rgLifeDetail', 'rgLifeFindLink', 'rgLifeQuestTracker')) {
+foreach ($varName in @('lifeSkillMenuTable', 'lifeTargetVariants', 'lifeTitleVariants', 'lifeNameRepairPairs', 'lifeDetailLabelFragments', 'lifeDetailLabelMaxIndex', 'lifeDetailDescSignatures', 'rgLifeStats', 'rgLifeTargetList', 'rgLifeDetail', 'rgLifeFindLink', 'rgLifeQuestTracker', 'lifeListFirstRowY', 'lifeListRowGap')) {
   $assign = $sourceAst.Find({
       param($node)
       ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
@@ -59,11 +60,13 @@ function Get-BitmapRegionOcr {
       $g.DrawImage($Source, (New-Object System.Drawing.Rectangle(0, 0, $Region[2], $Region[3])),
         $Region[0], $Region[1], $Region[2], $Region[3], [System.Drawing.GraphicsUnit]::Pixel)
     } finally { $g.Dispose() }
-    $scaled = New-Object System.Drawing.Bitmap($crop, ($Region[2] * $Scale), ($Region[3] * $Scale))
+    $scaled = New-Object System.Drawing.Bitmap(($Region[2] * $Scale), ($Region[3] * $Scale))
     $g2 = [System.Drawing.Graphics]::FromImage($scaled)
     try {
+      # 워커와 같은 그리기: 빈 그림에 화소 단위 사각형으로 한 번 (2026-12-24 에 맞춤 - 전에는 이미 키운 그림 위에 다시 그렸음)
       $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-      $g2.DrawImage($crop, 0, 0, ($Region[2] * $Scale), ($Region[3] * $Scale))
+      $g2.DrawImage($crop, (New-Object System.Drawing.Rectangle(0, 0, ($Region[2] * $Scale), ($Region[3] * $Scale))),
+        (New-Object System.Drawing.Rectangle(0, 0, $Region[2], $Region[3])), [System.Drawing.GraphicsUnit]::Pixel)
     } finally { $g2.Dispose() }
     return (Invoke-OcrOnBitmap -Bitmap $scaled -Engine $ocrKoreanEngine)
   } finally {
@@ -238,6 +241,58 @@ try {
   # ── ⑤ 카운트(로그 보조): 5b 에서 N/M 추출 ──
   $countRaw = (Get-BitmapRegionOcr -Source $bitmaps['5b_채집반복_카운트_경험치배지'] -Region $rgLifeQuestTracker -Scale 3).Text
   Assert ([regex]::Match([string]$countRaw, '(\d+)\s*/\s*(\d+)').Success) "카운트 추출 [5b]"
+
+  # ── ⑥ 시즌3(2026-12-17 업데이트) 새 대상: 2026-12-24 사진을 워커의 줄 찾기 · 제목 확인 함수로 읽습니다 ──
+  # 줄 높이는 사진에서 카드 테두리를 화소로 잰 값입니다. $null 은 그 화면에 없는 대상이라 아무 줄도 고르면 안 됩니다
+  # ('고요한 빛 무리' 는 넷째 줄에서 다섯째 줄로 밀렸는데, 옛 표로는 넷째 줄의 '설원 곤충 무리' 를 골랐습니다)
+  # 맨 위 화면은 글자를 하나도 못 읽어도 차례로 셈해 높이가 맞으므로, 이름이 읽히는 두 줄은 이름으로 찾았는지(다섯째 칸)도 봅니다
+  # 사진이 한 장도 없으면 건너뛰고, 있는데 목록의 사진이 빠졌으면 실패입니다 (폴더를 옮겼다면 이 경로도 함께 고칠 것)
+  $season3PhotoCount = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot '던전이미지\생활') -Filter '20261224_시즌3_*_1272.png').Count
+  if ($season3PhotoCount -eq 0) { 'SKIP 시즌3 사진이 없어 ⑥ 을 건너뜁니다 (로컬 전용 - 개발 PC 외)' }
+  function Get-Season3Photo {
+    param([string]$Name)
+    $key = '20261224_시즌3_' + $Name + '_1272'
+    $path = Join-Path $projectRoot ('던전이미지\생활\' + $key + '.png')
+    if (-not $bitmaps.ContainsKey($key) -and (Test-Path -LiteralPath $path)) { $bitmaps[$key] = [System.Drawing.Bitmap]::FromFile($path) }
+    return $bitmaps[$key]
+  }
+  # 워커의 줄 찾기 함수가 화면 대신 이 사진을 읽게 하는 대역
+  function Get-GameRegionOcrWords {
+    param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine)
+    return (Get-RegionWordList -Source $script:season3Photo -Region @($ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight) -Scale $Scale)
+  }
+  foreach ($case in @(
+      @('나무베기_목록2_맨아래', 'wood', '비늘 나무', 642), @('광석캐기_목록4_맨아래', 'mining', '흑철 광맥', 642),
+      @('광석캐기_목록4_맨아래', 'mining', '백금 광맥', 552), @('약초채집_목록5', 'herb', '선라이트 허브', 592),
+      @('약초채집_목록6_맨아래', 'herb', '산뜻 버섯', 552), @('약초채집_목록6_맨아래', 'herb', '겹겹 버섯', 642),
+      @('양털깎기_목록2_맨아래', 'wool', '노을 양', 642), @('추수_목록1_맨위', 'harvest', '밀', 394),
+      @('추수_목록1_맨위', 'harvest', '쌀', 665), @('추수_목록2_맨아래', 'harvest', '보리', 642),
+      @('호미질_목록2_맨아래', 'hoe', '마늘', 552), @('호미질_목록2_맨아래', 'hoe', '순무', 642),
+      @('곤충채집_목록1_맨위', 'insect', '설원 빛 무리', 484, 'text'), @('곤충채집_목록1_맨위', 'insect', '설원 곤충 무리', 665, 'text'),
+      @('곤충채집_목록1_맨위', 'insect', '고요한 빛 무리', $null), @('곤충채집_목록2', 'insect', '고요한 빛 무리', 413),
+      @('곤충채집_목록3_맨아래', 'insect', '메마른 곤충 무리', 642))) {
+    $script:season3Photo = Get-Season3Photo $case[0]
+    if (-not $script:season3Photo) { if ($season3PhotoCount -gt 0) { Assert $false "시즌3 사진이 빠짐: $($case[0])" }; continue }
+    $scan = Find-LifeTargetScan -Game $null -TargetName $case[2] -Order @($lifeSkillMenuTable[$case[1]].Order) -FreshList:($case[0] -like '*_맨위')
+    $rowOk = $(if ($null -eq $case[3]) { $null -eq $scan.Y } else { $null -ne $scan.Y -and [Math]::Abs([int]$scan.Y - $case[3]) -le 12 })
+    if ($case.Count -gt 4 -and $scan.Source -ne $case[4]) { $rowOk = $false }
+    Assert $rowOk "시즌3 줄 [$($case[0])] '$($case[2])' 기대=$(if ($null -eq $case[3]) { '없음' } else { $case[3] }) (찾은 높이=$($scan.Y), 근거=$($scan.Source))"
+  }
+  # 작은 창: 자기 대상이면 '맞음', 바로 옆 줄을 고른 때 이 창이 열리면 '다른 대상' (넷째 칸 = 옆 줄)
+  foreach ($case in @(
+      @('나무베기_창_비늘나무', 'wood', '비늘 나무', '흰 껍질 나무'), @('광석캐기_창_흑철광맥', 'mining', '흑철 광맥', '백금 광맥'),
+      @('약초채집_창_선라이트허브', 'herb', '선라이트 허브', '산뜻 버섯'), @('약초채집_창_겹겹버섯', 'herb', '겹겹 버섯', '산뜻 버섯'),
+      @('양털깎기_창_노을양', 'wool', '노을 양', '복슬 양'), @('추수_창_보리', 'harvest', '보리', '귀리'),
+      @('호미질_창_마늘', 'hoe', '마늘', '개암 버섯'), @('호미질_창_순무', 'hoe', '순무', '마늘'),
+      @('곤충채집_창_설원곤충무리', 'insect', '설원 곤충 무리', '고요한 빛 무리'), @('곤충채집_창_메마른곤충무리', 'insect', '메마른 곤충 무리', '일렁이는 빛 무리'),
+      @('곤충채집_창_설원빛무리', 'insect', '설원 빛 무리', '곤충 무리'))) {
+    $script:season3Photo = Get-Season3Photo $case[0]
+    if (-not $script:season3Photo) { if ($season3PhotoCount -gt 0) { Assert $false "시즌3 사진이 빠짐: $($case[0])" }; continue }
+    $skillOrder = @($lifeSkillMenuTable[$case[1]].Order)
+    $photoTitle = Get-LifeDetailTitleFromWords -Words (Get-RegionWordList -Source $script:season3Photo -Region $rgLifeFindLink -Scale 3)
+    $verdicts = '{0}/{1}' -f (Get-LifeTitleVerdict -Title $photoTitle -TargetName $case[2] -Order $skillOrder), (Get-LifeTitleVerdict -Title $photoTitle -TargetName $case[3] -Order $skillOrder)
+    Assert ($verdicts -eq 'mine/other') "시즌3 작은 창 [$($case[0])] 자기 = mine, '$($case[3])' 목표 = other (제목='$photoTitle', 판정=$verdicts)"
+  }
 } finally {
   foreach ($bmp in $bitmaps.Values) { $bmp.Dispose() }
 }
