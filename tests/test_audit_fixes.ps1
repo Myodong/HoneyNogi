@@ -585,11 +585,15 @@ Assert-Case '어비스 메뉴: 클릭 후 검증 - 다른 화면이면 ESC 복�
   ($workerSource -match '어비스가 아닌 화면이 열렸습니다[\s\S]{0,900}Press-KeyOnce -VirtualKey 0x1B') $true
 Assert-Case '어비스 메뉴: 판독 영역이 타일 그리드 전체 (한 줄 아님)' `
   ($workerSource -match "\`$rgAbyssMenu\s*=\s*@\(Get-ConfigValue \`$config @\('ocrRegions', 'abyssMenu'\) @\(850, 180, 350, 520\)\)") $true
-Assert-Case '어비스 메뉴: 좌표 영역 변경이라 coordsVersion 인상 (v8~v14 네이티브 1908 계열, v15 트래커 재확장, v16 난이도 알약 상단 확장, v17 퇴장 팝업 제목 영역)' `
-  ($workerSource -match '\$coordsVersionCurrent = 17') $true
+Assert-Case '어비스 메뉴: 좌표 영역 변경이라 coordsVersion 인상 (v8~v14 네이티브 1908 계열, v15 트래커 재확장, v16 난이도 알약 상단 확장, v17 퇴장 팝업 제목 영역, v18 쓰러진 화면 안내 영역)' `
+  ($workerSource -match '\$coordsVersionCurrent = 18') $true
 $abyssMenuRegion = $auditConfigJson.ocrRegions.abyssMenu
 Assert-Case 'config: abyssMenu 영역이 워커 기본값과 일치' (($abyssMenuRegion -join ',')) '850,180,350,520'
-Assert-Case 'config: coordsVersion 17' ([int]$auditConfigJson.coordsVersion) 17
+Assert-Case 'config: coordsVersion 18' ([int]$auditConfigJson.coordsVersion) 18
+# v18 (2026-12-23): 게임 화면이 바뀌어 쓰러진 화면의 글자가 약 12픽셀 아래로 내려옴 - 1272 창에서 횟수 줄이 잘려 아래로 20 늘림. 판독 재현은 test_death_status_offline
+Assert-Case 'v18: deathStatus 워커 기본값 (500,160,290,140)' `
+  ($workerSource -match "\`$rgDeathStatus\s+= @\(Get-ConfigValue \`$config @\('ocrRegions', 'deathStatus'\) @\(500, 160, 290, 140\)\)") $true
+Assert-Case 'config: deathStatus 영역이 워커 기본값과 일치' (($auditConfigJson.ocrRegions.deathStatus -join ',')) '500,160,290,140'
 # v14 (2026-08-14 15:49 실사고): 네이티브 1908 추적기 첫 줄('…1층 2구역 소탕')이 ref y204 -
 # 구영역 상단 212에 잘려 '구역' 소실 → 클리어 대기 연장 안전망 불발 → 60초 하드 타임아웃.
 # 상단 190 확장 (하단 267 유지 - 구 범위가 신 범위의 부분집합이라 기존 소비처 보존).

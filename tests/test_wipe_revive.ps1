@@ -54,12 +54,30 @@ $info = Get-DeathInfoFromText -Text '남은 부활'
 Assert-Case '행동불능: 숫자 소실 시 Remaining null' (Format-DeathInfo $info) 'True/null/False'
 Assert-Case '행동불능: 부활횟수 조각' ([bool](Get-DeathInfoFromText -Text '부활횟수 2/6').Dead) $true
 
+# ── 3a. 남은 횟수가 '기3' 으로 읽히면 2 (2026-12-23) ─────────────────────────
+# 1272 창에서 '2/3' 이 '기3' 으로 읽힙니다(또렷한 그림 11장 가운데 10장). 저장 그림 6,949장에서 이 꼴로 읽힌 것은 14장이고 모두 실제 2/3 이었습니다.
+# 0 으로 읽는 조건은 넓히지 않습니다 - 살아날 수 있는데 거점으로 돌아가는 쪽이 가장 나쁩니다. '지어낸 글' · '오려 붙인 그림' 이라고 적지 않은 것은 실제 그림에서 읽힌 그대로입니다.
+foreach ($countRow in @(
+    @{ Text = '6H 도-느 0 0 百 0 부학 제한 구역입니다. 남은 부활 횟수 기3'; Expect = 'True/2/False'; Note = "'기3' 은 2" },
+    @{ Text = '6H -느356 0 0 百 0 부할 제한 구역입니다. 남은 부활 것수 기3'; Expect = 'True/2/False'; Note = "'횟' 이 '것' 으로 깨져도 2" },
+    @{ Text = '도 남은부활헛수기3 !!'; Expect = 'True/2/False'; Note = '막 떠오르는 순간의 2/3' },
+    @{ Text = '6H 도-느 부할 제한 구역입니다. 남은 부활 횟수 기2'; Expect = 'True/2/False'; Note = '2/2 (2 를 오려 붙인 그림에서 읽힌 글)' },
+    @{ Text = '0 0 百 0 4 부할 체한 구역입니다. 교}E|의 남은 부활 횟수 기6'; Expect = 'True/2/False'; Note = '파티 2/6 (2 를 오려 붙인 그림에서 읽힌 글)' },
+    @{ Text = '남은 부활 횟수 기3. 0/3'; Expect = 'True/0/False'; Note = '숫자/숫자 가 있으면 그것이 먼저 (지어낸 글)' },
+    @{ Text = '여기3 남은 부활 횟수'; Expect = 'True/null/False'; Note = "횟수 자리가 아닌 '기3' 은 보지 않음 (지어낸 글)" },
+    @{ Text = '남은 부활 횟수 기'; Expect = 'True/null/False'; Note = "뒤에 숫자가 없는 '기' 는 보지 않음 (지어낸 글)" },
+    @{ Text = '남은 부활 횟수 0 0'; Expect = 'True/null/False'; Note = '막 떠오르는 순간의 0/3 - 0 으로 넘겨짚지 않음' },
+    @{ Text = '남은 부활 횟수 06'; Expect = 'True/null/False'; Note = '막 떠오르는 순간의 0/3 - 붙어 읽힌 꼴' },
+    @{ Text = '행동불능 나으 曰'; Expect = 'True/null/False'; Note = '바뀐 화면에서 횟수 줄이 잘린 글 - 쓰러진 것만 앎' })) {
+  Assert-Case "횟수: $($countRow.Note)" (Format-DeathInfo (Get-DeathInfoFromText -Text $countRow.Text)) $countRow.Expect
+}
+
 # ── 3b. 무제한형 사망 (2026-08-11 타 PC 제보 + 사용자 전수 캡처) ─────────────
 # 부활 제한이 **없는** 구역(심층던전·일반 던전 실측)에는 '남은 부활 횟수' 줄이 아예 없고
 # '당신은 이 세계에서 죽지 않습니다 / 다만 지금은 움직일 수 없을 뿐입니다' 로 나옵니다.
 # 기존 조각이 하나도 없어 Dead 로 안 잡혔고, 자동 부활이 통째로 죽어 클리어 대기 600초를
 # 그대로 태운 뒤 회차가 실패했습니다(제보 03:23 입장 → 03:33 초과, 부활 시도 로그 0건).
-# 아래는 **실측 판독 원문**입니다 (같은 ROI(500,160,290,120)·s3·ko).
+# 아래는 **실측 판독 원문**입니다 (그때 읽던 칸 (500,160,290,120)·s3·ko - 2026-12-23 부터 높이 140).
 $info = Get-DeathInfoFromText -Text '6H도-느당신은미세기ICⅡ서죽지않습니다.다만天l금은딥식일수없을뿐입니다.'
 Assert-Case '무제한형: 실측 던전 00:09 (죽지+않습니다)' (Format-DeathInfo $info) 'True/null/False'
 $info = Get-DeathInfoFromText -Text '6H도-느00百0당신은미세계에서죽지않습니다.다만치금은딥식일수없을뿐입니다.'
@@ -179,5 +197,72 @@ Assert-Case '배선(②): 전멸 미탐 누적을 재확인 앞에서 무조건 
   ([bool]($workerCode -match '(?s)if \(\$wipeButtonMisses -ge 3\) \{\s*\r?\n\s*\$wipeButtonMisses = 0')) $false
 Assert-Case '배선(②): 전멸 재확인도 캡처 유효성(일련번호) 게이트' `
   ([bool]($workerCode -match '(?s)\$recheckSerial = \$script:captureFailSerial\s*\r?\n\s*\$wipeRecheck = Get-DeathScreenInfo -Game \$Game\s*\r?\n\s*\$recheckValid = \(-not \$script:screenCaptureFailing\) -and \(\$script:captureFailSerial -eq \$recheckSerial\)\s*\r?\n\s*if \(\$recheckValid -and \$wipeRecheck\.Wiped\)')) $true
+
+# ── 5. 부활 구간을 소스 그대로 한 회전 돌림 (2026-12-23) ──
+# 바뀐 화면에서 못 읽던 0 이 이제 바로 읽힙니다 - 그 0 이 어느 길로 가는지, 못 읽은 채 R키를 보냈으면 읽은 글이 [진단] 줄로 남는지 봅니다.
+# 클리어 대기의 부활 구간(if ($reviveEnabled))과 판독 · 상태 함수는 소스에서 꺼내 그대로 쓰고, 화면 글자 · 버튼 찾기 · 입력 · 로그만 모의합니다.
+foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('Get-DeathScreenInfo', 'Test-ReviveBlockedNoteText',
+    'New-ReviveState', 'Get-ReviveEpisodeAgeMs', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip')) {
+  Invoke-Expression $definition
+}
+$workerAst = [System.Management.Automation.Language.Parser]::ParseInput($workerSource, [ref]$null, [ref]$null)
+$reviveSections = @($workerAst.FindAll({
+      param($node)
+      ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq '$reviveEnabled')
+    }, $true))
+Assert-Case '한 회전: 부활 구간은 1곳' $reviveSections.Count 1
+# 구간 안의 exit 는 결과로 돌려주게 바꿉니다 - 그대로 두면 시험이 그 자리에서 끝나고, exit 0 이면 러너가 통과로 셉니다
+$reviveSectionText = $reviveSections[0].Extent.Text -replace '(?m)^(\s*)exit (\d+)\s*$', '$1return "exit $2"'
+$sectionAst = [System.Management.Automation.Language.Parser]::ParseInput($reviveSectionText, [ref]$null, [ref]$null)
+Assert-Case '한 회전: 구간 안에 exit 가 남지 않음' @($sectionAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count 0
+
+$ocrKoreanEngine = $null; $rgDeathStatus = @(1, 2, 3, 4); $rgReviveBlockedNote = @(5, 6, 7, 8)
+function Get-GameRegionOcrText {
+  param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  return $(if ($ReferenceX -eq $rgDeathStatus[0]) { $script:centerText } else { $script:noteText })
+}
+function Find-ReviveAnchorPoint { param($Game) if ($script:buttonShown) { return @{ Name = '캠프파이어'; Point = @{ X = 11; Y = 22 } } } }
+function Click-ScreenPoint { param($X, $Y) $script:sentInputs += "거점 버튼 $X,$Y"; $script:lastClickPerformed = $true }
+function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) $script:sentInputs += "예비 좌표 $ReferenceX,$ReferenceY"; $script:lastClickPerformed = $true }
+function Press-KeyVerified { param($Game, [byte]$VirtualKey, [string]$Label) if ($script:keySent) { $script:sentInputs += "키 $VirtualKey" }; return $script:keySent }
+function Invoke-AbyssDeathExit { param($Game) $script:sentInputs += '던전 나가기'; return 'left' }
+function Write-RunLog { param([string]$Message) $script:logLines += $Message }
+function Test-UserRecentlyActive { return $false }
+function Get-CaptureFailTotalMs { return [double]0 }
+function Focus-Game { param($Game) }
+function Start-Sleep { param($Seconds, $Milliseconds) }
+function Write-LifeDiagnostics { param($Game, [string]$Context, [switch]$CaptureOnly) }
+function Write-AbyssClearFieldMetrics { param($Metrics) }
+
+function Invoke-ReviveTurn {
+  # 쓰러진 화면 한 장으로 부활 구간을 한 회전 돌리고 '한 일|남긴 것|[진단] 줄' 로 적습니다
+  # (한 일 = 나간 입력, 없으면 기다림 · 없음 / 남긴 것 = 돌려준 값과 보낸 입력의 기록)
+  param([string]$CenterText, [string]$NoteText = '', [bool]$ButtonShown = $true, [int]$CheckpointDone = 0, [bool]$KeySent = $true)
+  $script:centerText = $CenterText; $script:noteText = $NoteText; $script:buttonShown = $ButtonShown; $script:keySent = $KeySent
+  $script:sentInputs = @(); $script:logLines = @(); $script:lastClickPerformed = $false
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = 0
+  $Game = $null; $DungeonMode = $false; $TimeoutSeconds = 600; $deathSampleBlocked = $false; $deathSampleSerial = 0
+  $reviveEnabled = $true; $reviveKey = 82; $reviveCheckpointLimit = 3; $reviveDispatchBudget = 3; $reviveSettleSeconds = 5; $reviveBlockedWaitSeconds = 600
+  $reviveAnchorSettleMs = 0   # 버튼이 자리 잡기를 기다리지 않고 첫 회전에 누르게
+  $ptStatueRevive = @(0, 0)
+  $reviveState = New-ReviveState; $reviveState.CheckpointConfirmed = $CheckpointDone
+  $kept = @(. ([scriptblock]::Create("foreach (`$turn in 1) { $reviveSectionText }")))   # 구간 안의 continue 를 받을 고리
+  if ($reviveState.Dispatched) { $kept += "$($reviveState.PendingKind) $($reviveState.Dispatched)번" }
+  $action = $(if ($script:sentInputs.Count) { $script:sentInputs -join '+' } elseif ("$($script:logLines)".Contains('입력 없이 파티 결과')) { '기다림' } else { '없음' })
+  return ('{0}|{1}|{2}' -f $action, ($kept -join '+'), (@($script:logLines | Where-Object { $_.StartsWith('[진단]') }) -join ' / '))
+}
+$blockedNote = '남은 부활 횟수가 없어서 부활할 수 없습니다.'
+foreach ($turnRow in @(
+    @{ Given = @{ CenterText = '남은 부활 횟수 0/3' }; Expect = '거점 버튼 11,22|캠프파이어 부활 1번|'; Note = '0 이면 R키 없이 바로 거점 버튼 (버튼이 두 줄이라 안내를 못 읽는 화면)' },
+    @{ Given = @{ CenterText = '남은 부활 횟수 0/3'; NoteText = $blockedNote }; Expect = '거점 버튼 11,22|캠프파이어 부활 1번|'; Note = '안내와 버튼이 함께 보여도 거점 버튼 (버튼이 한 줄인 화면)' },
+    @{ Given = @{ CenterText = '남은 부활 횟수 0/3'; CheckpointDone = 3 }; Expect = '던전 나가기|left|'; Note = '0 이고 거점 부활을 다 썼으면 던전을 나감' },
+    @{ Given = @{ CenterText = '남은 부활 횟수 0/6'; NoteText = $blockedNote; ButtonShown = $false }; Expect = '기다림||'; Note = '0 인데 부활할 수 없다는 안내만 있고 버튼이 없으면 기다림' },
+    @{ Given = @{ CenterText = '남은 부활 횟수 0/6'; NoteText = $blockedNote; ButtonShown = $false; CheckpointDone = 3 }; Expect = '기다림||'; Note = '그때는 거점 부활을 다 썼어도 나가지 않고 기다림' },
+    @{ Given = @{ CenterText = '남은 부활 횟수 2/3' }; Expect = '키 82|가루 부활 1번|'; Note = '횟수를 읽었으면 R키(82)만 보내고 [진단] 은 없음' },
+    @{ Given = @{ CenterText = '행동불능 나으 曰'; NoteText = '오른쪽 아래 글' }; Expect = "키 82|가루 부활 1번|[진단] 남은 부활 횟수를 못 읽은 원문: '행동불능 나으 曰'"; Note = '못 읽었으면 R키를 보내고 가운데에서 읽은 글을 한 줄 남김' },
+    @{ Given = @{ CenterText = '행동불능 나으 曰'; KeySent = $false }; Expect = '없음||'; Note = 'R키가 안 나갔으면 [진단] 도 없음 (0.8초마다 되풀이되는 자리)' })) {
+  $given = $turnRow.Given
+  Assert-Case "한 회전: $($turnRow.Note)" (Invoke-ReviveTurn @given) $turnRow.Expect
+}
 
 exit $fails

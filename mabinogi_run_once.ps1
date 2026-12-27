@@ -493,7 +493,9 @@ if (Test-Path -LiteralPath $configPath) {
 # v15(2026-09-15 퀘스트 추적기 상단 150 재확장 - 타 PC 제보) / v16(2026-09-20 어비스 상세 난이도 알약 영역 상단 확장 -
 # 09-15 타 PC 제보의 알약 y136~162 가 옛 상단 150 에 잘려 '매우 어려움' 미탐. 증분은 전 사용자 config 이전 = 커스텀
 # 진행 기록 초기화 1회 - 같은 커밋의 다른 좌표 변경과 묶어 한 번만).
-$coordsVersionCurrent = 17   # v17 (2026-09-25): 퇴장 팝업 제목 영역 abyssExitPopupTitle 값 변경 - 같은 날 먼저 배포된 사본(v16, 좁은 영역)이 사용자 config 에 남아 실기 3 에서 나가기 미클릭 (규칙 5: 기존 좌표 키 값 변경 = +1)
+# v17(2026-09-25 퇴장 팝업 제목 영역 abyssExitPopupTitle 값 변경 - 같은 날 먼저 배포된 사본(v16, 좁은 영역)이 사용자 config 에 남아
+# 실기 3 에서 나가기 미클릭. 규칙 5: 기존 좌표 키 값 변경 = +1).
+$coordsVersionCurrent = 18   # v18 (2026-12-23): 쓰러진 화면 안내 영역 deathStatus 높이 120 → 140 - 게임 화면이 바뀌어 글자가 약 12픽셀 아래로 내려옴
 $script:staleCoordsIgnored = $false
 $configCoordsVersion = Get-ConfigInteger $config @('coordsVersion') 0 0 100000
 if ($config -and $configCoordsVersion -lt $coordsVersionCurrent) {
@@ -1930,7 +1932,8 @@ $script:abyssLeaveCause = ''   # 사망 화면 퇴장의 원인 조각('거점 �
 # 다시 눌러야 전투가 이어집니다. 0 을 넣으면 누르지 않습니다.
 $reviveResumeKey   = Get-ConfigInteger $config @('revive', 'resumeKey') 32 0 255   # 32 = Space
 # 행동불능 안내 영역: '행동불능 / 부활 제한 구역입니다 / 남은 부활 횟수 N/M' 문구가 표시되는 화면 중앙
-$rgDeathStatus     = @(Get-ConfigValue $config @('ocrRegions', 'deathStatus') @(500, 160, 290, 120))
+# 2026-12-23 높이 120 → 140: 10월쯤 게임 화면이 바뀌어 1272 창의 횟수 줄이 y 258 ~ 269 에서 270 ~ 281 로 내려와 아래쪽이 잘렸습니다(그전에는 모두 읽던 1 · 3 ~ 6 도 24번 중 11번을 못 읽음)
+$rgDeathStatus     = @(Get-ConfigValue $config @('ocrRegions', 'deathStatus') @(500, 160, 290, 140))
 # 남은 부활 횟수가 없을 때 클릭할 '여신상에서 부활' 버튼 위치(OCR 탐색 실패 시 예비 좌표)
 $ptStatueRevive    = @(Get-ConfigValue $config @('clickPoints', 'statueRevive') @(968, 610))
 # 파티 전멸('전멸하였습니다') 화면의 '여신상에서 부활' 버튼 예비 좌표 - 세이브 지점 재도전.
@@ -5568,6 +5571,7 @@ function Wait-ForDungeonClearScreen {
             if (Press-KeyVerified -Game $Game -VirtualKey ([byte]$reviveKey) -Label 'R 부활') {
               Write-RunLog "$($script:contentTag) 행동불능($remainText) - 여기서 부활 (R키, 불사의 가루 소모)"
               $dispatchKind = '가루 부활'
+              if ($null -eq $death.Remaining) { Write-RunLog "[진단] 남은 부활 횟수를 못 읽은 원문: '$($death.RawText)'" }   # 못 읽은 까닭을 알 수 있게 (2026-12-23)
             } else { $dispatchSkipReason = $(if (Test-UserRecentlyActive) { 'user-active' } else { 'foreground' }) }   # 다른 창 조작 중이면 사용자 시간 (규칙 4)
           }
         }
@@ -5947,8 +5951,11 @@ function Get-DeathInfoFromText {
   )
   $remaining = $null
   if ($dead) {
+    # 1272 창에서 '2/3' 이 '기3' 으로 읽힙니다(또렷한 그림 11장 중 10장). 저장 그림 6,949장에서 이 꼴로 읽힌 것은 14장이고 모두 실제 2/3 이었습니다 (2026-12-23)
+    # 0 으로 읽는 조건은 넓히지 않습니다 - 살아날 수 있는데 거점으로 돌아가는 쪽이 가장 나쁩니다
     $match = [regex]::Match($normalized, '(\d+)/(\d+)')
     if ($match.Success) { $remaining = [int]$match.Groups[1].Value }
+    elseif ([regex]::IsMatch($normalized, '부활.수기\d')) { $remaining = 2 }
   }
   return @{ Dead = $dead; Remaining = $remaining; Wiped = $wiped }
 }
@@ -5994,10 +6001,11 @@ function Get-DeathScreenInfo {
   param([System.Diagnostics.Process]$Game)
 
   # 화면 중앙의 사망/전멸 안내 영역을 읽어 판정합니다 (판정 규칙은 Get-DeathInfoFromText 참고).
-  # 반환: @{ Dead = 개인 행동불능; Remaining = 남은 부활 횟수($null 가능); Wiped = 파티 전멸; Blocked = 우하단 '부활할 수 없습니다' 안내 }
+  # 반환: @{ Dead = 개인 행동불능; Remaining = 남은 부활 횟수($null 가능); Wiped = 파티 전멸; Blocked = 우하단 '부활할 수 없습니다' 안내; RawText = 중앙에서 읽은 글(진단용) }
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgDeathStatus[0] -ReferenceY $rgDeathStatus[1] `
     -RegionWidth $rgDeathStatus[2] -RegionHeight $rgDeathStatus[3] -Scale 3 -Engine $ocrKoreanEngine
   $info = Get-DeathInfoFromText -Text $ocrText
+  $info.RawText = [string]$ocrText
   # 남은 횟수 0(또는 판독 공백)인 개인 사망에서만 우하단 안내를 한 번 더 읽습니다 - '부활 불가' 판정 재료 (거점 앵커 미탐과 조합, 09-26 실사고).
   # 판독 공백(Remaining=$null)에 안내가 있으면 R 헛전송 대신 거점 경로로 갑니다.
   $info.Blocked = $false
