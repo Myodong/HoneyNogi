@@ -274,6 +274,7 @@ try {
   $coordsUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
   $coordsUser.coordsVersion = $realCoords - 1
   $coordsUser.ocrRegions.questTracker = @(980, 190, 285, 77)   # v14 영역을 가진 사용자
+  $coordsUser.ocrRegions.menuExitLabel = @(1160, 600, 112, 90)   # v19 까지의 '게임 종료' 영역 (2026-12-27 - 오른쪽 테두리에 비친 뒤 창까지 읽던 너비)
   $coordsUser.repeat.defaultCount = 43
   [System.IO.File]::WriteAllText($configPath, ($coordsUser | ConvertTo-Json -Depth 20), $utf8Bom)
   $migratedCoords = Update-ConfigToLatest
@@ -281,6 +282,7 @@ try {
   Assert-Case '실배포(좌표만 낮음): 이전이 실행됨' $migratedCoords $true
   Assert-Case '실배포(좌표만 낮음): coordsVersion 이 최신으로' ([int]$resultCoords.coordsVersion) $realCoords
   Assert-Case '실배포(좌표만 낮음): questTracker 가 최신 기본값으로' (($resultCoords.ocrRegions.questTracker -join ',')) (($realDefault.ocrRegions.questTracker -join ','))
+  Assert-Case '실배포(좌표만 낮음): 옛 menuExitLabel(너비 112)이 100 으로 바뀜' (($resultCoords.ocrRegions.menuExitLabel -join ',')) '1160,600,100,90'
   Assert-Case '실배포(좌표만 낮음): 사용자가 바꾼 값은 보존' $resultCoords.repeat.defaultCount 43
   # 2026-09-25: 거점 부활 상한은 사용자 편집값 - 좌표 버전 이전에서 기본값(3)으로 되돌리지 않는다 (실기 4 에서 상한 0 테스트 설정이 되돌아갔음)
   $limitUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json

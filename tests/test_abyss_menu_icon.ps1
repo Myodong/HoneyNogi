@@ -11,7 +11,9 @@
 #   B5  새 함수 6개에 양보·클릭·키·전면·커서 대피 0          B6 매칭 형은 시작 Add-Type 하나(조건·반복·함수 밖), 형 리터럴은 새 함수 안 3곳
 #   B7  템플릿 준비 = 한 번만·실패를 삼키지 않음              B8 수락 진리표(고정 경계값)      B9 클릭점 환산(탐지와 같은 환산 왕복)
 #   B10 합성 진리표(워커 base64 해독본)                       B11 진단 꼬리 배선(판정 미사용)  B12 메뉴 판정 신호 진리표(로그 실측 판독문)
-#   C1~C5 저장 캡처 재생 - 던전이미지\ 가 없으면 C 단 전체 SKIP, 있는데 목록 파일이 없으면 FAIL, ko OCR 엔진이 없으면 C3 만 SKIP
+#   B13 2차 신호 '게임 종료' 의 글자 진리표 · 읽는 칸 · 옛 설정의 칸을 버림 (2026-12-27 - 배율 150% 의 1272 창에서 메뉴를 못 알아보고 배너를 눌러 스토어를 연 실사고)
+#   C1~C5 저장 캡처 재생 - 던전이미지\ 가 없으면 C 단 전체 SKIP, 있는데 목록 파일이 없으면 FAIL, ko OCR 엔진이 없으면 C3 · C6 만 SKIP
+#   C6  2차 신호 그림 재생 - 창 오른쪽 테두리에 비친 배경을 붙인 그날의 메뉴 · 다른 창 크기의 메뉴 · 메뉴가 아닌 화면
 # 셋업(설계 10.2): 시작 Add-Type 원문을 인자 추가 없이 실행(운영과 같은 명령 - PS 5.1 의 경고=오류도 함께), 상수·영역·표 대입문은 소스
 # AST 에서 실행, 함수는 소스에서 추출(사본 금지), 캡처는 저장 PNG 재생 모의(정확 잘라내기 + HighQualityBicubic - 워커 Get-GameRegionCapture 와
 # 같은 환산이고 창 원점이 0,0 이라 화면 좌표 = 이미지 px).
@@ -65,7 +67,7 @@ function Test-InsideFunction {
 $config = $null
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
 $setupAssignmentNames = @('$abyssMenuIconMinSize', '$abyssMenuIconMaxSize', '$abyssMenuIconMinScore', '$abyssMenuIconMinMargin', '$abyssMenuIconLabelRatio',
-  '$rgAbyssMenu', '$script:workerIconB64', '$script:abyssMenuIconTemplatesReady')
+  '$rgAbyssMenu', '$rgMenuExitLabel', '$script:workerIconB64', '$script:abyssMenuIconTemplatesReady')
 $topAssignments = @($workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true) |
     Where-Object { ($setupAssignmentNames -contains $_.Left.Extent.Text) -and -not (Test-InsideFunction -Node $_) })
 foreach ($assignmentName in $setupAssignmentNames) {
@@ -528,6 +530,67 @@ foreach ($signalCase in @(
   Check-Equal ('B12{0} {1} - 판정/신호/2차 호출 수' -f $signalCase.Id, $signalCase.Note) ('{0}/{1}/{2}' -f $menuResult, $script:lastAbyssMenuSignal, $script:exitLabelCalls) $signalCase.Expected
 }
 
+# ── B13. 2차 신호 '게임 종료' 의 글자 진리표 · 읽는 칸 (2026-12-27 실사고) - 운영 Test-MenuExitLabel 그대로, 판독(Get-GameRegionOcrText)만 모의 ──
+# B12 가 이 함수를 모의로 덮었으므로 원문을 다시 정의합니다. 판독문은 저장 그림 41,427장과 비친 배경 584장을 읽어 나온 글이고(옛 칸에서만 나온 글은 그렇게 적음), 지어낸 글은 '합성' 이라 적습니다
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-MenuExitLabel')) { Invoke-Expression $definition }
+$script:labelOcrText = ''; $script:labelOcrArguments = ''
+function Get-GameRegionOcrText {
+  param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine, [switch]$BinaryWhiteText)
+  if ($ReferenceX -eq $rgAbyssMenu[0]) { return $script:menuOcrText }
+  $script:labelOcrArguments = '{0},{1},{2},{3} x{4}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale
+  return $script:labelOcrText
+}
+foreach ($labelCase in @(
+    @{ Text = '게임 종료'; Expected = $true; Note = '정상 판독' },
+    @{ Text = '게임 좀료'; Expected = $true; Note = '배율 150% 의 1272 창 - 실사고 화면의 판독문' },
+    @{ Text = '게임 총료'; Expected = $true; Note = '같은 창에 다른 배경이 비침 - 옛 칸에서만 나온 글' },
+    @{ Text = '게임 출료'; Expected = $true; Note = '같은 창에 또 다른 배경이 비침 - 옛 칸에서만 나온 글' },
+    @{ Text = '거덜 종료'; Expected = $true; Note = '1908 창 - 앞 두 글자가 깨져도 뒤로 알아봄' },
+    @{ Text = '- 종료'; Expected = $true; Note = '커서가 앞 글자를 가린 메뉴' },
+    @{ Text = '거덜 종 료'; Expected = $true; Note = "합성 - '종료' 사이가 벌어져도 빈칸을 지우고 봄" },
+    @{ Text = '게 임 좀료'; Expected = $true; Note = "합성 - '게임' 사이가 벌어져도 빈칸을 지우고 봄" },
+    @{ Text = '좀료 게임'; Expected = $true; Note = '합성 - 두 조각의 앞뒤 차례는 따지지 않음' },
+    @{ Text = '게임 종로'; Expected = $false; Note = "메뉴가 미끄러져 들어오는 중이라 '료' 가 화면 끝에 잘림 - 1차 신호가 받고, 다음 장면부터 읽힘" },
+    @{ Text = ']l이홈 게임'; Expected = $false; Note = "들어오는 중 - '게임' 하나로는 받지 않음" },
+    @{ Text = '재료'; Expected = $false; Note = "합성 - '료' 하나로는 받지 않음 (조각 둘이 함께일 때만)" },
+    @{ Text = '거!와총료('; Expected = $false; Note = "비친 테두리가 섞인 옛 칸에서만 나온 글 - '종' 과 '게임' 이 함께 깨지면 모름 (좁힌 칸에서는 나오지 않음 = C6)" },
+    @{ Text = '7Space'; Expected = $false; Note = '필드 · 전투 화면의 단축키 글자' },
+    @{ Text = ''; Expected = $false; Note = '빈 판독' })) {
+  $script:labelOcrText = $labelCase.Text
+  Check-Equal ('B13 {0} → {1} ({2})' -f $labelCase.Text, $labelCase.Expected, $labelCase.Note) (Test-MenuExitLabel -Game $null) $labelCase.Expected
+}
+Check-Equal 'B13 읽는 칸: 오른쪽 끝 1260 - 배율 150% 의 1272 창은 x 1261 부터 뒤에 있는 창이 비침 (112 로 되돌리면 그 무늬가 섞이고, 이 너비에서는 그 창이 늘 게임좀료 라 글자 조각과 한 짝)' `
+  $script:labelOcrArguments '1160,600,100,90 x4'
+# 옛 설정(좌표 판 19 · 너비 112)으로 켠 워커: 판 대입부터 '낮은 판의 좌표를 버리는 블록' 까지 원문을 그대로 실행합니다 - 판을 낮게 다시 대입하는 줄이 끼어도 걸립니다.
+# 두 자리가 다섯 문장 넘게 떨어져 있으면 실행하지 않고 멈춥니다 (워커의 다른 본문까지 실행하지 않게)
+$topStatements = @($workerAst.EndBlock.Statements | ForEach-Object { $_.Extent.Text })
+$versionFirst = -1; $versionLast = -1
+for ($statementIndex = 0; $statementIndex -lt $topStatements.Count; $statementIndex++) {
+  if (($versionFirst -lt 0) -and $topStatements[$statementIndex].StartsWith('$coordsVersionCurrent =')) { $versionFirst = $statementIndex }
+  if (($versionLast -lt 0) -and $topStatements[$statementIndex].StartsWith('if (') -and $topStatements[$statementIndex].Contains('$script:staleCoordsIgnored = $true')) { $versionLast = $statementIndex }
+}
+if (($versionFirst -lt 0) -or ($versionLast -lt $versionFirst) -or (($versionLast - $versionFirst) -gt 5)) { "FAIL B13 전제: 좌표 판 대입과 옛 좌표를 버리는 블록을 이어진 자리에서 찾지 못했습니다 ($versionFirst / $versionLast)"; exit 1 }
+$labelRegionAssignment = @($topAssignments | Where-Object { $_.Left.Extent.Text -eq '$rgMenuExitLabel' })[0].Extent.Text
+$currentCoordsVersion = & { Invoke-Expression $topStatements[$versionFirst]; $coordsVersionCurrent }
+foreach ($settingCase in @(
+    @{ Version = 19; Expected = '1160,600,100,90'; Note = '옛 판의 너비 112 는 버리고 내장값을 씀' },
+    @{ Version = $currentCoordsVersion; Expected = '1160,600,112,90'; Note = '지금과 같은 판이면 설정에 적힌 값을 그대로 씀 (위 행이 판 때문에 버린 것임을 보임)' },
+    @{ Version = 100000; Expected = '1160,600,112,90'; Note = '더 높은 판이어도 설정에 적힌 값을 그대로 씀' })) {
+  $settingRegion = & {
+    function Add-ConfigValidationWarning { param([string]$Message) }
+    foreach ($functionName in @('Resolve-ConfigCoordinateArray', 'Get-ConfigValue', 'Resolve-ConfigInteger', 'Get-ConfigInteger')) { Invoke-Expression $functionAsts[$functionName].Extent.Text }
+    $script:configCoordinateWidth = 1272; $script:configCoordinateHeight = 717
+    $config = [pscustomobject]@{ coordsVersion = $settingCase.Version; ocrRegions = [pscustomobject]@{ menuExitLabel = @(1160, 600, 112, 90) } }
+    foreach ($statementText in $topStatements[$versionFirst..$versionLast]) { Invoke-Expression $statementText }
+    Invoke-Expression $labelRegionAssignment
+    $rgMenuExitLabel -join ','
+  }
+  Check-Equal ('B13 설정의 좌표 판 {0} - {1}' -f $settingCase.Version, $settingCase.Note) $settingRegion $settingCase.Expected
+}
+$script:menuOcrText = '개시삽캐릭터수0퀘스트필드보스나이트에어드릴이벤트0가방6아르H}이트어HI스공지Å빰0크래프팀미션메모리일사가우편함연금술거래소레이드'; $script:labelOcrText = '게임 좀료'; $script:lastAbyssMenuSignal = ''
+$incidentMenu = Test-AbyssMenu -Game $null
+Check-Equal 'B13 실사고의 두 판독문 그대로: 1차 어HI스 + 2차 게임 좀료 → 메뉴이고 신호는 2차(아이콘으로 찾는 길이 열림)' ('{0}/{1}' -f $incidentMenu, $script:lastAbyssMenuSignal) 'True/exit-label'
+
 # ── C. 저장 캡처 재생 (던전이미지\ - 로컬 전용) ──
 # 기대값은 설계 부록 V-2(저장 캡처 14장 - 워커 경로 재생)·V-5(배율·지움 변형) 실측입니다. 경로는 던전이미지\ 아래
 # P8 은 구현 뒤 실기(10-08 실기 3 - RDP 150% → 콘솔 전환 뒤 창 1276x719·창 DPI 144)에서 아이콘 폴백이 실제로 누른 메뉴입니다 (설계 11.4 ⑥). 그 순간의 워커
@@ -552,6 +615,46 @@ $negativeCases = @(
   [pscustomobject]@{ Id = 'N6'; Rel = '어비스\20260918_다른던전가기_01_어비스선택오버레이_3카드_X_1272x717.png'; Note = '선택 오버레이'; Best = 0.466 }
   [pscustomobject]@{ Id = 'N7'; Rel = '어비스\20260918_다른던전가기_01b_카드클릭후_상세화면_광기의동굴_함께하기_1272x717.png'; Note = '상세 화면 1272'; Best = 0.473 }
 )
+# C6 자료 (2026-12-27 실사고): 창이 스스로 그린 그림이라 오른쪽 테두리 11픽셀이 검습니다 - 그 자리에 비친 조각을 붙여 그날 워커가 본 화면을 되살립니다. '진짜 패널' 은 그날 워커가 찍은 화면에서 떼어 낸 조각입니다
+$exitLabelRoot = '어비스\20261227_⑥d_실기\메뉴를_못_알아봄_1272_150'
+# Before = 옛 칸(너비 112)에서 '종료' 만 보던 판정 - 고치기 전 재현입니다. Point = 메뉴로 알아본 뒤 아이콘으로 찾은 누를 자리(이미지 px - '어비스' 글자 한가운데인 것을 그림에서 확인. 위에 광고 배너가 있어 P1 보다 아래)
+$exitLabelIncidents = @(
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = ''; Before = $true; Note = '검은 테두리(저장된 그대로)' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '진짜_패널비침_1635.png'; Before = $false; Point = '976,531'; Note = '진짜 패널' }
+  [pscustomobject]@{ Menu = 'n_161718_421.png'; Strip = '진짜_패널비침_1635.png'; Before = $false; Point = '976,531'; Note = '진짜 패널 · 13초 뒤 메뉴' }
+  [pscustomobject]@{ Menu = 'n_161756_790.png'; Strip = '진짜_패널비침_1635.png'; Before = $false; Point = '976,531'; Note = '진짜 패널 · 51초 뒤 메뉴' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '패널00.png'; Before = $false; Note = "패널 조각 - 옛 칸에서는 '종' 과 '게임' 이 함께 깨짐('거!와총료(')" }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '패널10.png'; Before = $false; Note = '패널 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림01.png'; Before = $false; Note = '다른 화면 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림04.png'; Before = $false; Note = '다른 화면 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림10.png'; Before = $false; Note = '다른 화면 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림17.png'; Before = $false; Note = '다른 화면 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림22.png'; Before = $false; Note = '다른 화면 조각' }
+  [pscustomobject]@{ Menu = 'n_161705_291.png'; Strip = '그림39.png'; Before = $false; Note = '다른 화면 조각' }
+)
+$exitLabelScreens = @(
+  [pscustomobject]@{ Rel = "$exitLabelRoot\오늘_알아본_메뉴\1272_n_141450_893.png"; Expected = $true; Note = '메뉴 1272 · 배율 100%' }
+  [pscustomobject]@{ Rel = "$exitLabelRoot\오늘_알아본_메뉴\1908_n_161013_278.png"; Expected = $true; Note = "메뉴 1908 (좁힌 칸 판독 '거덜종료')" }
+  [pscustomobject]@{ Rel = '어비스\20261008_메뉴아이콘_실기3_2차\frames\cap_091210_475_1914x1079.png'; Expected = $true; Note = '메뉴 1914x1079' }
+  [pscustomobject]@{ Rel = "$exitLabelRoot\n_161702_278.png"; Expected = $false; Note = '필드 (메뉴를 열기 2초 전)' }
+  [pscustomobject]@{ Rel = "$exitLabelRoot\n_161737_599.png"; Expected = $false; Note = '배너를 눌러 열린 스토어' }
+)
+function New-BorderWindow {
+  # 창 그림의 오른쪽 끝에 비친 배경 조각을 붙인 사본을 만듭니다 (조각이 없으면 그대로) - 비트맵 해제는 호출부
+  param([string]$WindowPath, [string]$StripPath)
+  $sourceWindow = New-Object System.Drawing.Bitmap($WindowPath)
+  try { $borderWindow = $sourceWindow.Clone((New-Object System.Drawing.Rectangle(0, 0, $sourceWindow.Width, $sourceWindow.Height)), [System.Drawing.Imaging.PixelFormat]::Format32bppArgb) }
+  finally { $sourceWindow.Dispose() }
+  if ($StripPath) {
+    $strip = New-Object System.Drawing.Bitmap($StripPath)
+    try {
+      for ($stripY = 0; $stripY -lt $strip.Height; $stripY++) {
+        for ($stripX = 0; $stripX -lt $strip.Width; $stripX++) { $borderWindow.SetPixel(($borderWindow.Width - $strip.Width + $stripX), $stripY, $strip.GetPixel($stripX, $stripY)) }
+      }
+    } finally { $strip.Dispose() }
+  }
+  return $borderWindow
+}
 function New-VariantRegion {
   # 아이콘 중심 고정 F 배 변형 (설계 10.2 끝·부록 V-5): 원본 창 이미지의 실수 원본 사각형
   # (L,T,W,H) = (cx·sx - (cx-850)·sx/F, cy·sy - (cy-180)·sy/F, 350·sx/F, 520·sy/F) 를 350x520 에 HighQualityBicubic 으로 그립니다 (sx = 창폭/1272, sy = 창높이/717)
@@ -594,12 +697,19 @@ function New-ErasedWindow {
 
 $imageRoot = Join-Path $root '던전이미지'
 if (-not (Test-Path -LiteralPath $imageRoot)) {
-  "SKIP C 단 전체(C1~C5): 던전이미지 폴더가 없어 저장 캡처 재생을 건너뜁니다 (로컬 전용 - 개발 PC 외): $imageRoot"
+  "SKIP C 단 전체(C1~C6): 던전이미지 폴더가 없어 저장 캡처 재생을 건너뜁니다 (로컬 전용 - 개발 PC 외): $imageRoot"
 } else {
   # 루트가 있는데 목록 파일이 없으면 SKIP 이 아니라 FAIL - 파일 하나 이동이 핵심 재현을 조용히 끄지 않게 (설계 10.2 SKIP 규칙, 리뷰 B8)
   foreach ($listedCase in @(@($positiveCases) + @($negativeCases))) {
     if (-not (Test-Path -LiteralPath (Join-Path $imageRoot $listedCase.Rel))) {
       "FAIL C 목록 파일 없음 ($($listedCase.Id)): 던전이미지\$($listedCase.Rel) - 폴더를 옮겼다면 이 테스트의 경로도 함께 고칠 것"
+      $fails++
+    }
+  }
+
+  foreach ($exitLabelRel in @(@($exitLabelIncidents | ForEach-Object { "$exitLabelRoot\$($_.Menu)"; if ($_.Strip) { "$exitLabelRoot\비친배경_조각72\$($_.Strip)" } }) + @($exitLabelScreens | ForEach-Object { $_.Rel }) | Select-Object -Unique)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $imageRoot $exitLabelRel))) {
+      "FAIL C6 자료 파일 없음: 던전이미지\$exitLabelRel - 폴더를 옮겼다면 이 테스트의 경로도 함께 고칠 것"
       $fails++
     }
   }
@@ -699,6 +809,40 @@ if (-not (Test-Path -LiteralPath $imageRoot)) {
     } finally { $p4Window.Dispose() }
     Check-True ('C5 P4 어비스 지움(사각형 {0} 을 바깥 3px 띠 평균색 {1} 로) → not-found·일치도 < 0.65 (설계 실측 0.520 - 다른 타일 수락 0)' -f $erasedWindow.Rect, $erasedWindow.Fill) `
       (($erasedResult.Status -eq 'not-found') -and ($erasedResult.Score -lt 0.65)) (Format-IconResult $erasedResult)
+  }
+
+  # ── C6. 2차 신호 '게임 종료' 그림 재생 (2026-12-27 실사고) - 운영 Test-MenuExitLabel · Test-AbyssMenu · Get-GameRegionOcrText 그대로 ──
+  if (-not $ocrKoreanEngine) {
+    "SKIP C6: 한국어 OCR 엔진을 만들 수 없어 2차 신호 그림 재생을 건너뜁니다 (ko 언어 팩 없음) $ocrUnavailableReason"
+  } else {
+    foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-GameRegionOcrText')) { Invoke-Expression $definition }   # B13 의 모의를 원문으로 되돌림
+    $script:replayMode = 'window'
+    foreach ($incident in $exitLabelIncidents) {
+      $incidentPath = Join-Path $imageRoot "$exitLabelRoot\$($incident.Menu)"
+      $incidentStrip = $(if ($incident.Strip) { Join-Path $imageRoot "$exitLabelRoot\비친배경_조각72\$($incident.Strip)" } else { '' })
+      if (-not (Test-Path -LiteralPath $incidentPath) -or ($incidentStrip -and -not (Test-Path -LiteralPath $incidentStrip))) { continue }
+      $incidentWindow = New-BorderWindow -WindowPath $incidentPath -StripPath $incidentStrip
+      try {
+        $script:replayWindow = $incidentWindow
+        $beforeText = (Get-GameRegionOcrText -Game $null -ReferenceX 1160 -ReferenceY 600 -RegionWidth 112 -RegionHeight 90 -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
+        $incidentMenu = Test-AbyssMenu -Game $null
+        $incidentIcon = $(if ($incident.Point) { Invoke-IconReplay -Window $incidentWindow } else { $null })
+      } finally { $script:replayWindow = $null; $incidentWindow.Dispose() }
+      Check-Equal ("C6 {0} + {1} {2} - 고치기 전('{3}')/지금/신호" -f $incident.Menu, $incident.Note, $incident.Strip, $beforeText) `
+        ('{0}/{1}/{2}' -f $beforeText.Contains('종료'), $incidentMenu, $script:lastAbyssMenuSignal) ('{0}/True/exit-label' -f $incident.Before)
+      if ($incident.Point) {
+        Check-Equal ("C6 {0} + {1} - 이어서 아이콘으로 찾은 누를 자리 ({2})" -f $incident.Menu, $incident.Note, (Format-IconResult $incidentIcon)) `
+          ('{0} {1},{2}' -f $incidentIcon.Status, $incidentIcon.Point.X, $incidentIcon.Point.Y) "found $($incident.Point)"
+      }
+    }
+    foreach ($screen in @(@($positiveCases | ForEach-Object { [pscustomobject]@{ Rel = $_.Rel; Expected = $true; Note = "메뉴 $($_.Id) $($_.Note)" } }) +
+        @($exitLabelScreens) + @($negativeCases | ForEach-Object { [pscustomobject]@{ Rel = $_.Rel; Expected = $false; Note = "$($_.Id) $($_.Note)" } }))) {
+      $screenPath = Join-Path $imageRoot $screen.Rel
+      if (-not (Test-Path -LiteralPath $screenPath)) { continue }
+      $script:replayWindow = New-Object System.Drawing.Bitmap($screenPath)
+      try { $screenResult = Test-MenuExitLabel -Game $null } finally { $script:replayWindow.Dispose(); $script:replayWindow = $null }
+      Check-Equal "C6 2차 신호 - $($screen.Note)" $screenResult $screen.Expected
+    }
   }
 }
 

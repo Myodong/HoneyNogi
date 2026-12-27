@@ -496,7 +496,8 @@ if (Test-Path -LiteralPath $configPath) {
 # v17(2026-09-25 퇴장 팝업 제목 영역 abyssExitPopupTitle 값 변경 - 같은 날 먼저 배포된 사본(v16, 좁은 영역)이 사용자 config 에 남아
 # 실기 3 에서 나가기 미클릭. 규칙 5: 기존 좌표 키 값 변경 = +1).
 # v18(2026-12-23 쓰러진 화면 안내 영역 deathStatus 높이 120 → 140 - 게임 화면이 바뀌어 글자가 약 12픽셀 아래로 내려옴).
-$coordsVersionCurrent = 19   # v19 (2026-12-25): 은동전 잔량 영역 dgCoinBalance 를 위아래로 넓힘(52 ~ 86 → 45 ~ 89) - 1908 창은 숫자가 더 위에 있어 잘렸음
+# v19(2026-12-25 은동전 잔량 영역 dgCoinBalance 를 위아래로 넓힘 52 ~ 86 → 45 ~ 89 - 1908 창은 숫자가 더 위에 있어 잘렸음).
+$coordsVersionCurrent = 20   # v20 (2026-12-27): ESC 메뉴 '게임 종료' 영역 menuExitLabel 너비 112 → 100 - 창 오른쪽 테두리에 비치는 뒤 창을 뺌
 $script:staleCoordsIgnored = $false
 $configCoordsVersion = Get-ConfigInteger $config @('coordsVersion') 0 0 100000
 if ($config -and $configCoordsVersion -lt $coordsVersionCurrent) {
@@ -661,7 +662,10 @@ $rgHomeEndEsc  = @(Get-ConfigValue $config @('ocrRegions', 'homeEndEsc') @(875, 
 # '어비스 신규 던전 오픈' 같은 광고 문구를 어비스 항목으로 잘못 잡아 광고를 누릅니다.
 $rgAbyssMenu   = @(Get-ConfigValue $config @('ocrRegions', 'abyssMenu') @(850, 180, 350, 520))
 $rgAbyssCards  = @(Get-ConfigValue $config @('ocrRegions', 'abyssCards') @(690, 110, 280, 310)) # 어비스 선택 화면인지 알아보는 칸 - 우측 던전 목록 위쪽의 이름 글자 (2026-07-16 개편 화면 실측)
-$rgMenuExitLabel = @(Get-ConfigValue $config @('ocrRegions', 'menuExitLabel') @(1160, 600, 112, 90)) # ESC 메뉴 우하단 '게임 종료' 문구 (메뉴 열림 2차 신호, 두 창 크기 실측)
+# ESC 메뉴 우하단 '게임 종료' 문구 (메뉴 열림 2차 신호, 두 창 크기 실측). 오른쪽 끝은 1260 입니다 (2026-12-27 실사고, coordsVersion 20): 게임 창의 테두리에는 뒤에 있는 창이 비치고,
+# 배율 150% 의 1272 창은 그 자리가 x 1261 부터 11픽셀입니다. 비친 무늬가 섞이면 '게임종료' 가 '게임좀료' · '거!와총료(' 로 깨졌습니다. 테두리를 빼면 배경과 상관없이 같은 글로 읽힙니다.
+# 단 그 창에서는 늘 '게임좀료' 로 읽히므로 이 너비는 Test-MenuExitLabel 의 글자 조각과 한 짝입니다 - 하나만 바꾸지 마세요
+$rgMenuExitLabel = @(Get-ConfigValue $config @('ocrRegions', 'menuExitLabel') @(1160, 600, 100, 90))
 $rgNoticeTabs    = @(170, 495, 930, 62)   # 공지 게시판 팝업 하단 탭 줄(공지사항/이벤트/쿠폰 입력/FAQ) - 2026-07-19 타 PC 캡처 실측
 # 공지 게시판 우상단 X 자리 (2026-11-05 실기): 공지 창은 클라이언트 높이에 비례하고 가로 가운데에 놓여 기준 좌표가 창마다 다릅니다 - 고정점 (1092,135) 는 1908 150% 에서 글자 위였고
 # 1272 150% 에서는 오른쪽 14 · 위 13.5 로 빗나가 42번 눌러도 안 닫혔습니다. 비율은 그 두 창의 X 글자 중심 실측입니다 (Get-NoticeCloseReferenceFromClient). 숫자를 바꾸면 tests\test_notice_close_point.ps1 이 그림으로 다시 잽니다
@@ -7760,7 +7764,10 @@ function Test-MenuExitLabel {
   # '메뉴가 열려 있다'는 독립적인 2차 신호로 씁니다 (두 창 크기에서 실측: '게임 종료' 정상 인식).
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgMenuExitLabel[0] -ReferenceY $rgMenuExitLabel[1] `
     -RegionWidth $rgMenuExitLabel[2] -RegionHeight $rgMenuExitLabel[3] -Scale 4 -Engine $ocrKoreanEngine
-  return (($ocrText -replace '\s', '').Contains('종료'))
+  # '종' 은 배율 150% 의 1272 창에서 '좀' · '총' 으로 깨집니다 (2026-12-27 실사고: 그 창은 1차 신호도 늘 '어HI스' 라 메뉴를 25초 동안 못 알아봤고, 닫기 후보가 메뉴 위 배너를 눌러 스토어를 엶).
+  # 그래서 '종료' 가 없으면 '게임' 과 '료' 가 함께 있는지 봅니다 (조각 하나로는 받지 않음). 저장 그림 41,427장에서 메뉴 판정을 잃은 그림 0, 메뉴가 아닌 그림이 참이 된 것 0 입니다
+  $normalized = $ocrText -replace '\s', ''
+  return ($normalized.Contains('종료') -or ($normalized.Contains('게임') -and $normalized.Contains('료')))
 }
 
 $script:lastAbyssMenuSignal = ''   # Test-AbyssMenu 가 마지막으로 참을 낸 신호 - 'abyss-text'(1차 '어비스'/'비스') / 'exit-label'(2차 '게임 종료' 만) / ''(거짓)
