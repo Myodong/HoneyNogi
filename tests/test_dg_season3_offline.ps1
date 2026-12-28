@@ -159,9 +159,10 @@ Invoke-Expression $deepAltAssign[0].Extent.Text
 function Test-BlankCapture { param($Bitmap) return $false }
 function Test-DesktopRenderingAlive { return $true }
 function Invoke-AutoRefocus { param($Game) }
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
-function Register-CaptureFailure { param([string]$GameWindowIssue) $script:captureFailSerial++; $script:replayFailures++ }
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:replayFailures = 0
+function Register-CaptureFailure { param([string]$GameWindowIssue) $script:captureFailSerial++; $script:captureLossSerial++; $script:replayFailures++ }
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:replayFailures = 0
 $script:replayWindow = $null
 function Copy-ReplayRegion {
   param($Graphics, [int]$Left, [int]$Top, [int]$Width, [int]$Height)

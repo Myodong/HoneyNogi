@@ -56,16 +56,15 @@ Check-Pattern '공통 캡처가 미반환 Bitmap 해제' $capture 'if \(-not \$k
 # 해제돼, 화면이 망가진 채로 자동화가 계속 굴러갑니다.
 Check-Pattern '캡처: 최소화 창은 실패로 등록' $capture `
   'IsIconic\(\$Game\.MainWindowHandle\)\)\s*\{'
-Check-Pattern '캡처: 최소화는 실패 등록 + 복원 시도' $capture `
-  '(?s)IsIconic.*Invoke-AutoRefocus -Game \$Game.*Register-CaptureFailure -GameWindowIssue ''minimized'''
-# 복원은 반드시 Invoke-AutoRefocus 경유여야 합니다. Focus-Game 을 직접 부르면
+Check-Pattern '캡처: 최소화면 찍기 전에 기다렸다가 처음부터 다시, 기다리지 않은 때(진단 중)만 실패 등록' $capCode `
+  '(?s)IsIconic\(\$Game\.MainWindowHandle\)\) \{\s*if \(Wait-GameUncoveredForRead -Game \$Game\) \{ return \(Get-GameRegionCapture @PSBoundParameters\) \}\s*if \(\[HoneyNogiInput\]::IsIconic\(\$Game\.MainWindowHandle\)\) \{\s*Register-CaptureFailure -GameWindowIssue ''minimized'''
+# 되살리기는 기다리는 함수에만 맡깁니다. 여기서 Focus-Game 을 직접 부르면
 # focus.onlyWhenUserIdleSeconds 계약을 우회해, 사용자가 PC 를 쓰는 중에도 게임 창을 도로
 # 띄우고 포커스를 뺏습니다 (2026-08-09 리뷰 적발).
 Check-NoPattern '캡처: 복원이 유휴 계약을 우회하지 않음(직접 Focus-Game 금지)' $capture 'Focus-Game -Game \$Game'
-# 실패로만 돌리면 대기 루프가 영원히 멈춥니다 (모든 대기 루프가 '같은 캡처 재시도'만 하고
-# 전면화를 부르지 않기 때문). 복원 시도는 반드시 같이 있어야 합니다 - 2026-08-09 리뷰 적발.
-Check-Pattern '캡처: 복원 시도는 시간 간격 제한(무인 중 사용자 방해 방지)' $capture `
-  '\$script:lastMinimizedRestoreAt'
+# 가려졌는지는 찍힌 것을 적은 뒤에 봅니다 (2026-12-27): 먼저 보면 잠긴 화면이나 끊긴 원격을 '가려짐' 으로 보고 화면 끊김 규칙이 안 받습니다
+Check-Pattern '캡처: 찍혔다고 적은 바로 뒤에 가려짐을 보고, 기다렸으면 처음부터 다시' $capCode `
+  '(?m)^\s*Register-CaptureSuccess\s+if \(Wait-GameUncoveredForRead -Game \$Game\) \{ return \(Get-GameRegionCapture @PSBoundParameters\) \}'
 Check-Pattern '캡처: 게이트가 CopyFromScreen 앞에 있음' $capture `
   '(?s)Register-CaptureFailure -GameWindowIssue.*CopyFromScreen\('
 # 과소 창은 캡처에서 막지 않습니다 - 자동 복원 수단이 없어 '빠른 실패'가 '무한 대기'로 바뀝니다.
@@ -78,9 +77,8 @@ $scaledPoint = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @
 # 2026-08-09 4차 점검: 이 함수는 Get-GamePixel 의 공용 입구라 **여기서는 기다리지 않습니다**.
 # 픽셀 판정은 표본을 27회씩 찍으면서 catch { continue } 로 예외를 삼키므로, 여기에 대기를 두면
 # 표본 수 × 재시도 횟수만큼 곱해져 수십 분을 무음으로 태웁니다(실측 ≈ 56분).
-# 복원 대기는 클릭 1회에 1번만 도는 Click-GamePoint 로 옮겼습니다.
-# 상세 계약은 tests\test_stall_guards.ps1 이 담당합니다.
-Check-Pattern '좌표: 최소화 창은 즉시 throw (대기는 클릭 진입점에서)' $scaledPoint `
+# 기다림은 읽는 입구와 부르는 고리에 있습니다 (자리는 tests\test_stall_guards.ps1, 내용은 tests\test_cover_read_entry.ps1).
+Check-Pattern '좌표: 최소화 창은 즉시 throw (대기는 읽는 입구에서)' $scaledPoint `
   "IsIconic\(\`$Game\.MainWindowHandle\)\)\s*\{\s*\r?\n\s*throw '게임 창이 최소화"
 Check-Pattern '좌표: 기존 과소 창 throw 유지' $scaledPoint '게임 창 크기가 너무 작습니다'
 
@@ -99,7 +97,9 @@ $minInfo = Get-CaptureFailInfo -GameWindowIssue 'minimized'
 Check-Equal '원인: 게임 창 최소화는 전용 Cause' $minInfo.Cause 'gameMinimized'
 Check-Pattern '원인: 안내가 게임 창을 지목(RDP 오진단 아님)' $minInfo.Message '게임 창이 최소화'
 Check-NoPattern '원인: RDP 창 안내가 섞이지 않음' $minInfo.Message 'RDP 창'
-Check-Pattern '원인: 자동 복원 시도를 안내에 명시' $minInfo.Message '자동으로 복원'
+# 되살리는 일은 이제 이 안내가 나오기 앞의 기다림이 합니다 (2026-12-27 '다른 창' 설계) - 여기서 '자동으로 복원을 시도' 한다고 적으면 거짓입니다
+Check-NoPattern '원인: 자동으로 되살린다는 말이 없음' $minInfo.Message '복원'
+Check-Pattern '원인: 게임 창을 다시 열라고 안내' $minInfo.Message '게임 창을 다시 열어 주세요'
 # 복구 문구는 RDP 세션 상태를 참조하므로 최소 스텁을 심어 둡니다 (원격 아님 = 0)
 if (-not ('HoneyNogiInput' -as [type])) {
   Add-Type -TypeDefinition 'public class HoneyNogiInput { public static int GetSystemMetrics(int index) { return 0; } }'

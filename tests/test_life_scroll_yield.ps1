@@ -15,7 +15,7 @@ $fails = 0
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
-    -Names @('Invoke-LifeListScroll')) {
+    -Names @('Invoke-LifeListScroll', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 $workerText = [IO.File]::ReadAllText((Join-Path $projectRoot 'mabinogi_run_once.ps1'))
@@ -27,17 +27,18 @@ function Assert-Case {
 }
 
 # ── 경계 스텁 ──
-# 드래그 직전 관문(Wait-GameRestoredIfMinimized)의 호출 여부로 '드래그 경로에 진입했는가'를 셉니다.
+# 게이트를 지난 뒤의 올리기(Focus-Game)가 불린 수로 '드래그 경로에 진입했는가'를 셉니다.
 # 전면화는 $false 를 돌려줘 P/Invoke 까지 가지 않고 반환하게 합니다 (단위 시험에서 실제 입력 금지).
 $script:userActive = $false
+$script:gameCovered = $false
 $script:waitCalls = 0
 $script:dragPathCalls = 0
 function Write-RunLog { param([string]$Message) }
 function Test-UserRecentlyActive { param([int]$IdleMs = 2500) return $script:userActive }
 function Wait-UserYieldEnd { param($Game, [string]$Context = '자동화') $script:waitCalls++ }
-function Wait-GameRestoredIfMinimized { param($Game) $script:dragPathCalls++ }
+function Test-GameCovered { param($Game) return $script:gameCovered }
 function Test-GameForeground { param($Game) return $false }   # 드래그 전 반환 (실제 입력 방지)
-function Focus-Game { param($Game) }
+function Focus-Game { param($Game) $script:dragPathCalls++; $script:lastFocusOutcome = 'failed' }
 
 # ── ① 조작 중: 기다리고, 표시하고, 드래그 경로에 진입하지 않는다 ──
 $script:userActive = $true
@@ -56,6 +57,15 @@ $scrollResult = Invoke-LifeListScroll -Game $null -Steps -1
 Assert-Case '조작 없음: 기다리지 않는다' $script:waitCalls 0
 Assert-Case '조작 없음: 양보 표시 없음' $script:lifeScrollYielded $false
 Assert-Case '조작 없음: 드래그 경로로 진입' $script:dragPathCalls 1
+
+# ── ②-2 조작은 없지만 게임이 가려짐 (2026-12-27): 조작 중과 똑같이 기다리고 이번에는 안 끈다 ──
+# 가려진 채 끌면 덮은 창을 누르고 끕니다. 끌기 실패로 세면 목록이 안 움직인 채 탐색 예산이 다 나갑니다 (위 실사고와 같은 모양)
+$script:gameCovered = $true
+$script:waitCalls = 0; $script:dragPathCalls = 0
+$script:lifeScrollYielded = $false
+$scrollResult = Invoke-LifeListScroll -Game $null -Steps -1
+Assert-Case '가려짐: 걷힐 때까지 기다리고 · 표시를 세우고 · 끌지 않는다' ('{0}/{1}/{2}/{3}' -f $scrollResult, $script:waitCalls, $script:lifeScrollYielded, $script:dragPathCalls) 'False/1/True/0'
+$script:gameCovered = $false
 
 # ── ③ 표시 초기화는 **조기 반환보다 앞**이어야 한다 (Codex 조건) ──
 # 직전 호출이 양보로 표시를 세운 뒤, Steps 0 같은 조기 반환 호출이 오면 표시가 남아 있으면 안 됩니다

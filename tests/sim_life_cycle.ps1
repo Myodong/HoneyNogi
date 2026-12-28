@@ -18,7 +18,9 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectR
       # 함수는 일부러 올리지 않습니다: until-* 시나리오는 env 에 지난 시각을 넣고도 사이클을 끝까지 하는지 보는데, 사이클 함수가 지정 시각을
       # 다시 읽으면 함수 없음 오류(exit 1 - 이 파일은 $ErrorActionPreference = 'Stop', 사이클 첫머리에서 읽으면 모든 시나리오)나 정지로 실패합니다.
       # 사이클 한도 x 사용자 양보 상호작용도 본체로 검증합니다 (2026-09-09 사후 리뷰 P1)
-      'Get-YieldAdjustedDeadline', 'Get-LifeCycleDeadline')) {
+      'Get-YieldAdjustedDeadline', 'Get-LifeCycleDeadline',
+      # 못 누른 까닭의 글 (2026-12-27 '다른 창' 설계 나40) · '없음' 으로 정하기 앞의 확인
+      'Get-InputSkipText', 'Confirm-LifeQuestAbsent')) {
   Invoke-Expression $definition
 }
 # 소유 판정이 쓰는 실제 데이터 (이형 표 / 공통 치환 쌍) - 스텁이 아니라 본체 값을 그대로 씁니다
@@ -58,6 +60,7 @@ function Clear-EventOverlay { param($Game) return $false }
 # ★ Codex 지침: '팝업 존재 상태를 클릭 결과와 연결'하고 **감지 호출 횟수로 사라지는 스텁은 금지**.
 #   팝업은 **실제 전송된 클릭**으로만 사라집니다. 그래야 '미전송이 예산만 태우는' 사고를 잡습니다.
 $script:noticeOpen = $false        # 공지 게시판이 떠 있는가
+$script:noticeOpenAtState = 0      # 이 번째 상태 판독이 답한 뒤에 공지가 뜸 (0 = 안 씀) - 시작 확인은 끝났고 메뉴를 열기 전
 $script:purchaseOpen = $false      # 구매 팝업
 $script:weeklyOpen = $false        # 주간 리셋 팝업
 # 주간 리셋 캡처 실패 게이트 모형 (구현 단위 ④′ - 2026-10-18): 아래 두 값이 기본값이면 기존 시나리오는 그대로입니다
@@ -126,7 +129,7 @@ function Wait-UserYieldEnd {
   [Console]::WriteLine("YIELDWAIT $Context")
   if ($script:yieldSeconds -gt 0) {
     Start-Sleep -Seconds $script:yieldSeconds
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($script:yieldSeconds * 1000)
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($script:yieldSeconds * 1000); $script:userTouchTotalMs = [double]$script:userTouchTotalMs + ($script:yieldSeconds * 1000)
   }
 }
 # 캡처 복구 탐침: N 번 탐침한 뒤 복구되도록 흉내 냅니다 (0 = 영영 복구 안 됨).
@@ -145,6 +148,7 @@ function Test-CaptureRecovered {
 }
 function Focus-Game { param($Game) }
 function Test-GameForeground { param($Game) return $true }   # 시뮬레이션은 항상 전면 가정
+function Confirm-LifeGameFront { param($Game) return $true }   # 위와 같은 가정 - 앞 창이 아닌 때는 아래 'gone-*' 시나리오와 test_cover_read_entry 의 R15 가 봄
 # 클릭 스텁: **매번 두 메타를 초기화**하고 시나리오 시퀀스로 전송/생략을 정합니다 (Codex 지침).
 # 시퀀스가 소진되면 전송 성공으로 봅니다. 공지 X 입구(Click-NoticeBoardClose)의 전송 성공만 공지를 닫습니다.
 $script:clickSeq = @()          # 'ok' / 'user-active' / 'cursor-not-ready'
@@ -206,19 +210,20 @@ $script:menuDetailText = ''
 # 세우지 않습니다** - '화면이 그대로라 그 자리에서 이어서 진행'한 회전을 흉내 내는 것이
 # 목적이고, 그 경로의 양보가 사이클 한도에서 빠지지 않던 것이 2026-09-09 P1 이었습니다.
 $script:menuYieldSeconds = @()
-$script:userYieldTotalMs = [double]0
+$script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
 # 회전별 '사용자 조작으로 접음'($script:lifeMenuYielded) 주입 - 재시도 미계상 + 재진입 전 대기 검증용
 $script:menuFoldSeq = @()
 function Invoke-LifeMenuSequence {
   param($Game, $SkillEntry, [string]$TargetName)
   $script:menuCalls++
   [Console]::WriteLine("MENU#$($script:menuCalls)")
+  if ($script:noticeOpen) { [Console]::WriteLine('MENUCOVERED') }   # 공지가 덮인 채로 메뉴를 열러 감
   $yieldIndex = $script:menuCalls - 1
   if ($yieldIndex -lt $script:menuYieldSeconds.Count) {
     $yieldSeconds = [int]$script:menuYieldSeconds[$yieldIndex]
     if ($yieldSeconds -gt 0) {
       Start-Sleep -Seconds $yieldSeconds
-      $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($yieldSeconds * 1000)
+      $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($yieldSeconds * 1000); $script:userTouchTotalMs = [double]$script:userTouchTotalMs + ($yieldSeconds * 1000)
       [Console]::WriteLine("YIELD#$($script:menuCalls)=${yieldSeconds}s")
     }
   }
@@ -244,9 +249,17 @@ $script:stateTail = 'unknown'
 $script:stateCalls = 0
 # N 번째 판독 이후부터 캡처 실패로 전환 (0 = 사용 안 함) - '진행 중 화면이 안 그려지는' 재현용
 $script:captureFailAfterStateCalls = 0
+# N 번째 상태 판독 안에서 기다림 (0 = 사용 안 함). 조작 양보 · 가려짐 기다림처럼 시계와 총 장부가 함께 흐릅니다 (2026-12-27 '다른 창' 설계 나6). 가상 시계에서만
+$script:readWaitAtState = 0
+$script:readWaitSeconds = 0
 function Get-LifeQuestState {
   param($Game)
   $script:stateCalls++
+  if ($script:readWaitAtState -gt 0 -and $script:stateCalls -eq $script:readWaitAtState) {
+    Start-Sleep -Seconds $script:readWaitSeconds
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($script:readWaitSeconds * 1000)
+    [Console]::WriteLine("READWAIT#$($script:stateCalls)=$($script:readWaitSeconds)s")
+  }
   # -eq 로 '그 판독에서 한 번만' 장애를 주입합니다 (-ge 면 복구된 뒤 판독마다 다시 켜져
   # 일회성 장애 재현이 아니게 됨 - 리뷰 지적)
   if ($script:captureFailAfterStateCalls -gt 0 -and $script:stateCalls -eq $script:captureFailAfterStateCalls) {
@@ -265,6 +278,7 @@ function Get-LifeQuestState {
   $stateIndex = $script:stateCalls - 1
   $state = if ($stateIndex -lt $script:stateSeq.Count) { [string]$script:stateSeq[$stateIndex] } else { [string]$script:stateTail }
   [Console]::WriteLine("STATE#$($script:stateCalls)=$state")
+  if ($script:noticeOpenAtState -gt 0 -and $script:stateCalls -eq $script:noticeOpenAtState) { $script:noticeOpen = $true }
   return $state
 }
 
@@ -387,6 +401,16 @@ switch ($Scenario) {
     $script:noticeOpen = $true
     $script:clickSeq = @('user-active') * 5 + @('ok')
     $script:stateSeq = @('present')
+    $script:stateTail = 'absent'
+  }
+  'menu-notice-yield' {
+    # 2026-12-27 '다른 창' 설계 나28: 메뉴를 열기 전에 뜬 공지 게시판의 닫기가 사용자 조작으로 물러나면, 메뉴를 열지 않고 기다린 뒤 그 회전을 처음부터 다시 봅니다.
+    # 예전에는 '다음 회전에서 재시도' 라고 적고 곧바로 메뉴를 열러 갔습니다 - 공지가 덮인 채라 그 회전이 헛돌며 3회 가운데 1회를 썼습니다.
+    # 취소 3회 뒤 전송 성공 → 누르기 4회 / 기다림 3회 / 메뉴 1회 / 덮인 채 연 메뉴 0회
+    $script:noticeOpenAtState = 2   # 시작 확인은 두 번 읽고 끝남
+    $script:clickSeq = @('user-active') * 3 + @('ok')
+    $script:menuResults = @($true)
+    $script:stateSeq = @('absent', 'absent', 'absent') + @('present', 'present') + @('absent', 'absent', 'absent')
     $script:stateTail = 'absent'
   }
   'menu-yield-folded' {
@@ -588,6 +612,30 @@ switch ($Scenario) {
     $script:stateSeq = @('present')
     $script:stateTail = 'present'
   }
+  { $_ -in @('wait-in-read', 'wait-then-no-progress') } {
+    # 2026-12-27 '다른 창' 설계 나6: 캐는 도중 판독 하나가 3,700초를 기다립니다(다른 창에 가려짐 · 조작 양보). 진행 없음 600초와 상한 3,600초 둘 다 그 시간을 빼고 셉니다.
+    #   wait-in-read          = 그 회전에서 수는 그대로(9/10)이고 그 뒤로도 끝까지 캠 → exit 0 (안 빼면 화면이 걷히자마자 진행 없음이나 상한 초과로 멈춤)
+    #   wait-then-no-progress = 기다린 그 회전에서 수가 한 번 늘고(1/10 → 2/10) 더는 안 늚 → 그때부터 600초 뒤 '진행 없음' (기준값을 안 맞추면 3,700초가 또 더해져 한참 뒤 상한으로 멈춤)
+    $script:useVirtualClock = $true
+    $script:readWaitAtState = 3          # 1 = 시작 확인(진행 중) · 2 ~ = 채집 대기의 판독
+    $script:readWaitSeconds = 3700
+    $script:countSeq = $(if ($Scenario -eq 'wait-in-read') { @('9/10', '9/10') } else { @('1/10', '2/10') })
+    if ($Scenario -eq 'wait-in-read') {
+      $script:stateSeq = @('present') + (@('present') * 3) + @('absent', 'absent', 'absent')
+      $script:stateTail = 'absent'
+    } else {
+      $script:stateSeq = @('present')
+      $script:stateTail = 'present'
+    }
+  }
+  { $_ -in @('waited-before-no-progress', 'waited-before-hard-cap') } {
+    # 채집을 기다리기 앞에서 이미 9,000초를 기다린 워커 - 들어온 때의 총 장부가 기준이라 두 한도는 그대로여야 합니다 (수량은 안 읽혀 다시 재는 일 없음). 상한 쪽은 20초로 줄여 봄
+    $script:useVirtualClock = $true
+    $script:userYieldTotalMs = [double]9000000
+    if ($Scenario -eq 'waited-before-hard-cap') { $lifeGatherHardCapSeconds = 20 }
+    $script:stateSeq = @('present')
+    $script:stateTail = 'present'
+  }
   'deadline-capture-fail' {
     # 한도 초과 시점에 화면 캡처가 실패 중이면 원인을 '채집이 느림'이 아니라 '화면 미표시'로
     # 안내해야 합니다 (2026-08-07 실사고: RDP 최소화 16분 → '채집 대기를 늘리라'는 오안내).
@@ -776,6 +824,69 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
         $script:dialogWaitAtState = 8
         $script:dialogWaitSeconds = 54
       }
+    }
+  }
+  { $_ -like 'gone-*' } {
+    # 옆에 둔 창에서 글을 쓰는 동안의 '없음' (2026-12-27 '다른 창' 점검). 상태 판독과 앞 창 확인은 본체 그대로이고, 화면은 가상 시계가 정합니다. 초 = 채집을 기다리기 시작한 때부터 (3초마다 읽음):
+    #   Goal 목표 · First 처음 수 · Per 하나를 캐는 초(0 = 안 늚) · Gone 퀘스트가 사라지는 때 · Misread 퀘스트가 있는데 없다고 읽히는 때 · Until 4초부터 이때까지 옆 창에서 글을 씀 ·
+    #   Side 그 창이 덮은 곳 (없음 = 안 덮음 / quest 퀘스트 칸 / slip 퀘스트 글은 가리지만 보는 점 다섯은 비낌 / all 게임 전체 - 읽는 입구가 걷힐 때까지 기다림) · RaiseFrom 이때 전에는 올려도 앞으로 안 나옴
+    # 끊긴 것으로 보면 다시 하기의 메뉴가 세 번 모두 실패해 멈춥니다 (메뉴 1 + 3회 · exit 4)
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true, $false, $false, $false)
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present')      # 시작 확인 둘 · 생성 확인 둘은 흉내. 그다음 판독부터 아래 화면을 봄
+    $script:scene = $(switch ($Scenario) {
+        'gone-typing-cut' { @{ Goal = 10; First = 3; Per = 0; Gone = 5; Until = 60 } }
+        'gone-typing-done' { @{ Goal = 10; First = 9; Per = 0; Gone = 5; Until = 60 } }
+        'gone-misread-100' { @{ Goal = 100; First = 93; Per = 3; Gone = 24; Until = 60; Misread = 6 } }
+        'gone-misread-10' { @{ Goal = 10; First = 3; Per = 3; Gone = 24; Until = 60; Misread = 6 } }
+        'gone-side-done' { @{ Goal = 10; First = 3; Per = 3; Gone = 24; Until = 60; Side = 'quest' } }
+        'gone-side-slip' { @{ Goal = 10; First = 3; Per = 10; Gone = 73; Until = 30; Side = 'slip' } }
+        'gone-slip-retry' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 40 } }
+        'gone-slip-stuck' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 99999 } }
+        'gone-covered' { @{ Goal = 10; First = 3; Per = 3; Gone = 24; Until = 60; Side = 'all' } }
+      })
+    if ($null -eq $script:scene) { [Console]::WriteLine("FAIL 알 수 없는 시나리오: $Scenario"); exit 98 }
+    $script:gatherFrom = $null; $script:gameFront = $true; $script:sideOpened = $false
+    $workerFile = Join-Path $projectRoot 'mabinogi_run_once.ps1'
+    Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Confirm-LifeGameFront')))
+    Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Get-LifeQuestState')) -replace '^function Get-LifeQuestState', 'function Get-LifeQuestStateFromScreen')
+    function Get-GatherSeconds { if ($null -eq $script:gatherFrom) { return 0.0 }; return ((Get-Date) - $script:gatherFrom).TotalSeconds }
+    function Test-GameForeground {
+      param($Game)
+      if (-not $script:sideOpened -and (Get-GatherSeconds) -ge 4) { $script:sideOpened = $true; $script:gameFront = $false }   # 사용자가 옆 창을 누름
+      return $script:gameFront
+    }
+    function Focus-Game { param($Game) $raiseAt = Get-GatherSeconds; [Console]::WriteLine('RAISE@{0:0.0}' -f $raiseAt); if ($raiseAt -ge [double]$script:scene.RaiseFrom) { $script:gameFront = $true } }
+    function Test-LifeQuestAreaCovered { param($Game) return ($script:scene.Side -eq 'quest' -and -not (Test-GameForeground)) }
+    function Test-HomeEndEscHud { param($Game) return $true }
+    function Wait-UserYieldEnd {
+      param($Game, [string]$Context)
+      $leftMs = [int][Math]::Round(($script:scene.Until - (Get-GatherSeconds)) * 1000)
+      if (-not $script:sideOpened -or $leftMs -le 0) { return }
+      Start-Sleep -Milliseconds $leftMs
+      $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $leftMs
+    }
+    function Get-SceneCount { return ('{0}/{1}' -f [Math]::Min($script:scene.Goal - 1, $script:scene.First + $(if ($script:scene.Per) { [Math]::Floor(((Get-GatherSeconds) - 3) / $script:scene.Per) } else { 0 })), $script:scene.Goal) }
+    function Get-LifeQuestCountText { param($Game) return (Get-SceneCount) }
+    function Get-GameRegionOcrText {
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine)
+      $front = Test-GameForeground
+      if (-not $front -and $script:scene.Side -eq 'all') { Wait-UserYieldEnd; $script:scene.Side = '' }
+      if (-not $front -and $script:scene.Side -in @('quest', 'slip')) { return 'mabinogi_gui.ps1 GroupBox Label CheckBox RadioButton commit' }
+      $now = Get-GatherSeconds
+      if ($now -ge $script:scene.Gone -or ($script:scene.Misread -and [Math]::Abs($now - $script:scene.Misread) -lt 1)) { return '[주간 목표] 모험가 길드의 정기 의뢰 던전 클리어 0/5 사냥터 클리어 4/5' }
+      return "채집 장소 탐색 사과나무 채집 $(Get-SceneCount)"
+    }
+    function Get-LifeQuestState {
+      param($Game)
+      $script:stateCalls++
+      if ($script:stateCalls -le $script:stateSeq.Count) { $state = [string]$script:stateSeq[$script:stateCalls - 1] }
+      else {
+        if ($null -eq $script:gatherFrom) { $script:gatherFrom = (Get-Date).AddSeconds(-3) }
+        $state = Get-LifeQuestStateFromScreen -Game $Game
+      }
+      [Console]::WriteLine("STATE#$($script:stateCalls)=$state")
+      return $state
     }
   }
   'replay' {

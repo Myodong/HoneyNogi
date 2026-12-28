@@ -150,16 +150,25 @@ $kindAst = $functionAsts['Get-AbyssPartyButtonKind']
 $kindParamText = Remove-SourceComments -Text $kindAst.Body.ParamBlock.Extent.Text
 Check-Equal 'S2 판정 함수 param: -First 는 ValidateSet 세 값 · Mandatory 없음' `
   ('{0}/{1}' -f ($kindParamText -match "\[ValidateSet\('party', 'base', 'party-base'\)\]\[string\]\`$First"), ($kindParamText -match 'Mandatory')) 'True/False'
-$kindStatements = @($kindAst.Body.EndBlock.Statements)
-Check-Equal 'S2 판정 함수 첫 문장 = 진입 일련번호' (Invoke-Safe { Get-NormalizedCode $kindStatements[0].Extent.Text }) '$entrySerial = $script:captureFailSerial'
+# 2026-12-27 '다른 창' 설계 나21: 본문이 고리 하나로 감싸였습니다 - 판독들 사이에 다른 창이 걷히기를 기다렸으면 앞 판독은 기다리기 앞의 화면이라 처음부터 다시 읽습니다
+#   (자기를 다시 부르지 않습니다 - S6 의 호출 수 9 그대로)
+$kindBodyStatements = @($kindAst.Body.EndBlock.Statements)
+Check-Equal 'S2 판정 함수 본문 = 고리 하나' (Invoke-Safe { '{0}|{1}|{2}' -f $kindBodyStatements.Count, $kindBodyStatements[0].GetType().Name, $kindBodyStatements[0].Condition.Extent.Text }) '1|WhileStatementAst|$true'
+$kindStatements = @(Invoke-Safe { $kindBodyStatements[0].Body.Statements })
+Check-Equal 'S2 고리의 첫 두 문장 = 그 바퀴를 시작할 때의 판독 번호 · 끊김 번호' (Invoke-Safe { @(0, 1 | ForEach-Object { Get-NormalizedCode $kindStatements[$_].Extent.Text }) -join ' ;; ' }) `
+  '$entrySerial = $script:captureFailSerial ;; $entryLossSerial = $script:captureLossSerial'
 Check-Equal 'S2 첫 판독 둘 (자리마다 지금 쓰던 함수 · 꼴 · party 먼저 · 단락 평가)' `
-  (Invoke-Safe { (Get-IfShape $kindStatements[1]) + ' ## ' + (Get-IfShape $kindStatements[2]) }) `
+  (Invoke-Safe { (Get-IfShape $kindStatements[2]) + ' ## ' + (Get-IfShape $kindStatements[3]) }) `
   ("(`$First -ne 'base') -and (Test-PartyDetailScreen -Game `$Game) => `$script:abyssPartyButtonSecondHitKey = '' ;; return 'enter' ## " +
     "(`$First -ne 'party') -and ((Get-EnterButtonText -Game `$Game) -match '이동|동하') => `$script:abyssPartyButtonSecondHitKey = '' ;; return 'move'")
-Check-Equal 'S2 게이트 (첫 판독 뒤 · 둘째 판독 앞): 실패 중이거나 일련번호가 바뀌었으면 키 비움 → 빈 반환' (Invoke-Safe { Get-IfShape $kindStatements[3] }) `
-  "`$script:screenCaptureFailing -or (`$script:captureFailSerial -ne `$entrySerial) => `$script:abyssPartyButtonSecondHitKey = '' ;; return ''"
+foreach ($gateCase in @(@('첫 판독 뒤 · 둘째 판독 앞', 4), @('둘째 판독 뒤 · 꼴을 보기 앞', 7))) {
+  Check-Equal "S2 게이트 ($($gateCase[0])): 실패 중이거나 끊김 번호가 바뀌었으면 키 비움 → 빈 반환, 판독 번호만 바뀌었으면(기다림만 낌) 처음부터 다시" `
+    (Invoke-Safe { (Get-IfShape $kindStatements[$gateCase[1]]) + ' ## ' + (Get-IfShape $kindStatements[$gateCase[1] + 1]) }) `
+    ("`$script:screenCaptureFailing -or (`$script:captureLossSerial -ne `$entryLossSerial) => `$script:abyssPartyButtonSecondHitKey = '' ;; return '' ## " +
+      "`$script:captureFailSerial -ne `$entrySerial => continue")
+}
 Check-Equal 'S2 공용 판독 호출 1곳' @(Find-CommandAsts -Root $kindAst -Name 'Get-GameRegionOcrText').Count 1
-Check-Equal 'S2 둘째 판독 대입 (영역 $rgPartyRightBtnText · 배율 4 · 한국어 엔진 · 공백 제거)' (Invoke-Safe { Get-NormalizedCode $kindStatements[4].Extent.Text }) `
+Check-Equal 'S2 둘째 판독 대입 (영역 $rgPartyRightBtnText · 배율 4 · 한국어 엔진 · 공백 제거)' (Invoke-Safe { Get-NormalizedCode $kindStatements[6].Extent.Text }) `
   "`$secondText = (Get-GameRegionOcrText -Game `$Game -ReferenceX `$rgPartyRightBtnText[0] -ReferenceY `$rgPartyRightBtnText[1] -RegionWidth `$rgPartyRightBtnText[2] -RegionHeight `$rgPartyRightBtnText[3] -Scale 4 -Engine `$ocrKoreanEngine) -replace '\s', ''"
 $patternIfs = @(Find-AstNodes -Root $kindAst -TypeName 'IfStatementAst' | Where-Object { (Get-NormalizedCode $_.Clauses[0].Item1.Extent.Text) -eq "`$secondText -match '입장하기|장하기'" })
 Check-Equal 'S2 둘째 판독 꼴: 좁은 꼴 둘 · 입장 먼저 · else 없음' ('{0}|{1}' -f $patternIfs.Count, (Invoke-Safe { Get-IfShape $patternIfs[0] })) `
@@ -299,8 +308,8 @@ Check-Equal 'S8 혼자하기 이동 갈래 차례: 이동 루프 → 클릭 0회
     "Wait-ForScreen -Game `$game -TimeoutSeconds `$timeoutTravel -Description '던전 도착(상세 화면의 입장하기 버튼)' -Condition { " +
     "if (-not `$script:screenCaptureFailing) { Move-CursorOutsideGame -Game `$game | Out-Null } Test-DetailScreen -Game `$game } ;; " +
     "Write-RunLog '[어비스] 던전 도착 - 상세 화면 다시 열림'")
-Check-Equal 'S8 커서 대피 호출 수: 혼자하기 절 1 · 함께하기 이동 갈래 본문 0 (2버튼 글자는 커서가 덮지 않음 - 관측 0 이라 넣지 않음)' `
-  ('{0}/{1}' -f @(Find-CommandAsts -Root $soloBody -Name 'Move-CursorOutsideGame').Count, @(Find-CommandAsts -Root $moveIfs[0].Clauses[0].Item2 -Name 'Move-CursorOutsideGame').Count) '1/0'
+Check-Equal 'S8 커서 대피 호출 수: 혼자하기 절 2 (탭이 물러난 뒤 상세 화면을 다시 읽기 전 · 도착 대기) · 함께하기 이동 갈래 본문 0 (2버튼 글자는 커서가 덮지 않음 - 관측 0 이라 넣지 않음)' `
+  ('{0}/{1}' -f @(Find-CommandAsts -Root $soloBody -Name 'Move-CursorOutsideGame').Count, @(Find-CommandAsts -Root $moveIfs[0].Clauses[0].Item2 -Name 'Move-CursorOutsideGame').Count) '2/0'
 # 도착 조건 둘 (D · R 이 씀 - 소스에서 자른 그대로)
 $soloArriveCalls = Get-CallByArgument @(Find-CommandAsts -Root $soloBody -Name 'Wait-ForScreen') 'Description' "'던전 도착(상세 화면의 입장하기 버튼)'"
 if (($arriveWaitCalls.Count -ne 1) -or ($soloArriveCalls.Count -ne 1)) { "FAIL 셋업: 도착 대기가 각 1곳이 아닙니다 (함께하기 $($arriveWaitCalls.Count)곳 · 혼자하기 $($soloArriveCalls.Count)곳)"; exit 1 }
@@ -330,6 +339,10 @@ function Pop-KindItem {
   $queue = $script:kindQueues[$QueueName]
   if ($queue.Count -eq 0) { throw "대역 소진: $QueueName" }
   $item = $queue[0]; $queue.RemoveAt(0)
+  # '<wait>값' = 그 판독이 다른 창이 걷히기를 30초 기다린 뒤 새로 읽은 값 - 판독 번호와 총 장부만 오르고 끊김 번호 · 실패 표시는 그대로 (2026-12-27)
+  if ($item.StartsWith('<wait>')) { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 30000; $item = $item.Substring(6) }
+  # '<healed>값' = 그 판독 안에서 화면이 끊겼다가 되살아난 뒤 읽은 값 - 두 번호가 오르고 실패 표시는 풀림
+  if ($item.StartsWith('<healed>')) { $script:captureFailSerial++; $script:captureLossSerial++; $item = $item.Substring(8) }
   return $item
 }
 function Test-PartyDetailScreen {
@@ -337,7 +350,7 @@ function Test-PartyDetailScreen {
   Note-CaseGame $Game
   $script:kindReads['party']++
   $item = Pop-KindItem 'party'
-  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $false }
+  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $false }
   $script:screenCaptureFailing = $false
   return ($item -eq 'T')
 }
@@ -346,7 +359,7 @@ function Get-EnterButtonText {
   Note-CaseGame $Game
   $script:kindReads['base']++
   $item = Pop-KindItem 'base'
-  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return '' }
   $script:screenCaptureFailing = $false
   return $item
 }
@@ -356,14 +369,14 @@ function Get-GameRegionOcrText {
   $script:kindReads['second']++
   $script:secondArgs.Add(('{0},{1},{2},{3},{4},{5}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, [object]::ReferenceEquals($Engine, $ocrKoreanEngine)))
   $item = Pop-KindItem 'second'
-  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  if ($item -eq '<fail>') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return '' }
   $script:screenCaptureFailing = $false
   return $item
 }
 function Reset-KindState {
   $script:abyssPartyButtonSecondHitKey = ''
   $script:screenCaptureFailing = $false
-  $script:captureFailSerial = 0
+  $script:captureFailSerial = 7; $script:captureLossSerial = 3   # 두 번호는 서로 다른 값에서 시작 (섞어 견주는 잘못이 드러나게)
   $script:kindReads = @{ party = 0; base = 0; second = 0 }
   $script:logLines.Clear()
 }
@@ -385,7 +398,7 @@ function Invoke-KindRow {
   # 행 출력 꼴: <반환>|반환 개수|문자열인가|P 파티 판독 B 기존 판독 S 둘째 판독|D [진단] 줄|끝난 뒤 플래그
   param([string]$First, [string[]]$Party = @(), [string[]]$Base = @(), [string[]]$Second = @(), [switch]$EnterFailing)
   Reset-KindState
-  if ($EnterFailing) { $script:captureFailSerial = 3; $script:screenCaptureFailing = $true }   # 들어올 때 실패 중
+  if ($EnterFailing) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }   # 들어올 때 실패 중
   $call = Invoke-KindCall -First $First -Party $Party -Base $Base -Second $Second
   return ('<{0}>|{1}|{2}|P{3}B{4}S{5}|D{6}|{7}' -f $call.Text, $call.Count, $call.IsString, $script:kindReads['party'], $script:kindReads['base'], $script:kindReads['second'], (Get-DiagnosticCount), $script:screenCaptureFailing)
 }
@@ -414,6 +427,16 @@ Check-Equal "T G2 party 실패 · base 성공(깨짐 - 플래그 풀림) · 둘�
 Check-Equal "T G3 들어올 때 실패 중 · party 성공(거짓) · 둘째 '입장하기' → enter (진입 실패를 게이트에 넣는 변이를 잡음)" (Invoke-KindRow party -EnterFailing -Party 'F' -Second '입장하기') '<enter>|1|True|P1B0S1|D1|False'
 Check-Equal "T G4 들어올 때 실패 중 · base 실패 · 둘째 예약 → '' · 플래그 참" (Invoke-KindRow base -EnterFailing -Base '<fail>' -Second '이동하기') '<>|1|True|P0B1S0|D0|True'
 Check-Equal "T G5 party 거짓 · 둘째 캡처 실패 → '' · 플래그 참" (Invoke-KindRow party -Party 'F' -Second '<fail>') '<>|1|True|P1B0S1|D0|True'
+Check-Equal "T G6 party 거짓 · 둘째 판독 안에서 끊겼다 되살아남 → 다시 읽지 않고 '' (끊김 번호)" (Invoke-KindRow party -Party 'F' -Second '<healed>입장하기') '<>|1|True|P1B0S1|D0|False'
+# T W: 판독들 사이에 다른 창이 걷히기를 기다림 (2026-12-27 '다른 창' 설계 나21). 부르는 곳 둘은 'enter 가 아님' 을 '눌려서 화면이 닫힘' 으로 봅니다 - 기다림 때문에 '' 를 돌려주면 안 눌렸는데 눌린 것으로 칩니다
+Check-Equal "T W1 party 를 읽는 사이 기다림 · 못 맞춤 → 처음부터 다시 → enter ('' 가 아님)" (Invoke-KindRow party -Party '<wait>F', 'T') '<enter>|1|True|P2B0S0|D0|False'
+Check-Equal 'T W2 party 를 읽는 사이 기다림 · 맞춤 → 기다린 뒤의 화면이라 바로 enter' (Invoke-KindRow party -Party '<wait>T') '<enter>|1|True|P1B0S0|D0|False'
+Check-Equal "T W3 둘째 판독을 읽는 사이 기다림 → 앞의 'party 거짓' 은 기다리기 앞의 화면 → 처음부터 다시 → 첫 판독이 맞춤 ([진단] 0)" (Invoke-KindRow party -Party 'F', 'T' -Second '<wait>입장하기') '<enter>|1|True|P2B0S1|D0|False'
+Check-Equal "T W4 둘째 판독을 읽는 사이 기다림 · 빈 글 → 처음부터 다시 → 둘째 판독 '이동하기' → move" (Invoke-KindRow party -Party 'F', 'F' -Second '<wait>', '이동하기') '<move>|1|True|P2B0S2|D1|False'
+Check-Equal "T W5 party-base · base 를 읽는 사이 기다림 · 깨짐 → 처음부터 다시(party 도) → base '이동하기' → move" (Invoke-KindRow party-base -Party 'F', 'F' -Base "<wait>$broken1908", '이동하기') '<move>|1|True|P2B2S0|D0|False'
+Check-Equal "T W6 base 를 읽는 사이 기다림 · 맞춤 → 바로 move" (Invoke-KindRow base -Base '<wait>이동하기') '<move>|1|True|P0B1S0|D0|False'
+Check-Equal "T W7 party 에서 기다리고 base 는 화면이 안 찍힘 → 다시 읽지 않고 지금처럼 '' · 플래그 참" (Invoke-KindRow party-base -Party '<wait>F' -Base '<fail>') '<>|1|True|P1B1S0|D0|True'
+Check-Equal "T W8 두 번 이어서 기다림 → 두 번 다시 읽음" (Invoke-KindRow party -Party '<wait>F', '<wait>F', 'F' -Second '입장하기') '<enter>|1|True|P3B0S1|D1|False'
 
 # L: [진단] 줄 억제 키 (같은 자리 · 같은 종류가 이어지면 첫 회전만, 둘째 판독 적중이 아닌 반환이 끼면 다시)
 #    행 출력 꼴: 반환 글(차례)|D [진단] 줄|모양 (부를 때마다 '개수/문자열인가' 의 고유값)
@@ -435,6 +458,8 @@ Check-Equal 'T L3 P2 자리 A → B → A → [진단] 3' (Invoke-KindSequence @
 Check-Equal 'T L4 P2 → P4 → P2 → [진단] 2 (못 맞춤이 키를 비움)' (Invoke-KindSequence @($p2SiteA, $p4SiteA, $p2SiteA)) 'enter,,enter|D2|모양 1/True'
 Check-Equal 'T L5 P2(자리 A) → P3(자리 A) → [진단] 2 (종류가 다르면 새 줄)' (Invoke-KindSequence @($p2SiteA, $p3SiteA)) 'enter,move|D2|모양 1/True'
 Check-Equal 'T L6 P2 → G1 → P2 → [진단] 2 (게이트 반환도 키를 비움)' (Invoke-KindSequence @($p2SiteA, $g1SiteA, $p2SiteA)) 'enter,,enter|D2|모양 1/True'
+Check-Equal 'T L7 P2 → 둘째 판독에서 기다린 뒤 다시 읽어 같은 자리 · 같은 종류 → [진단] 1 (다시 읽는 것은 반환이 아니라 키를 안 비움)' `
+  (Invoke-KindSequence @($p2SiteA, @{ First = 'party'; Party = @('F', 'F'); Second = @('<wait>입장하기', '입장하기'); Site = '자리 A' })) 'enter,enter|D1|모양 1/True'
 Reset-KindState
 [void](Invoke-KindCall -First party -Party 'F' -Second '입장하기' -Site '재확정 대기')
 [void](Invoke-KindCall -First party -Party 'F' -Second 'OI동 하기' -Site '이동 갈래')
@@ -463,7 +488,7 @@ function Invoke-MoveCase {
   $script:moveFirsts = New-StringList; $script:moveSites = New-StringList; $script:moveClickPoints = New-StringList
   $script:moveYields = 0; $script:moveSafeStops = 0
   $script:logLines.Clear()
-  $script:screenCaptureFailing = $false; $script:userYieldTotalMs = 0
+  $script:screenCaptureFailing = $false; $script:userYieldTotalMs = 0; $script:userTouchTotalMs = [double]0
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
   # 이 함수 안의 대역은 이 호출에서만 보입니다 (점소싱한 글이 여기서 돌므로)
   function Get-AbyssPartyButtonKind {
@@ -473,7 +498,7 @@ function Invoke-MoveCase {
     Note-CaseGame $Game
     $script:moveFirsts.Add($First); $script:moveSites.Add($Site)
     if ($script:moveKinds.Count -gt 0) { $kind = $script:moveKinds[0]; $script:moveKinds.RemoveAt(0) } else { $kind = $script:moveKindRest }
-    if ($kind -ceq '<fail>') { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+    if ($kind -ceq '<fail>') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return '' }
     $script:screenCaptureFailing = $false
     return $kind
   }
@@ -576,9 +601,9 @@ function Add-CaseEvent {
   if ($script:events.Count -gt $script:eventLimit) { throw '__EVENT_LIMIT__' }   # 헛돌기
 }
 function Reset-CaseState {
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailingSince = $null; $script:gameWindowMissingSince = $null
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailingSince = $null; $script:gameWindowMissingSince = $null
   $script:captureFailTotalMs = 0; $script:captureFailMessage = $null; $script:captureFailCause = $null
-  $script:userYieldTotalMs = 0; $script:lastGoodStationName = ''; $script:abyssPartyButtonSecondHitKey = ''
+  $script:userYieldTotalMs = 0; $script:userTouchTotalMs = [double]0; $script:lastGoodStationName = ''; $script:abyssPartyButtonSecondHitKey = ''
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
   $script:vnow = $script:vbase; $script:sleepCalls = 0
   $script:events = New-StringList; $script:logLines.Clear()
@@ -595,7 +620,8 @@ function Get-GameRegionOcrText {
   # 항목: '<+N>글' = 판독이 가상 N초 걸림 · '<fail>' = 진짜 실패 등록 뒤 '' · '<rect>' = 창 소실 등록 뒤 공용 판독 문구 throw ·
   #   '<rect-other>' = 같은 등록 뒤 다른 문구 · '<min-rect>' = 최소화 등록 뒤 공용 판독 문구 · '<bare-rect>' = 등록 없이 공용 판독 문구 ·
   #   '<rect-click>' = 창 소실 등록 뒤 클릭 경로 문구(LM 만 씀 - 판독은 이 문구를 내지 않아 제한 catch 의 문구 목록만 보는 합성 입력) ·
-  #   '<cover>글' = 성공 등록 뒤 그 글을 돌려주고 커서가 다시 글자 위로(단계를 before 로 - E 만 씀) · 그 밖 = 진짜 성공 등록 뒤 그 값
+  #   '<cover>글' = 성공 등록 뒤 그 글을 돌려주고 커서가 다시 글자 위로(단계를 before 로 - E 만 씀) ·
+  #   '<hold+N>글' = 다른 창이 걷히기를 가상 N초 기다린 뒤 읽음(시계 · 총 장부 · 판독 번호가 오름 - 2026-12-27) · 그 밖 = 진짜 성공 등록 뒤 그 값
   param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale = 3, $Engine, [switch]$BinaryWhiteText)
   Note-CaseGame $Game
   $regionName = $script:regionByX[$ReferenceX]
@@ -609,6 +635,12 @@ function Get-GameRegionOcrText {
   else { Add-CaseEvent "$regionName?"; throw '__STUB_EXHAUSTED__' }
   $clockMatch = [regex]::Match($item, '^<\+(\d+)>(.*)$')
   if ($clockMatch.Success) { $script:vnow = $script:vnow.AddTicks([long]$clockMatch.Groups[1].Value * [TimeSpan]::TicksPerSecond); $item = $clockMatch.Groups[2].Value }
+  $holdMatch = [regex]::Match($item, '^<hold\+(\d+)>(.*)$')
+  if ($holdMatch.Success) {
+    $script:vnow = $script:vnow.AddTicks([long]$holdMatch.Groups[1].Value * [TimeSpan]::TicksPerSecond)
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 * [int]$holdMatch.Groups[1].Value
+    $script:captureFailSerial++; $item = $holdMatch.Groups[2].Value
+  }
   if ($item -ceq '<fail>') { Register-CaptureFailure; Add-CaseEvent "$regionName!"; return '' }
   if ($item -ceq '<rect>') { Register-CaptureFailure -GameWindowIssue 'rect-failed'; Add-CaseEvent "$regionName!"; throw $rectMessage }
   if ($item -ceq '<rect-click>') { Register-CaptureFailure -GameWindowIssue 'rect-failed'; Add-CaseEvent "$regionName!"; throw $rectClickMessage }
@@ -938,7 +970,7 @@ function Invoke-SoloArriveCase {
     if ($outcome.StartsWith('yield')) {
       $yieldSeconds = [int]$outcome.Substring(5)
       $script:vnow = $script:vnow.AddTicks([long]$yieldSeconds * [TimeSpan]::TicksPerSecond)
-      $script:userYieldTotalMs = [double]$script:userYieldTotalMs + (1000 * $yieldSeconds)
+      $script:userYieldTotalMs = [double]$script:userYieldTotalMs + (1000 * $yieldSeconds); $script:userTouchTotalMs = [double]$script:userTouchTotalMs + (1000 * $yieldSeconds)
     }
     if ($outcome -ne 'fail') { $script:clickPhase = 'after' }
     if ($script:parkEmits) { '시험용 대피 출력' }
@@ -1057,6 +1089,13 @@ Check-Equal 'LM8 (바) 들어올 때 이미 캡처 실패 중 → 탐침이 되�
 $lm8g = Invoke-LeaderReadCase -Defaults @{ '제목' = '허상의 정박지'; '하단' = $leaderPopupBottom } -Queues @{ '제목' = @('<fail>') } -Probes @('ok')
 Check-Equal 'LM8 (사) 제목의 캡처만 실패 · 하단에는 팝업 글자 → 그 회전의 하단 캡처 0 · 판정 안 돌려줌 → 복구 뒤 새 판독으로 참' ('{0}|{1}' -f $lm8g.Row, $lm8g.Events) `
   '<허상의정박지|True>|제목=2|하단=1|탐침=1|안전=1|입력=0|0.8초|제목!,safestop,probe:ok,제목,하단'
+# (아) 두 글자를 읽는 사이 다른 창이 걷히기를 기다림 (2026-12-27 '다른 창' 설계 나41): 제목과 하단이 서로 다른 때의 화면이라 돌려주지 않고 0.4초 뒤 둘 다 다시 읽음. 기다린 시간은 10초 한도에서 빠짐
+$lm8h = Invoke-LeaderReadCase -Defaults @{ '제목' = '광기의 동굴'; '하단' = $leaderPopupBottom } -Queues @{ '제목' = @('허상의 정박지'); '하단' = @('<hold+30>') }
+Check-Equal 'LM8 (아) 하단을 읽는 사이 30초 기다림 · 화면이 바뀜 → 섞지 않고 둘 다 다시 읽음' $lm8h.Row '<광기의동굴|True>|제목=2|하단=2|탐침=0|안전=0|입력=0|30.4초'
+$lm8h2 = Invoke-LeaderReadCase -Defaults @{ '제목' = '광기의 동굴'; '하단' = $leaderPopupBottom } -Queues @{ '제목' = @('<hold+30>허상의 정박지'); '하단' = @('') }
+Check-Equal 'LM8 (아) 제목을 읽는 사이 30초 기다림 → 둘 다 다시 읽음' $lm8h2.Row '<광기의동굴|True>|제목=2|하단=2|탐침=0|안전=0|입력=0|30.4초'
+$lm8h3 = Invoke-LeaderReadCase -Defaults @{ '제목' = '광기의 동굴'; '하단' = $leaderPopupBottom } -Queues @{ '하단' = @('<hold+30>', '<hold+30>', '<hold+30>') }
+Check-Equal 'LM8 (아) 세 번 이어서 기다림(90초) → 10초 한도에 안 들어가고 넷째 판독으로 판정' $lm8h3.Row '<광기의동굴|True>|제목=4|하단=4|탐침=0|안전=0|입력=0|91.2초'
 
 # LM6 · LM7 - 본류 조각: 시작 판독 갈래(바로 앞 $needCardClick 대입 포함)부터 입장 방식 탭 if 까지 소스 그대로. 탭 클릭에 닿으면 대역이 세고 거기서 끝냅니다
 $leaderBranchIfs = @($workerAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -eq 'Test-AbyssPartyLeaderRun') -and
@@ -1234,6 +1273,7 @@ Check-Equal 'R 목록의 그림 이름이 모두 다름 (도착 조건 표는 �
 $replayScreenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
 $replayCopyCall = 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight'
 $replayRegionHead = 'function Get-GameRegionOcrText {'
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $replayCaptureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
 $replayRegionSource = Get-WorkerFunctionText 'Get-GameRegionOcrText'
 $replayLoadTexts = New-Object System.Collections.Generic.List[string]
@@ -1282,7 +1322,7 @@ if (-not $replayLoadable) {
     function Test-DesktopRenderingAlive { return $true }
     function Invoke-AutoRefocus { param($Game) }
     function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
-    function Register-CaptureFailure { param([string]$GameWindowIssue) $script:replayCaptureFailures++; $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+    function Register-CaptureFailure { param([string]$GameWindowIssue) $script:replayCaptureFailures++; $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }
     $script:replayWindow = $null
     function Copy-ReplayRegion {
       # 1:1 복사 - 크기를 바꾸지 않고 보간 · 합성이 섞이지 않게 둡니다 (선례 test_abyss_chance_toggle_anchor A)
@@ -1308,7 +1348,7 @@ if (-not $replayLoadable) {
       return $script:replayCache[$cacheKey]
     }
     $script:replayCaptureFailures = 0; $script:replayNonKoreanReads = 0
-    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0
+    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0
     $script:replayReadXs = New-Object System.Collections.Generic.List[int]
     $replayStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $arriveChanges = New-StringList; $arriveRowsSeen = 0

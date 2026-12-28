@@ -35,7 +35,7 @@ function Convert-ExitToThrow {
 }
 $workerFunctions = @('Resolve-DgBalanceText', 'Get-DgCoinBalance', 'Read-DgBalancePair', 'Get-DgResultCoinBalance', 'Get-PixelAreaMean', 'Test-ColorNear', 'Get-HtCostCard',
   'Resolve-HtCoinShortage', 'Read-HtCoinShortage', 'Get-HtCoinShortage', 'Exit-HuntingGroundExhausted', 'Invoke-VerifiedContentExit', 'Test-BattleFieldEvidence',
-  'Get-YieldAdjustedDeadline', 'Get-FreezeAdjustedDeadline', 'Get-CaptureFailTotalMs', 'Get-CustomCoinDecision', 'Invoke-SafeStopExitIfRequested', 'Invoke-HuntingGroundCycle')
+  'Get-YieldAdjustedDeadline', 'Get-FreezeAdjustedDeadline', 'Get-CaptureFailTotalMs', 'Get-CustomCoinDecision', 'Invoke-SafeStopExitIfRequested', 'Get-InputSkipText', 'Test-HtMissionQuestText', 'Invoke-HuntingGroundCycle')
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names $workerFunctions) { . ([scriptblock]::Create((Convert-ExitToThrow -Text $definition))) }
 $realSafeStop = ${function:Invoke-SafeStopExitIfRequested}
 
@@ -112,9 +112,9 @@ function New-Game {
     Freeze = 1; SkipReasons = @(); ClickCount = 0   # ReadHook = 재화 줄을 읽기 직전에 그 차례(1, 2 …)를 받아 부르는 것, Freeze = 못 뜬 뒤 되살아나기까지의 탐침 수, SkipReasons = 그 차례의 클릭을 생략할 까닭('' = 누름)
   }
   foreach ($key in $Set.Keys) { $script:sim[$key] = $Set[$key] }
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:screenCaptureFailing = $false; $script:captureFailSerial = 0
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:lastClickSkipDetail = ''; $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0
   $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null
-  $script:userYieldTotalMs = [double]0; $script:resultScreenSkippedByUser = $false; $script:dgToggleClicked = $false; $script:dgToggleRechecked = $true; $script:dgCostImeBlocked = $false
+  $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:resultScreenSkippedByUser = $false; $script:dgToggleClicked = $false; $script:dgToggleRechecked = $true; $script:dgCostImeBlocked = $false
 }
 function Write-RunLog { param([string]$Message) $script:sim.Log += $Message }
 function Get-Date { return $script:sim.Clock }
@@ -126,7 +126,7 @@ function Start-Sleep {
 function Lose-Screen {
   # 화면을 못 뜸 (진짜는 Register-CaptureFailure)
   if (-not $script:screenCaptureFailing) { $script:captureFailingSince = Get-Date }
-  $script:screenCaptureFailing = $true; $script:captureFailSerial++
+  $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++
 }
 function Regain-Screen {
   # 화면이 다시 떠짐 (진짜는 Register-CaptureSuccess) - 끊겨 있던 시간을 누적에 더함
@@ -144,10 +144,11 @@ function Click-NoticeBoardClose { param($Game) }
 function Test-DgImePopupVisible { param($Game) return $false }
 function Resolve-DgEnterConfirmPopup { param($Game) return $false }
 function Resolve-HtEntryAfterYield { param($Game) return 'entered' }
+function Test-RunEndedMeanwhile { param($Game, [string]$Kind) return $false }   # 가려진 사이 판이 끝난 때는 test_run_ended_meanwhile 이 봅니다
 function Wait-DgTributeCostSettles { param($Game, $ValidCosts, $ExpectedCost) return @{ Matched = $true; Value = $ExpectedCost } }
 function Invoke-AfterEntryKeys { param($Game, $LogPrefix) }
-function Press-KeyOnce { param($VirtualKey) $script:sim.Clicks += "키 $VirtualKey" }
-function Press-KeyVerified { param($Game, $VirtualKey, $Label) $script:sim.Clicks += "키 $VirtualKey"; return $true }
+function Press-KeyOnce { param($VirtualKey) $script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''; $script:sim.Clicks += "키 $VirtualKey" }
+function Press-KeyVerified { param($Game, $VirtualKey, $Label) $script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''; $script:sim.Clicks += "키 $VirtualKey"; return $true }
 function Get-GameOcrText { param($Game) return '' }
 function Test-SafeStopDuringCaptureFail { $script:sim.Order += '동결 진입점' }
 function Test-CaptureRecovered { param($Game) $script:sim.Order += '탐침'; $script:sim.Freeze--; if ($script:sim.Freeze -le 0) { Regain-Screen }; return (-not $script:screenCaptureFailing) }
@@ -269,6 +270,7 @@ $game = [System.Diagnostics.Process]::GetCurrentProcess()
 # ── 2. 결과 화면의 두 번 확인 ──
 $coinRow = '30,414,757'
 $DISTURBED = '[사냥터] 은동전 잔량을 읽는 동안 사용자 조작을 기다렸습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
+$COVERED = '[사냥터] 은동전 잔량을 읽는 동안 다른 창이 걷히기를 기다렸습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
 $UNREAD = '[사냥터] 은동전 잔량을 읽지 못했습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
 foreach ($row in @(
     # 이름, 읽히는 글 차례($null = 화면을 못 뜸), 돌려주는 수, 읽은 배율, 남기는 글, 결과 화면이 넘어갔을 수 있다고 보는지
@@ -297,14 +299,16 @@ foreach ($row in @(
 New-Game @{ Screen = 'result'; ReadTexts = @("$coinRow 5/150", "$coinRow 5/150"); ParkAt = @(); ParkHook = { $script:sim.ParkAt += [int]($script:sim.Clock - [datetime]'2026-12-25T09:00:00').TotalMilliseconds } }
 [void](Get-DgResultCoinBalance -Game $game)
 Check-Equal '2 결과 화면: 두 번 사이 0.7초, 커서는 쉰 뒤에 다시 뺌' "$($sim.ParkAt -join ' ') / $([int]($sim.Clock - [datetime]'2026-12-25T09:00:00').TotalMilliseconds)" '0 700 / 700'
-New-Game @{ Screen = 'result'; Coins = 5; ParkHook = { $script:userYieldTotalMs += 3000 } }
+New-Game @{ Screen = 'result'; Coins = 5; ParkHook = { $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 } }
 Check-Equal '2 결과 화면: 사용자 조작을 기다린 뒤에도 결과 화면이면 그 수를 씀' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "5 True $DISTURBED"
+New-Game @{ Screen = 'result'; Coins = 50; ReadHook = { $script:userYieldTotalMs += 60000 } }
+Check-Equal '2 결과 화면: 손을 안 댄 채 다른 창이 걷히기를 기다렸으면 까닭을 그렇게 적음' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "50 True $COVERED"
 # 첫 번 커서를 뺀 바로 뒤 사용자가 도로 넣어 '14/150' 의 앞자리를 덮은 때. 다시 빼고 읽으므로 4개로 정하지 않음
 New-Game @{ Screen = 'result'; ParkHook = { $script:sim.Coins = $(if ($script:sim.ParkCount -eq 1) { 4 } else { 14 }) } }
 Check-Equal '2 결과 화면: 사용자가 커서를 도로 넣어 두 번 다 덮일 뻔함' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" `
   ' True [사냥터] 은동전 잔량이 4개로 읽혔다가 14개로 읽혀 멈추지 않습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
 # 다시 뺄 때 사용자를 기다렸어도 모자란 것이 그대로면 그 수를 씀 (나가는 단추는 화면이 보일 때만 누름)
-New-Game @{ Screen = 'result'; Coins = 5; ParkHook = { if ($script:sim.ParkCount -eq 2) { $script:userYieldTotalMs += 3000 } } }
+New-Game @{ Screen = 'result'; Coins = 5; ParkHook = { if ($script:sim.ParkCount -eq 2) { $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 } } }
 Check-Equal '2 결과 화면: 둘째 앞에서 사용자를 기다린 때' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "5 True $DISTURBED"
 New-Game @{ Screen = 'result'; Coins = 50 }; $script:resultScreenSkippedByUser = $true
 Check-Equal '2 결과 화면: 사용자가 넘긴 판이라는 표시는 조용히 읽어도 그대로' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser)" '50 True'
@@ -511,12 +515,12 @@ foreach ($row in @(@('5개', 5), @('50개', 50))) {
 
 # 잔량을 읽는 동안 화면이 넘어갔을 수 있으면 바로 누르지 않음 - 첫 화면의 같은 자리는 [파티 찾기]. 뒤의 대기가 결과 화면이 보일 때만 누름
 $CLICK_AGAIN = "[사냥터] 결과 화면이 남아 있어 '새 임무 선택'을 다시 클릭합니다"
-$nextScreen = { $script:userYieldTotalMs += 5000; $script:sim.Screen = 'first'; $script:sim.Below = 'result' }
+$nextScreen = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000; $script:sim.Screen = 'first'; $script:sim.Below = 'result' }
 Check-Equal '4 읽는 사이: 사용자가 첫 화면으로 넘김 - 누르지 않음' (Invoke-HuntFlow -Settings @{} -Set @{ Coins = 50; Screen = 'result'; ParkHook = $nextScreen }) '0 |  | 50 first'
 Check-Equal '4 읽는 사이: 사용자가 첫 화면으로 넘김 - 글' (@($sim.Log | Where-Object { $_ -like "*'새 임무 선택'*" -or $_ -like '*잔량*' }) -join ' / ') $UNREAD
 [void](Invoke-HuntFlow -Settings @{} -Set @{ Coins = 5; Screen = 'result'; ReadTexts = @('') })
 Check-Equal '4 읽는 사이: 안 읽혔지만 결과 화면은 그대로 - 뒤의 대기가 누름' (@($sim.Log | Where-Object { $_ -like "*'새 임무 선택'*" -or $_ -like '*잔량*' }) -join ' / ') "$UNREAD / $CLICK_AGAIN"
-Check-Equal '4 읽는 사이: 기다렸지만 화면은 그대로 - 뒤의 대기가 누름' (Invoke-HuntFlow -Settings @{} -Set @{ Coins = 50; Screen = 'result'; ParkHook = { $script:userYieldTotalMs += 5000 } }) '0 | 새 임무 선택 | 50 first'
+Check-Equal '4 읽는 사이: 기다렸지만 화면은 그대로 - 뒤의 대기가 누름' (Invoke-HuntFlow -Settings @{} -Set @{ Coins = 50; Screen = 'result'; ParkHook = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000 } }) '0 | 새 임무 선택 | 50 first'
 Check-Equal '4 읽는 사이: 기다렸지만 화면은 그대로 - 글' (@($sim.Log | Where-Object { $_ -like "*'새 임무 선택'*" -or $_ -eq $DISTURBED }) -join ' / ') "$DISTURBED / $CLICK_AGAIN"
 # 두 번 읽는 0.7초 사이에 사용자가 첫 화면으로 넘김 (커서가 이미 창 밖이라 기다림이 생기지 않는 때)
 $DIFFERENT = '[사냥터] 은동전 잔량이 5개로 읽혔다가 다시 읽히지 않아 멈추지 않습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
@@ -525,7 +529,7 @@ Check-Equal '4 읽는 사이: 두 번 읽는 틈에 첫 화면으로 넘김 - �
 Check-Equal '4 읽는 사이: 두 번 읽는 틈에 첫 화면으로 넘김 - 글' (@($sim.Log | Where-Object { $_ -like "*'새 임무 선택'*" -or $_ -like '*잔량*' }) -join ' / ') $DIFFERENT
 [void](Invoke-HuntFlow -Settings @{} -Set @{ Coins = 5; Screen = 'result'; ReadTexts = @('30,414,757 5/150', '') })
 Check-Equal '4 읽는 사이: 둘째가 안 읽혔지만 결과 화면은 그대로 - 뒤의 대기가 누름' "$(@($sim.Log | Where-Object { $_ -like "*'새 임무 선택'*" -or $_ -like '*잔량*' }) -join ' / ') | $($sim.Clicks -join ', ')" "$DIFFERENT / $CLICK_AGAIN | 새 임무 선택"
-Check-Equal '4 읽는 사이: 기다린 뒤 5개로 읽힘 - 나감' (Invoke-HuntFlow -Settings @{} -Set @{ Coins = 5; Screen = 'result'; ParkHook = { $script:userYieldTotalMs += 5000 } }) '4 | 나가기 | 5 field'
+Check-Equal '4 읽는 사이: 기다린 뒤 5개로 읽힘 - 나감' (Invoke-HuntFlow -Settings @{} -Set @{ Coins = 5; Screen = 'result'; ParkHook = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000 } }) '4 | 나가기 | 5 field'
 foreach ($row in @(
     @('첫 읽기에서 화면을 못 뜸',   @($null)),
     @('둘째 읽기에서 화면을 못 뜸', @('30,414,757 5/150', $null)))) {
@@ -585,9 +589,9 @@ Check-Equal '5 읽지 않음: 사용자가 결과 화면을 넘김' "$(Invoke-Du
 $dungeonDisturbed = $DISTURBED.Replace('[사냥터]', '[던전]'); $dungeonUnread = $UNREAD.Replace('[사냥터]', '[던전]'); $dungeonDifferent = $DIFFERENT.Replace('[사냥터]', '[던전]'); $dungeonAgain = "[던전] 결과 화면이 남아 있어 '다시 하기'를 다시 클릭합니다"
 foreach ($row in @(
     @('조용히 읽음 - 바로 누름',     @{ Coins = 50 }, '이어 감 | 다시 하기 | option', "[던전] '다시 하기' 클릭 - 옵션 화면 복귀 대기"),
-    @('사용자가 옵션 화면으로 넘김', @{ Coins = 50; ParkHook = { $script:userYieldTotalMs += 5000; $script:sim.Screen = 'option' } }, '이어 감 |  | option', $dungeonUnread),
+    @('사용자가 옵션 화면으로 넘김', @{ Coins = 50; ParkHook = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000; $script:sim.Screen = 'option' } }, '이어 감 |  | option', $dungeonUnread),
     @('기다림 없이 옵션 화면으로 넘어가 있음', @{ Coins = 50; ReadHook = { param($readNumber) $script:sim.Screen = 'option' } }, '이어 감 |  | option', $dungeonUnread),
-    @('기다렸지만 화면은 그대로',   @{ Coins = 50; ParkHook = { $script:userYieldTotalMs += 5000 } }, '이어 감 | 다시 하기 | option', "$dungeonDisturbed / $dungeonAgain"),
+    @('기다렸지만 화면은 그대로',   @{ Coins = 50; ParkHook = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000 } }, '이어 감 | 다시 하기 | option', "$dungeonDisturbed / $dungeonAgain"),
     @('안 읽혔지만 결과 화면은 그대로', @{ ReadTexts = @('') }, '이어 감 | 다시 하기 | option', "$dungeonUnread / $dungeonAgain"),
     @('첫 읽기에서 화면을 못 뜸',   @{ ReadTexts = @($null); Freeze = 2 }, '이어 감 | 다시 하기 | option', "$dungeonUnread / $dungeonAgain"),
     @('둘째 읽기에서 화면을 못 뜸', @{ ReadTexts = @('30,267,253 5/150', $null); Freeze = 2 }, '이어 감 | 다시 하기 | option',
@@ -598,7 +602,7 @@ foreach ($row in @(
   if ($row[1].Freeze) { Check-Equal "5 읽는 사이: $($row[0]) - 되살아난 뒤에만 누름" ((@($sim.Order) | Select-Object -Last 5) -join ' → ') '탐침 → 동결 진입점 → 탐침 → 팝업 정리 → 누름 다시 하기' }
 }
 # 옵션 화면으로 넘어간 뒤의 수(30,267,253 14)를 결과 화면의 수로 보지 않음
-Check-Equal '5 읽는 사이: 옵션 화면의 14 를 보고 멈추지 않음' (Invoke-DungeonResult -Settings $double -Set @{ ReadTexts = @('30,267,253 14'); ParkHook = { $script:userYieldTotalMs += 5000; $script:sim.Screen = 'option' } }) '이어 감 |  | option'
+Check-Equal '5 읽는 사이: 옵션 화면의 14 를 보고 멈추지 않음' (Invoke-DungeonResult -Settings $double -Set @{ ReadTexts = @('30,267,253 14'); ParkHook = { $script:userYieldTotalMs += 5000; $script:userTouchTotalMs += 5000; $script:sim.Screen = 'option' } }) '이어 감 |  | option'
 $deepMode = $true; $dgFullCost = 2; $dgSweepCost = 2; $dgBalanceMax = 15; $dgCurrencyName = '마족공물'; $script:contentTag = '[심층]'; $dgExhaustLabel = '공물 소진 시'
 foreach ($row in @(
     @('심층(매우 어려움) 1개 - 나감', @{}, @{ Coins = 1 }, '4 | 나가기 | field', "[완료] 마족공물 소진(잔량 1개, 필요 2개) - '공물 소진 시' 설정(멈춤)에 따라 자동화를 정지합니다$leave"),

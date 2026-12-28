@@ -47,7 +47,7 @@ $script:logs = @()
 $script:lastClickPerformed = $false
 $script:lastClickSkipReason = ''
 $script:screenCaptureFailing = $false
-$script:userYieldTotalMs = [double]0
+$script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
 
 # 영역·좌표 상수 (값은 무의미 - 스텁이 이름으로 구분)
 $rgStellaTitle = @(1,1,1,1); $rgStellaPickBtn = @(2,2,2,2); $rgEventTodayOff = @(3,3,3,3)
@@ -90,7 +90,7 @@ function Test-UserRecentlyActive {
   }
   return $false
 }
-function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000 }
+function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 }
 
 # 클릭 스텁: 시퀀스로 전송/생략 사유를 정합니다. 'sent' | 'user-active' | 'cursor-not-ready'
 function Invoke-ClickModel {
@@ -229,6 +229,39 @@ $ret = Invoke-EventSkipOrConfirm -Game $game -Outcome ([ref]$outcome)
 Check-Equal 'Outcome: 처리할 것 없으면 $false + 빈 값 (진입 시 초기화)' ("$ret/$outcome") 'False/'
 Check-Equal 'Outcome 없이 불러도 동작 (기존 호출부 호환)' (Invoke-EventSkipOrConfirm -Game $game) $false
 
+# ── 10-2. 출석 완료의 Space 가 물러난 때 (2026-12-27 '다른 창' 설계 나29 · 시험 I19) ──────────────────
+#   사용자 시간('user-active')  → 기다린 뒤 거짓 + 'user-active' (양보 경로와 같음 - 시도 안 씀 · '확인' 이라고 안 적음)
+#   앞으로 못 올림('not-foreground') → **참** + 'not-sent' (안 적음 · 시도 하나를 씀). 거짓을 돌려주면 부른 쪽이 창이 없는 줄 알고 화면 가운데를 누릅니다
+#   보냈으면 지금과 같음(참 + 'sent' · 한 줄)
+$script:keySeq = @(); $script:keyIdx = 0
+function Press-KeyOnce {
+  param($VirtualKey)
+  $r = $(if ($script:keyIdx -lt $script:keySeq.Count) { $script:keySeq[$script:keyIdx] } else { 'sent' }); $script:keyIdx++
+  $script:lastKeyPerformed = ($r -eq 'sent'); $script:lastKeySkipReason = $(if ($r -eq 'sent') { '' } else { $r })
+  if ($r -eq 'sent') { $script:spacePresses++; $script:screen = $script:screenAfterSpace }
+}
+foreach ($keyCase in @(
+    @{ Key = 'sent'; Expect = 'True/sent/0/1' },
+    @{ Key = 'user-active'; Expect = 'False/user-active/1/0' },
+    @{ Key = 'not-foreground'; Expect = 'True/not-sent/0/0' })) {
+  Reset-Case -Screen 'reward'
+  $script:keySeq = @($keyCase.Key); $script:keyIdx = 0; $script:screenAfterSpace = 'known'
+  $outcome = ''
+  $ret = Invoke-EventSkipOrConfirm -Game $game -Outcome ([ref]$outcome)
+  Check-Equal "Space '$($keyCase.Key)': 결과/알림/기다림/'확인' 줄" ("$ret/$outcome/$($script:yieldWaits)/$((Count-Log '출석 완료\(지원품 지급\) 화면 - Space로 확인'))") $keyCase.Expect
+}
+# 부르는 고리로 봄: Space 한 번이 못 나간 뒤 나가고, 화면이 '알 수 없음' 으로 바뀌어 가운데를 누름 → 그 줄의 번호가 쓴 시도 수
+foreach ($keyCase in @(
+    @{ Key = 'user-active'; Tries = '2/20'; Name = '사용자 시간은 시도를 안 씀' },
+    @{ Key = 'not-foreground'; Tries = '3/20'; Name = '앞으로 못 올린 것은 시도 하나를 씀 · 그 회전에 가운데를 안 누름' })) {
+  Reset-Case -Screen 'reward'
+  $script:keySeq = @($keyCase.Key, 'sent'); $script:keyIdx = 0; $script:screenAfterSpace = 'unknown'
+  [void](Clear-EventOverlay -Game $game)
+  Check-Equal "Space '$($keyCase.Key)': $($keyCase.Name)" ("$($script:spacePresses)/$($script:clicks)/$((Count-Log "중앙 클릭으로 진행 시도 \($($keyCase.Tries)\)"))") '1/1/1'
+}
+function Press-KeyOnce { param($VirtualKey) $script:spacePresses++; $script:screen = 'known' }   # 원복 (까닭을 안 적는 옛 가짜 - 빈 값이면 보낸 것으로 봄)
+$script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''
+
 # ── 11. 소스 구조 단언 (주석 제거본) ──────────────────────────────────────────
 $workerRaw = Get-Content -LiteralPath $workerPath -Raw -Encoding UTF8
 $code = (($workerRaw -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
@@ -266,7 +299,7 @@ function Restore-OverlayStubs {
   ${function:script:Test-KnownScreen} = { param($Game) $script:screenCaptureFailing = $false; $script:screen -eq 'known' }
   ${function:script:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix) $false }
   ${function:script:Test-SafeStopDuringCaptureFail} = { $script:freezeTurns++; if ($script:freezeTurns -gt 50) { throw '__FREEZE_LIMIT__ 동결 회전이 50회를 넘었습니다(복구 경로 없음)' } }
-  $script:captureFailSerial = 0; $script:screenCaptureFailing = $false; $script:freezeTurns = 0
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenCaptureFailing = $false; $script:freezeTurns = 0
 }
 function Invoke-OverlayCase {
   # 정리를 불러 '공개 값 / 클릭 / Space / 경고 줄 / throw 문구' 를 돌려줌
@@ -327,7 +360,7 @@ Reset-Case -Screen 'weekly'
 $script:weeklyCalls = 0
 ${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
   $script:weeklyCalls++
-  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $true }
   Invoke-ClickModel; return $true }
 Check-Equal '12i 흡수된 실패 · 입력 0: 세지 않음 → 다음 시도로 닫음(공개 20 · 클릭 1 · 경고 0)' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
 Check-Equal '12i 꼬리 판독이 캡처를 되살려 동결 없이 다시 시도(동결 회전 0)' $script:freezeTurns 0
@@ -339,9 +372,9 @@ Reset-Case -Screen 'weekly'
 $script:weeklyCalls = 0; $script:knownCalls = 0
 ${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
   $script:weeklyCalls++
-  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  if ($script:weeklyCalls -eq 1) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $true }
   Invoke-ClickModel; return $true }
-${function:Test-KnownScreen} = { param($Game) $script:knownCalls++; if ($script:knownCalls -eq 2) { $script:captureFailSerial++; $script:screenCaptureFailing = $true } else { $script:screenCaptureFailing = $false }; $script:screen -eq 'known' }
+${function:Test-KnownScreen} = { param($Game) $script:knownCalls++; if ($script:knownCalls -eq 2) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true } else { $script:screenCaptureFailing = $false }; $script:screen -eq 'known' }
 Check-Equal '12i′ 꼬리 판독도 실패 → 동결 → 꼬리 복구: 공개 20 · 클릭 1 · 경고 0' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
 Check-Equal '12i′ 동결 회전 1(시도 미소모)' $script:freezeTurns 1
 Restore-OverlayStubs
@@ -352,7 +385,7 @@ $script:weeklyCalls = 0
 ${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix)
   $script:weeklyCalls++
   if ($script:weeklyCalls -eq 1) { $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''; $script:clicks++; return $true }
-  if ($script:weeklyCalls -eq 2) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $true }
+  if ($script:weeklyCalls -eq 2) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $true }
   Invoke-ClickModel; return $true }
 Check-Equal '12j 앞 회전 전송 표식이 남지 않음: 공개 20 · 클릭 2 · 경고 0' (Invoke-OverlayCase -StartAttempt 18) '20 / 2 / 0 / 0 / '
 Check-Equal '12j 동결 회전 0' $script:freezeTurns 0
@@ -363,7 +396,7 @@ Restore-OverlayStubs
 #     커서 미확인으로 생략 → 시작 19 → 20 에서 끝 · 클릭 0 · 경고 1 (헬퍼 자신의 '닫기' 판독이 실패하면 클릭 없이 흡수 - 그건 12i)
 Reset-Case -Screen 'weekly' -SendSeq @('cursor-not-ready')
 ${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
-  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return '' }
   return '' }
 ${function:Close-WeeklyCoopResetPopup} = { param($Game, $LogPrefix) $script:screenCaptureFailing = $false; Invoke-ClickModel; return $true }
 Check-Equal '12k 흡수된 실패 뒤 커서 미확인: 셈(공개 20 · 클릭 0 · 경고 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 0 / 0 / 1 / '
@@ -371,13 +404,13 @@ Restore-OverlayStubs
 # 12l 실패 뒤 맹목 폴백 클릭: 말풍선 판독이 캡처 실패를 등록('' · 플래그 참)하고도 폴백 클릭이 나감(실물 클릭은 플래그를 보지 않음 - 11-17 닫은 카드 ② 의
 #     맹목 클릭) → 셈(공개 20 · 클릭 1). 플래그는 꼬리 판독의 캡처 성공이 풂(실물 복구 경로 - 안전 중지 대역은 풀지 않음)
 Reset-Case -Screen 'unknown'
-${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) if ($ReferenceX -eq 6) { $script:captureFailSerial++; $script:screenCaptureFailing = $true }; return '' }
+${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) if ($ReferenceX -eq 6) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }; return '' }
 Check-Equal '12l 흡수된 실패 뒤 폴백 클릭: 셈(공개 20 · 클릭 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 1 / 0 / 0 / '
 Restore-OverlayStubs
 # 12m 실패 뒤 Space: 스텔라 제목 판독이 캡처 실패를 등록하고 출석 완료 판독이 성공(플래그 풂)해 Space → 셈(공개 20 · Space 1)
 Reset-Case -Screen 'reward'
 ${function:Get-GameRegionOcrText} = { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
-  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return '' }
+  if ($ReferenceX -eq 1) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return '' }
   if ($ReferenceX -eq 8) { $script:screenCaptureFailing = $false; if ($script:screen -eq 'reward') { return '지원품이지급되었습니다' }; return '' }
   return '' }
 Check-Equal '12m 흡수된 실패 뒤 Space: 셈(공개 20 · Space 1)' (Invoke-OverlayCase -StartAttempt 19) '20 / 0 / 1 / 0 / '

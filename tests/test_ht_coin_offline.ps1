@@ -119,7 +119,7 @@ public static class HoneyNogiInput {
 }
 '@
 $fakeGame = [System.Diagnostics.Process]::GetCurrentProcess()   # 판독 함수의 형식이 Process 라 이 프로세스를 넘깁니다 - 창은 위 가짜 클래스가 답합니다
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
 $script:contentTag = '[시험]'; $dgCurrencyName = '재화'; $script:windowImage = $null; $script:readScales = @(); $script:parkCount = 0
 function Test-BlankCapture { param($Bitmap) return $false }
 function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
@@ -135,6 +135,7 @@ function Copy-ReplayRegion {
   $Graphics.DrawImage($script:windowImage, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)),
     (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
 }
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $captureSource = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-GameRegionCapture'))
 $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
 $replaySource = $captureSource.Replace($screenCopyLine, 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight')

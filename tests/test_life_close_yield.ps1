@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $workerPath = Join-Path $root 'mabinogi_run_once.ps1'
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-LifeOpenWindows')) {
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-LifeOpenWindows', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 
@@ -42,13 +42,14 @@ function Test-UserRecentlyActive {
   if ($script:activeIdx -lt $script:activeSeq.Count) { $v = $script:activeSeq[$script:activeIdx]; $script:activeIdx++; return $v }
   return $false
 }
-function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000 }
+function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 }
 function Invoke-ClickModel {
   param([string]$Kind)
   $r = 'sent'
   if ($script:sendIdx -lt $script:sendSeq.Count) { $r = $script:sendSeq[$script:sendIdx]; $script:sendIdx++ }
   $script:lastClickPerformed = ($r -eq 'sent')
   $script:lastClickSkipReason = if ($r -eq 'sent') { '' } else { $r }
+  $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   if ($r -eq 'sent') {
     if ($Kind -eq 'confirm') { $script:confirmSent++; $script:detailOpen = $false }
     # 상세 팝업은 모달 - 팝업이 남아 있으면 X 는 전송돼도 창을 닫지 못합니다 (구현 리뷰 지적:
@@ -65,7 +66,8 @@ function Reset-Case {
   $script:logs = @(); $script:yieldWaits = 0; $script:focusCalls = 0
   $script:confirmSent = 0; $script:closeSent = 0
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 잔존 메타 - 회전 서두에서 비워야 함
-  $script:userYieldTotalMs = [double]0
+  $script:skipDetail = 'touching'   # 물러난 까닭의 자세한 값
+  $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
   $script:activeIdx = 0; $script:activeSeq = @($ActiveSeq)
   $script:sendIdx = 0;   $script:sendSeq = @($SendSeq)
 }
@@ -94,7 +96,7 @@ $r = Close-LifeOpenWindows -Game $game
 Check-Equal 'X 경합 백업: 생략 3회 뒤에도 닫힘' $script:closeSent 1
 Check-Equal 'X 경합 백업: 생략마다 양보 대기' $script:yieldWaits 3
 Check-Equal 'X 경합 백업: 전송된 시도만 1 회차' (Count-Log '닫기\(X\) - 1 회차') 1
-Check-Equal 'X 경합 백업: 사유가 사용자 조작으로 기록' (Count-Log '사용자 조작으로 창 닫기\(X\) 클릭을 취소') 3
+Check-Equal 'X 경합 백업: 사유가 사용자 조작으로 기록' (Count-Log '창 닫기\(X\) 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 재확인') 3
 Check-Equal 'X 경합 백업: 커서 미확인 로그 없음' (Count-Log '커서 확인이 안 돼 창 닫기') 0
 
 #    사전 게이트: 루프 머리에서 조작이 잡히면 Focus-Game 도 클릭도 없이 기다린다.
@@ -127,7 +129,13 @@ $r = Close-LifeOpenWindows -Game $game
 Check-Equal '확인 취소 3회: 그래도 확인이 전송됨(상한 없음)' $script:confirmSent 1
 Check-Equal '확인 취소 3회: 취소마다 양보 대기' $script:yieldWaits 3
 Check-Equal '확인 취소 3회: 취소된 클릭은 확인 로그를 남기지 않음' (Count-Log '상세 팝업 확인 클릭$') 1
+Check-Equal '확인 취소 3회: 취소마다 까닭 = 사용자 조작' (Count-Log '상세 팝업 확인 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 다시 확인$') 3
 Check-Equal '확인 취소 3회: 팝업이 닫힌 뒤 X 도 닫힘' $script:closeSent 1
+
+#    다른 창에 가려져 물러난 것도 같은 길 - 두 줄의 까닭만 다름 (2026-12-27 '다른 창' 설계 나40)
+Reset-Case -Detail $true -Window $true -SendSeq @('user-active','sent','user-active','sent'); $script:skipDetail = 'covered'
+$r = Close-LifeOpenWindows -Game $game
+Check-Equal "가려져 물러남: 확인 · X 둘 다 까닭 '다른 창에 가려짐' · '사용자 조작' 0 · 양보 2 · 둘 다 닫힘" ("$(Count-Log '상세 팝업 확인 클릭을 건너뜀 \(다른 창에 가려짐\)')/$(Count-Log '창 닫기\(X\) 클릭을 건너뜀 \(다른 창에 가려짐\)')/$(Count-Log '사용자 조작')/$($script:yieldWaits)/$($script:confirmSent)/$($script:closeSent)") '1/1/0/2/1/1'
 
 #    사용자가 양보 중 팝업을 직접 닫았으면 재판독에서 라벨이 사라져 추가 확인 클릭 없이 X 단계로
 Reset-Case -Detail $true -Window $true -SendSeq @('user-active','sent')
@@ -135,7 +143,7 @@ function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $scrip
 $r = Close-LifeOpenWindows -Game $game
 Check-Equal '확인 취소 후 사용자가 닫음: 재판독이 잡아 확인 재클릭 없음' $script:confirmSent 0
 Check-Equal '확인 취소 후 사용자가 닫음: X 는 정상 진행' $script:closeSent 1
-function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000 }
+function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 }
 
 #    cursor-not-ready 는 1회로 끝내고 X 단계로 (무제한 재시도로 확대하지 않음)
 #    합의된 한계: 팝업이 남은 채 X 단계로 내려가면 X 는 모달에 막혀 예산 2회를 소모하고 경고로 끝납니다

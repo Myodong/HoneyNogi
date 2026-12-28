@@ -15,7 +15,7 @@ function Assert-Case {
 
 # ── 본체에서 순수 판정 함수/데이터 추출 ──
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
-    -Names @('Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Test-LifeGatherCutShort', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
+    -Names @('Confirm-LifeGameFront', 'Get-InputSkipText', 'Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Test-LifeGatherCutShort', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
   Invoke-Expression $definition
 }
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
@@ -733,6 +733,9 @@ function Test-HomeEndEscHud { param($Game) return [bool]$script:mockHudVisible }
 # 판독 전 전면 확인/전면화 계약용 스텁 (2026-08-07 - 실기에서는 다른 창이 게임을 덮었는지 확인)
 function Test-GameForeground { param($Game) return [bool]$script:mockGameFront }
 function Focus-Game { param($Game) }   # 전면화 성공 여부는 mockGameFront 로 제어
+# 퀘스트 칸이 덮였는지: 여기서는 '뒤에 있는 게임에서 남의 창 글자가 읽힘' = 덮임. 보는 자리와 창 조회는 test_cover_read_entry 의 R15 가 원문으로 봄
+function Test-LifeQuestAreaCovered { param($Game) return ((-not $script:mockGameFront) -and -not [string]::IsNullOrEmpty($script:mockCoveredText)) }
+function Wait-UserYieldEnd { param($Game, [string]$Context) }   # 손을 뗀 지 오래 - 손을 대고 있는 때와 올리는 횟수는 test_cover_read_entry 의 R15 가 시간이 흐르는 세계에서 봄
 $script:mockGameFront = $true
 $script:screenCaptureFailing = $false
 
@@ -834,7 +837,7 @@ $script:mockCoveredText = 'mabinogi_gui.ps1 GroupBox Label CheckBox RadioButton 
 $script:mockHudVisible = $true
 Assert-Case '퀘스트: 게임이 뒤에 있고 전면화도 실패 → unknown (완료로 안 셈)' (Get-LifeQuestState -Game $null) 'unknown'
 
-# ②b 전면화 성공 후 재판독 (Focus-Game 이 실제로 전면화에 성공한 경우 - 본체 8178~8183).
+# ②b 전면화 성공 후 재판독 (Focus-Game 이 실제로 전면화에 성공한 경우).
 # 예전 스텁은 이 경로를 한 번도 밟지 않아, 재판독 두 줄을 지워도 회귀가 초록이었습니다.
 function Focus-Game { param($Game) $script:mockGameFront = $true }
 $script:mockGameFront = $false
@@ -852,6 +855,12 @@ $script:mockHudVisible = $true
 # absent 로 완료됨은 유예 시퀀스 케이스가 고정 - 부재로 안 세는 보수적 방향)
 $script:lifeEmptyWideStreak = 0
 Assert-Case '전면화: 성공했는데 재판독도 비면 유예 unknown (구 계약 absent)' (Get-LifeQuestState -Game $null) 'unknown'
+# 옆에 둔 창을 쓰는 중이어도 퀘스트 칸이 보이면 그 글로 정합니다 (2026-12-27 '다른 창' 점검 - '없음' 마다 손을 뗄 때까지 기다리면 그사이 캔 수를 못 봄)
+$script:mockGameFront = $false
+Set-MockQuestText -Narrow '' -Wide '표] 모험가 길드의 정기 의뢰'
+$script:questOcrCalls = @()
+Assert-Case '전면화: 앞 창이 아니어도 퀘스트 칸이 보이면 올리지 않고 정함 (두 번만 읽음)' `
+  ('{0} · {1} · 앞 창 {2}' -f (Get-LifeQuestState -Game $null), ($script:questOcrCalls -join ','), $script:mockGameFront) 'absent · narrow,wide · 앞 창 False'
 function Focus-Game { param($Game) }   # 원래 계약(전면화 성공 여부는 mockGameFront 로 제어)으로 복구
 $script:mockGameFront = $true
 $script:mockCoveredText = ''
@@ -1111,6 +1120,11 @@ $sim = Invoke-CycleSim 'notice-yield-deadline'
 Assert-Case '시작 팝업: 양보 100초가 사이클 한도(60초)에 반영돼 끊기지 않는다' `
   ('{0}/{1}' -f $sim.Exit, (@($sim.Out | Where-Object { "$_" -match '사이클 한도 초과' }).Count)) '0/0'
 
+# 메뉴를 열기 전에 뜬 공지의 닫기가 물러나면 메뉴를 열지 않고 기다린 뒤 다시 봄 (2026-12-27 '다른 창' 설계 나28)
+$sim = Invoke-CycleSim 'menu-notice-yield'
+Assert-Case '사이클: 공지 닫기가 물러난 회전은 메뉴를 열지 않고 재시도도 안 씀 (누르기 4 · 기다림 3 · 메뉴 1 · 공지가 덮인 채 연 메뉴 0)' `
+  ('{0}/c{1}/y{2}/m{3}/{4}' -f $sim.Exit, (@($sim.Out | Where-Object { "$_" -match '^CLICK#' }).Count), (@($sim.Out | Where-Object { "$_" -match '^YIELDWAIT' }).Count), $sim.Menu,
+    (@($sim.Out | Where-Object { "$_" -match '^MENUCOVERED' }).Count)) '0/c4/y3/m1/0'
 $sim = Invoke-CycleSim 'menu-yield-folded'
 Assert-Case '사이클: 조작으로 접은 회전은 재시도 미계상 (MENU 4회 = 미계상 1 + 정상 3)' `
   ('{0}/m{1}' -f $sim.Exit, $sim.Menu) '4/m4'
@@ -1182,6 +1196,16 @@ $sim = Invoke-CycleSim 'hard-cap'
 Assert-Case '사이클: 절대 상한 초과 → exit 4' $sim.Exit '4'
 Assert-Case '사이클: 절대 상한 안내는 진행이 있었음을 밝힘' `
   ([bool](@($sim.Out | Where-Object { "$_" -match '절대 상한' }).Count -ge 1)) 'True'
+# 2026-12-27 '다른 창' 설계 나6: 기다린 시간(조작 양보 · 가려짐)은 진행 없음 600초와 상한 3,600초에서 뺍니다. 예전에는 다 캔 뒤에도 한 시간 넘게 가려져 있었으면 걷히자마자 멈췄습니다
+$sim = Invoke-CycleSim 'wait-in-read'
+Assert-Case '사이클: 판독 안에서 3,700초를 기다려도 두 한도에 안 걸리고 끝까지 → exit 0' ('{0}/s{1}' -f $sim.Exit, $sim.State) '0/s7'
+$sim = Invoke-CycleSim 'wait-then-no-progress'
+Assert-Case '사이클: 기다린 회전에서 수가 늘고 그 뒤 600초 동안 안 늚 → 진행 없음으로 정지 (그 기다림을 또 더해 상한까지 가지 않음)' `
+  ('{0}/{1}/{2}' -f $sim.Exit, @($sim.Out | Where-Object { "$_" -match '채집 진행이 600초 동안 없었습니다 \(마지막 진행 2개\)' }).Count, @($sim.Out | Where-Object { "$_" -match '채집이 절대 상한' }).Count) '4/1/0'
+$sim = Invoke-CycleSim 'waited-before-no-progress'
+Assert-Case '사이클: 채집 앞에서 이미 기다린 시간은 진행 없음 600초에 더하지 않음' ('{0}/s{1}/{2}' -f $sim.Exit, $sim.State, @($sim.Out | Where-Object { "$_" -match '채집 진행이 600초 동안 없었습니다' }).Count) '4/s202/1'
+$sim = Invoke-CycleSim 'waited-before-hard-cap'
+Assert-Case '사이클: 채집 앞에서 이미 기다린 시간은 절대 상한에 더하지 않음' ('{0}/s{1}/{2}' -f $sim.Exit, $sim.State, @($sim.Out | Where-Object { "$_" -match '절대 상한\(20초\)' }).Count) '4/s8/1'
 $sim = Invoke-CycleSim 'deadline-capture-fail'
 Assert-Case '사이클: 캡처 실패 중 한도 초과 → exit 4' $sim.Exit '4'
 Assert-Case '사이클: 캡처 실패 중 한도 초과는 화면 원인으로 안내' `
@@ -1269,7 +1293,8 @@ function Get-SimLastLog {
 }
 $cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 'cut-safe-stop', 'done-safe-stop', 'cut-then-material',
   'material-before-menu', 'material-while-waiting', 'material-left-at-start', 'cut-still-there', 'cut-still-there-unread', 'cut-then-other', 'cut-fresh-limits', 'unseen-allowed', 'unseen-over',
-  'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone')
+  'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone',
+  'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered')
 
 $sim = $cutSims['cut-then-done']
 Assert-Case '끊김: 3/100 에서 끊기면 다시 캐서 다 캔 뒤 한 번으로 셈 → exit 0 · 메뉴 2 · 완료 줄 1' `
@@ -1360,6 +1385,29 @@ foreach ($unseenCase in @(
   Assert-Case "못 본 시간: $($unseenCase.D)" `
     ('{0}/m{1} · {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim ([regex]::Escape($unseenCase.L))), (Get-SimLineCount $sim '1사이클 완료')) $unseenCase.X
 }
+# 옆에 둔 창에서 60초까지 글을 쓰는 동안 (2026-12-27 '다른 창' 점검 - 상태 판독과 앞 창 확인은 본체 그대로, 화면은 시간이 흐르면 바뀜). 퀘스트 칸이 보이면 앞 창일 때처럼 3초마다 읽어 정하고,
+# 게임은 다 정해진 뒤에 한 번만 올립니다. '없음' 마다 손을 뗄 때까지 기다리면 잘못 읽은 '없음' 하나에도 그사이 캔 수를 못 봐서, 그 시간을 세면 끊긴 판이 '다 캠' 이 되고 빼면 다 캔 판이 '끊김' 이 됩니다
+foreach ($goneCase in @(
+    @{ S = 'gone-typing-cut'; X = '4/m4 · 목표 10개 · 읽은 수 3개 · 못 본 시간 9.0초 → 도중에 끊김 · 완료 0 · 올린 때 60.0'; D = '3개에서 끊김 → 끊긴 것 (그 뒤 손을 뗄 때까지 기다린 48초는 못 본 시간이 아님)' },
+    @{ S = 'gone-typing-done'; X = '0/m1 · 목표 10개 · 읽은 수 9개 · 못 본 시간 9.0초 → 다 캠 · 완료 1 · 올린 때 60.0'; D = '9개까지 보고 사라짐 → 다 캠' },
+    @{ S = 'gone-misread-100'; X = '0/m1 · 목표 100개 · 읽은 수 99개 · 못 본 시간 9.0초 → 다 캠 · 완료 1 · 올린 때 60.0'; D = '100개짜리 93개에서 한 번 없다고 잘못 읽힘 → 이어서 읽어 99개까지 봄' },
+    @{ S = 'gone-misread-10'; X = '0/m1 · 목표 10개 · 읽은 수 9개 · 못 본 시간 9.0초 → 다 캠 · 완료 1 · 올린 때 60.0'; D = '10개짜리 3개에서 한 번 없다고 잘못 읽힘 → 이어서 읽어 9개까지 봄' },
+    @{ S = 'gone-side-done'; X = '0/m1 · 목표 10개 · 읽은 수 3개 · 못 본 시간 63.7초 → 다 캠 · 완료 1 · 올린 때 60.0'; D = '옆 창이 퀘스트 칸을 덮은 동안 다 캠 → 손을 뗀 뒤 올려 읽고, 그동안은 정말 못 본 시간' },
+    @{ S = 'gone-side-slip'; X = '0/m1 · 목표 10개 · 읽은 수 9개 · 못 본 시간 9.0초 → 다 캠 · 완료 1 · 올린 때 30.0'; D = '옆 창이 보는 점을 모두 비껴 글만 가림 → 세 번 없음 뒤에 올려 보고 이어서 기다림' },
+    @{ S = 'gone-slip-retry'; X = '0/m1 · 목표 10개 · 읽은 수 9개 · 못 본 시간 9.0초 → 다 캠 · 완료 1 · 올린 때 30.0, 30.7, 31.4, 41.1'; D = '〃 8개까지 캤는데 게임이 앞으로 안 나옴 → 정하지 않고 다시 세 번 봄 · 올라온 뒤 9개까지 봄' },
+    @{ S = 'gone-covered'; X = '0/m1 · 목표 10개 · 읽은 수 3개 · 못 본 시간 63.0초 → 다 캠 · 완료 1 · 올린 때 66.0'; D = '게임이 통째로 가려진 동안은 못 본 시간 (오래 가려 두면 끊긴 판도 다 캔 것으로 셀 수 있음 - 정한 것)' })) {
+  $sim = $cutSims[$goneCase.S]
+  $verdicts = @($sim.Out | Where-Object { "$_" -match '종료 판정: ' } | ForEach-Object { ("$_" -split '종료 판정: ')[1] })
+  $raisedAt = @($sim.Out | Where-Object { "$_" -like 'RAISE@*' } | ForEach-Object { "$_".Substring(6) })
+  Assert-Case "옆 창에 글을 쓰는 동안: $($goneCase.D)" `
+    ('{0}/m{1} · {2} · 완료 {3} · 올린 때 {4}' -f $sim.Exit, $sim.Menu, ($verdicts -join ' / '), (Get-SimLineCount $sim '1사이클 완료'), ($raisedAt -join ', ')) $goneCase.X
+}
+Assert-Case '옆 창에 글을 쓰는 동안: 올려 보고 남아 있으면 완료를 취소했다고 적음' (Get-SimLineCount $cutSims['gone-side-slip'] '완료 판정 취소') 1
+# 끝내 못 올리면 그 칸의 글을 믿을 수 없습니다 - 다 캔 것으로 세지 않고, 수가 안 늘어난 지 600초가 되면 멈춥니다 (2026-12-27 구현 리뷰)
+$sim = $cutSims['gone-slip-stuck']
+Assert-Case '옆 창에 글을 쓰는 동안: 〃 끝내 앞으로 안 나옴 → 다 캔 것으로 세지 않고 한도에서 멈춤 (끝 판정 줄 0)' `
+  ('{0}/m{1} · 끝 판정 {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '종료 판정: '), (Get-SimLineCount $sim '1사이클 완료')) '4/m1 · 끝 판정 0 · 완료 0'
+Assert-Case '옆 창에 글을 쓰는 동안: 다시 보지 못한 때의 글 (정하지 않은 만큼)' (Get-SimLineCount $cutSims['gone-slip-retry'] '다시 확인하지 못했습니다 - 완료 판정을 미룹니다$') 1
 
 # ── ⑥ 스킬 테이블/이형 데이터 가드 ──
 $expectedSkillKeys = @('daily', 'wood', 'mining', 'herb', 'wool', 'harvest', 'hoe', 'insect')
@@ -1659,6 +1707,74 @@ Assert-Case '배선: 소유 판정 전 퀘스트 줄 확인 2곳(초기/잔여)'
   ([regex]::Matches($workerText, 'Test-LifeQuestFragments -QuestText \$\w+QuestText').Count) '2'
 Assert-Case '배선: 대상 미발견 확정 전에 캡처 실패 여부 확인 (exit 4 오발동 방지)' `
   ([bool]($workerText -match "if \(\`$script:screenCaptureFailing\) \{\s*\r?\n\s*Write-RunLog '\[생활\] 화면이 그려지지 않아 대상 목록을")) 'True'
+# ── '대상 미발견' 으로 정하기 앞에 기다린 적이 있는지 봄 (2026-12-27 '다른 창' 설계 나37) ──
+# 목록을 읽는 사이나 끌기 앞에서 기다렸으면 그사이 창이 닫히거나 목록이 움직였을 수 있어 '없음' 의 근거가 아님 → 멈추지 않고 메뉴부터 다시 봄(횟수도 안 씀).
+# 화면이 잠깐 안 찍힌 것만으로는 지금처럼 정함(그 표본은 이미 버리고 다시 읽음 - 그것까지 되돌리면 메뉴를 사이클 한도까지 되풀이함).
+# 대상 찾기 문장들('빠른 확인' ~ 미발견 if)을 문법 나무에서 그대로 잘라 돌림. exit 4 한 곳만 돌려주는 글로 바꿈
+& {
+  $menuFunction = $sourceAst.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq 'Invoke-LifeMenuSequence') }, $true)
+  $menuStatements = @($menuFunction.Body.EndBlock.Statements)
+  $searchFirst = @($menuStatements | Where-Object { $_.Extent.Text -eq '$targetRowY = $null' })
+  $searchLast = @($menuStatements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq '$null -eq $targetRowY') -and ($_.Extent.Text -match '(?m)^\s*exit 4[ \t\r]*$') })
+  $searchText = ''
+  if (($searchFirst.Count -eq 1) -and ($searchLast.Count -eq 1)) { $searchText = $sourceAst.Extent.Text.Substring($searchFirst[0].Extent.StartOffset, $searchLast[0].Extent.EndOffset - $searchFirst[0].Extent.StartOffset) }
+  $searchExits = [regex]::Matches($searchText, '(?m)^\s*exit 4[ \t\r]*$').Count
+  Assert-Case '대상 찾기: 잘라 낸 조각의 처음 · 끝 1곳씩, exit 4 는 미발견 한 곳' ('{0}/{1}/{2}' -f $searchFirst.Count, $searchLast.Count, $searchExits) '1/1/1'
+  if ($searchExits -eq 1) {
+    $searchBlock = [scriptblock]::Create("param(`$Game, `$TargetName, `$SkillEntry)`n" + ($searchText -replace '(?m)^(\s*)exit 4[ \t\r]*$', "`$1return 'EXIT4'") + "`nreturn ('찾음 {0}' -f `$targetRowY)")
+    function Read-SearchRows {
+      # 목록 판독 하나. 항목: '줄|줄' 읽힌 줄들(빈 글 = 한 줄도 안 읽힘) / 'wait:줄|줄' 다른 창이 걷히기를 기다린 뒤 읽음(판독 번호와 총 장부만 오름) / 'lost' 화면이 안 찍힘(두 번호 · 표시 · 줄 0)
+      if ($script:searchReads.Count -eq 0) { throw '판독 차례를 다 씀' }
+      $item = [string]$script:searchReads.Dequeue()
+      $script:screenCaptureFailing = $false
+      if ($item.StartsWith('wait:')) { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 20000; $item = $item.Substring(5) }
+      if ($item -eq 'lost') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; $item = '' }
+      return @($item -split '\|' | Where-Object { $_ } | ForEach-Object { @{ Text = $_; Y = 100 } })
+    }
+    function Find-LifeTargetScan {
+      param($Game, [string]$TargetName, $Order, [switch]$FreshList)
+      $rows = @(Read-SearchRows)
+      $found = @($rows | Where-Object { $_.Text -eq $TargetName }).Count -gt 0
+      return @{ Y = $(if ($found) { 100 } else { $null }); Source = 'name'; Rows = $rows }
+    }
+    function Get-LifeTargetRows { param($Game, $Scale) return @(Read-SearchRows) }
+    function Test-LifeListAtTop { param($Rows, $Order) return ((@($Rows).Count -gt 0) -and ([string]@($Rows)[0].Text -eq '첫 줄')) }
+    function Invoke-LifeListScroll {
+      # 끌기. $script:searchYieldDrag 번째는 앞에서 사용자를 기다리느라 못 보냄(총 장부 · 손댐 장부만 오름 - 판독 번호는 그대로)
+      param($Game, [int]$Steps)
+      $script:searchDrags++
+      $script:lifeScrollYielded = ($script:searchDrags -eq $script:searchYieldDrag)
+      if ($script:lifeScrollYielded) { $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 5000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 5000; return $false }
+      return $true
+    }
+    function Wait-LifeCaptureAlive { param($Game, $Deadline, [string]$Context) $script:screenCaptureFailing = $false; return $true }   # 화면이 돌아올 때까지 기다림
+    function Get-LifeCycleDeadline { return (Get-Date).AddHours(1) }
+    function Write-LifeDiagnostics { param($Game, [string]$Context) }
+    function Write-RunLog { param([string]$Message) $script:searchLogs += $Message }
+    function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }
+    function Invoke-SearchCase {
+      # 돌려주는 글: 결과 / 메뉴부터 다시 보는 표시 / [오류] 줄 수 / '없다고 정하지 않음' 안내 줄 수 / 남은 판독
+      param([string[]]$Reads, [int]$YieldDrag = 0)
+      $script:searchReads = New-Object System.Collections.Queue
+      foreach ($read in $Reads) { $script:searchReads.Enqueue($read) }
+      $script:searchDrags = 0; $script:searchYieldDrag = $YieldDrag; $script:searchLogs = @()
+      $script:lifeMenuYielded = $false; $script:lifeScrollYielded = $false; $script:screenCaptureFailing = $false
+      $script:captureFailSerial = 7; $script:captureLossSerial = 3; $script:userYieldTotalMs = [double]5000; $script:userTouchTotalMs = [double]2000
+      try { $searchResult = & $searchBlock -Game $null -TargetName '대상 줄' -SkillEntry @{ Order = @('첫 줄', '대상 줄') } } catch { $searchResult = "던짐: $($_.Exception.Message)" }
+      return ('{0}/{1}/{2}/{3}/{4}' -f $searchResult, $script:lifeMenuYielded, @($script:searchLogs | Where-Object { $_.StartsWith('[오류] 채집 대상') }).Count,
+        @($script:searchLogs | Where-Object { $_.Contains('목록에 없다고 정하지 않습니다') }).Count, $script:searchReads.Count)
+    }
+    Assert-Case '대상 찾기: 끝까지 훑어 없음 → 지금처럼 미발견 정지' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', '셋째', '셋째') 'EXIT4/False/1/0/0'
+    Assert-Case '대상 찾기: 화면이 잠깐 안 찍힌 것만 있고 끝까지 없음 → 지금처럼 미발견 정지' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', 'lost', '셋째', '셋째') 'EXIT4/False/1/0/0'
+    Assert-Case '대상 찾기: 목록을 읽는 사이 가려졌다 걷힌 뒤 못 찾음 → 정하지 않고 메뉴부터 다시' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', 'wait:셋째', '셋째') 'False/True/0/1/0'
+    Assert-Case "대상 찾기: '빠른 확인' 을 읽는 사이 가려졌다 걷힌 뒤 못 찾음 → 정하지 않고 메뉴부터 다시" (Invoke-SearchCase -Reads 'wait:첫 줄|둘째', '첫 줄|둘째', '셋째', '셋째') 'False/True/0/1/0'
+    Assert-Case '대상 찾기: 내려가는 끌기 앞에서 기다린 뒤 줄이 하나도 안 읽힘 → 정하지 않고 메뉴부터 다시' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', '' -YieldDrag 1) 'False/True/0/1/0'
+    Assert-Case '대상 찾기: 맨 위로 올리는 끌기 앞에서 기다린 뒤 줄이 하나도 안 읽힘 → 정하지 않고 메뉴부터 다시' (Invoke-SearchCase -Reads '가운데', '가운데', '첫 줄', '' -YieldDrag 1) 'False/True/0/1/0'
+    Assert-Case '대상 찾기: 끌기 앞에서 기다렸지만 목록이 이어서 읽혀 끝까지 훑음 → 지금처럼 미발견 정지' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', '첫 줄|둘째', '셋째', '셋째' -YieldDrag 1) 'EXIT4/False/1/0/0'
+    Assert-Case '대상 찾기: 기다린 적 없이 줄이 하나도 안 읽힘 → 지금처럼 미발견 정지' (Invoke-SearchCase -Reads '첫 줄|둘째', '첫 줄|둘째', '') 'EXIT4/False/1/0/0'
+    Assert-Case '대상 찾기: 기다렸어도 찾았으면 그대로 누르러 감' (Invoke-SearchCase -Reads '첫 줄|둘째', 'wait:첫 줄|대상 줄') '찾음 100/False/0/0/0'
+  }
+}
 # 요구 레벨은 '이 대상의 상세로 확정된 뒤'에만 저장하고, 안내 시점에 대상을 다시 대조합니다
 Assert-Case '배선: 요구 레벨 저장은 상세 확정 이후' `
   ([bool]($workerText -match "상세 팝업을 확인하지 못했습니다[\s\S]{0,600}?\`$script:lifeLastDetail = @\{")) 'True'
@@ -1845,9 +1961,9 @@ Assert-Case '배선: 잔여 타 대상 퀘스트면 재시도 대신 안내 정�
 # 이동 중인데 다른 대상을 눌러 진행 중인 채집을 방해)
 # 트래커가 잠깐 가려져 '없음'으로 오판하면 남의 채집을 방해 (2026-08-07 사용자 지적)
 # 2026-08-22 개정: 전면화+0.7초는 '이미 전면이 아닐 때만' (연속 사이클 정상 상태는 항상
-# 전면이라 매번 낭비였음 - 실제 전환 시에만 안정 대기 유지)
-Assert-Case '배선: 초기 퀘스트 확인은 조건부 전면화 + 확정될 때까지 판독 (present 우선, 로딩 대기)' `
-  (($workerText -match 'if \(-not \(Test-GameForeground -Game \$Game\)\) \{\s*\r?\n\s*Focus-Game -Game \$Game\s*\r?\n\s*Start-Sleep -Milliseconds 700\s*\r?\n\s*\}\s*\r?\n\s*\$initialState') -and
+# 전면이라 매번 낭비였음 - 실제 전환 시에만 안정 대기 유지). 2026-12-27: 다른 창을 쓰는 중이면 손을 뗀 뒤에 올림 (Confirm-LifeGameFront)
+Assert-Case '배선: 초기 퀘스트 확인은 앞 창 확인 + 확정될 때까지 판독 (present 우선, 로딩 대기)' `
+  (($workerText -match '\r?\n\s*\[void\]\(Confirm-LifeGameFront -Game \$Game\)\s*\r?\n\s*\$initialState = ''unknown''') -and
    # 거리 상한 대신 **순서**로 봅니다. 주석이 늘 때마다 숫자를 올려야 하는 단언은 결국
    # 느슨해지고(7차에 실제로 터짐), 여기서 지키려는 계약은 '같은 루프 안에서 present 를
    # 확정한다' 이지 '몇 글자 안에' 가 아닙니다.
@@ -1868,21 +1984,24 @@ Assert-Case '배선: 소멸 판정은 absent 일 때만 카운트 (로딩 unknow
 # 판독 전 전면화 검증 (다른 창이 트래커를 가리면 완료 오판 - 2026-08-07 사용자 지적)
 # 다른 창이 게임을 덮으면 판독은 남의 창 글자를, 클릭은 엉뚱한 곳을 향함 (2026-08-07 실사고)
 # 전면화는 '퀘스트가 안 읽혔을 때만' (읽히면 게임 화면이라는 증거 - 사용자 지시)
-Assert-Case '배선: 판독 먼저 → 안 읽힐 때만 전면화 후 재판독 → 그래도 안 되면 unknown' `
-  ($workerText -match 'function Get-LifeQuestState[\s\S]{0,2200}Test-LifeQuestFragments[\s\S]{0,1400}if \(-not \(Test-GameForeground -Game \$Game\)\) \{\s*\r?\n\s*Focus-Game -Game \$Game[\s\S]{0,2200}if \(Test-HomeEndEscHud -Game \$Game\) \{ \$script:lifeQuestStateEvidence\.Hud = ''HUD 보임''; return ''absent'' \}') 'True'
+Assert-Case '배선: 판독 먼저 → 안 읽혔고 퀘스트 칸이 덮였을 때만 전면화 후 재판독 → 그래도 안 되면 unknown' `
+  ($workerText -match 'function Get-LifeQuestState[\s\S]{0,2200}Test-LifeQuestFragments[\s\S]{0,1400}if \(-not \(Test-GameForeground -Game \$Game\) -and \(Test-LifeQuestAreaCovered -Game \$Game\)\) \{\s*\r?\n\s*if \(-not \(Confirm-LifeGameFront -Game \$Game\)\) \{ return ''unknown'' \}[\s\S]{0,2200}if \(Test-HomeEndEscHud -Game \$Game\) \{ \$script:lifeQuestStateEvidence\.Hud = ''HUD 보임''; return ''absent'' \}') 'True'
 # 2026-08-14 실사고 대응: 소멸 판정에 실제 쓰인 판독 원문을 보존·기록한다 (재발 시 원인 확정용)
 Assert-Case '배선: 소멸 판정 근거 보존 (판정 원문 로그 + 1회차 캡처)' `
   (($workerText -match '\$script:lifeQuestStateEvidence = @\{ Narrow') -and
    ($workerText -match '소멸 판정 \{0\}/3') -and
    ($workerText -match "if \(\`$absentStreak -eq 1\) \{ Write-LifeDiagnostics -Game \`$Game -Context '소멸 판정 근거' -CaptureOnly \}")) 'True'
-Assert-Case '배선: 메뉴 시퀀스·링크 클릭 전 전면 확인 소함수' `
-  (($workerText -match 'function Confirm-LifeGameFront') -and
-   ([regex]::Matches($workerText, 'Confirm-LifeGameFront -Game \$Game').Count -ge 2)) 'True'
+# 부르는 곳 9: 메뉴 시작 1 · 누르기 앞 5(위의 '{ return $false }' 꼴) · 퀘스트 판독 1 · 채집 시작 1 · '없음' 확인 함수 1. 그 함수를 부르는 곳 3: 시작 확인 · 다른 대상 · 완료 (2026-12-27 '다른 창' 설계 나36 · 나38)
+Assert-Case "배선: 누르기 앞 · 퀘스트 판독 · 채집 시작 · '없음' 확인의 앞 창 확인은 소함수 하나 (앞 창 확인의 정의/부르는 곳 · '없음' 확인의 정의/부르는 곳)" `
+  ('{0}/{1} · {2}/{3}' -f [regex]::Matches($workerText, '(?m)^function Confirm-LifeGameFront \{').Count, [regex]::Matches($workerText, 'Confirm-LifeGameFront -Game \$Game').Count,
+    [regex]::Matches($workerText, '(?m)^function Confirm-LifeQuestAbsent \{').Count, [regex]::Matches($workerText, 'Confirm-LifeQuestAbsent -Game \$Game').Count) '1/9 · 1/3'
 # 판독 중에는 전면화하지 않되(가려지지도 않았는데 게임이 튀어나옴), '완료를 확정하는
 # 순간'에만 전면 여부를 확인합니다 - 이미 전면이면 아무 동작 없음 (2026-08-07 사용자 지적)
-Assert-Case '배선: 완료 확정 직전에만 전면 확인 + 재판독으로 취소 가능' `
-  (($workerText -match "if \(\`$absentStreak -ge 3\) \{\s*\r?\n[\s\S]{0,500}if \(-not \(Test-GameForeground -Game \`$Game\)\)[\s\S]{0,400}완료 판정 취소") -and
-   ($workerText -match "\`$otherGoneStreak -ge 2 -and -not \(Test-GameForeground -Game \`$Game\)")) 'True'
+# 셋 다 그 확인의 답을 씁니다 - 못 올린 것을 버리고 정하면 작은 창이 퀘스트 글만 덮은 판을 다 캔 것으로 셉니다 (2026-12-27 구현 리뷰)
+Assert-Case '배선: 완료 · 다른 대상 · 시작 확인은 정하기 직전에만 앞 창 확인 + 재판독 (그 답으로 정함)' `
+  (($workerText -match "if \(\`$absentStreak -ge 3\) \{\s*\r?\n[\s\S]{0,500}\`$confirmedState = Confirm-LifeQuestAbsent -Game \`$Game\s*\r?\n\s*if \(\`$confirmedState -ne 'absent'\) \{[\s\S]{0,400}완료 판정 취소") -and
+   ($workerText -match "if \(\`$otherProbe -eq 'absent' -and \`$otherGoneStreak -ge 2\) \{ \`$otherProbe = Confirm-LifeQuestAbsent -Game \`$Game \}") -and
+   ($workerText -match "if \(\`$probeState -eq 'absent' -and \`$initialAbsentProbe -ge 1\) \{ \`$probeState = Confirm-LifeQuestAbsent -Game \`$Game \}")) 'True'
 Assert-Case '배선: 시작 시 타 대상 채집이 끝나기를 대기 (메뉴 진입 금지 + 한도 내)' `
   (($workerText -match '다른 대상의 채집이 진행 중입니다[\s\S]{0,200}끝나기를 기다립니다') -and
    ($workerText -match '진행 중이던 다른 채집이 끝나지 않아[\s\S]{0,120}exit 4')) 'True'
@@ -1896,6 +2015,19 @@ Assert-Case '배선: 이전 채집 대기 중 수량 로그 + 3초 간격' `
    ($workerText -match 'while \(\$otherWaitProbes -lt 60\)[\s\S]{0,200}Start-Sleep -Seconds 3')) 'True'
 Assert-Case '배선: gatherWaitSeconds 계약 600(60~3600)' ($workerText.Contains("@('life', 'gatherWaitSeconds') 600 60 3600")) 'True'
 Assert-Case "배선: [설정] 스냅샷에 'life' 섹션 포함" ($workerText.Contains("'huntingGround', 'life', 'etc', 'timeoutsSeconds'")) 'True'
+# 2026-12-27 '다른 창' 설계 다7: 가려졌을 때 게임을 올리기까지의 초도 그 줄에 남음 (제보 로그만으로 60인지 바꾼 값인지 봄). 줄을 적는 고리를 워커에서 그대로 잘라 돌립니다
+$settingsLineLoops = @([System.Management.Automation.Language.Parser]::ParseInput($workerText, [ref]$null, [ref]$null).FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.ForEachStatementAst]) -and ($node.Variable.Extent.Text -ceq '$sectionName') -and $node.Body.Extent.Text.Contains('[설정] ${sectionName}: ') }, $true))
+Assert-Case '배선: [설정] 섹션 줄을 적는 고리 1곳' $settingsLineLoops.Count '1'
+if ($settingsLineLoops.Count -eq 1) {
+  & {
+    $settingsLineLog = New-Object System.Collections.Generic.List[string]
+    function Write-RunLog { param([string]$Message) $settingsLineLog.Add($Message) }
+    $config = [pscustomobject]@{ life = [pscustomobject]@{ skill = 'daily' }; focus = [pscustomobject]@{ '_설명' = '설명 글'; refocusEverySeconds = 8; '_onlyWhenUserIdleSeconds' = '설명 글'; onlyWhenUserIdleSeconds = 60 } }
+    . ([scriptblock]::Create($settingsLineLoops[0].Extent.Text))
+    Assert-Case '[설정] 줄: 있는 섹션만 차례대로 · focus 는 맨 끝 · 설명 글은 뺌' ($settingsLineLog -join ' / ') '[설정] life: {"skill":"daily"} / [설정] focus: {"refocusEverySeconds":8,"onlyWhenUserIdleSeconds":60}'
+  }
+}
 Assert-Case '배선: 생성 확인 present 2회 요구' ($workerText.Contains('$presentCount -ge 2')) 'True'
 Assert-Case '배선: 소멸 확정 absent 3연속 요구' ($workerText.Contains('$absentStreak -ge 3')) 'True'
 $configJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -1960,12 +2092,12 @@ Assert-Case 'GUI: 생활 안전 중지 로그가 소요 시간까지 안내' `
 Assert-Case 'GUI: 전투 안전 중지 문구는 그대로 유지' `
   ($guiText.Contains('안전 중지 예약: 던전에서 나와 밖이 확인되면 멈춥니다. (버튼을 다시 누르면 취소)')) 'True'
 # 설정 그룹 공용 버튼 3개는 양 대분류 모두 아래 가로 1줄 (2026-08-13 시안 확정 - 전투는
-# 체크 4개를 가로 2줄로 압축하고 클리어 대기 줄을 자동부활 오른쪽으로 옮겨 높이 150 유지.
-# 대분류별 차이는 버튼 y뿐: 전투 110 / 생활 56. 크기는 선언부에서 158x28 단일)
-Assert-Case 'GUI: 전투도 아래 가로 한 줄(y110, 15/183/351 - 2026-08-13 시안)' `
-  ([bool]($guiText -match "else \{\s*\r?\n\s*\`$btnRecommendedWindow\.Location = New-Object System\.Drawing\.Point\(15, 110\)\s*\r?\n\s*\`$btnAlwaysOn\.Location = New-Object System\.Drawing\.Point\(183, 110\)\s*\r?\n\s*\`$btnSave\.Location = New-Object System\.Drawing\.Point\(351, 110\)")) 'True'
-Assert-Case 'GUI: 생활 전환 시 아래 가로 한 줄(y56, 15/183/351)' `
-  ([bool]($guiText -match "if \(\`$isLife\) \{\s*\r?\n\s*\`$btnRecommendedWindow\.Location = New-Object System\.Drawing\.Point\(15, 56\)\s*\r?\n\s*\`$btnAlwaysOn\.Location = New-Object System\.Drawing\.Point\(183, 56\)\s*\r?\n\s*\`$btnSave\.Location = New-Object System\.Drawing\.Point\(351, 56\)")) 'True'
+# 체크 4개를 가로 2줄로 압축하고 클리어 대기 줄을 자동부활 오른쪽으로 옮김. 크기는 선언부에서 158x28 단일)
+# 2026-12-27: 단추 줄 바로 위에 '다른 창에 가려지면, 손을 뗀 지 [60] 초 뒤에 …' 줄이 들어가 단추 줄과 상자 높이가 28씩 내려감 (전투 y 138 · 높이 178 / 생활 84 · 122 / 기타 72 · 110)
+Assert-Case 'GUI: 전투도 아래 가로 한 줄(y138, 15/183/351 - 2026-08-13 시안)' `
+  ([bool]($guiText -match "else \{\s*\r?\n\s*\`$btnRecommendedWindow\.Location = New-Object System\.Drawing\.Point\(15, 138\)\s*\r?\n\s*\`$btnAlwaysOn\.Location = New-Object System\.Drawing\.Point\(183, 138\)\s*\r?\n\s*\`$btnSave\.Location = New-Object System\.Drawing\.Point\(351, 138\)")) 'True'
+Assert-Case 'GUI: 생활 전환 시 아래 가로 한 줄(y84, 15/183/351)' `
+  ([bool]($guiText -match "if \(\`$isLife\) \{\s*\r?\n\s*\`$btnRecommendedWindow\.Location = New-Object System\.Drawing\.Point\(15, 84\)\s*\r?\n\s*\`$btnAlwaysOn\.Location = New-Object System\.Drawing\.Point\(183, 84\)\s*\r?\n\s*\`$btnSave\.Location = New-Object System\.Drawing\.Point\(351, 84\)")) 'True'
 Assert-Case 'GUI: 버튼 크기 158x28 단일 (구 108x30 잔존 없음)' `
   (($guiText.Contains('$btnSave.Size = New-Object System.Drawing.Size(158, 28)')) -and
    (-not $guiText.Contains('System.Drawing.Size(108, 30)'))) 'True'
@@ -1975,8 +2107,24 @@ Assert-Case 'GUI: 전투 체크 가로 배치 (음식 183,25 / 어시스트 351,
    ($guiText.Contains('$chkRevive.Location = New-Object System.Drawing.Point(15, 52)'))) 'True'
 Assert-Case 'GUI: 클리어 대기 줄이 자동부활 오른쪽 (숫자 333,50)' `
   ($guiText.Contains('$numClearWait.Location = New-Object System.Drawing.Point(333, 50)')) 'True'
-Assert-Case 'GUI: 설정 그룹 높이도 대분류별 (생활 94 / 전투 150)' `
-  (($guiText.Contains('$grpSettings.Height = 94')) -and ($guiText.Contains('$grpSettings.Height = 150'))) 'True'
+# 세 대분류의 자리는 패널의 문장(if 기타 / elseif 생활 / else 전투)을 그대로 돌려 봅니다 - 기타의 자리를 보는 시험은 그전에 하나도 없었습니다
+$settingsLayoutIfs = @([System.Management.Automation.Language.Parser]::ParseInput($guiText, [ref]$null, [ref]$null).FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.IfStatementAst]) -and ($node.Clauses[0].Item1.Extent.Text -ceq '$isEtc') -and $node.Extent.Text.Contains('$grpSettings.Height = ') }, $true))
+Assert-Case 'GUI: 설정 상자의 자리를 정하는 문장 1곳' $settingsLayoutIfs.Count '1'
+if ($settingsLayoutIfs.Count -eq 1) {
+  Add-Type -AssemblyName System.Drawing
+  $settingsLayoutBlock = [scriptblock]::Create($settingsLayoutIfs[0].Extent.Text)
+  foreach ($settingsLayoutRow in @(@{ Name = '전투'; Etc = $false; Life = $false; Want = '단추 15,138 183,138 351,138 · 높이 178 · 새 줄 15,110 203,107 265,110 · 저장 안내 353,88' },
+      @{ Name = '생활'; Etc = $false; Life = $true; Want = '단추 15,84 183,84 351,84 · 높이 122 · 새 줄 15,56 203,53 265,56 · 저장 안내 350,28' },
+      @{ Name = '기타'; Etc = $true; Life = $false; Want = '단추 15,72 183,72 351,72 · 높이 110 · 새 줄 15,44 203,41 265,44 · 저장 안내 350,20' })) {
+    $isEtc = $settingsLayoutRow.Etc; $isLife = $settingsLayoutRow.Life
+    foreach ($layoutName in 'btnRecommendedWindow', 'btnAlwaysOn', 'btnSave', 'lblSaveInfo', 'lblRaiseIdle', 'numRaiseIdle', 'lblRaiseIdleTail') { Set-Variable -Name $layoutName -Value ([pscustomobject]@{ Location = $null; Size = $null }) }
+    $grpSettings = [pscustomobject]@{ Height = 0 }
+    . $settingsLayoutBlock
+    $layoutSpots = foreach ($layoutControl in $btnRecommendedWindow, $btnAlwaysOn, $btnSave, $lblRaiseIdle, $numRaiseIdle, $lblRaiseIdleTail, $lblSaveInfo) { $(if ($layoutControl.Location) { '{0},{1}' -f $layoutControl.Location.X, $layoutControl.Location.Y } else { '없음' }) }
+    Assert-Case "GUI: 설정 상자의 자리 - $($settingsLayoutRow.Name)" ('단추 {0} {1} {2} · 높이 {3} · 새 줄 {4} {5} {6} · 저장 안내 {7}' -f $layoutSpots[0], $layoutSpots[1], $layoutSpots[2], $grpSettings.Height, $layoutSpots[3], $layoutSpots[4], $layoutSpots[5], $layoutSpots[6]) $settingsLayoutRow.Want
+  }
+}
 Assert-Case 'GUI: 저장 안내 라벨도 함께 이동 (버튼 줄과 겹침 방지 - 2026-08-13: 전투는 353,88)' `
   (($guiText.Contains('$lblSaveInfo.Location = New-Object System.Drawing.Point(350, 28)')) -and
    ([regex]::Matches($guiText, '\$lblSaveInfo\.Location = New-Object System\.Drawing\.Point\(353, 88\)').Count -eq 2)) 'True'

@@ -1467,10 +1467,9 @@ function Find-DgDifficultyPoint {
         -RegionWidth $Region[2] -RegionHeight $Region[3] -Scale $pillScale -Engine $ocrKoreanEngine)
     $refPoint = Select-DgDifficultyWord -Words $words -Key $key -HardX $HardX
     if ($refPoint) {
-      # Get-ScaledScreenPoint 를 직접 부르는 곳도 최소화 복원 계약에 포함해야 합니다.
-      # Click-GamePoint 에만 넣으면 이런 직접 호출자가 그대로 예외를 흘려 회차가 죽습니다
-      # (2026-08-09 5차 점검 - 최소화 스텁으로 실행해 예외 전파 확인).
-      Wait-GameRestoredIfMinimized -Game $Game
+      # 글자를 찾은 뒤 가려졌거나 최소화됐으면 걷힌 뒤 처음부터 다시 찾습니다: 최소화면 아래 자리 계산이 던져 회차가 죽고(2026-08-09 5차 점검),
+      # 기다린 사이 화면이 바뀌었으면 방금 찾은 자리가 옛것입니다
+      if (Wait-GameUncoveredForRead -Game $Game) { return (Find-DgDifficultyPoint @PSBoundParameters) }
       $screenPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX ([int]$refPoint.X) -ReferenceY ([int]$refPoint.Y)
       return [System.Drawing.Point]::new([int]$screenPoint.X, [int]$screenPoint.Y)
     }
@@ -2013,7 +2012,7 @@ $hudOuterRimPoints = @(@(-43.5, 0), @(0, -43.5), @(-30.8, -30.8), @(30.8, -30.8)
 $script:hudShapeLogged = @{}                  # 모양마다 처음 알아본 순간 한 줄 (Write-HudShapeOnce)
 
 $refocusEverySeconds = Get-ConfigInteger $config @('focus', 'refocusEverySeconds') 8 0 3600
-$refocusIdleSeconds  = Get-ConfigInteger $config @('focus', 'onlyWhenUserIdleSeconds') 15 0 3600
+$refocusIdleSeconds  = Get-ConfigInteger $config @('focus', 'onlyWhenUserIdleSeconds') 60 0 3600
 
 $windowNormalize = Get-ConfigBoolean $config @('window', 'normalize') $true
 $windowMode      = [string](Get-ConfigValue $config @('window', 'mode') 'nearest')
@@ -2088,9 +2087,12 @@ $script:abyssJournalSavedBy = "worker:$PID"
 # 원격 데스크톱 창 최소화 등으로 화면 캡처가 안 되는 동안 true가 되는 상태 플래그입니다.
 # 이 동안에는 각 대기 단계의 제한 시간이 흐르지 않습니다(화면 복구 후 이어서 감지).
 $script:screenCaptureFailing = $false
-$script:captureFailSerial = 0   # 캡처 실패 일련번호 (Register-CaptureFailure 마다 +1). 한 회전에 판독이 여럿이면 앞 실패 뒤 다른 캡처 성공이
-                                  # 플래그를 풀어 실패 회전이 미검출·연속 수로 소모될 수 있어, 루프는 회전 서두 값과 비교해 '실패가 있던 회전' 을 버림 (2026-09-21 구현 리뷰 P2)
+$script:captureFailSerial = 0   # 판독 번호 - 화면이 안 찍힐 때마다(Register-CaptureFailure), 그리고 읽는 입구에서 다른 창이 걷히기를 기다린 뒤마다 +1. 한 회전에 판독이 여럿이면 앞 실패 뒤
+                                  # 다른 캡처 성공이 플래그를 풀어 실패 회전이 미검출·연속 수로 소모될 수 있어, 루프는 회전 서두 값과 비교해 '실패나 기다림이 있던 회전' 을 버림 (2026-09-21 구현 리뷰 P2)
 $script:unplayableArmSerial = $script:captureFailSerial   # 진행 불가 화면 판정의 무장 일련번호 - 시작은 무장(실패 0). Get-UnplayableScreenKind 만 씀(무장 계약 - 그 함수 주석)
+# 끊김 번호 - 화면이 정말 안 찍힌 수만 셉니다 (Register-CaptureFailure 만 +1). 위 일련번호(판독 번호)는 '이 회전의 판독을 버릴까' 에, 이 번호는 '워커가 연 화면이라는
+# 기록 같은 증거를 버릴까' 에 씁니다 - 다른 창이 걷히기를 기다린 것은 판독만 새로 하면 되고 증거까지 버릴 일이 아닙니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기')
+$script:captureLossSerial = 0
 $script:abyssPartyButtonSecondHitKey = ''   # 함께하기 하단 버튼 둘째 판독 [진단] 줄의 연속 억제 키('자리|종류') - Get-AbyssPartyButtonKind 만 씀
 # 캡처 실패 중 마지막으로 안내한 원인 문구/원인 종류입니다. 실패 도중 원인이 바뀌면
 # (예: 최소화 → RDP 연결 끊김) 새 원인을 한 번 더 안내하고, 복구 시에는 기억해 둔
@@ -2116,6 +2118,8 @@ $script:contentTag = '[어비스]'
 # 회복될 때 그 사이 억제한 횟수와 함께 한 번 더 안내해 진단 정보는 보존합니다.
 $script:focusWarnActive = $false
 $script:focusWarnSuppressed = 0
+# 마지막 올리기(Focus-Game)의 결과: 'ok' 앞 창으로 확인함 / 'failed' 해 봤는데 앞 창이 안 됨 / 'user-active' · 'covered' 물러남(손을 대고 있음 · 가려졌는데 손을 뗀 지 정한 초가 안 됨)
+$script:lastFocusOutcome = ''
 # 검증 키 입력(Press-KeyVerified)의 '첫 1회 안내' 상태 (2026-08-11 ④ - 전면 미확인 키 유실 방지)
 $script:keyVerifyWarnActive = $false
 # 커서 확인 실패는 **연속 횟수**로 심각도를 나눕니다 (2026-08-10 실기 - 아래 상세).
@@ -2124,15 +2128,28 @@ $script:cursorFailureStreak = 0
 # Click-ScreenPoint 가 실제로 클릭을 쐈는지 (커서 확인 실패면 건너뜀). 로그가 '했다'와
 # '건너뛰었다'를 구분해 기록하기 위한 것 - 2026-08-09 실기에서 이 구분이 없어 진단이 늦었음
 $script:lastClickPerformed = $false
+# 'user-active' 로 물러난 클릭의 자세한 값: 'touching'(손을 댐) · 'covered' · 'minimized'(가려짐 · 최소화) · 'stale-read'(기다리기 전에 읽은 화면). 로그 글에만 씁니다
+$script:lastClickSkipDetail = ''
+# 화면을 읽다가 다른 창이 걷히기를 기다렸으면 참 - 바로 다음 클릭을 한 번 건너뜁니다. 그 자리는 기다리기 전에 읽은 것일 수 있어 화면부터 새로 읽게 합니다.
+# 키와 끌기에는 걸지 않습니다 (키는 자리를 쓰지 않고, 걸면 입장 직후 키가 사라짐)
+$script:clickHoldAfterWait = $false
+# 마지막 키를 실제로 보냈는지와 못 보낸 까닭('not-foreground' = 게임을 앞 창으로 확인하지 못함) - Press-KeyOnce · Press-KeyVerified 가 적습니다. 자세한 값(Detail)은 로그 글에만 씁니다
+$script:lastKeyPerformed = $false
+$script:lastKeySkipReason = ''
+$script:lastKeySkipDetail = ''
 # 커서 대피(Move-CursorOutsideGame) 실패 경고 억제 상태 (2026-08-09 - 무음 catch 금지)
 $script:cursorParkWarnActive = $false
 # ── 사용자 조작 양보 상태 (2026-08-16 v2.1.1 - 가방 확인 등 조작 중 커서 뺏기 금지) ──
 # 우리 주입(mouse_event/keybd_event)의 마지막 시각. 실측(2026-08-16): SetCursorPos 는
 # GetLastInputInfo.dwTime 을 갱신하지 않고 mouse_event/keybd_event 만 갱신하므로,
 # 주입 직후 이 값을 찍어 두면 'dwTime 이 이보다 나중 = 사용자 입력'으로 구분됩니다
-# (단순 유휴 검사는 우리 주입이 유휴를 리셋해 금지 - Wait-GameRestoredIfMinimized 주석 실측).
+# (단순 유휴 검사는 우리 주입이 유휴를 리셋해 금지 - 2026-08-09 실측: 12초 내내 막혀 최소화를 되살려 본 것이 0번).
 $script:lastSelfInputTick = [uint32]0   # 시작 직후 관측되는 dwTime(시작 버튼 클릭)을 사용자로 오인하지 않게 워커 시작 시각으로 초기화 (아래 본문)
 $script:lastUserInputTick = [uint32]0   # 마지막으로 확인된 '사용자' 입력 tick (0 = 아직 관측 없음)
+# 1분 시계 - 사람이 손을 댄 마지막 때(우리 입력만 뺌)입니다. 게임을 언제 앞으로 가져올지에 씁니다. 위 2.5초 시계가 짧은 입력을 자기 입력 여파로 버리고 옛 값으로 돌아가도
+# 여기는 그대로 남습니다 - 게임을 1분 늦게 올리는 것은 해가 없고, 쓰고 있는 창 위로 올리는 것은 해가 큽니다 (2026-12-27)
+$script:lastSeenInputTick = [uint32]0
+$script:startInputTick = [uint32]0   # 워커가 입력을 처음 볼 때의 Windows 마지막 입력 시각 - 1분 시계가 아직 0 일 때 대신 씁니다
 $script:lastYieldClickNoticeTick = [uint32]0   # 클릭 취소 안내 5초 스로틀
 $script:lastUserInputKind = ''       # 마지막 사용자 입력 종류 추정 ('마우스 이동' / '키/버튼 입력') - 로그 표기용
 $script:userInputConfirmedTick = [uint32]0   # 지속 확인을 통과한 마지막 사용자 입력 tick (Test-UserRecentlyActive)
@@ -2143,7 +2160,32 @@ $script:lastObservedCursor = $null   # 입력 종류 추정의 커서 기준점 
 # 늘리는 데 씁니다 (2026-09-08 - Codex: 반환값 대신 누적 변수, 정수 초 변환은 오차 누적이라 ms).
 # 워커 전체에서 증가만 하고, 각 타이머 소유자가 시작 시 기준값을 저장해 차분만 반영합니다.
 $script:userYieldTotalMs = [double]0
-$script:lastMinimizedRestoreAt = $null
+# 손댐 장부(ms) - 위 총 장부 가운데 사용자가 손을 대서 기다린 몫입니다. 마감은 총 장부로 늦추고, '그사이 사용자가 게임에서 무언가 했을 수 있나' 는 이 장부로만 봅니다 (2026-12-27)
+$script:userTouchTotalMs = [double]0
+# '입장하기' 를 마지막으로 누른 때의 손댐 장부. 지금의 손댐 장부와 다르면 누른 뒤에 사용자가 게임을 만졌을 수 있어, 옵션(첫) 화면이 안 보이는 것을 곧바로 입장으로 치지 않습니다 -
+# 그사이 필드로 나가도 똑같이 안 보입니다. 다른 창에 가려지기만 한 것은 화면이 바뀔 까닭이 아니라 세지 않습니다. 확인 팝업의 누르기가 물러나거나 게임이 다시 보인 바로 뒤에 입력이 있었으면
+# -1 (장부가 안 늘어도 다른 값이 되게). 던전 · 사냥터의 입장하기 고리가 씁니다 (2026-12-27)
+$script:enterSentTouchMs = [double]0
+# 입장 단추를 마지막으로 누른 때의 총 장부 (-1 = 이번 입장에서 아직 안 누름). 지금의 총 장부와 다르면 누른 뒤에 기다린 적이 있어, 그사이 판이 끝나 있을 수 있습니다 (Test-RunEndedMeanwhile).
+# 누르기 앞에서 비우고 정말 눌린 때만 적습니다 - 누르기 앞에서 기다린 사이 끝난 판은 사용자가 손으로 한 판입니다(누른 것으로 입장 확인 창이 떴으면 그 창을 누르기 앞). runEndedBeforeEntry 는 '입장을 확인하기 전에 판이 끝나 있음':
+# 입장 대기와 입장 직후 키를 건너뛰고 클리어 화면부터 이어 갑니다 (2026-12-27 - 가려진 채 한 판이 끝나면 옵션 화면도 던전 안도 아니어서 오류로 멈췄음)
+$script:entryWaitBaseMs = [double]-1
+$script:runEndedBeforeEntry = $false
+# 한 판이 끝날 만한 길이 (ms). 단추를 누른 뒤 이만큼 기다리지 않았으면 그사이 새 판이 끝나지 않은 것으로 봅니다 - 던전 · 사냥터의 결과 화면이 앞 판의 것인지(Test-RunEndedMeanwhile),
+# 어비스의 입장 대기를 클리어 화면에서 일찍 끝내도 되는지(Wait-AbyssReentry)를 이 값으로 가립니다. 8월 뒤 저장 로그에서 가장 빨랐던 판은 던전 70초 · 심층 70초 · 어비스 120초 · 사냥터 182초입니다
+# (2026-12-27 에 잼). 더 빠른 판이 없는 것은 아닙니다 - 2026-07-18 에 던전 판 하나가 18초에 끝났습니다. 던전 · 사냥터에서 1분 안에 끝난 판은 사용자가 결과 화면까지 넘겼을 때만 못 알아봅니다
+# (클리어 화면 · 전리품 화면은 이 값과 상관없이 받음). 그런 판이 흔해지면 이 값부터 줄여야 합니다
+$minRunDurationMs = 60000   # 8월 뒤 가장 빨랐던 판 70초 (던전 · 심층)
+# 게임이 가려진 것을 마지막으로 본 때의 1분 시계 값 (게임이 앞 창인 채 덮였던 때는 적지 않음 - 그때의 입력은 게임으로 들어감). 다시 찍을 때의 값과 다르면 게임이 다시 보인 뒤에 입력이 있었습니다.
+# 그 입력은 짧으면 손댐 장부에 안 남습니다: 올린 바로 뒤에는 우리 입력의 여파로 보고 버리고, 커서가 게임 밖이면 커서 치우기도 기다리지 않습니다 (2026-12-27 구현 리뷰)
+$script:coveredInputTick = [uint32]0
+# 앞으로 가져왔는데도 게임 위에 남은 창의 기억 (창 핸들 → 참) - 게임의 네 점에서 사라지면 지웁니다 (Get-GameCoverState)
+$script:coverSurvivors = @{}
+$script:coverSmallNoticed = $false   # '작은 창을 두고 이어 감' 한 줄을 이 워커가 이미 적었나
+# '워커가 연 화면' 을 여섯 번까지 확인하는 두 고리(복귀의 '어비스' 메뉴 뒤 · '다른 던전 가기' 뒤)를 도는 중인가 - 그 안에서는 걷힌 순간의 손을 손댐으로 치지 않습니다.
+# 두 고리는 원래 누른 직후의 평범한 입력을 일부러 안 봅니다 (그것만으로 증거를 버리면 잘 돌아온 것이 코드 4 로 멈춤)
+$script:coverConfirmWindow = $false
+$script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으는 중 - 읽는 입구가 가려져 있어도 기다리지 않고 그대로 읽습니다 (진단 함수 둘과 맨 끝 catch)
 # 게임 창 핸들이 사라진 상태가 **연속으로** 얼마나 이어졌는지 재는 전용 시계.
 # 캡처 실패 시작 시각과 섞으면 '전환 중 오탐 방지' 유예가 무의미해집니다 (4차 점검)
 $script:gameWindowMissingSince = $null
@@ -2435,7 +2477,7 @@ if (-not $ocrEnglishEngine) {
   $ocrEnglishEngine = $ocrKoreanEngine
 }
 
-# P/Invoke(HoneyNogiInput)와 ESC 메뉴 '어비스' 아이콘 일치 계산(HoneyNogiIconMatch)을 한 번에 컴파일합니다. 아이콘 계산을 첫 폴백 때 따로(지연)
+# P/Invoke(HoneyNogiInput) · 게임이 가려졌는지 조회(HoneyNogiCover) · ESC 메뉴 '어비스' 아이콘 일치 계산(HoneyNogiIconMatch)을 한 번에 컴파일합니다. 아이콘 계산을 첫 폴백 때 따로(지연)
 # 컴파일하지 않는 이유: 지연 컴파일의 실패는 '사용 불가' 로 삼켜져 기능이 전 PC 에서 무동작인 채 남을 수 있고(2026-08-09 커서 대피 무동작과 같은 계열),
 # 여기서는 컴파일 오류가 모든 실행과 회귀(test_type_availability)에서 즉시 드러납니다. 매칭 형은 mscorlib 만 씁니다 (설계 v2 3.6)
 Add-Type @'
@@ -2453,6 +2495,10 @@ public static class HoneyNogiInput {
 
   [DllImport("user32.dll")]
   public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+  // Lifts the game above a covering window while the game is already the foreground window - SetForegroundWindow alone does nothing then (checked on real windows 2026-12-27).
+  [DllImport("user32.dll")]
+  public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
   [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();
@@ -2534,6 +2580,82 @@ public static class HoneyNogiInput {
 
   [DllImport("wtsapi32.dll")]
   public static extern void WTSFreeMemory(IntPtr pMemory);
+}
+
+// 게임 창이 다른 창에 가려졌는지 조회합니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기'). 여기서는 사실만 세고 판정은 Resolve-GameCoverState 가 합니다.
+// 점마다 PowerShell 과 오가지 않게 한 번에 답합니다. 아무 창도 건드리지 않습니다(조회만).
+public static class HoneyNogiCover {
+  [DllImport("user32.dll")]
+  private static extern int GetWindowLong(IntPtr hWnd, int index);
+
+  [DllImport("user32.dll")]
+  private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+  // 화면의 그 자리에 보이는 창의 맨 위 부모. 창이 없으면 0
+  private static IntPtr TopWindowAt(int x, int y) {
+    HoneyNogiInput.POINT point;
+    point.X = x;
+    point.Y = y;
+    IntPtr hit = HoneyNogiInput.WindowFromPoint(point);
+    if (hit == IntPtr.Zero) { return IntPtr.Zero; }
+    IntPtr root = HoneyNogiInput.GetAncestor(hit, 2);
+    return root == IntPtr.Zero ? hit : root;
+  }
+
+  // 앞 창이 게임인가 - Test-GameForeground 와 같은 기준 (올리기 결과와 답이 갈리지 않게)
+  private static bool IsForeground(IntPtr game) {
+    IntPtr foreground = HoneyNogiInput.GetForegroundWindow();
+    return foreground != IntPtr.Zero && HoneyNogiInput.GetAncestor(foreground, 2) == game;
+  }
+
+  // [0] 0 = 볼 수 있음 / 1 = 최소화 / 2 = 창 좌표를 못 읽음(핸들 0 포함) / 3 = 볼 창이 없음(크기 0)   [1] 앞 창이 게임이면 1 ([0]이 2 · 3 이면 늘 0)
+  // 점마다 넷: 그 자리의 창(맨 위 부모) · 종류(0 게임 / 1 창 없음 / 2 다른 창) · 늘 위(1/0) · 프로세스 번호
+  // 게임으로 보는 창: 맨 위 임자가 게임인 창(게임이 띄운 딸린 창)과 게임과 같은 프로세스의 창
+  public static long[] Probe(IntPtr game, uint gamePid, double[] fx, double[] fy) {
+    long[] answer = new long[2 + fx.Length * 4];
+    if (game == IntPtr.Zero) { answer[0] = 2; return answer; }
+    if (HoneyNogiInput.IsIconic(game)) {
+      answer[0] = 1;
+      answer[1] = IsForeground(game) ? 1 : 0;
+      return answer;
+    }
+    HoneyNogiInput.RECT rect;
+    if (!HoneyNogiInput.GetWindowRect(game, out rect)) { answer[0] = 2; return answer; }
+    int width = rect.Right - rect.Left;
+    int height = rect.Bottom - rect.Top;
+    if (width <= 0 || height <= 0) { answer[0] = 3; return answer; }
+    answer[1] = IsForeground(game) ? 1 : 0;
+    for (int i = 0; i < fx.Length; i++) {
+      int at = 2 + i * 4;
+      IntPtr window = TopWindowAt(rect.Left + (int)Math.Round(width * fx[i]), rect.Top + (int)Math.Round(height * fy[i]));
+      if (window == IntPtr.Zero) { answer[at + 1] = 1; continue; }
+      uint windowPid;
+      GetWindowThreadProcessId(window, out windowPid);
+      bool isGame = HoneyNogiInput.GetAncestor(window, 3) == game || (gamePid != 0 && windowPid == gamePid);
+      answer[at] = window.ToInt64();
+      answer[at + 1] = isGame ? 0 : 2;
+      answer[at + 2] = (GetWindowLong(window, -20) & 0x8) != 0 ? 1 : 0;
+      answer[at + 3] = windowPid;
+    }
+    return answer;
+  }
+
+  // 게임 창을 가로 cols x 세로 rows 칸으로 나눠 칸마다 가운데 점을 보고, 그 자리의 창이 windows 에 든 칸의 비율을 돌려줍니다 (0.0 ~ 1.0)
+  public static double CoveredShare(IntPtr game, long[] windows, int cols, int rows) {
+    HoneyNogiInput.RECT rect;
+    if (game == IntPtr.Zero || windows.Length == 0 || !HoneyNogiInput.GetWindowRect(game, out rect)) { return 0.0; }
+    int width = rect.Right - rect.Left;
+    int height = rect.Bottom - rect.Top;
+    if (width <= 0 || height <= 0) { return 0.0; }
+    int covered = 0;
+    for (int row = 0; row < rows; row++) {
+      for (int col = 0; col < cols; col++) {
+        IntPtr window = TopWindowAt(rect.Left + (int)(width * (col + 0.5) / cols), rect.Top + (int)(height * (row + 0.5) / rows));
+        if (window != IntPtr.Zero && Array.IndexOf(windows, window.ToInt64()) >= 0) { covered++; }
+      }
+    }
+    return (double)covered / (cols * rows);
+  }
 }
 
 // ESC 메뉴 '어비스' 아이콘 일치 계산 (Return-ToAbyssSelection 메뉴 분기의 글자 탐색 폴백). mscorlib 만 씁니다 - 이미지는 호출부가 32bpp BGRA 바이트로 넘깁니다.
@@ -2728,18 +2850,6 @@ function Get-TickElapsedMilliseconds {
   return (([uint64]4294967296 + [uint64]$CurrentTick) - [uint64]$PreviousTick)
 }
 
-function Get-UserIdleSeconds {
-  # 사용자의 마지막 키보드/마우스 입력 이후 경과 시간(초)을 반환합니다.
-  $info = New-Object HoneyNogiInput+LASTINPUTINFO
-  $info.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($info)
-  if (-not [HoneyNogiInput]::GetLastInputInfo([ref]$info)) {
-    return [double]::MaxValue
-  }
-  $elapsedMs = Get-TickElapsedMilliseconds -CurrentTick ([HoneyNogiInput]::GetTickCount()) `
-    -PreviousTick $info.dwTime
-  return [double]$elapsedMs / 1000.0
-}
-
 function Get-TickDeltaMilliseconds {
   # 부호 있는 tick 차 To-From (순수 - 진리표 대상). uint32 랩어라운드를 가까운 방향으로
   # 해석합니다(±24.8일). Get-TickElapsedMilliseconds 는 '항상 앞으로' 가정이라, 주입 직후의
@@ -2761,6 +2871,7 @@ function Update-UserInputObservation {
   if ($script:lastSelfInputTick -eq [uint32]0) {
     # 첫 호출: 워커 시작 이전의 입력(시작 버튼 클릭 등)을 사용자 조작으로 오인하지 않도록
     # 기준을 지금으로 둡니다
+    $script:startInputTick = Get-LastInputTick
     $script:lastSelfInputTick = [HoneyNogiInput]::GetTickCount()
     return
   }
@@ -2773,6 +2884,7 @@ function Update-UserInputObservation {
   if ((Get-TickDeltaMilliseconds -From $script:lastSelfInputTick -To ([uint32]$observedInfo.dwTime)) -gt 50 -and
       ($script:lastAbsorbedInputTick -eq [uint32]0 -or (Get-TickDeltaMilliseconds -From $script:lastAbsorbedInputTick -To ([uint32]$observedInfo.dwTime)) -gt 0)) {
     $script:lastUserInputTick = [uint32]$observedInfo.dwTime
+    $script:lastSeenInputTick = [uint32]$observedInfo.dwTime   # 1분 시계 - 아래 지속 확인이 이 입력을 버려도(흡수) 되돌리지 않습니다 (선언부 주석)
     # 입력 종류 추정 (2026-09-08 사용자 지적 "꿀비 자기 클릭에 양보하는 것 같다" 진단용): GetLastInputInfo
     # 는 종류를 주지 않으므로, 마지막 관측 이후 커서가 움직였으면 '마우스 이동', 아니면 '키/버튼 입력'
     # (채팅 타이핑 등 키보드 입력도 시스템 전체 입력이라 조작으로 잡힘 - 로그에서 구분되게).
@@ -2908,6 +3020,28 @@ function Test-UserRecentlyActive {
   return ($sinceUserMs -lt $IdleMs)
 }
 
+function Get-UserHandsOffSeconds {
+  # 사용자가 손을 뗀 지 몇 초인가 - 우리 입력은 빼고, 만지는 중이면 0. '지금 손을 대고 있나'(2.5초)를 보는 자리에 씁니다.
+  # 워커가 뜬 뒤로 입력이 없었으면 뜰 때 본 Windows 의 마지막 입력부터 셉니다 - 앞 판의 우리 누르기부터 셀 수 있어 늦게 올릴 수는 있어도 일찍 올리지는 않습니다
+  if (Test-UserRecentlyActive) { return 0.0 }
+  $sinceTick = $(if ($script:lastUserInputTick -ne [uint32]0) { $script:lastUserInputTick } else { $script:startInputTick })
+  if ($sinceTick -eq [uint32]0) { return [double]::MaxValue }
+  return ([double](Get-TickElapsedMilliseconds -CurrentTick ([HoneyNogiInput]::GetTickCount()) -PreviousTick $sinceTick) / 1000.0)
+}
+
+function Get-CoverHandsOffSeconds {
+  # 가려졌을 때의 1분을 재는 시계. 위의 시계가 자기 입력 여파로 보고 버린 짧은 입력도 셉니다 - 버린 채 재면, 올라온 게임을 바로 다시 덮고 손을 뗀 때 1 ~ 2초 만에 또 올립니다
+  $handsOffSeconds = Get-UserHandsOffSeconds
+  if ($handsOffSeconds -le 0 -or $script:lastSeenInputTick -eq [uint32]0) { return $handsOffSeconds }
+  $seenSeconds = [double](Get-TickElapsedMilliseconds -CurrentTick ([HoneyNogiInput]::GetTickCount()) -PreviousTick $script:lastSeenInputTick) / 1000.0
+  return [Math]::Min($handsOffSeconds, $seenSeconds)
+}
+
+function Get-RaiseIdleSeconds {
+  # 손을 뗀 지 몇 초가 지나야 가려진 게임을 앞으로 올리나 (config: focus.onlyWhenUserIdleSeconds). 2.5초는 '지금 손을 대고 있나' 를 가르는 값이라 0 으로 두어도 그 밑으로는 안 내려갑니다
+  return [Math]::Max([double]$refocusIdleSeconds, 2.5)
+}
+
 function Test-CursorOverGame {
   # 커서 밑 창의 루트가 게임인가 (양보 루프 조건 - Move-CursorOutsideGame 본문과 같은 기준.
   # 실패는 false = 양보하지 않고 기존 경로로, 기존 경로가 자기 실패 규칙으로 기록)
@@ -2919,52 +3053,85 @@ function Test-CursorOverGame {
   return ([HoneyNogiInput]::GetAncestor($overWindow, 2) -eq $Game.MainWindowHandle)
 }
 
-function Test-GameCovered {
+function Test-CoverWindowStays {
+  # 게임을 앞으로 가져와도 위에 남는 창인가 - '늘 위' 로 띄운 창이거나, 올려 봤는데 그대로 남은 창(기억)
+  param($Window)
+  return ([bool]$Window.Topmost -or $script:coverSurvivors.ContainsKey([long]$Window.Handle))
+}
+
+function Get-GameCoverFacts {
+  # 게임이 가려졌는지 정하는 데 쓰는 사실만 모읍니다 (판정은 Resolve-GameCoverState). 돌려주는 값:
+  #   State 0 볼 수 있음 / 1 최소화 / 2 창 좌표를 못 읽음 / 3 볼 창이 없음 · GameIsForeground 앞 창이 게임 · Others 네 점을 덮은 다른 창(점마다 하나) ·
+  #   Share 그 창들이 덮은 넓이(0.0 ~ 1.0). 넓이는 144점을 보는 일이라 덮은 창이 모두 '남는 창' 일 때만 세고, 안 셌으면 $null
   param([System.Diagnostics.Process]$Game)
-
-  # 게임 창이 실제로 다른 창에 가려져 있는지 확인합니다.
-  # 창 내부의 주요 지점(중앙, HUD 영역, 하단 문구 영역 등)에 어떤 창이 떠 있는지
-  # WindowFromPoint 로 조사해서, 하나라도 게임이 아니면 "가려짐"으로 판단합니다.
+  if (-not $Game) { return @{ State = 3; GameIsForeground = $false; Others = @(); Share = $null } }
+  # 꺼진 게임은 PS 5.1 에서 창 핸들 · 번호가 던지지 않고 빈 값이 됩니다 - 0 으로 바꿔 넘기면 '창 좌표를 못 읽음' 으로 답하고 화면 끊김 규칙이 받습니다
   $gameHandle = $Game.MainWindowHandle
-  if ([HoneyNogiInput]::IsIconic($gameHandle)) { return $true }
-
-  $rect = New-Object HoneyNogiInput+RECT
-  if (-not [HoneyNogiInput]::GetWindowRect($gameHandle, [ref]$rect)) { return $false }
-  $width = $rect.Right - $rect.Left
-  $height = $rect.Bottom - $rect.Top
-  if ($width -le 0 -or $height -le 0) { return $false }
-
-  # 확인 지점: 중앙 / 우상단(HUD) / 하단 중앙(클리어 문구) / 좌측 중앙
-  $probes = @(
-    @(0.50, 0.50), @(0.78, 0.12), @(0.50, 0.85), @(0.25, 0.50)
-  )
-  foreach ($probe in $probes) {
-    $point = New-Object HoneyNogiInput+POINT
-    $point.X = $rect.Left + [int]($width * $probe[0])
-    $point.Y = $rect.Top + [int]($height * $probe[1])
-    $hitWindow = [HoneyNogiInput]::WindowFromPoint($point)
-    if ($hitWindow -eq [IntPtr]::Zero) { return $true }
-    $rootWindow = [HoneyNogiInput]::GetAncestor($hitWindow, 2)  # GA_ROOT
-    if ($rootWindow -ne $gameHandle) { return $true }
+  if ($null -eq $gameHandle) { $gameHandle = [IntPtr]::Zero }
+  # 중앙 / 우상단(HUD) / 하단 중앙(클리어 문구) / 좌측 중앙 - 다른 창에 덮여 멈춘 여섯 번이 모두 이 네 점에 걸렸습니다 (2026-09-04 ~ 12-03)
+  $probeX = [double[]]@(0.50, 0.78, 0.50, 0.25)
+  $probeY = [double[]]@(0.50, 0.12, 0.85, 0.50)
+  $answer = [HoneyNogiCover]::Probe($gameHandle, [uint32]$Game.Id, $probeX, $probeY)
+  $others = @()
+  if ($answer[0] -eq 0) {
+    for ($probeIndex = 0; $probeIndex -lt $probeX.Count; $probeIndex++) {
+      $at = 2 + 4 * $probeIndex
+      if ($answer[$at + 1] -eq 2) { $others += @{ Handle = [long]$answer[$at]; Topmost = ($answer[$at + 2] -eq 1); ProcessId = [int]$answer[$at + 3] } }
+    }
   }
-  return $false
+  $share = $null
+  if ($others.Count -gt 0 -and @($others | Where-Object { -not (Test-CoverWindowStays -Window $_) }).Count -eq 0) {
+    $share = [HoneyNogiCover]::CoveredShare($gameHandle, [long[]]@($others | ForEach-Object { $_.Handle }), 16, 9)
+  }
+  return @{ State = [int]$answer[0]; GameIsForeground = ($answer[1] -eq 1); Others = $others; Share = $share }
+}
+
+function Resolve-GameCoverState {
+  # 순수 판정 (진리표 test_game_cover_state). 'minimized' 최소화 · 'window' 덮은 창이 있음(올리면 걷힘) · 'stays-big' 올려도 남는 창이 절반 이상을 덮음 ·
+  # 'stays-small' 올려도 남는 창이 절반이 안 됨(두고 이어 감) · 'clear' 안 가려짐. 좌표를 못 읽거나 점에 창이 없는 것은 가려진 것으로 치지 않습니다
+  param($Facts)
+  if ([int]$Facts.State -eq 1) { return 'minimized' }
+  if ([int]$Facts.State -ge 2) { return 'clear' }
+  $coverWindows = @($Facts.Others)
+  if ($coverWindows.Count -eq 0) { return 'clear' }
+  if (@($coverWindows | Where-Object { -not (Test-CoverWindowStays -Window $_) }).Count -gt 0) { return 'window' }
+  if ([double]$Facts.Share -lt 0.5) { return 'stays-small' }
+  if ($Facts.GameIsForeground) { return 'stays-big' }
+  return 'window'
+}
+
+function Get-GameCoverState {
+  # 게임이 지금 가려졌는지의 답 하나 - 읽기 · 누르기 · 올리기가 모두 이 답을 써야 합니다 (읽기는 지나가는데 누르기만 물러나면 끝없이 돕니다).
+  # 답한 뒤, 올려도 남은 창의 기억 가운데 네 점에서 사라진 것은 지웁니다 - 치웠다가 다시 덮으면 처음 보는 창으로. 점을 못 보는 동안(최소화 등)에는 지우지 않습니다
+  param([System.Diagnostics.Process]$Game)
+  $facts = Get-GameCoverFacts -Game $Game
+  $kind = Resolve-GameCoverState -Facts $facts
+  if ([int]$facts.State -eq 0 -and $script:coverSurvivors.Count -gt 0) {
+    $coverHandles = @($facts.Others | ForEach-Object { [long]$_.Handle })
+    foreach ($survivorHandle in @($script:coverSurvivors.Keys)) {
+      if ($coverHandles -notcontains $survivorHandle) { $script:coverSurvivors.Remove($survivorHandle) }
+    }
+  }
+  return @{ Kind = $kind; State = [int]$facts.State; Blocks = (@('minimized', 'window', 'stays-big') -contains $kind)
+    GameIsForeground = [bool]$facts.GameIsForeground; Windows = @($facts.Others) }
+}
+
+function Test-GameCovered {
+  # 게임이 가려져 읽기 · 누르기를 미뤄야 하는가 (참 · 거짓만). 최소화 · 올리면 걷힐 창 · 올려도 남는 큰 창이 참이고, 올려도 남는 작은 창은 거짓입니다
+  param([System.Diagnostics.Process]$Game)
+  return (Get-GameCoverState -Game $Game).Blocks
 }
 
 function Invoke-AutoRefocus {
+  # 대기 고리가 8초마다 부르는 '게임이 가려졌으면 앞으로'. 올려 봤으면 참(부른 고리는 그때만 간격을 새로 잽니다), 올릴 까닭이 없거나 손을 뗀 지 정한 초가 안 됐으면 거짓.
+  # 올려도 남는 작은 창 뒤에서 게임이 이미 앞 창이면 올려도 그대로라 올리지 않습니다 (config.json: focus.onlyWhenUserIdleSeconds)
   param([System.Diagnostics.Process]$Game)
-
-  # 게임 창이 "실제로 가려져 있을 때만" 앞으로 가져옵니다.
-  # (가려지지 않았다면 아무것도 하지 않으므로 불필요한 포커스 이동이 없습니다)
-  # 또한 사용자가 PC를 조작 중이면(최근 입력 있음) 포커스를 뺏지 않고 건너뜁니다.
-  # config.json: focus.onlyWhenUserIdleSeconds (0 = 유휴 검사 없이 진행)
-  if (-not (Test-GameCovered -Game $Game)) {
-    return $false
-  }
-  if ($refocusIdleSeconds -gt 0 -and (Get-UserIdleSeconds) -lt $refocusIdleSeconds) {
-    return $false
-  }
+  $cover = Get-GameCoverState -Game $Game
+  if ($cover.Kind -eq 'clear') { return $false }
+  if ($cover.Kind -eq 'stays-small' -and $cover.GameIsForeground) { return $false }
+  if ((Get-CoverHandsOffSeconds) -lt (Get-RaiseIdleSeconds)) { return $false }
   Focus-Game -Game $Game
-  return $true
+  return (@('ok', 'failed') -contains $script:lastFocusOutcome)
 }
 
 function Test-GameForeground {
@@ -3024,7 +3191,15 @@ function Get-CursorClickWarnAction {
 }
 
 function Focus-Game {
-  param([System.Diagnostics.Process]$Game)
+  # -Force 는 [시작]으로 띄운 첫 판과 기다리는 함수(Wait-GameUsable - 때를 스스로 잼) 안에서만. 그 밖에는 손을 대고 있거나, 가려졌는데 손을 뗀 지 정한 초가 안 됐으면
+  # 올리지 않고 물러납니다 - 쓰고 있는 창 위로 게임을 올리지 않기 위해서입니다 (2026-12-23 사용자 결정). 결과는 $script:lastFocusOutcome 에만 적고 값은 내보내지 않습니다
+  param([System.Diagnostics.Process]$Game, [switch]$Force)
+
+  $script:lastFocusOutcome = ''
+  if (-not $Force) {
+    if ((Get-UserHandsOffSeconds) -lt 2.5) { $script:lastFocusOutcome = 'user-active'; return }
+    if ((Test-GameCovered -Game $Game) -and (Get-CoverHandsOffSeconds) -lt (Get-RaiseIdleSeconds)) { $script:lastFocusOutcome = 'covered'; return }
+  }
 
   # SetForegroundWindow 반환값은 실제 결과와 어긋날 수 있어 신뢰하지 않고, 전면 루트 창을
   # 확인합니다. 첫 시도가 빗나가면 ALT 트릭을 포함해 한 번 더 시도하되 클릭 자체는 막지 않습니다.
@@ -3036,6 +3211,10 @@ function Focus-Game {
     try {
       Start-Sleep -Milliseconds 80
       [HoneyNogiInput]::SetForegroundWindow($Game.MainWindowHandle) | Out-Null
+      # 게임이 이미 앞 창인데 덮여 있으면 위의 부름만으로는 안 올라옵니다 - 맨 위로 옮깁니다 (0x4013 = 자리 · 크기 그대로 · 앞 창 안 바꿈 · 기다리지 않음. 2026-12-27 진짜 창으로 확인)
+      if ((Test-GameForeground -Game $Game) -and (Test-GameCovered -Game $Game)) {
+        [HoneyNogiInput]::SetWindowPos($Game.MainWindowHandle, [IntPtr]::Zero, 0, 0, 0, 0, 0x4013) | Out-Null
+      }
       Start-Sleep -Milliseconds 80
     } finally {
       [HoneyNogiInput]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
@@ -3044,6 +3223,7 @@ function Focus-Game {
     Start-Sleep -Milliseconds 350
     if (Test-GameForeground -Game $Game) { $focusOk = $true; break }
   }
+  $script:lastFocusOutcome = $(if ($focusOk) { 'ok' } else { 'failed' })
   # 경고는 연속 실패의 첫 1회만 (사용자가 다른 창을 쓰는 동안 매 클릭마다 쌓이던 문제)
   switch (Get-RepeatWarnAction -WasWarned $script:focusWarnActive -Failed (-not $focusOk)) {
     'warn' {
@@ -3071,15 +3251,14 @@ function Get-ScaledScreenPoint {
   # 클릭은 엉뚱한 곳으로 날아가고, Get-GamePixel 은 게임이 아닌 픽셀을 '카드 상태'로 읽습니다
   # (2026-08-09 리뷰: 캡처만 막고 이 원시 경로를 열어 두면 회색 비활성 오판으로 이어짐).
   #
-  # 최소화는 복구 가능한 일시 상태라 클릭 경로에서는 복원을 기다립니다. 다만 그 대기는
-  # Click-GamePoint(동작 1회에 1번)에 있고 **여기가 아닙니다**.
+  # 최소화는 다시 열리면 풀리는 일시 상태라 기다립니다. 다만 그 기다림은 읽는 입구(Wait-GameUncoveredForRead)와
+  # 부르는 고리(누르기가 물러난 뒤의 Wait-UserYieldEnd)에 있고 **여기가 아닙니다**.
   # ★ 여기서는 **기다리지 않고 즉시** 던집니다. 이 함수는 Get-GamePixel 의 공용 입구이고,
   #   픽셀 판정은 한 번에 표본을 수십 회(현재 63회 - 2026-08-20 dx 촘촘화) 찍으면서
   #   `catch { continue }` 로 예외를 삼킵니다 (예: Test-DifficultySelectedAt). 여기에 몇 초짜리
   #   대기를 두면 그 대기가 표본 수 × 재시도 횟수만큼 곱해져 **수십 분을 로그 한 줄 없이
   #   태웁니다** (2026-08-09 4차 점검 실측: 당시 27표본 × 25초 × 5회전 ≈ 56분 - 63표본이면
-  #   더 심함). 복원 대기는 클릭 1회에 1번만 도는 Click-GamePoint 로
-  #   옮겼습니다 - 대기를 넣을 자리는 '판정의 표본'이 아니라 '동작의 진입점'입니다.
+  #   더 심함). 읽는 입구의 기다림은 표본이 수십 개여도 가려진 한 번에 한 번뿐입니다 (걷힌 뒤의 표본은 기다리지 않음).
   if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) {
     throw '게임 창이 최소화되어 있습니다.'
   }
@@ -3100,32 +3279,191 @@ function Get-ScaledScreenPoint {
   )
 }
 
-function Wait-UserYieldEnd {
-  # 사용자 조작이 끝날 때까지 대기 (2026-09-07 실전 - 사용자 확인: "조작하는 동안 멈추고
-  # 끝나면 진행"이어야 하는데 클릭 재시도 루프가 양보 회전으로 한도를 소진해 정지했음).
-  # Move-CursorOutsideGame 의 '상한 없는 양보' 선례와 같은 계약 - 입력이 멈추면 유휴 판정
-  # (2.5초) 뒤 진행. 시스템 전체 입력 기준이라 다른 창 조작에도 멈춥니다 (Codex 확인 -
-  # 의도된 대가: 조작 중 강행보다 안전). 안전 중지 즉시 소비는 하지 않습니다 -
-  # Test-SafeStopDuringCaptureFail 은 프로세스 종료·창 소실 확인용이고, F9 는 대기 종료 후
-  # 기존 흐름의 소비 지점이 처리합니다 (Codex 확인 - 별도 계약은 필요해질 때).
-  param([System.Diagnostics.Process]$Game, [string]$Context = '자동화')
-  if (-not (Test-UserRecentlyActive)) { return }
-  $yieldClock = [System.Diagnostics.Stopwatch]::StartNew()
+function Get-CoverProgramName {
+  # 게임을 덮은 창의 프로그램 이름 (로그용 · 모르면 빈 글). 창 제목은 적지 않습니다 - 대화 상대 이름 같은 것이 제보 로그로 넘어올 수 있습니다.
+  # 창이 여럿이면 올리면 걷힐 창을 먼저 봅니다 - 올려도 남는 창은 게임을 가린 까닭이 아닐 수 있습니다
+  param($Windows)
+  $ordered = @($Windows | Where-Object { -not (Test-CoverWindowStays -Window $_) }) + @($Windows | Where-Object { Test-CoverWindowStays -Window $_ })
+  if ($ordered.Count -eq 0) { return '' }
+  try { $programName = [string](Get-Process -Id $ordered[0].ProcessId -ErrorAction Stop).ProcessName } catch { return '' }
+  switch ($programName) {
+    'explorer' { return '폴더 창 등' }
+    'ApplicationFrameHost' { return '윈도우 앱' }
+    'HoneyNogi' { return '꿀비노기' }
+    'StartMenuExperienceHost' { return '시작 메뉴' }
+    'SearchHost' { return '시작 메뉴' }
+  }
+  return $programName
+}
+
+function Get-CoverSubject {
+  # 로그 줄의 임자말: '다른 창(chrome)이' / 이름을 모르면 '다른 창이'
+  param($Windows, [string]$Noun = '다른 창')
+  $programName = Get-CoverProgramName -Windows $Windows
+  if ($programName) { return "${Noun}($programName)이" }
+  return "${Noun}이"
+}
+
+function Get-WaitTimeText {
+  # 기다린 시간을 읽는 말로: 2분 아래는 '61초', 그 위는 '8분 12초'
+  param([double]$Seconds)
+  $wholeSeconds = [int]$Seconds
+  if ($wholeSeconds -lt 120) { return "${wholeSeconds}초" }
+  $minutes = [int][Math]::Floor($wholeSeconds / 60)
+  if ($wholeSeconds % 60 -eq 0) { return "${minutes}분" }
+  return "${minutes}분 $($wholeSeconds % 60)초"
+}
+
+function Test-CoverUnseen {
+  # 기다리던 중에 '아직 안 보임' 인가 - 가려졌거나, 창 좌표를 못 읽는 동안(State 2). 게임이 꺼지는 중일 수 있어 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 코드 1 로 끝납니다
+  param($Cover)
+  return ($Cover.Blocks -or $Cover.State -eq 2)
+}
+
+function Wait-GameUsable {
+  # 게임이 보일 때까지(-UntilHandsOff 면 사용자가 손을 뗄 때까지도) 기다립니다. 기다렸으면 참 - 이 값 하나만 내보냅니다. 기다리는 시간에 제한은 없습니다 (2026-12-23 사용자 결정).
+  # 가려졌으면 사용자가 걷거나 손을 뗀 지 정한 초가 지날 때까지 두었다가 앞으로 올립니다. 올리기가 안 되면 8초, 올려도 남는 큰 창이면 60초 뒤에 다시 - 이 둘은 설정과 따로
+  # 고정입니다(설정이 0 이면 볼 때마다 올리게 됨).
+  # -RaiseSoon: [시작]으로 띄운 첫 판의 맨 처음 올리기가 안 됐을 때만. 게임이 한 번이라도 앞 창이 될 때까지는 손을 뗀 지 2.5초면 올립니다
+  # -Resumed: 방금 기다린 것을 잇는 부름. 걷힌 뒤 쉬거나 커서를 치우는 사이 게임이 꺼졌으면 창 좌표를 못 읽는데, 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 코드 1 로 끝나므로 이어서 기다립니다
+  param([System.Diagnostics.Process]$Game, [string]$Context = '자동화', [switch]$UntilHandsOff, [switch]$RaiseSoon, [switch]$Resumed)
+
+  $cover = Get-GameCoverState -Game $Game
+  $active = $(if ($cover.Blocks -or $UntilHandsOff) { Test-UserRecentlyActive } else { $false })
+  if (-not $cover.Blocks -and -not $active -and -not ($Resumed -and $cover.State -eq 2)) {
+    if ($cover.Kind -eq 'stays-small' -and -not $script:coverSmallNoticed) {
+      $script:coverSmallNoticed = $true
+      Write-RunLog "[안내] $(Get-CoverSubject -Windows $cover.Windows -Noun '작은 창') 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다"
+    }
+    return $false
+  }
+
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
   $particle = Get-KoreanObjectParticle -Word $Context
-  Write-RunLog "[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 조작이 끝날 때까지 ${Context}${particle} 멈추고 기다립니다"
-  $yieldHeartbeat = Get-Date
-  while (Test-UserRecentlyActive) {
+  # 손댐 = 사용자가 게임을 만졌을 수 있는 시간. 가려진 동안 다른 창을 쓴 손은 안 셉니다(게임이 앞 창일 때만)
+  $touchMs = 0.0; $markMs = 0.0
+  $touchPrev = $active -and (-not (Test-CoverUnseen -Cover $cover) -or $cover.GameIsForeground)
+  $soon = [bool]$RaiseSoon; $lastRaise = $null; $raisedOver = $null; $raised = $false
+  $coverLineAt = $null; $coverNotices = 0; $touchLineAt = $null; $everUnseen = $false; $bigStreak = 0; $warnedNames = @()
+  $script:coveredInputTick = $script:lastSeenInputTick
+  while ($true) {
+    if ($cover.GameIsForeground) { $soon = $false }
+    elseif (Test-CoverUnseen -Cover $cover) { $script:coveredInputTick = $script:lastSeenInputTick }   # 여기까지의 입력은 덮은 창의 것 (선언부 주석)
+
+    # ① 올릴 때인가
+    $gapSeconds = $(if ($cover.Kind -eq 'stays-big') { 60 } else { 8 })
+    $idleSeconds = $(if ($soon) { 2.5 } else { Get-RaiseIdleSeconds })
+    if ($cover.Blocks -and (Get-CoverHandsOffSeconds) -ge $idleSeconds -and
+        ($null -eq $lastRaise -or ($clock.Elapsed.TotalSeconds - $lastRaise) -ge $gapSeconds)) {
+      $raisedOver = $cover
+      Focus-Game -Game $Game -Force
+      if ($script:lastFocusOutcome -eq 'ok') { $soon = $false }   # 앞에 온 것을 확인했으면 바로 - 아래 650ms 나 1초 사이에 사용자가 다시 덮어도 정한 초를 지킵니다
+      $lastRaise = $clock.Elapsed.TotalSeconds
+      Start-Sleep -Milliseconds 650   # 게임이 앞에 온 뒤 스스로 닫히는 데 시간이 걸리는 창이 있습니다
+      $cover = Get-GameCoverState -Game $Game
+      if ($cover.Kind -eq 'window' -and $cover.GameIsForeground) {
+        # 게임이 앞 창인데도 남은 창 = 올려도 안 걷히는 창. 기억해 두고 넓이로 다시 가립니다 (최소화는 여기 안 옵니다)
+        foreach ($coverWindow in $cover.Windows) { $script:coverSurvivors[[long]$coverWindow.Handle] = $true }
+        $cover = Get-GameCoverState -Game $Game
+      }
+      $raised = -not (Test-CoverUnseen -Cover $cover)   # 끝 줄의 글을 고르는 데만 씁니다
+    }
+
+    # ② 끝났나 - 창 좌표를 못 읽는 동안은 끝내지 않습니다 (게임이 꺼졌는지를 ④ 가 먼저 봅니다)
+    $unseen = Test-CoverUnseen -Cover $cover
+    if (-not $unseen -and -not ($UntilHandsOff -and (Test-UserRecentlyActive))) { break }
+
+    # ③ 적을 것 - 가려짐의 시작 줄은 ① 에서 바로 풀리지 않아 정말 기다리게 됐을 때만
+    $waitedSeconds = $clock.Elapsed.TotalSeconds
+    $bigStreak = $(if ($cover.Kind -eq 'stays-big') { $bigStreak + 1 } else { 0 })
+    if ($unseen) {
+      $everUnseen = $true
+      if ($cover.Blocks -and $null -eq $coverLineAt) {
+        $coverLineAt = $waitedSeconds
+        $untilText = $(if (($soon -and -not $cover.GameIsForeground) -or (Get-RaiseIdleSeconds) -lt 3) { '손을 뗄 때까지' } else { "손을 뗀 지 ${refocusIdleSeconds}초가 지날 때까지" })
+        if ($cover.Kind -eq 'minimized') { Write-RunLog "[안내] 게임 창이 최소화되어 있습니다 - 다시 열거나 $untilText 기다립니다" }
+        else { Write-RunLog "[안내] $(Get-CoverSubject -Windows $cover.Windows) 게임을 가리고 있습니다 - 걷히거나 $untilText 기다립니다" }
+      } elseif ($null -ne $coverLineAt -and ($waitedSeconds - $coverLineAt) -ge 600 * ($coverNotices + 1)) {
+        $coverNotices++
+        Write-RunLog "[안내] 게임이 아직 가려져 있어 기다리는 중입니다 ($($coverNotices * 10)분째)"
+      }
+      if ($bigStreak -ge 3) {
+        # [경고]인 까닭: 패널의 로그 칸이 접혀 있어도 배지와 미리보기에 나옵니다 (사용자가 치워야만 풀리는 창)
+        $programName = Get-CoverProgramName -Windows $cover.Windows
+        if ($warnedNames -notcontains $programName) {
+          $warnedNames += $programName
+          $warnSubject = $(if (-not $programName) { '다른 창이' } elseif ($programName -eq '폴더 창 등') { '폴더 창 등이' } else { "$programName 창이" })
+          Write-RunLog "[경고] $warnSubject 게임을 가리고 있습니다 - 닫거나 옮겨 주세요"
+        }
+      }
+    } elseif ($null -eq $coverLineAt) {
+      # 조작만 기다리는 동안의 글은 예전 그대로입니다
+      if ($null -eq $touchLineAt) {
+        $touchLineAt = $waitedSeconds
+        Write-RunLog "[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 조작이 끝날 때까지 ${Context}${particle} 멈추고 기다립니다"
+      } elseif (($waitedSeconds - $touchLineAt) -ge 60) {
+        $touchLineAt = $waitedSeconds
+        Write-RunLog "[안내] 사용자 조작이 계속되고 있어 ${Context} 대기 중입니다 ($([int]$waitedSeconds)초 경과)"
+      }
+    }
+
+    # ④ 쉬고 다시 봄. 게임이 꺼졌으면 바로, 창만 없으면 60초 뒤 여기서 코드 4 로 끝납니다. F9(안전 중지)는 지금처럼 기다림이 끝난 뒤 원래 흐름이 받습니다
     Test-SafeStopDuringCaptureFail
     Start-Sleep -Seconds 1
-    if (((Get-Date) - $yieldHeartbeat).TotalSeconds -ge 60) {
-      $yieldHeartbeat = Get-Date
-      Write-RunLog "[안내] 사용자 조작이 계속되고 있어 ${Context} 대기 중입니다 ($([int]$yieldClock.Elapsed.TotalSeconds)초 경과)"
-    }
+    $cover = Get-GameCoverState -Game $Game
+    $unseen = Test-CoverUnseen -Cover $cover
+    if ($unseen) { $raised = $false }
+    $touchNow = (Test-UserRecentlyActive) -and $(if ($unseen) { $cover.GameIsForeground } else { -not $script:coverConfirmWindow })
+    $nowMs = $clock.Elapsed.TotalMilliseconds
+    # 확인 고리 안에서는 앞뒤 확인에 이어서 걸린 때만 셉니다 - 게임을 눌러 걷을 때 덮은 창이 조금 늦게 사라지면 확인 한 번이 그 틈에 걸립니다
+    if ($(if ($script:coverConfirmWindow) { $touchPrev -and $touchNow } else { $touchPrev -or $touchNow })) { $touchMs += $nowMs - $markMs }
+    $touchPrev = $touchNow; $markMs = $nowMs
   }
-  $yieldClock.Stop()
-  # 시간 상한 루프의 마감 연장용 누적 (선언부 주석 참고)
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldClock.Elapsed.TotalMilliseconds
-  Write-RunLog "[안내] 사용자 조작 종료 - ${Context}${particle} 다시 진행합니다 ($([int]$yieldClock.Elapsed.TotalSeconds)초 양보)"
+  $clock.Stop()
+  if ($touchPrev -and -not $script:coverConfirmWindow) { $touchMs += $clock.Elapsed.TotalMilliseconds - $markMs }
+
+  # 시간 상한 루프의 마감 연장용 누적 (선언부 주석 참고) - 더하는 곳은 여기와 Move-CursorOutsideGame 둘뿐입니다
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $clock.Elapsed.TotalMilliseconds
+  $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $touchMs
+  $waitText = Get-WaitTimeText -Seconds $clock.Elapsed.TotalSeconds
+  if ($raised -and $null -ne $coverLineAt) { Write-RunLog "[안내] 게임을 앞으로 올렸습니다 - 이어서 진행합니다 ($waitText 기다림)" }
+  elseif ($raised -and $raisedOver.Kind -eq 'minimized') { Write-RunLog '[안내] 게임 창이 최소화되어 있어 게임을 앞으로 올렸습니다' }
+  elseif ($raised) { Write-RunLog "[안내] $(Get-CoverSubject -Windows $raisedOver.Windows) 게임을 가려 게임을 앞으로 올렸습니다" }
+  elseif ($null -ne $coverLineAt -or ($everUnseen -and $null -eq $touchLineAt)) { Write-RunLog "[안내] 게임 화면이 다시 보입니다 - 이어서 진행합니다 ($waitText 기다림)" }
+  elseif ($null -ne $touchLineAt) { Write-RunLog "[안내] 사용자 조작 종료 - ${Context}${particle} 다시 진행합니다 ($([int]$clock.Elapsed.TotalSeconds)초 양보)" }
+  return $true
+}
+
+function Wait-UserYieldEnd {
+  # 사용자 조작이 끝날 때까지, 그리고 게임이 가려져 있으면 다시 보일 때까지 대기 (2026-09-07 실전 - 사용자 확인: "조작하는 동안 멈추고
+  # 끝나면 진행"이어야 하는데 클릭 재시도 루프가 양보 회전으로 한도를 소진해 정지했음). 상한은 없습니다 - 입력이 멈추면 유휴 판정(2.5초) 뒤 진행.
+  # 시스템 전체 입력 기준이라 다른 창 조작에도 멈춥니다 (의도된 대가: 조작 중 강행보다 안전). 가려짐까지 기다리는 까닭: 누르려다 가려져 물러난 고리가 쉬지 않고 헛도는 일이 없게
+  param([System.Diagnostics.Process]$Game, [string]$Context = '자동화')
+  [void](Wait-GameUsable -Game $Game -Context $Context -UntilHandsOff)
+}
+
+function Wait-GameUncoveredForRead {
+  # 화면을 읽는 입구 전용: 게임이 가려졌거나 최소화되어 있으면 걷힐 때까지 기다립니다. 기다렸으면 참 - 부른 쪽은 처음부터 다시 찍습니다 (2026-12-27).
+  # 손을 대고 있는 것만으로는 기다리지 않습니다 - 그것은 부른 고리의 양보와 커서 치우기가 맡습니다
+  param([System.Diagnostics.Process]$Game)
+  if ($script:coverWaitSuspended) { return $false }
+  if (-not (Wait-GameUsable -Game $Game)) { return $false }
+  do {
+    Start-Sleep -Milliseconds 350   # 앞에 온 화면이 다 그려질 시간
+    # 우리 클릭 뒤의 확인 고리에서 손을 대고 있으면 치우지 않고 바로 찍습니다 - 손이 멈출 때까지 기다리는 사이 확인할 화면이 지나갑니다
+    if (-not ($script:coverConfirmWindow -and (Test-UserRecentlyActive))) {
+      Move-CursorOutsideGame -Game $Game   # 게임을 눌러 걷었으면 커서가 글자 위에 있습니다. 그 손이 멈출 때까지는 이 함수가 기다립니다
+    }
+    # 다시 보인 뒤에 입력이 있었으면 '입장하기' 를 누른 뒤 게임을 만졌을 수 있습니다 - 옵션 화면을 닫고 필드로 나간 것을 입장으로 보지 않게 합니다. 장부에는 더하지 않습니다:
+    # 우리 입력의 여파일 수도 있는데, 그것까지 손으로 세면 파티원의 나가기 확인이 끊깁니다. 여기서는 추적기로 한 번 더 확인하게 될 뿐입니다
+    Update-UserInputObservation
+    if ($script:lastSeenInputTick -ne $script:coveredInputTick) { $script:enterSentTouchMs = [double]-1 }
+  } while (Wait-GameUsable -Game $Game -Resumed)
+  # 이 회전에 먼저 읽어 둔 것과 이제 읽을 것은 다른 때의 화면입니다 - 판독 번호를 올려 섞어 정하지 않게 하고, 먼저 읽은 자리를 누르지 않게 첫 클릭 하나를 물립니다.
+  # 화면은 늘 찍혔으므로 끊김 번호는 올리지 않습니다
+  $script:captureFailSerial++
+  $script:clickHoldAfterWait = $true
+  return $true
 }
 
 function Invoke-UserYieldWithDeadline {
@@ -3170,68 +3508,146 @@ function Get-FreezeAdjustedDeadline {
   return $Deadline.Value
 }
 
+function Test-WaitedSinceEntryPress {
+  # 이번 입장에서 단추를 누른 뒤에 기다린 적이 있는지 (조작 양보 · 가려짐). 누른 적이 없으면 거짓
+  return (($script:entryWaitBaseMs -ge 0) -and ([double]$script:userYieldTotalMs -ne $script:entryWaitBaseMs))
+}
+
+function Test-HtMissionQuestText {
+  # 사냥터 안의 추적기 글인지 - '소탕'/'정찰'. 필드의 추천 탭에도 '수요일 던전 소탕 · 요일 던전으로 이동' 이 있어 그 둘이 보이면 아닙니다
+  # (저장 그림의 필드 글 515장이 '소탕' 을 담고 있었고 모두 이 조건으로 걸러짐 · 사냥 임무 글 44장은 하나도 안 잃음 - 2026-12-27)
+  param([string]$Text)
+  return (($Text.Contains('소탕') -or $Text.Contains('정찰')) -and (-not $Text.Contains('던전소탕')) -and (-not $Text.Contains('던전으로')))
+}
+
+function Test-LootRevealScreen {
+  # 전리품 공개 화면('… 발견') - 클리어 화면을 누르면 결과 화면 앞에 잠깐 나옵니다 (칸 · 글자는 결과 화면 대기 Wait-ForResultScreen 과 같음)
+  param([System.Diagnostics.Process]$Game)
+  return ($null -ne (Find-GameTextPoint -Game $Game -ReferenceX $rgDgLootReveal[0] -ReferenceY $rgDgLootReveal[1] `
+        -RegionWidth $rgDgLootReveal[2] -RegionHeight $rgDgLootReveal[3] -SearchText '발견'))
+}
+
+function Test-RunEndedScreen {
+  # 지금 화면이 판이 끝난 뒤의 화면인지 (한 표본 · 읽기만). -Kind 'dungeon'(일반 · 심층) / 'hunting' / 'abyss'
+  # 클리어 문구: 던전 · 사냥터는 흐리게 읽힌 것도, 왼쪽 점수표만 읽힌 것도 받습니다(클리어 대기와 같음) - 판은 결과 화면을 본 뒤에 세고, 사냥터 클리어 화면은 저장 그림 6장 가운데 또렷한 것이 없습니다(2026-12-25 눈밭 - 2장만 흐리게 읽힘).
+  #   어비스는 이 화면을 보는 순간 판을 세므로 또렷한 문구만 받고, 흐리면 점수표까지 봅니다
+  # 사용자가 이미 눌러 넘긴 화면: 던전 · 사냥터는 전리품 화면과 결과 화면도 받되, 누르기 앞의 화면(옵션 화면 · 사냥터 첫 화면)이면 아닙니다 - '하기' · '임무' 글자가 결과 단추처럼 읽힐 수 있음.
+  #   그 두 화면은 앞 판의 결과 화면 위에 떠 있어 닫히면 그것이 다시 보입니다(2026-12-25 피오드 · 12-27 사냥터 그림) - 앞 판의 것일 수 있는 때는 -NoResult 로 결과 화면을 뺍니다. 어비스의
+  #   3버튼도 앞 판의 보상과 못 가려 받지 않습니다
+  param([System.Diagnostics.Process]$Game, [ValidateSet('dungeon', 'hunting', 'abyss')][string]$Kind, [switch]$NoResult)
+  if (Test-HomeEndEscHud -Game $Game) { return $false }
+  $bottomText = ([string](Get-GameOcrText -Game $Game)) -replace '\s', ''
+  $promptLevel = Get-AbyssClearPromptTextLevel -Text $bottomText
+  if ($Kind -eq 'abyss') { return (($promptLevel -eq 'strong') -or (($promptLevel -eq 'weak') -and (Test-AbyssClearScoreText -Text (Read-AbyssClearScoreText -Game $Game)))) }
+  $runEnded = ($promptLevel -ne 'none')
+  if (-not $runEnded) {
+    # 결과 화면에도 '발견한 전리품' 이 있어, 결과 화면을 뺄 때는 단추나 '상세 정보를 볼 수 있습니다' 글이 하나라도 읽히면 전리품 화면으로 안 봅니다
+    if ($NoResult -and ($bottomText -match '나가기|머무르기|하기|새임|정보를')) { return $false }
+    # 막 떴거나 캐릭터가 글을 덮은 클리어 화면은 점수표만 읽힙니다 (2026-12-25 저장 그림의 던전 · 심층 클리어 화면 20장 가운데 9장)
+    $runEnded = (Test-AbyssClearScoreText -Text (Read-AbyssClearScoreText -Game $Game)) -or (Test-LootRevealScreen -Game $Game) -or
+      ((-not $NoResult) -and ($null -ne $(if ($Kind -eq 'dungeon') { Find-DgRetryButtonPoint -Game $Game } else { Find-HtNewMissionPoint -Game $Game })))
+  }
+  if (-not $runEnded) { return $false }
+  if ($Kind -eq 'dungeon') {
+    return (-not ((Read-DgTitleText -Game $Game).Contains('구역') -or ((([string](Get-DgStageEnterButtonText -Game $Game)) -replace '\s', '').Contains('입장하기'))))
+  }
+  return (-not ((Find-HtEntryButtonPoint -Game $Game) -or (Test-DgImePopupVisible -Game $Game)))
+}
+
+function Test-RunEndedMeanwhile {
+  # 입장 단추를 누른 뒤 기다린 사이(다른 창이 게임을 가림 · 조작 양보) 판이 이미 끝나 있는지. 기다린 적이 없으면 화면을 읽지도 않습니다(그때는 지금까지와 똑같음).
+  # 0.7초 사이 두 표본이 모두 끝난 화면이고, 읽는 사이 화면이 끊기거나 또 기다리지 않았을 때만 참입니다(판독 번호). 표시는 부른 쪽이 세웁니다.
+  # 던전 · 사냥터는 표본마다 바로 앞에서 네트워크 창부터 봅니다 - 그 창의 '다시 시도' 가 결과 단추처럼 읽힙니다. 어비스는 그 단추를 읽지 않아, 부르는 고리의 스윕에 맡깁니다
+  # 결과 화면은 누른 뒤 한 판이 끝날 만큼($minRunDurationMs) 기다렸을 때만 받습니다 - 그보다 짧으면 앞 판의 결과 화면입니다. '파티 찾기' 는 매칭만 몇 분이 걸려 시간으로 못 가르므로 부르는 쪽이 늘 뺍니다(-NoResult)
+  param([System.Diagnostics.Process]$Game, [ValidateSet('dungeon', 'hunting', 'abyss')][string]$Kind, [switch]$NoResult)
+  if (-not (Test-WaitedSinceEntryPress)) { return $false }
+  $skipResult = $NoResult -or (([double]$script:userYieldTotalMs - [double]$script:entryWaitBaseMs) -lt $minRunDurationMs)
+  $endSerial = [int]$script:captureFailSerial
+  foreach ($endSample in 1, 2) {
+    if ($endSample -eq 2) { Start-Sleep -Milliseconds 700 }
+    if (($Kind -ne 'abyss') -and (Close-NetworkUnstablePopup -Game $Game -LogPrefix "$($script:contentTag) ")) { return $false }
+    if (-not (Test-RunEndedScreen -Game $Game -Kind $Kind -NoResult:$skipResult)) { return $false }
+    if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $endSerial)) { return $false }
+  }
+  return $true
+}
+
 function Resolve-DgEntryAfterYield {
-  # 던전 입장하기 루프의 **양보 후** 판정 (2026-09-08 Codex P1: "제목에 '구역'이 없다 = 입장"으로 보면
+  # 던전 입장하기 루프의 **양보 후** 판정 (2026-09-08 리뷰 P1: "제목에 '구역'이 없다 = 입장"으로 보면
   # 사용자가 대기 중 던전 UI 를 닫고 필드로 나간 경우도 입장으로 오인 - 필드에도 HUD 가 있어 이후
   # 입장 감지까지 통과하고 필드에서 클리어 대기에 들어감). 긍정 증거 = HUD + 퀘스트 추적기의
   # 'N구역' 목표(던전 안에서만 표시 - 파티찾기 입장 감지와 같은 신호). 로딩(실측 3~7초)을 덮도록
   # 최대 TimeoutSeconds 폴링. 반환: 'options'(옵션 화면 그대로 - 다음 회전이 클릭) / 'entered' / 'unknown'
+  # 판독 안에서 기다린 시간(조작 양보 · 가려짐)은 한도에서 빼고, 판독 번호가 바뀐 회전(판독 도중 화면이 끊겼거나 기다렸다가 새로 읽음)은 정하지 않고 다시 읽습니다 -
+  # 기다리기 앞에 읽은 추적기와 뒤에 읽은 HUD 를 섞으면, 그사이 필드로 나간 화면을 '입장'으로 봅니다 (2026-12-27 '다른 창' 설계 나1).
+  # 다만 화면이 끊겼다 같은 회전에 되살아난 때(끊김 번호가 오름)는 한도를 봅니다 - 회전마다 첫 판독만 그렇게 되면 한도를 영영 안 보고 돕니다 (규칙 15 ①)
   param([System.Diagnostics.Process]$Game, [int]$TimeoutSeconds = 15)
   $probeDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $probeYieldMs = [double]$script:userYieldTotalMs
   while ($true) {
     if ($script:screenCaptureFailing) {
-      # 캡처 실패 구간은 '판정'이 아니라 '동결'입니다 (2026-09-09 Codex 판정 - P1 실사용 고장).
+      # 캡처 실패 구간은 '판정'이 아니라 '동결'입니다 (2026-09-09 리뷰 판정 - P1 실사용 고장).
       # 예전에는 판독 블록을 건너뛰기만 해서 **캡처를 한 번도 시도하지 않았고**, 플래그는
       # Register-CaptureSuccess(= 캡처 성공)로만 풀리므로 15초 내내 참으로 남아 무조건
       # 'unknown' → 호출부 exit 4 였습니다. 사용자가 조작 중 창을 잠깐 내리기만 해도 회차가
-      # 정지했고, 화면이 곧 돌아와도 소용이 없었습니다 (Codex 모의: 추가 캡처 0회, 16초 뒤 unknown).
-      # Invoke-AutoRefocus(최소화 창 자동 복원)도 Get-GameRegionCapture 안에서만 도는데,
-      # 여기서 캡처를 안 하면 복원 시도조차 발생하지 않습니다.
+      # 정지했고, 화면이 곧 돌아와도 소용이 없었습니다 (모의 실행: 추가 캡처 0회, 16초 뒤 unknown).
+      # 최소화되거나 가려진 창이 되살아나기를 기다리는 것도 Get-GameRegionCapture 안에서만 도는데,
+      # 여기서 캡처를 안 하면 그 기다림조차 시작되지 않습니다.
       # 같은 루프 서두(입장하기 for 문)는 이미 이 계약을 지킵니다 - 양보 경로만 우회하고 있었습니다.
       Test-SafeStopDuringCaptureFail
       [void](Test-CaptureRecovered -Game $Game)   # 복구 탐침 (없으면 화면이 돌아와도 감지 못 함)
       $probeDeadline = (Get-Date).AddSeconds($TimeoutSeconds)   # 캡처가 살아 있는 시간만 예산으로 셈
+      $probeYieldMs = [double]$script:userYieldTotalMs   # 새로 셀 때 기준값도 지금으로 (앞의 기다림을 또 더하지 않게)
       Start-Sleep -Seconds 2
       continue
     }
-    if ((Read-DgTitleText -Game $Game).Contains('구역')) { return 'options' }
+    $probeSerial = [int]$script:captureFailSerial   # 이 회전의 판독 번호
+    $probeLossSerial = [int]$script:captureLossSerial   # 이 회전의 끊김 번호
+    if ((Read-DgTitleText -Game $Game).Contains('구역') -and ($script:captureFailSerial -eq $probeSerial)) { return 'options' }
     $questNow = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
         -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-    if ((Test-HomeEndEscHud -Game $Game) -and $questNow.Contains('구역')) { return 'entered' }
+    if ((Test-HomeEndEscHud -Game $Game) -and $questNow.Contains('구역') -and ($script:captureFailSerial -eq $probeSerial)) { return 'entered' }
+    # 누른 뒤 기다린 사이 판이 이미 끝나 있으면 들어갔던 것입니다 - 부른 쪽은 표시를 보고 클리어 화면부터 이어 갑니다 (2026-12-27)
+    if (($script:captureFailSerial -eq $probeSerial) -and ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $Game -Kind 'dungeon'))) { return 'entered' }
     # 판독 **도중** 캡처가 끊겼으면 그 빈 판독으로 'unknown'(= exit 4)을 확정하지 않습니다 -
-    # 다음 회전의 동결 분기가 복구를 기다립니다 (Codex 조건)
-    if ((Get-Date) -ge $probeDeadline -and -not $script:screenCaptureFailing) { return 'unknown' }
+    # 다음 회전의 동결 분기가 복구를 기다립니다 (리뷰 조건)
+    if ((($script:captureFailSerial -eq $probeSerial) -or ($script:captureLossSerial -ne $probeLossSerial)) -and -not $script:screenCaptureFailing -and ((Get-Date) -ge (Get-YieldAdjustedDeadline -Deadline ([ref]$probeDeadline) -SeenYieldMs ([ref]$probeYieldMs)))) { return 'unknown' }
     Start-Sleep -Seconds 2
   }
 }
 
 function Resolve-HtEntryAfterYield {
   # 사냥터 입장하기 루프의 양보 후 판정 - 던전과 같은 취지. 긍정 증거 = 퀘스트 추적기 '소탕'/'정찰'
-  # (사냥터 입장 완료 감지와 같은 신호). 첫 화면(입장 버튼) 또는 IME 팝업이 덮은 상태면 'options'.
+  # (사냥터 입장 완료 감지와 같은 신호). 첫 화면(입장 버튼) 또는 IME 팝업이 덮은 상태면 'options'. 한도 · 판독 번호도 던전과 같습니다.
   param([System.Diagnostics.Process]$Game, [int]$TimeoutSeconds = 15)
   $probeDeadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $probeYieldMs = [double]$script:userYieldTotalMs
   while ($true) {
     if ($script:screenCaptureFailing) {
-      # 캡처 실패 구간은 '판정'이 아니라 '동결'입니다 (2026-09-09 Codex 판정 - P1 실사용 고장).
+      # 캡처 실패 구간은 '판정'이 아니라 '동결'입니다 (2026-09-09 리뷰 판정 - P1 실사용 고장).
       # 예전에는 판독 블록을 건너뛰기만 해서 **캡처를 한 번도 시도하지 않았고**, 플래그는
       # Register-CaptureSuccess(= 캡처 성공)로만 풀리므로 15초 내내 참으로 남아 무조건
       # 'unknown' → 호출부 exit 4 였습니다. 사용자가 조작 중 창을 잠깐 내리기만 해도 회차가
-      # 정지했고, 화면이 곧 돌아와도 소용이 없었습니다 (Codex 모의: 추가 캡처 0회, 16초 뒤 unknown).
-      # Invoke-AutoRefocus(최소화 창 자동 복원)도 Get-GameRegionCapture 안에서만 도는데,
-      # 여기서 캡처를 안 하면 복원 시도조차 발생하지 않습니다.
+      # 정지했고, 화면이 곧 돌아와도 소용이 없었습니다 (모의 실행: 추가 캡처 0회, 16초 뒤 unknown).
+      # 최소화되거나 가려진 창이 되살아나기를 기다리는 것도 Get-GameRegionCapture 안에서만 도는데,
+      # 여기서 캡처를 안 하면 그 기다림조차 시작되지 않습니다.
       # 같은 루프 서두(입장하기 for 문)는 이미 이 계약을 지킵니다 - 양보 경로만 우회하고 있었습니다.
       Test-SafeStopDuringCaptureFail
       [void](Test-CaptureRecovered -Game $Game)   # 복구 탐침 (없으면 화면이 돌아와도 감지 못 함)
       $probeDeadline = (Get-Date).AddSeconds($TimeoutSeconds)   # 캡처가 살아 있는 시간만 예산으로 셈
+      $probeYieldMs = [double]$script:userYieldTotalMs   # 새로 셀 때 기준값도 지금으로 (앞의 기다림을 또 더하지 않게)
       Start-Sleep -Seconds 2
       continue
     }
-    if ((Find-HtEntryButtonPoint -Game $Game) -or (Test-DgImePopupVisible -Game $Game)) { return 'options' }
+    $probeSerial = [int]$script:captureFailSerial   # 이 회전의 판독 번호
+    $probeLossSerial = [int]$script:captureLossSerial   # 이 회전의 끊김 번호
+    if (((Find-HtEntryButtonPoint -Game $Game) -or (Test-DgImePopupVisible -Game $Game)) -and ($script:captureFailSerial -eq $probeSerial)) { return 'options' }
     $questNow = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
         -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-    if ($questNow.Contains('소탕') -or $questNow.Contains('정찰')) { return 'entered' }
-    # 던전 쪽과 같은 계약 - 판독 도중 새로 끊긴 캡처로 'unknown' 을 확정하지 않습니다 (Codex 조건)
-    if ((Get-Date) -ge $probeDeadline -and -not $script:screenCaptureFailing) { return 'unknown' }
+    if ((Test-HtMissionQuestText -Text $questNow) -and ($script:captureFailSerial -eq $probeSerial)) { return 'entered' }
+    if (($script:captureFailSerial -eq $probeSerial) -and ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $Game -Kind 'hunting'))) { return 'entered' }   # 던전과 같음
+    # 던전 쪽과 같은 계약 - 판독 도중 새로 끊긴 캡처로 'unknown' 을 확정하지 않습니다 (리뷰 조건)
+    if ((($script:captureFailSerial -eq $probeSerial) -or ($script:captureLossSerial -ne $probeLossSerial)) -and -not $script:screenCaptureFailing -and ((Get-Date) -ge (Get-YieldAdjustedDeadline -Deadline ([ref]$probeDeadline) -SeenYieldMs ([ref]$probeYieldMs)))) { return 'unknown' }
     Start-Sleep -Seconds 2
   }
 }
@@ -3245,6 +3661,66 @@ function Get-KoreanObjectParticle {
   if ($code -lt 0xAC00 -or $code -gt 0xD7A3) { return '을(를)' }
   if ((($code - 0xAC00) % 28) -ne 0) { return '을' }
   return '를'
+}
+
+function Get-InputSkipText {
+  # 누르기나 키가 못 나간 까닭을 로그에 적을 말로 바꿉니다 (2026-12-27 '다른 창' 설계 가12). 까닭은 부르는 쪽이 넘깁니다 - 누르기와 키가 까닭을 따로 적어 두므로
+  # 여기서 읽으면 지난 누르기의 까닭이 키 줄에 적힙니다. 자세한 값(무엇 때문에 물러났는지)은 'user-active' 에만 붙고, 없으면 손을 댄 것입니다
+  param([string]$Reason, [string]$Detail = '')
+  if ($Reason -eq 'not-foreground') { return '게임 창을 앞으로 못 올림' }
+  if ($Reason -ne 'user-active') { return '커서 미확인' }
+  switch ($Detail) {
+    'covered' { return '다른 창에 가려짐' }
+    'minimized' { return '게임 창 최소화' }
+    'stale-read' { return '화면을 새로 읽은 뒤 누름' }
+  }
+  return '사용자 조작'
+}
+
+function Get-CoverSkipDetail {
+  # 가려져 물러난 까닭의 자세한 값: 최소화면 'minimized', 아니면 'covered'
+  param([System.Diagnostics.Process]$Game)
+  if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) { return 'minimized' }
+  return 'covered'
+}
+
+function Get-FocusWithdrawDetail {
+  # 방금 부른 Focus-Game 이 올리지 않고 물러났으면 그 자세한 값, 올려 봤으면 빈 글. 올리기가 끝난 그 자리에서 부릅니다 - 나중에 다시 재면 그사이 손을 떼거나 걷혀 까닭이 달라집니다
+  param([System.Diagnostics.Process]$Game)
+  if ($script:lastFocusOutcome -eq 'user-active') { return 'touching' }
+  if ($script:lastFocusOutcome -eq 'covered') { return (Get-CoverSkipDetail -Game $Game) }
+  return ''
+}
+
+function Test-InputBlockedByCover {
+  # 게임이 가려졌거나 최소화되어 있으면 참 - 못 누른 까닭을 적어 두고, 부른 누르기 함수는 그대로 돌아갑니다. 까닭은 손을 댄 때와 같은 'user-active' 라 부른 고리가 횟수를 쓰지 않고,
+  # 걷힐 때까지 기다린 뒤 화면부터 새로 읽습니다 (규칙 4). 안내는 조작 중 클릭 취소와 같은 5초 간격을 함께 씁니다
+  if (-not $script:gameProcess -or -not (Test-GameCovered -Game $script:gameProcess)) { return $false }
+  $script:lastClickPerformed = $false
+  $script:lastClickSkipReason = 'user-active'
+  $script:lastClickSkipDetail = Get-CoverSkipDetail -Game $script:gameProcess
+  $script:clickHoldAfterWait = $false
+  if ((Get-TickElapsedMilliseconds -CurrentTick ([HoneyNogiInput]::GetTickCount()) `
+        -PreviousTick $script:lastYieldClickNoticeTick) -gt 5000) {
+    $script:lastYieldClickNoticeTick = [HoneyNogiInput]::GetTickCount()
+    $blockedText = $(if ($script:lastClickSkipDetail -eq 'minimized') { '게임 창이 최소화되어 있어' } else { "$(Get-CoverSubject -Windows (Get-GameCoverState -Game $script:gameProcess).Windows) 게임을 가려" })
+    Write-RunLog "[안내] $blockedText 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)"
+  }
+  return $true
+}
+
+function Undo-ClickApproach {
+  # 커서를 옮긴 뒤 누르기 바로 앞에서 가려져 물러날 때 하는 두 가지입니다. 둘은 반드시 함께 합니다.
+  # ① 커서를 옮기기 전 자리로 되돌림 - 누를 글자 위에 두면 걷힌 뒤 커서 그림이 글자를 덮어 다시 못 읽습니다. 그 자리에서 벗어나 있으면 사용자가 옮긴 것이라 건드리지 않습니다
+  # ② 1분을 지금부터 셈 - 들어올 때는 안 가려져 있었으니 방금 누가 가린 것입니다. 되돌린 것이 우리 입력으로 적히므로 ①만 하면 창을 띄운 글쇠까지 그 여파로 버려져 곧바로 또 올립니다
+  param($CursorBefore, [int]$X, [int]$Y)
+  $cursorNow = New-Object HoneyNogiInput+POINT
+  if ($null -ne $CursorBefore -and [HoneyNogiInput]::GetCursorPos([ref]$cursorNow) -and
+      [Math]::Abs($cursorNow.X - $X) -le 3 -and [Math]::Abs($cursorNow.Y - $Y) -le 3) {
+    [void][HoneyNogiInput]::SetCursorPos($CursorBefore.X, $CursorBefore.Y)
+    Register-SelfInput
+  }
+  $script:lastSeenInputTick = [HoneyNogiInput]::GetTickCount()
 }
 
 function Click-ScreenPoint {
@@ -3261,17 +3737,28 @@ function Click-ScreenPoint {
   # (2026-08-09 실기: 이 구분이 없어 원인 판별이 늦어짐). 반환값 대신 스크립트 변수를
   # 쓰는 것은 PS 5.1 파이프라인 출력 오염을 피하기 위함입니다 (호출부 80여 곳).
   $script:lastClickPerformed = $false
-  # 클릭 생략 '원인' 메타 (2026-09-07 - Codex 조건): 사용자 양보('user-active')와 커서 확인
+  # 클릭 생략 '원인' 메타 (2026-09-07 - 리뷰 조건): 사용자 양보('user-active')와 커서 확인
   # 실패('cursor-not-ready')를 구분해야 호출부가 '양보 회전만 재시도 예산 미소모'를 정확히
   # 판정할 수 있습니다 (둘을 lastClickPerformed=false 하나로 뭉치면 커서 실패까지 양보로
-  # 오분류). 기존 79곳 호출부는 이 메타를 읽지 않아 동작 불변.
+  # 오분류). 가려져서 · 기다린 뒤라서 물러난 것도 'user-active' 이고 자세한 값만 다릅니다.
   $script:lastClickSkipReason = ''
-  # 사용자 조작 중 클릭 취소 (2026-08-16 v2.1.1 - Codex 조건: 판독과 클릭 사이에 사용자가
+  $script:lastClickSkipDetail = ''
+  if (Test-InputBlockedByCover) { return }
+  # 화면을 읽다가 기다린 뒤의 첫 클릭 - 누를 자리가 기다리기 전에 읽은 것일 수 있어 한 번 건너뜁니다 (2026-12-27)
+  if ($script:clickHoldAfterWait) {
+    $script:clickHoldAfterWait = $false
+    $script:lastClickSkipReason = 'user-active'
+    $script:lastClickSkipDetail = 'stale-read'
+    Write-RunLog '[안내] 기다리기 전에 읽은 화면이라 이번 클릭은 건너뜁니다 (화면을 새로 읽고 다시 시도)'
+    return
+  }
+  # 사용자 조작 중 클릭 취소 (2026-08-16 v2.1.1 - 리뷰 조건: 판독과 클릭 사이에 사용자가
   # 화면을 바꿨을 수 있어, 조작 중에는 기다리지 말고 이번 클릭을 버립니다. 기존 커서 확인
   # 실패 스킵과 같은 상태 기반 재시도 계약 - 호출부는 lastClickPerformed=false 로 인지하고
   # 다음 감지에서 재시도. 안내는 5초 스로틀 - 조작이 길면 클릭 시도마다 한 줄씩 쌓임 방지)
   if (Test-UserRecentlyActive) {
     $script:lastClickSkipReason = 'user-active'
+    $script:lastClickSkipDetail = 'touching'
     if ((Get-TickElapsedMilliseconds -CurrentTick ([HoneyNogiInput]::GetTickCount()) `
           -PreviousTick $script:lastYieldClickNoticeTick) -gt 5000) {
       $script:lastYieldClickNoticeTick = [HoneyNogiInput]::GetTickCount()
@@ -3279,6 +3766,8 @@ function Click-ScreenPoint {
     }
     return
   }
+  $cursorBefore = New-Object HoneyNogiInput+POINT   # 누르기 바로 앞에서 물러나게 되면 되돌릴 자리
+  if (-not [HoneyNogiInput]::GetCursorPos([ref]$cursorBefore)) { $cursorBefore = $null }
   $cursorReady = $false
   for ($cursorTry = 1; $cursorTry -le 2; $cursorTry++) {
     [HoneyNogiInput]::SetCursorPos($X, $Y) | Out-Null
@@ -3318,6 +3807,8 @@ function Click-ScreenPoint {
   # 잡힌 뒤 클릭 주입이 기준을 앞질러 '주입보다 과거인 진짜 사용자 입력' 으로 분류됐다). 기준을 여기서 한 번 올려 그 되돌림을 자기 입력으로.
   Register-SelfInput
   Start-Sleep -Milliseconds 250
+  # 위에서 손댐을 보고 커서를 옮기는 0.3 ~ 1초 사이에 다른 창이 끼어들었으면 그 창을 누르게 됩니다
+  if (Test-InputBlockedByCover) { Undo-ClickApproach -CursorBefore $cursorBefore -X $X -Y $Y; return }
   # 주입 직전 사용자 입력 증거 보존 + 직후 자기 주입 시각 기록 (사용자 판별용 - v2.1.1)
   Update-UserInputObservation
   [HoneyNogiInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
@@ -3327,51 +3818,6 @@ function Click-ScreenPoint {
   $script:lastClickPerformed = $true
 }
 
-function Wait-GameRestoredIfMinimized {
-  # 최소화된 게임 창의 복원을 **유한 시간** 기다립니다. 클릭 진입점에서만 부릅니다.
-  #
-  # 왜 여기인가: Get-ScaledScreenPoint(클릭·픽셀 공용 입구)에 두면 픽셀 판정의 표본 수만큼
-  # 곱해져 수십 분을 무음으로 태웁니다(4차 점검). 클릭은 동작 1회에 1번이라 곱셈이 없습니다.
-  #
-  # 예산은 횟수가 아니라 시간이고, 유휴 기준(focus.onlyWhenUserIdleSeconds, 기본 15초)을 한 번은
-  # 넘겨야 의미가 있습니다. 우리 입력(클릭·Focus-Game 의 ALT)이 유휴를 0으로 리셋하기 때문에,
-  # '12회 x 1초' 로는 Invoke-AutoRefocus 가 내내 게이트에 막혀 **실제 시도 0회**로 끝났습니다
-  # (실측: 경과 12.0초 / 시도 0회 / throw). 게이트에 막힌 회전은 입력을 주입하지 않으므로
-  # 유휴가 계속 자라 결국 통과합니다. 시도는 3초 간격으로 제한합니다(Focus-Game 1회가 ~2초).
-  #
-  # ★ 캡처 경로의 $script:lastMinimizedRestoreAt(8초 스로틀)을 **공유하면 안 됩니다.**
-  #   캡처가 방금 복원을 시도해 그 시각을 찍어 둔 상태로 여기 들어오면, 이 함수는 그것을
-  #   '이미 충분히 기다린 실패'로 오해해 **17ms 만에 복원 0회로 반환**합니다. 그러면 바로 뒤
-  #   Get-ScaledScreenPoint 가 그대로 throw 해서 회차가 죽습니다 (2026-08-09 5차 점검 실행 확인).
-  #   애초에 여기서는 스로틀이 필요 없습니다 - 끝내 복원되지 않으면 호출부가 예외로 끝나므로
-  #   같은 실패 구간에서 이 함수가 반복 호출될 일이 없습니다.
-  param([System.Diagnostics.Process]$Game)
-  if (-not [HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) { return }
-  $restoreBudget = [Math]::Max(25, [int]$refocusIdleSeconds + 10)
-  Write-RunLog "[안내] 게임 창이 최소화되어 있습니다 - 최대 ${restoreBudget}초 동안 복원을 기다립니다."
-  $restoreDeadline = (Get-Date).AddSeconds($restoreBudget)
-  $lastRestoreTry = $null
-  while ((Get-Date) -lt $restoreDeadline) {
-    if ($null -eq $lastRestoreTry -or ((Get-Date) - $lastRestoreTry).TotalSeconds -ge 3) {
-      $lastRestoreTry = Get-Date
-      try { Invoke-AutoRefocus -Game $Game | Out-Null } catch { }
-    }
-    Start-Sleep -Milliseconds 500
-    if (-not [HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) {
-      Write-RunLog '[안내] 최소화된 게임 창을 복원해 진행합니다.'
-      return
-    }
-  }
-  # 문구는 **이 함수가 아는 사실까지만** 씁니다. 뒷일이 호출부마다 다르기 때문입니다:
-  #  - 클릭 경로(Click-GamePoint / Find-DgDifficultyPoint): 바로 뒤 Get-ScaledScreenPoint 가
-  #    throw 해서 회차가 오류로 끝납니다.
-  #  - 생활 목록 스크롤(Invoke-LifeListScroll): 바로 뒤 Focus-Game 의 ShowWindowAsync(SW_RESTORE)
-  #    가 창을 살려 **그대로 진행될 수 있습니다.**
-  # 5차에서 넣은 '회차를 오류로 마칩니다'는 후자에서 거짓이었습니다 (2026-08-09 6차 점검 -
-  # 4차에서 고친 것과 같은 계열의 실수: 한 호출부만 보고 결과를 단정한 문구).
-  Write-RunLog "[경고] ${restoreBudget}초를 기다렸지만 게임 창이 최소화된 상태입니다 - 복원 대기를 끝냅니다 (클릭 경로면 이어서 회차가 오류로 끝납니다)."
-}
-
 function Click-GamePoint {
   param(
     [System.Diagnostics.Process]$Game,
@@ -3379,9 +3825,8 @@ function Click-GamePoint {
     [int]$ReferenceY
   )
 
-  # 최소화는 복구 가능한 일시 상태라 여기서만 기다립니다 (곱셈 없는 진입점).
-  # 끝내 복원되지 않으면 Get-ScaledScreenPoint 가 분명한 사유로 던집니다.
-  Wait-GameRestoredIfMinimized -Game $Game
+  # 가려졌거나 최소화되어 있으면 자리를 재기 전에 물러납니다 - 최소화된 창의 자리를 재면 Get-ScaledScreenPoint 가 던져 회차가 오류로 끝납니다
+  if (Test-InputBlockedByCover) { return }
   $point = Get-ScaledScreenPoint -Game $Game -ReferenceX $ReferenceX -ReferenceY $ReferenceY
   Click-ScreenPoint -X $point.X -Y $point.Y
 }
@@ -3425,10 +3870,8 @@ function Get-NoticeCloseReferencePoint {
 function Click-NoticeBoardClose {
   # 공지 게시판 X 를 누르는 공용 입구입니다. 클릭 메타($script:lastClickPerformed · lastClickSkipReason)는 Click-ScreenPoint 가 세웁니다 (규칙 4)
   param([System.Diagnostics.Process]$Game)
-  # 최소화된 창의 GetWindowRect 는 실패 없이 화면 밖 좌표를 돌려줍니다 (Get-ScaledScreenPoint 주석) - 자리를 재기 전에 복원을 기다립니다.
-  # Click-GamePoint 를 타지 않습니다: 그 안의 복원 대기가 한 번 더 돌면, 첫 대기에서 안 풀린 창이 둘째 대기에서 풀릴 때 대체 자리를 재지 않고 누릅니다 (구현 리뷰 P2).
-  # 끝내 복원되지 않으면 아래 환산이 Click-GamePoint 와 같은 문구로 던집니다
-  Wait-GameRestoredIfMinimized -Game $Game
+  # 최소화된 창의 GetWindowRect 는 실패 없이 화면 밖 좌표를 돌려줍니다 (Get-ScaledScreenPoint 주석) - 가려졌거나 최소화되어 있으면 자리를 재기 전에 물러납니다
+  if (Test-InputBlockedByCover) { return }
   $closePoint = Get-NoticeCloseReferencePoint -Game $Game
   $screenPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX $closePoint[0] -ReferenceY $closePoint[1]
   Click-ScreenPoint -X $screenPoint.X -Y $screenPoint.Y
@@ -3520,18 +3963,18 @@ function Move-CursorOutsideGame {
   #   약 2초마다 커서를 뺏어 PC 를 못 쓰게 만듭니다(3차 점검에서 재현).
   # → WindowFromPoint 로 커서 밑 창을 보면 둘 다 해결됩니다. 겹친 남의 창 위면 그 창이
   #   잡히므로 건드리지 않고, 게임이 보이는 자리면 게임이 잡히므로 대피합니다.
-  # ※ 유휴 검사(Get-UserIdleSeconds)는 쓰면 안 됩니다. 우리 클릭(mouse_event)이 유휴를 0으로
+  # ※ 윈도우가 알려 주는 마지막 입력 때만 보는 단순 유휴 검사는 쓰면 안 됩니다. 우리 클릭(mouse_event)이 유휴를 0으로
   #   리셋해서 **정작 클릭 직후 대피(제보 시나리오 그 자체)를 항상 막습니다**(실측 확인).
   # ── 사용자 조작 양보 (2026-08-16 v2.1.1 사용자 요청: 가방 확인 등 게임 조작 중 커서
   # 뺏기 금지) ── 커서가 게임 위에 있고 사용자가 최근 2.5초 내 입력했으면, 대피하지 않고
   # 여기서 기다립니다. 모든 판독 경로가 이 함수를 거치므로 판독도 자연히 미뤄집니다
   # (깨진 판독으로 오판하느니 대기가 안전). 손을 떼면 2.5초 뒤 자동 재개.
-  # 상한 없음 (Codex: 조작 중 상한 도달로 커서를 뺏으면 요청을 정면으로 깸).
+  # 상한 없음 (리뷰: 조작 중 상한 도달로 커서를 뺏으면 요청을 정면으로 깸).
   # 양보 시간은 $script:userYieldTotalMs 에 **누적만** 하고, 그것을 자기 마감에 반영할지는
   # **호출부의 시간 계약**이 정합니다 (2026-09-09 정정 - 예전 서술 '타임아웃에서 제외하지
-  # 않는다·감수'는 09-08 배치에서 누적을 도입하면서 낡았습니다). 시간 상한 루프 11곳은
+  # 않는다·감수'는 09-08 배치에서 누적을 도입하면서 낡았습니다). 시간 상한이 있는 루프는
   # 만료 판정 직전 Get-YieldAdjustedDeadline 으로 반영하고, 클리어 감시(Wait-ForDungeonClearScreen)는
-  # 전투 연장·부활 한도를 따로 관리해 아직 반영하지 않습니다 (Codex 판정 - 실측 후 결정).
+  # 제한 시간과 전투 연장 한도를 회전 서두에서 따로 늦춥니다 (2026-12-27).
   # 조건을 매 회전 재검사하므로 커서가 게임 밖으로 나가면(=조작 끝) 즉시 풀립니다.
   $userYieldClock = $null
   while ((Test-CursorOverGame -Game $Game) -and (Test-UserRecentlyActive)) {
@@ -3542,9 +3985,11 @@ function Move-CursorOutsideGame {
     Start-Sleep -Milliseconds 500
   }
   if ($null -ne $userYieldClock) {
+    $userYieldClock.Stop()   # 두 장부에 같은 값을 더하도록 먼저 멈춥니다
     # 이 양보도 시간 상한 루프의 마감 연장 대상입니다 (Codex: Wait-UserYieldEnd 를 안 거치는
     # 유일한 양보라 누락되면 판독 직전 대피에서 보낸 시간이 마감에서 빠짐)
     $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $userYieldClock.Elapsed.TotalMilliseconds
+    $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $userYieldClock.Elapsed.TotalMilliseconds   # 손댐 장부
     Write-RunLog ('[안내] 사용자 조작이 끝나 자동화를 재개합니다 (양보 {0}초)' -f [int]$userYieldClock.Elapsed.TotalSeconds)
   }
   # 실패 사유는 **한 곳에서만** 기록합니다 (예외든 API 실패든 같은 억제 규칙).
@@ -3662,16 +4107,20 @@ function Get-GamePixel {
     [int]$ReferenceY
   )
 
+  # 최소화면 아래 자리 계산이 던지므로 찍기 전에 먼저 봅니다. 그 밖의 가려짐은 글자 읽기처럼 찍은 뒤에 보고, 가려져 있었으면 걷힌 뒤 자리부터 다시 셈해 찍습니다
+  if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) { [void](Wait-GameUncoveredForRead -Game $Game) }
   $point = Get-ScaledScreenPoint -Game $Game -ReferenceX $ReferenceX -ReferenceY $ReferenceY
   $bitmap = New-Object System.Drawing.Bitmap 1, 1
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
   try {
     $graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)
-    return $bitmap.GetPixel(0, 0)
+    $color = $bitmap.GetPixel(0, 0)
   } finally {
     $graphics.Dispose()
     $bitmap.Dispose()
   }
+  if (Wait-GameUncoveredForRead -Game $Game) { return (Get-GamePixel @PSBoundParameters) }
+  return $color
 }
 
 function Invoke-OcrOnBitmap {
@@ -3778,7 +4227,7 @@ function Get-CaptureFailInfo {
   if ($GameWindowIssue -eq 'minimized') {
     return @{
       Cause   = 'gameMinimized'
-      Message = '[경고] 화면 캡처 실패 - 게임 창이 최소화되어 있습니다. 자동으로 복원을 시도하며, 안 되면 게임 창을 다시 열어 주세요.'
+      Message = '[경고] 화면 캡처 실패 - 게임 창이 최소화되어 있습니다. 게임 창을 다시 열어 주세요.'
     }
   }
   # 창 좌표조차 못 읽는 상태 = 창이 사라지는 중이거나 핸들이 무효 (2026-08-10 9차 점검에서
@@ -3912,7 +4361,8 @@ function Register-CaptureFailure {
   # (RDP 연결 끊김 / RDP 창 최소화 / 게임 창 최소화 / 그 외 - 과소 게이트는 철회함).
   # 실패 도중 원인이 바뀌면 한 번 더 안내합니다.
   param([string]$GameWindowIssue = '')
-  $script:captureFailSerial++   # 실패마다 증가 - 회전 단위 '실패 있었음' 판정용 (플래그는 뒤 성공이 풀 수 있음)
+  $script:captureFailSerial++   # 판독 번호 - '이 회전의 판독을 버릴지' 판정용 (플래그는 뒤 성공이 풀 수 있음. 읽는 입구에서 기다린 뒤에도 오름 - 선언부 주석)
+  $script:captureLossSerial++   # 끊김 번호 - 화면이 정말 안 찍힌 수 (선언부 주석)
   $failInfo = Get-CaptureFailInfo -GameWindowIssue $GameWindowIssue
   # 'RDP 끊김' 실패가 이어지던 중 세션이 다시 RDP 활성으로 바뀌면, 창 최소화가 아니라
   # 사용자가 RDP로 재접속하는 중입니다(끊김에서 RDP 활성으로 가는 경로는 재접속뿐).
@@ -4054,24 +4504,16 @@ function Get-GameRegionCapture {
   # Register-CaptureSuccess 가 불리고, 진행 중이던 캡처 실패 플래그까지 거짓으로 풀립니다.
   #
   # 실패로만 돌리면 대기 루프들이 영원히 멈춥니다 (캡처 실패 대기 루프는 전부 '같은 캡처를
-  # 다시 시도'만 하고 전면화를 부르지 않기 때문 - 리뷰 적발). 그래서 **여기서 복원까지
-  # 시도**합니다. 이 함수가 모든 판독 경로의 공용 입구라, 어느 대기 루프에 있든 재탐침이
-  # 곧 복원 시도가 됩니다. 무인 운용 중 사용자의 다른 작업을 방해하지 않도록 8초에 한 번만
-  # 시도하고 안내도 한 번만 남깁니다 (최소화 복원은 Test-GameCovered→Focus-Game 과 같은
-  # 기존 인가 경로입니다).
+  # 다시 시도'만 하고 전면화를 부르지 않기 때문 - 리뷰 적발). 그래서 되살아날 때까지 **여기서 기다린 뒤**
+  # 처음부터 다시 찍습니다. 이 함수가 모든 판독 경로의 공용 입구라 어느 대기 루프에 있든 같습니다.
+  # 되살리는 때(손을 뗀 지 정한 초)와 간격 · 안내는 기다리는 함수(Wait-GameUsable)가 정합니다 (2026-12-27)
   if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) {
-    $nowTick = Get-Date
-    if ($null -eq $script:lastMinimizedRestoreAt -or
-        ($nowTick - $script:lastMinimizedRestoreAt).TotalSeconds -ge 8) {
-      $script:lastMinimizedRestoreAt = $nowTick
-      # Focus-Game 을 직접 부르면 focus.onlyWhenUserIdleSeconds 계약을 우회해, 사용자가
-      # 게임을 내려 두고 PC 를 쓰는 중에도 창을 도로 띄우고 포커스를 뺏습니다 (리뷰 적발).
-      # Invoke-AutoRefocus 는 유휴 검사를 거치고, 최소화는 Test-GameCovered 가 이미
-      # '가려짐'으로 보므로 유휴가 되면 복원됩니다. 이 경로에는 캡처 호출이 없어 재귀 없음.
-      try { Invoke-AutoRefocus -Game $Game | Out-Null } catch { }
+    if (Wait-GameUncoveredForRead -Game $Game) { return (Get-GameRegionCapture @PSBoundParameters) }
+    if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) {
+      # 진단을 모으는 중이라 기다리지 않은 때입니다. 그사이 되살아났으면 아래로 이어 가 찍습니다
+      Register-CaptureFailure -GameWindowIssue 'minimized'
+      return $null
     }
-    Register-CaptureFailure -GameWindowIssue 'minimized'
-    return $null
   }
   $rect = New-Object HoneyNogiInput+RECT
   if (-not [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$rect)) {
@@ -4124,6 +4566,9 @@ function Get-GameRegionCapture {
       return $null
     }
     Register-CaptureSuccess
+    # 가려졌는지는 찍은 뒤에 봅니다: 화면이 잠기거나 원격이 끊기면 찍기가 먼저 실패해 화면 끊김 규칙이 받아야 하는데, 먼저 보면 잠긴 화면을 '가려짐' 으로 볼 수 있습니다.
+    # 가려져 있었으면 걷힌 뒤 처음부터 다시 찍습니다. 방금 찍은 그림은 아래 finally 가 치웁니다 (2026-12-27)
+    if (Wait-GameUncoveredForRead -Game $Game) { return (Get-GameRegionCapture @PSBoundParameters) }
 
     if ($BinaryWhiteText) {
       for ($y = 0; $y -lt $cropHeight; $y++) {
@@ -4482,6 +4927,8 @@ function Write-DgStageDiagnostics {
   # 구역 선택 실패로 조건부 정지(코드 4)하기 전, 원인 분석용 진단 세트를 남깁니다.
   # 코드 4는 오류 catch를 타지 않아 기존에는 캡처가 없어서 제보 로그만으로 배치·원인을
   # 확인할 수 없었습니다 (2026-07-22 실사고 교훈). 스크린샷은 error_* 명명/보관 정책 공유.
+  # 이미 멈추기로 정한 뒤라, 게임이 가려져 있으면 기다리지 않고 가려진 그대로 남깁니다 (2026-12-27)
+  $script:coverWaitSuspended = $true
   try {
     $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
     if ($Game) {
@@ -4522,6 +4969,8 @@ function Write-DgStageDiagnostics {
     Write-RunLog "[진단] $Context - 던전 ID: '$([string]$script:dgDungeonId)'"
   } catch {
     Write-RunLog "[진단] 진단 수집 실패: $($_.Exception.Message)"
+  } finally {
+    $script:coverWaitSuspended = $false
   }
 }
 
@@ -4569,7 +5018,7 @@ function Close-GhostRegisterPrompt {
   } elseif ($script:lastClickSkipReason -eq 'user-active') {
     # 사용자 조작 생략은 커서 실패가 아닙니다 - 호출부(Clear-EventOverlay)가 메타를 읽어 기다린 뒤
     # 시도 횟수를 돌려줍니다. 여기서는 사유만 바르게 남깁니다 (2026-09-11 설계 리뷰 지적).
-    Write-RunLog "${LogPrefix}고스트 등록 안내 감지 - 사용자 조작으로 클릭을 건너뜀 (조작 종료 후 재시도)"
+    Write-RunLog "${LogPrefix}고스트 등록 안내 감지 - 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재시도"
   } else {
     Write-RunLog "${LogPrefix}고스트 등록 안내 감지 - 커서 확인이 안 돼 클릭을 건너뜀 (다음 확인에서 재시도)"
   }
@@ -4697,10 +5146,11 @@ function Invoke-AbyssPartyNeededPopupEnter {
   $script:lastClickSkipReason = ''
   Click-ScreenPoint -X $enterPoint.X -Y $enterPoint.Y
   if ($script:lastClickPerformed) {
+    $script:entryWaitBaseMs = [double]$script:userYieldTotalMs   # 이 단추가 입장을 보낸 것 - 이 뒤에 가려진 사이 판이 끝났는지를 여기부터 셈
     Write-RunLog "[어비스] '같이 할 동료가 필요합니다' 팝업 - '우연한 만남으로 입장' 클릭 (설정이 우연한 만남)"
     Start-Sleep -Seconds 1
   } elseif ($script:lastClickSkipReason -eq 'user-active') {
-    Write-RunLog "[어비스] '같이 할 동료가 필요합니다' 팝업 - 사용자 조작으로 '우연한 만남으로 입장' 클릭을 취소했습니다 (조작 종료 후 재확인)"
+    Write-RunLog "[어비스] '같이 할 동료가 필요합니다' 팝업 - '우연한 만남으로 입장' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재확인"
     Wait-UserYieldEnd -Game $Game -Context "'우연한 만남으로 입장' 클릭"
   } else {
     Write-RunLog "[어비스] '같이 할 동료가 필요합니다' 팝업 - 커서 확인 실패로 클릭을 건너뜀 (다음 감지에서 재시도)"
@@ -4728,12 +5178,14 @@ function Get-AbyssPartyButtonKind {
   # 둘째 판독은 좁은 꼴('입장하기|장하기' · '이동하기|동하기')만 받아 매칭 문구를 새 'enter' 로 더하지 않습니다 - 넓은 꼴이면 이 영역이 우연한 만남
   #   매칭 패널('…모이면 자동 입장합니다')에서 '입장' 을 읽습니다(그 그림들은 파티 영역 첫 판독도 양성이라 차이는 'base' 차례에서만 남).
   #   저장된 그림 1,205장 재생에서 호출부 조건값이 바뀐 그림은 자리를 모두 합쳐 오류 그림 5장뿐이었습니다.
-  # 캡처 실패(규칙 15): 첫 판독 도중 실패가 등록됐거나 플래그가 선 채면 둘째 판독 없이 '' 를 돌려줍니다 - 둘째 캡처의 성공이 앞 실패의 플래그를 풀면
+  # 캡처 실패(규칙 15): 판독 도중 실패가 등록됐거나 플래그가 선 채면 '' 를 돌려줍니다(첫 판독이면 둘째 판독 없이) - 둘째 캡처의 성공이 앞 실패의 플래그를 풀면
   #   플래그만 보는 호출부의 동결 검사(Wait-ForScreen · Invoke-ClickUntil · 이동 루프)가 그 회전을 정상으로 봅니다 - ② 의 Read-AbyssMoveBranchKind 는
   #   일련번호를 따로 비교합니다. 이때 '' 는 지금(첫 판독만)의 판정과 같습니다.
   #   들어올 때 실패 중이었어도 첫 판독이 캡처를 되살렸으면 둘째 판독을 합니다 - 막으면 '상세 화면 닫힘'(-ne 'enter') 자리가 그 회전을 거짓 닫힘으로 받습니다.
   #   '' 가 '판독 무효' 인지 '못 맞춤' 인지는 반환으로 가르지 않습니다 - 호출부가 플래그나 일련번호로 가립니다(같은 회전에 이 함수보다 먼저 한 판독의
   #   실패는 이 게이트가 못 보므로 그 호출부가 일련번호를 떠 둡니다 - ⑤ 우연한 만남 입장 클릭). 창 좌표를 못 읽으면 공용 판독의 throw 를 그대로 올립니다.
+  # 다른 창이 걷히기를 기다리기만 했으면(끊김 번호는 그대로고 판독 번호만 오름) '' 가 아니라 처음부터 다시 읽습니다 - '상세 화면 닫힘'(-ne 'enter') 자리가 '' 를
+  #   눌린 것으로 받습니다. 앞 판독은 기다리기 앞의 화면이라 이어 쓰지 않습니다. 돌 때마다 기다림이 하나씩 끝난 것이라 끝없이 돌지 않습니다 (2026-12-27).
   # 둘째 판독이 맞춘 회전은 파일 전용 [진단] 한 줄 - 같은 자리 · 같은 종류가 이어지면 첫 회전만 적고, 둘째 판독 적중이 아닌 반환이 끼면 다시 적습니다.
   # 반환: 'enter' · 'move' · '' (문자열 하나).
   param(
@@ -4741,35 +5193,44 @@ function Get-AbyssPartyButtonKind {
     [ValidateSet('party', 'base', 'party-base')][string]$First,
     [string]$Site
   )
-  $entrySerial = $script:captureFailSerial
-  if (($First -ne 'base') -and (Test-PartyDetailScreen -Game $Game)) {
-    $script:abyssPartyButtonSecondHitKey = ''
-    return 'enter'
+  while ($true) {
+    $entrySerial = $script:captureFailSerial
+    $entryLossSerial = $script:captureLossSerial
+    if (($First -ne 'base') -and (Test-PartyDetailScreen -Game $Game)) {
+      $script:abyssPartyButtonSecondHitKey = ''
+      return 'enter'
+    }
+    if (($First -ne 'party') -and ((Get-EnterButtonText -Game $Game) -match '이동|동하')) {
+      $script:abyssPartyButtonSecondHitKey = ''
+      return 'move'
+    }
+    if ($script:screenCaptureFailing -or ($script:captureLossSerial -ne $entryLossSerial)) {
+      $script:abyssPartyButtonSecondHitKey = ''
+      return ''
+    }
+    if ($script:captureFailSerial -ne $entrySerial) { continue }
+    $secondText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyRightBtnText[0] -ReferenceY $rgPartyRightBtnText[1] `
+      -RegionWidth $rgPartyRightBtnText[2] -RegionHeight $rgPartyRightBtnText[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
+    if ($script:screenCaptureFailing -or ($script:captureLossSerial -ne $entryLossSerial)) {
+      $script:abyssPartyButtonSecondHitKey = ''
+      return ''
+    }
+    if ($script:captureFailSerial -ne $entrySerial) { continue }
+    $secondKind = ''
+    if ($secondText -match '입장하기|장하기') { $secondKind = 'enter' }
+    elseif ($secondText -match '이동하기|동하기') { $secondKind = 'move' }
+    if (-not $secondKind) {
+      $script:abyssPartyButtonSecondHitKey = ''
+      return ''
+    }
+    $hitKey = "$Site|$secondKind"
+    if ($script:abyssPartyButtonSecondHitKey -ne $hitKey) {
+      $script:abyssPartyButtonSecondHitKey = $hitKey
+      $kindLabel = $(if ($secondKind -eq 'enter') { '입장' } else { '이동' })
+      Write-RunLog "[진단] 함께하기 하단 버튼 둘째 판독 적중 - $Site '$kindLabel' (둘째 판독 '$secondText')"
+    }
+    return $secondKind
   }
-  if (($First -ne 'party') -and ((Get-EnterButtonText -Game $Game) -match '이동|동하')) {
-    $script:abyssPartyButtonSecondHitKey = ''
-    return 'move'
-  }
-  if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $entrySerial)) {
-    $script:abyssPartyButtonSecondHitKey = ''
-    return ''
-  }
-  $secondText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyRightBtnText[0] -ReferenceY $rgPartyRightBtnText[1] `
-    -RegionWidth $rgPartyRightBtnText[2] -RegionHeight $rgPartyRightBtnText[3] -Scale 4 -Engine $ocrKoreanEngine) -replace '\s', ''
-  $secondKind = ''
-  if ($secondText -match '입장하기|장하기') { $secondKind = 'enter' }
-  elseif ($secondText -match '이동하기|동하기') { $secondKind = 'move' }
-  if (-not $secondKind) {
-    $script:abyssPartyButtonSecondHitKey = ''
-    return ''
-  }
-  $hitKey = "$Site|$secondKind"
-  if ($script:abyssPartyButtonSecondHitKey -ne $hitKey) {
-    $script:abyssPartyButtonSecondHitKey = $hitKey
-    $kindLabel = $(if ($secondKind -eq 'enter') { '입장' } else { '이동' })
-    Write-RunLog "[진단] 함께하기 하단 버튼 둘째 판독 적중 - $Site '$kindLabel' (둘째 판독 '$secondText')"
-  }
-  return $secondKind
 }
 
 function Read-AbyssMoveBranchKind {
@@ -4783,7 +5244,7 @@ function Read-AbyssMoveBranchKind {
   # 규칙 8, 2026-12-18).
   # 창 좌표를 못 읽은 throw 는 이번 판독이 등록한 캡처 실패(원인 gameWindowGone) 중의 두 문구만 받아 다음 회전 동결로 보내고, 그 밖의 예외는 다시
   # 던집니다(규칙 15 - 선례 Read-AbyssChanceToggle 와 같은 조건, 설계 리뷰 3차). 판독만 합니다 - 클릭 · 키 입력이나 따로 전면화를 요청하지 않고,
-  # 최소화된 창의 복원은 공용 캡처(Get-GameRegionCapture)의 기존 유휴 검사 경로에 맡깁니다.
+  # 최소화되거나 가려진 창은 공용 캡처(Get-GameRegionCapture)가 걷히기를 기다린 뒤 찍습니다.
   # 반환: 'enter' · 'move' · '' (문자열 하나). 조정 10초가 지나도록 유효한 회전이 없으면 판독 전에 throw - 최상위 catch 코드 1.
   param([System.Diagnostics.Process]$Game)
   $deadline = (Get-Date).AddSeconds(10)
@@ -4870,8 +5331,12 @@ function Read-AbyssLeaderStartScreen {
       }
       continue
     }
-    # 한 회전의 캡처는 제목 → 하단 둘이고, 제목의 캡처가 실패하면 팝업 판정은 캡처 없이 거짓을 돌려줍니다. 실패했다가 같은 회전에 되살아나는 일이 없어 실패 표시만 봅니다
-    if (-not $script:screenCaptureFailing) { return @{ Title = $title; PartyNeeded = $partyNeeded } }
+    # 한 회전의 캡처는 제목 → 하단 둘이고, 제목의 캡처가 실패하면 팝업 판정은 캡처 없이 거짓을 돌려줍니다. 둘을 같은 때에 읽은 회전만 돌려줍니다 - 읽는 사이 다른 창이
+    # 걷히기를 기다렸으면(판독 번호만 오름) 제목과 하단이 서로 다른 때의 화면이라 0.4초 뒤 둘 다 다시 읽습니다 (2026-12-27 · 본보기 = Read-AbyssMoveBranchKind)
+    if (-not $script:screenCaptureFailing) {
+      if ($script:captureFailSerial -eq $turnSerial) { return @{ Title = $title; PartyNeeded = $partyNeeded } }
+      Start-Sleep -Milliseconds 400
+    }
   }
 }
 
@@ -4896,10 +5361,9 @@ function Invoke-AbyssBackRefocus {
   #   `Invoke-ClickUntil` 은 **클릭할 때만** 전면화합니다. 다른 창이 게임을 덮으면 소스·목표
   #   판독이 둘 다 실패해 클릭까지 도달하지 못하고, 전면화 기회도 없이 초과됩니다
   #   (2026-09-10 설계 리뷰 지적 - 교체로 생길 뻔한 회귀).
-  # 안전: `Invoke-AutoRefocus` 자체가 '실제로 가려졌을 때만' 동작하고, 유휴 검사가 켜져 있으면
-  #   조작 중에는 포커스를 뺏지 않습니다. 주기·유휴 설정은 config.json focus.* 를 그대로 따릅니다
-  #   (**`onlyWhenUserIdleSeconds = 0` 은 유휴 검사를 끄는 설정**이라 그때는 조작 중에도 전면화합니다
-  #   - 사용자가 명시적으로 끈 것이므로 여기서 따로 막지 않습니다).
+  # 안전: `Invoke-AutoRefocus` 자체가 '실제로 가려졌을 때만' 동작하고, 손을 뗀 지 정한 초(config.json
+  #   focus.onlyWhenUserIdleSeconds)가 지나기 전에는 포커스를 뺏지 않습니다. 0 으로 두어도 손을 떼고
+  #   2.5초는 지나야 올립니다 (2026-12-27 - 예전에는 0 이면 조작 중에도 올렸음).
   # 성공했을 때만 시각을 갱신하는 것은 Wait-ForScreen 과 같은 계약입니다(가려지지 않았으면
   #   Test-GameCovered 가 값싸게 거짓을 돌려주므로 매 폴링 재시도해도 부담이 없습니다).
   if ($refocusEverySeconds -le 0) { return }
@@ -4942,11 +5406,11 @@ function Test-AbyssDetailTargetConfirmed {
   #   실패 플래그가 선 채 돌아가 호출부(Read-AbyssChanceToggle)의 동결이 받습니다(실패마다 안전 검사 - 설계 리뷰 2차).
   #   캡처가 실패한 판독은 공용 OCR 헬퍼가 빈 글자를 돌려주므로 일치 검사 뒤에 두어도 뜻이 같습니다. 스위치 없는 호출(난이도 클릭 뒤 확인)은 그대로.
   param([System.Diagnostics.Process]$Game, [switch]$StopOnCaptureFailure)
-  $entrySerial = $script:captureFailSerial
+  $entrySerial = $script:captureLossSerial   # 끊김 번호 - 다른 창이 걷히기를 기다렸다 읽은 것은 끊지 않고 이어 읽습니다 (2026-12-27)
   foreach ($titleProbe in 1..3) {
     $titleNow = Get-DetailTitleText -Game $Game
     if ($titleNow) { return $titleNow.Contains($dungeonMatch) }
-    if ($StopOnCaptureFailure -and $script:captureFailSerial -ne $entrySerial) { return $false }
+    if ($StopOnCaptureFailure -and $script:captureLossSerial -ne $entrySerial) { return $false }
     if ($titleProbe -lt 3) { Start-Sleep -Milliseconds 700 }
   }
   return $false
@@ -5036,8 +5500,8 @@ function Find-AbyssDifficultyPoint {
   # 화면을 못 찍은 회전은 세지 않고 멈춰 기다립니다(규칙 15). 그런 회전이 섞여 이어져도 끝나도록 전체 상한을 둡니다(조작 양보 · 캡처 실패 시간 제외)
   $seenNames = @()
   $readTurns = 0
-  $startYieldMs = [double]$script:userYieldTotalMs
-  $startSerial = $script:captureFailSerial
+  $startTouchMs = [double]$script:userTouchTotalMs   # 손을 댔거나 화면이 끊겼을 때만 고른 던전을 다시 확인합니다 - 다른 창이 걷히기를 기다린 것은 화면이 바뀔 까닭이 아닙니다 (2026-12-27)
+  $startLossSerial = $script:captureLossSerial
   $findClock = New-AbyssMemberClock -LimitSeconds 60
   while ($readTurns -lt 5) {
     if ($script:screenCaptureFailing) {
@@ -5067,7 +5531,8 @@ function Find-AbyssDifficultyPoint {
         -SearchText $difficultyKey.Substring(0, [Math]::Min(2, $difficultyKey.Length)) -ExactText $difficultyKey
     }
     if ($foundPoint) {
-      if (([double]$script:userYieldTotalMs -eq $startYieldMs) -and ($script:captureFailSerial -eq $startSerial)) {
+      if (([double]$script:userTouchTotalMs -eq $startTouchMs) -and ($script:captureLossSerial -eq $startLossSerial)) {
+        $script:clickHoldAfterWait = $false   # 이 자리는 마지막으로 기다린 뒤에 새로 읽은 것이라 다음 누르기를 물릴 까닭이 없습니다
         return @{ Point = $foundPoint; Seen = $seenNames; Lost = $false }
       }
       # 찾는 사이 조작을 기다렸거나 화면이 끊겼습니다 - 그동안 다른 던전으로 바뀌었어도 난이도 자리는 같으므로, 고른 던전을 확인한 뒤에만 자리를 돌려줍니다
@@ -5089,15 +5554,17 @@ function Invoke-AbyssListDrag {
     [int]$ToY
   )
 
-  # 고르는 화면의 던전 목록을 손으로 끌듯 한 번 움직입니다 (시즌3 - 2026-12-23). 돌려주는 값: 'done'(끌었음) · 'user-active'(조작 중이라 안 함) · 'failed'(전면화 · 커서 실패).
+  # 고르는 화면의 던전 목록을 손으로 끌듯 한 번 움직입니다 (시즌3 - 2026-12-23). 돌려주는 값: 'done'(끌었음) · 'user-active'(조작 중이거나 가려져 안 함) · 'failed'(전면화 · 커서 실패).
   # 근거: 사용자가 이 목록을 끌어 내린 그림 56장 - 카드 위를 눌러 끌어도 상세 화면이 열리지 않고 1초 안에 끝까지 갑니다. 누르고 떼는 방식은 채집 목록 끌기
   # (Invoke-LifeListScroll)와 같습니다. 그 함수는 채집 로그 · 거리 · 표시 변수에 묶여 있어 함께 쓰지 않습니다. 휠은 쓰지 않습니다(채집 목록에서 위로 안 먹었음)
-  if (Test-UserRecentlyActive) { return 'user-active' }
-  Wait-GameRestoredIfMinimized -Game $Game | Out-Null
+  # 물러나기만 하고 기다리는 것은 부르는 쪽이 합니다 - 앞의 기억을 버리고 목록을 새로 읽어야 해서입니다. 안에서 부른 올리기가 물러났으면 0.4초를 쉬기 전에 물러납니다 (채집 목록 끌기와 같은 까닭)
+  if ((Test-UserRecentlyActive) -or (Test-GameCovered -Game $Game)) { return 'user-active' }
   if (-not (Test-GameForeground -Game $Game)) {
-    Focus-Game -Game $Game | Out-Null
+    Focus-Game -Game $Game
+    if (@('user-active', 'covered') -contains $script:lastFocusOutcome) { return 'user-active' }
     Start-Sleep -Milliseconds 400
     if (-not (Test-GameForeground -Game $Game)) {
+      if ((Test-UserRecentlyActive) -or (Test-GameCovered -Game $Game)) { return 'user-active' }
       Write-RunLog '[어비스] 던전 목록 끌기: 게임 전면화 실패로 건너뜀'
       return 'failed'
     }
@@ -5166,7 +5633,7 @@ function Open-AbyssDungeonDetail {
   #     카드가 그대로 보일 때 5초 간격입니다
   #  ③ 누른 뒤에는 목록을 끌지 않습니다 - 그때 이름이 안 보이는 것은 화면이 바뀌는 중이거나 팝업이 가린 것입니다
   #  ④ 사용자가 조작했거나 화면을 못 찍었으면 앞 회전의 기억($memory - 높이 · 연속 수 · 눌렀다는 근거)을 모두 버립니다. 그사이 사람이 다른 던전을 열었거나
-  #     목록을 옮겼을 수 있습니다 (규칙 4 · 15)
+  #     목록을 옮겼을 수 있습니다 (규칙 4 · 15). 다른 창이 걷히기를 기다리기만 했으면 읽은 것만 버리고 눌렀다는 근거는 남깁니다 (2026-12-27)
   #  ⑤ 마감($timeoutDetail)은 끌 때마다(최대 4번)와 첫 누름 뒤에만 다시 잽니다 - 양보 · 캡처 실패 시간은 시계가 뺍니다
   $forgetAll = { @{ LastY = $null; Misses = 0; Clicked = $false; UntitledStreak = 0; OtherStreak = 0; OtherName = '' } }
   $memory = & $forgetAll
@@ -5178,6 +5645,8 @@ function Open-AbyssDungeonDetail {
   $probeRecovered = $false
   while ($true) {
     $turnSerial = $script:captureFailSerial
+    $turnLossSerial = $script:captureLossSerial
+    $turnTouchMs = [double]$script:userTouchTotalMs
     $script:lastClickSkipReason = ''
     # 1) 동결 - 화면을 못 찍는 동안에는 판정하지 않고 안전 확인과 복구 탐침만
     if ($script:screenCaptureFailing) {
@@ -5209,7 +5678,10 @@ function Open-AbyssDungeonDetail {
         Move-CursorOutsideGame -Game $Game | Out-Null
         if ([double]$script:userYieldTotalMs -ne $parkYieldMs) { $memory = & $forgetAll }   # 커서를 빼다 조작이 끝나길 기다렸음 - 아래는 그 뒤의 새 판독
         $titleText = Get-DetailTitleText -Game $Game
-        if ($titleText.Contains($dungeonMatch)) { return @{ Result = 'opened'; Name = $selectedDungeon; Seen = $seenNames } }
+        if ($titleText.Contains($dungeonMatch)) {
+          $script:clickHoldAfterWait = $false   # 기다린 뒤에 새로 읽은 제목으로 정함 - 다음 누르기를 물릴 까닭이 없습니다 (아래 'untitled' 도 같음)
+          return @{ Result = 'opened'; Name = $selectedDungeon; Seen = $seenNames }
+        }
         $titleName = Resolve-AbyssDungeonName -Text $titleText
         if (-not $titleName) {
           $onList = Test-AbyssSelectionScreen -Game $Game
@@ -5232,8 +5704,10 @@ function Open-AbyssDungeonDetail {
         }
       }
       if ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial)) {
-        # 읽는 중 화면이 끊긴 회전 - 판정하지 않습니다. 아직 끊겼으면 위 동결로, 되살아났으면 마감만
+        # 읽는 중 화면이 끊긴 회전 - 판정하지 않습니다. 아직 끊겼으면 위 동결로, 되살아났으면 마감만. 다른 창이 걷히기를 기다리기만 했으면 눌렀다는 근거는 남깁니다
+        $keepClicked = [bool]$memory.Clicked -and ($script:captureLossSerial -eq $turnLossSerial) -and ([double]$script:userTouchTotalMs -eq $turnTouchMs)
         $memory = & $forgetAll
+        $memory.Clicked = $keepClicked
         if ($script:screenCaptureFailing) { continue }
         $turnRecovered = $true
       }
@@ -5244,7 +5718,10 @@ function Open-AbyssDungeonDetail {
       $memory.OtherName = $titleName
       if ($memory.OtherStreak -ge 2) { return @{ Result = 'other'; Name = $titleName; Seen = $seenNames } }
       $memory.UntitledStreak = $(if ($enterVisible) { [int]$memory.UntitledStreak + 1 } else { 0 })
-      if ($memory.UntitledStreak -ge 2) { return @{ Result = 'untitled'; Name = ''; Seen = $seenNames } }
+      if ($memory.UntitledStreak -ge 2) {
+        $script:clickHoldAfterWait = $false
+        return @{ Result = 'untitled'; Name = ''; Seen = $seenNames }
+      }
     }
     # 5) 마감 - 마감 회전은 누르지도 끌지도 않습니다
     if (Test-AbyssMemberClockExpired -Clock $openClock) { throw "$selectedDungeon 상세 화면 대기 시간이 초과됐습니다." }
@@ -5268,8 +5745,11 @@ function Open-AbyssDungeonDetail {
           Set-AbyssMemberClock -Clock $resendClock
           if ($sends -eq 1) { Set-AbyssMemberClock -Clock $openClock }
         } elseif ($script:lastClickSkipReason -eq 'user-active') {
+          $keepClicked = [bool]$memory.Clicked -and ($script:lastClickSkipDetail -ne 'touching')   # 곧바로 손을 떼면 기다린 시간이 0 이라 아래 장부로는 안 드러남
           $memory = & $forgetAll
           Wait-UserYieldEnd -Game $Game -Context $Context
+          # 기다린 뒤에 견줍니다 - 손을 댄 시간은 기다리는 동안 손댐 장부에 쌓입니다
+          $memory.Clicked = $keepClicked -and ($script:captureLossSerial -eq $turnLossSerial) -and ([double]$script:userTouchTotalMs -eq $turnTouchMs)
           continue
         } else {
           Start-Sleep -Milliseconds 700   # 커서 미확인 - 다음 회전에 새로 읽고 다시 (마감 시간이 예산)
@@ -5440,11 +5920,19 @@ function Wait-ForDungeonClearScreen {
   # 있으면(= 판이 길어진 것뿐) 오류 대신 대기를 연장하되, 이 절대 한도까지만 허용합니다.
   $extendLimit = (Get-Date).AddSeconds([Math]::Max($TimeoutSeconds * 3, 1800))
   $extendLogged = $false
+  # 기다린 시간(조작 양보 · 가려짐)만큼 두 한도를 늦추는 기준값 - **한도마다 하나씩** 둡니다. 하나를 함께 쓰면 제한 시간을 되돌리며 기준값을 맞출 때 전투 연장 한도가 그만큼 덜 늦춰집니다
+  # (2026-12-27 '다른 창' 설계 나2)
+  $deadlineYieldMs = [double]$script:userYieldTotalMs
+  $extendYieldMs = $deadlineYieldMs
   while ($true) {
     # 캡처 실패 누적 시간(캡처 계층이 잼)의 차분만큼 전투 연장 절대 한도를 미룹니다 - 규칙 15 (구현 리뷰 P1: 회전 단위 표식은 첫 실패
     # 회전의 부분 경과·복구 회전의 꼬리·같은 회전 안의 실패→복구를 놓쳤음). $deadline 은 아래 동결 블록이 통째로 되돌립니다(두 감시의 판독에서 시작된 실패는 그 회전만 뺌).
     $captureFailDelta = (Get-CaptureFailTotalMs) - $seenCaptureFailMs
     if ($captureFailDelta -gt 0) { $extendLimit = $extendLimit.AddMilliseconds($captureFailDelta); $seenCaptureFailMs += $captureFailDelta }
+    # 기다린 시간(조작 양보 · 가려짐)의 차분은 두 한도에 모두 더합니다. 제한 시간을 되돌리는 세 자리(전투 연장 · 부활 성공 확인 · 바닥 동결)는 그 기준값도 함께 맞춥니다
+    $yieldTotalNow = [double]$script:userYieldTotalMs
+    $deadline = $deadline.AddMilliseconds($yieldTotalNow - $deadlineYieldMs); $deadlineYieldMs = $yieldTotalNow
+    $extendLimit = $extendLimit.AddMilliseconds($yieldTotalNow - $extendYieldMs); $extendYieldMs = $yieldTotalNow
     # 마감/전투 연장 판정 (본문 최상단 - 2026-08-01 전수 점검: 기존 do-while 은 이 판정이
     # 루프 바닥에 있어 팝업/부활/협동 처리의 continue 가 판정을 건너뛰었고, 마감 직전에
     # 팝업을 닫으면 전투가 진행 중이어도 연장 없이 시간 초과로 죽을 수 있었음. 최상단으로
@@ -5475,11 +5963,12 @@ function Wait-ForDungeonClearScreen {
           $extendLogged = $true
         }
         $deadline = (Get-Date).AddSeconds(60)
+        $deadlineYieldMs = [double]$script:userYieldTotalMs   # 지금부터 60초 - 이미 지난 기다림을 다음 회전이 또 더하지 않게
       } elseif ($script:screenCaptureFailing -or ($script:captureFailSerial -ne $deadlineSerial)) {
         # 연장 판독(Test-InDungeonQuest) 도중 캡처 실패가 새로 시작된 경우 - 판독 불가를
         # 오류로 확정하지 않고 아래 캡처 실패 처리(시간 동결)에 맡깁니다 (교차 리뷰 지적)
       } elseif ((Test-DungeonClearPrompt -Game $Game) -or
-          ($FindResultButton -and (& $FindResultButton) -and -not (Test-HomeEndEscHud -Game $Game)) -or
+          ($FindResultButton -and ((& $FindResultButton) -or (Test-LootRevealScreen -Game $Game)) -and -not (Test-HomeEndEscHud -Game $Game)) -or
           ((-not $DungeonMode) -and (Test-ExitButton -Game $Game) -and -not (Test-HomeEndEscHud -Game $Game))) {
         # 마감 도달 순간 이미 성공 화면(클리어/결과/보상/선택)이면 오류가 아니라 이번 바퀴의
         # 정상 판정에 맡깁니다 (3차 점검: 마감 직전 전환을 놓치고 throw 하던 회귀. 결과/보상
@@ -5520,6 +6009,7 @@ function Wait-ForDungeonClearScreen {
 
     # 클리어 감지가 목적이므로 가장 먼저, 매 바퀴 확인합니다 (지연 최소화)
     $clearPromptDetected = Test-DungeonClearPrompt -Game $Game
+    $bottomSerial = $script:lastClearPromptSerial   # 하단 글을 읽은 때의 판독 번호 (뒤이어 점수표를 읽다 기다린 것은 셈). 이 글을 뒤에 읽은 HUD 와 함께 쓰는 두 판정(접힌 준비 패널 · 파티원 보상)이 견줌
     # 퀘스트 클리어 보상 전체 화면 (2026-08-27 실사고: 사냥 클리어 대기 중 '주간 목표' 보상
     # 화면이 덮여 확인을 못 누르고 대기만 함 - 2026-07-28 입장 대기 실사고와 같은 화면인데
     # 이 대기에는 미배선이었음. 어비스/던전/사냥터가 이 함수를 공용하므로 셋 다 커버).
@@ -5542,8 +6032,11 @@ function Wait-ForDungeonClearScreen {
     # 던전/사냥터: 사용자가 클리어 화면을 직접 터치해 이미 결과 화면으로 넘어간 경우 감지
     # (2026-07-18 21:52 실측: 18초 클리어 + 수동 터치 → 워커가 클리어 문구만 계속 대기하다
     #  시간 초과. 결과 화면에는 HUD가 없으므로, 전투 중 오탐 방지로 HUD 부재를 함께 확인)
+    # 단추와 HUD 를 읽는 사이 화면이 끊기거나 다른 창이 걷히기를 기다렸으면 둘이 서로 다른 때의 화면이라 이번 바퀴에는 정하지 않습니다 (2026-12-27 - 아래 어비스의 두 자리도 같음)
     if ($FindResultButton -and ($pollCounter % 2) -eq 0 -and -not $script:screenCaptureFailing) {
-      if ((& $FindResultButton) -and -not (Test-HomeEndEscHud -Game $Game)) {
+      $resultSerial = $script:captureFailSerial
+      # 사용자가 눌러 넘긴 클리어 화면 뒤에는 결과 화면 앞에 전리품 화면이 먼저 나올 수 있습니다 (둘 다 결과 화면 대기가 이어받음 - 2026-12-27)
+      if (((& $FindResultButton) -or (Test-LootRevealScreen -Game $Game)) -and -not (Test-HomeEndEscHud -Game $Game) -and ($script:captureFailSerial -eq $resultSerial)) {
         Write-RunLog "$($script:contentTag) 결과 화면 감지 (클리어 화면이 이미 지나감)"
         return 'reward'
       }
@@ -5561,7 +6054,7 @@ function Wait-ForDungeonClearScreen {
       $panelSerial = $script:captureFailSerial
       $panelKindNow = Get-AbyssPanelKind -Game $Game
       $entryWaitingNow = ($panelKindNow -eq 'none') -and (Test-AbyssEntryWaitingText -Text $script:lastClearPromptText) -and
-        (-not $script:screenCaptureFailing) -and (-not (Test-HomeEndEscHud -Game $Game))
+        (-not $script:screenCaptureFailing) -and (-not (Test-HomeEndEscHud -Game $Game)) -and ($script:captureFailSerial -eq $bottomSerial)
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $panelSerial) {
         # 판독 도중 캡처 실패 - 이 표본(특히 HUD 판독 실패의 거짓 = 'HUD 없음')으로 패널 분기에 들어가지 않고, 아래 흐름의 동결 처리
         # (Test-SafeStopDuringCaptureFail·마감 되돌림)로 내려갑니다 - continue 로 건너뛰면 실패가 이어지는 동안 동결 처리가 영영 돌지 않음 (규칙 15)
@@ -5597,12 +6090,11 @@ function Wait-ForDungeonClearScreen {
         continue
       }
       # 파티원 보상 화면 (⑥e 설계 3절 3 - -MemberMode 전용, 이 시점 패널 = none): 클리어 S 가 이미 지나가 파티원 2버튼 보상이 보이면 클리어 증거로
-      # 반환합니다 (09-29 관측 2 - 판 합쳐짐 방지). 하단은 이번 바퀴 클리어 판정이 스태시한 판독문(추가 판독 0), HUD 는 새로 읽고 그 판독 도중
-      # 캡처 실패면 반환하지 않습니다 (규칙 15)
+      # 반환합니다 (09-29 관측 2 - 판 합쳐짐 방지). 하단은 이번 바퀴 클리어 판정이 스태시한 판독문(추가 판독 0), HUD 는 새로 읽고 하단을 읽은 뒤로 캡처가 실패했거나
+      # 다른 창이 걷히기를 기다렸으면 반환하지 않습니다 (규칙 15 · 2026-12-27 구현 리뷰 - 옛 하단 글과 새 HUD 를 섞지 않음)
       if ($MemberMode -and (Test-AbyssMemberRewardText -Text $script:lastClearPromptText)) {
-        $memberRewardSerial = $script:captureFailSerial
         $memberRewardHud = Test-HomeEndEscHud -Game $Game
-        if ((-not $script:screenCaptureFailing) -and $script:captureFailSerial -eq $memberRewardSerial -and
+        if ((-not $script:screenCaptureFailing) -and $script:captureFailSerial -eq $bottomSerial -and
             (Resolve-AbyssMemberClearWaitExit -PanelKind 'none' -BottomText $script:lastClearPromptText -HudVisible $memberRewardHud) -eq 'member-reward') {
           Write-RunLog '[파티원] 클리어 대기 중 파티원 보상 화면 감지 (클리어 화면이 이미 지나감) - 파티원 흐름으로 넘깁니다'
           Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
@@ -5613,7 +6105,7 @@ function Wait-ForDungeonClearScreen {
       # (전투 중 채팅에 '나가기'가 지나가는 오탐을 막기 위해, HUD가 사라진 상태인지 함께 확인.
       #  Test-ExitButton 은 3버튼 서명이라 재매칭 패널의 취소용 '나가기' 에는 걸리지 않음)
       if (Test-ExitButton -Game $Game) {
-        if (-not (Test-HomeEndEscHud -Game $Game)) {
+        if (-not (Test-HomeEndEscHud -Game $Game) -and ($script:captureFailSerial -eq $panelSerial)) {
           Write-RunLog '[어비스] 보상 화면 감지 (클리어 화면이 이미 지나감)'
           Write-AbyssClearFieldMetrics -Metrics $clearFieldMetrics
           return 'reward'
@@ -5626,7 +6118,7 @@ function Wait-ForDungeonClearScreen {
       # 없이 계속 관측합니다 - 오버레이가 닫히면 던전 안(HUD+추적기)이면 평소 대기로, 필드면 아래 필드 증명으로 이어지고,
       # 마감까지 불명이면 코드 4 로 멈춥니다 (코드 1 재시작은 같은 불명 상태를 반복할 뿐).
       if (Test-AbyssSelectionScreen -Game $Game) {
-        if (-not (Test-HomeEndEscHud -Game $Game)) {
+        if (-not (Test-HomeEndEscHud -Game $Game) -and ($script:captureFailSerial -eq $panelSerial)) {
           $ambiguousOverlaySeen = $true
           if (-not $ambiguousLogged) { Write-RunLog '[어비스] 클리어 대기 중 선택 화면 오버레이 감지 - 클리어 증거가 없어 완료로 보지 않고 관측을 계속합니다'; $ambiguousLogged = $true }
           Start-Sleep -Seconds 2
@@ -5716,18 +6208,18 @@ function Wait-ForDungeonClearScreen {
           if ($script:lastClickPerformed) {
             Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 닫기 클릭"
           } elseif ($script:lastClickSkipReason -eq 'user-active') {
-            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)"
+            Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
           } else {
             Write-RunLog "$($script:contentTag) 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)"
           }
         } elseif ($script:lastClickPerformed) {
           Write-RunLog "$($script:contentTag) 구매 팝업 감지 - 닫기 클릭"
         } elseif ($script:lastClickSkipReason -eq 'user-active') {
-          # 사용자 조작으로 취소 - **기다리지 않고** 다음 감지에서 재시도합니다 (2026-09-13 설계 합의: 이 루프는
-          # 600초 감시형이라 컷신 처리와 같은 '대기 없는 재감지' 방식. 양보 마감 연장을 반영하지 않는 루프라
-          # Wait-UserYieldEnd 를 넣으면 양보 시간이 클리어 마감을 먹습니다 - 연장 정책은 별도 이슈).
+          # 조작 중이거나 가려져 물러남 - **기다리지 않고** 다음 감지에서 재시도합니다 (2026-09-13 설계 합의: 이 루프는
+          # 600초 감시형이라 컷신 처리와 같은 '대기 없는 재감지' 방식). 가려진 채면 다음 감지의 판독이 읽는 입구에서 기다리고,
+          # 그 시간은 클리어 마감에 넣지 않습니다 (2026-12-27).
           # 실기 14:30: 취소 2회가 '커서 확인 실패'로 기록됐던 자리 - 사유만 바로잡습니다.
-          Write-RunLog "$($script:contentTag) 구매 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)"
+          Write-RunLog "$($script:contentTag) 구매 팝업 감지 - 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
         } else {
           # 커서 확인 실패로 클릭을 건너뛴 경우. 예전에는 이것도 '닫기 클릭'으로 기록해
           # 진단이 헛돌았습니다 (2026-08-09) - 실제로 무엇을 했는지 그대로 씁니다.
@@ -5773,6 +6265,11 @@ function Wait-ForDungeonClearScreen {
       # 기준 일련번호·차단 플래그는 구매 팝업 스윕 앞($deathSampleSerial/$deathSampleBlocked) - 스윕 생략·스윕 도중 실패도 표본 무효
       $death = Get-DeathScreenInfo -Game $Game
       $deathValid = (-not $deathSampleBlocked) -and (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $deathSampleSerial)
+      # 앞에서 본 거점 버튼(CheckpointSeen)을 아래가 모두 쓰므로, 못 본 사이 또 쓰러졌는지는 그보다 앞에서 정합니다 (2026-12-27)
+      if ($deathValid -and ($death.Dead -or $death.Wiped) -and
+          (Reset-ReviveUnseenDeath -State $reviveState -Now (Get-Date) -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs))) {
+        Write-RunLog "$($script:contentTag) 부활을 보낸 뒤 게임 화면이 가려져 있었습니다 - 그사이 살아났다가 또 쓰러진 것으로 보고 새로 판단합니다"
+      }
       if ($deathValid -and -not $death.Wiped) { $wipeButtonMisses = 0 }   # 전멸 상태가 풀리면 미발견 누적 초기화 (리뷰 조건)
       # 거점 부활이 필요한 사망인가 (남은 횟수 0·가루 부족 전환·전멸) - 상한 판정은 이 경우에만 (가루 R 부활은 게임이 남은 횟수로 제한)
       $checkpointNeeded = [bool]($death.Wiped -or $reviveState.StatueMode -or (($null -ne $death.Remaining) -and ($death.Remaining -le 0)))
@@ -5824,6 +6321,7 @@ function Wait-ForDungeonClearScreen {
         $checkpointText = $(if ($DungeonMode) { "거점 $($reviveState.CheckpointConfirmed)" } else { "거점 $($reviveState.CheckpointConfirmed)/${reviveCheckpointLimit}" })
         Write-RunLog "$($script:contentTag) 부활 완료$reviveDoneKind - 전투 계속 (이번 회차 ${checkpointText}, 가루 $($reviveState.PowderConfirmed))"
         # 부활 후 전투가 이어지므로 클리어 제한 시간을 처음부터 다시 셉니다.
+        $deadlineYieldMs = [double]$script:userYieldTotalMs
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         $deadlineDeathLogged = $false
       } elseif ($reviveAction -eq 'cleared') {
@@ -5874,7 +6372,8 @@ function Wait-ForDungeonClearScreen {
       } elseif ($reviveAction -eq 'dispatch') {
         $dispatchKind = ''          # 이번 회전에 실제로 나간 부활 입력의 종류 ('' = 전송 없음)
         $dispatchAttempted = $false # 클릭·키를 시도했는지 (앵커 미탐·무효 판독으로 시도 자체가 없던 회전은 생략 상한을 돌리지 않음)
-        $dispatchSkipReason = ''    # 시도했지만 생략된 사유 (user-active / cursor-not-ready / foreground)
+        $dispatchSkipReason = ''    # 시도했지만 생략된 사유 (user-active / cursor-not-ready / not-foreground)
+        $dispatchSkipDetail = ''    # 그 자세한 값 (손댐 · 가려짐 · 최소화 · 새로 읽음) - 로그에만 씀
         if ($death.Wiped) {
           # 이중 확인: 우하단에서 거점 부활 버튼 글자를 실제로 찾은 뒤에만 클릭합니다
           # (중앙 문구 오탐 방어 + 상태 기반 클릭 정책. 실측: '여신상에서' 중심 (986,670))
@@ -5901,7 +6400,7 @@ function Wait-ForDungeonClearScreen {
             Click-ScreenPoint -X $wipeAnchorHit.Point.X -Y $wipeAnchorHit.Point.Y
             # 클릭이 실제로 나갔을 때만 '보냈다'로 칩니다 (2026-08-11 ② - 생략된 클릭을 성공으로 세면 예산만 소모되고 화면은
             # 그대로. 실측 13:33 사냥터에서 같은 기전(생략+거짓 로그) 확정). 생략이면 전멸 화면이 남아 다음 감지에서 재시도됩니다.
-            if ($script:lastClickPerformed) { $dispatchKind = '전멸 재도전' } else { $dispatchSkipReason = $script:lastClickSkipReason }
+            if ($script:lastClickPerformed) { $dispatchKind = '전멸 재도전' } else { $dispatchSkipReason = $script:lastClickSkipReason; $dispatchSkipDetail = $script:lastClickSkipDetail }
           } else {
             $wipeButtonMisses++
             if ($wipeButtonMisses -ge 3) {
@@ -5917,7 +6416,7 @@ function Wait-ForDungeonClearScreen {
                 Focus-Game -Game $Game
                 $dispatchAttempted = $true
                 Click-GamePoint -Game $Game -ReferenceX $ptWipeStatueRevive[0] -ReferenceY $ptWipeStatueRevive[1]
-                if ($script:lastClickPerformed) { $dispatchKind = '전멸 재도전' } else { $dispatchSkipReason = $script:lastClickSkipReason }
+                if ($script:lastClickPerformed) { $dispatchKind = '전멸 재도전' } else { $dispatchSkipReason = $script:lastClickSkipReason; $dispatchSkipDetail = $script:lastClickSkipDetail }
                 # 격상 문턱(미탐 3회)은 클릭이 **실제로 나갔을 때만** 소모합니다. 생략(user-active·cursor-not-ready)은 '예비 좌표 준비 완료'
                 # 를 유지해 다음 회전이 곧바로 재시도합니다. cursor-not-ready 가 문턱을 소모하던 옛 배선은 시도 사이에 미탐 회전 2회
                 # (Register-ReviveNoAttempt = 생략 연속 끊기)를 강제해 20초 상한이 영영 차지 않았고, 전송 예산(Dispatched)도 0 이라
@@ -5957,7 +6456,7 @@ function Wait-ForDungeonClearScreen {
               if ($script:lastClickPerformed) {
                 Write-RunLog "$($script:contentTag) 행동불능($statueReason) - $($anchorHit.Name)에서 부활 클릭"
                 $dispatchKind = "$($anchorHit.Name) 부활"
-              } else { $dispatchSkipReason = $script:lastClickSkipReason }
+              } else { $dispatchSkipReason = $script:lastClickSkipReason; $dispatchSkipDetail = $script:lastClickSkipDetail }
             } else {
               # 예비 좌표는 클릭 직전 사망 상태를 한 번 더 확인한 뒤에만 (전멸 경로와 같은 계약 - 09-25 설계 리뷰: 이 경로만 재확인이
               # 없었음. 09-21 22:33 실사고의 헛클릭 7회가 바로 이 자리 - 이제는 예산 뒤 코드 4 로 멈추고 진단 캡처가 원인을 남깁니다).
@@ -5982,7 +6481,7 @@ function Wait-ForDungeonClearScreen {
                 if (-not $reviveAnchorDiagDone) { $reviveAnchorDiagDone = $true; Write-LifeDiagnostics -Game $Game -Context '거점 부활 앵커 미탐' -CaptureOnly }
                 $dispatchAttempted = $true
                 Click-GamePoint -Game $Game -ReferenceX $ptStatueRevive[0] -ReferenceY $ptStatueRevive[1]
-                if ($script:lastClickPerformed) { $dispatchKind = '여신상 부활' } else { $dispatchSkipReason = $script:lastClickSkipReason }
+                if ($script:lastClickPerformed) { $dispatchKind = '여신상 부활' } else { $dispatchSkipReason = $script:lastClickSkipReason; $dispatchSkipDetail = $script:lastClickSkipDetail }
               }
             }
             }   # /if ($blockedNow) else - 대기 중이 아닐 때만 앵커 클릭·예비 좌표
@@ -5994,11 +6493,11 @@ function Wait-ForDungeonClearScreen {
               Write-RunLog "$($script:contentTag) 행동불능($remainText) - 여기서 부활 (R키, 불사의 가루 소모)"
               $dispatchKind = '가루 부활'
               if ($null -eq $death.Remaining) { Write-RunLog "[진단] 남은 부활 횟수를 못 읽은 원문: '$($death.RawText)'" }   # 못 읽은 까닭을 알 수 있게 (2026-12-23)
-            } else { $dispatchSkipReason = $(if (Test-UserRecentlyActive) { 'user-active' } else { 'foreground' }) }   # 다른 창 조작 중이면 사용자 시간 (규칙 4)
+            } else { $dispatchSkipReason = $script:lastKeySkipReason; $dispatchSkipDetail = $script:lastKeySkipDetail }   # 키 함수가 적은 까닭 그대로 - 다른 창 조작 중이면 사용자 시간 'user-active' (규칙 4)
           }
         }
         if ($dispatchKind) {
-          Register-ReviveDispatch -State $reviveState -Kind $dispatchKind -Now (Get-Date) -SettleSeconds $reviveSettleSeconds
+          Register-ReviveDispatch -State $reviveState -Kind $dispatchKind -Now (Get-Date) -SettleSeconds $reviveSettleSeconds -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs)
           Start-Sleep -Seconds 3
           continue
         }
@@ -6009,16 +6508,16 @@ function Wait-ForDungeonClearScreen {
           # 마감까지 헛돌다 '대기 시간 초과' 로 원인이 뭉개졌음 (목록 '전멸 재도전 — 커서 미확인에 상한이 없어').
           $skipOutcome = Resolve-ReviveDispatchSkip -State $reviveState -Reason $dispatchSkipReason -Now (Get-Date) -YieldTotalMs ([double]$script:userYieldTotalMs)
           if ($skipOutcome -eq 'timeout') {
-            throw "부활 입력을 20초 동안 한 번도 전송하지 못했습니다 (사유: $dispatchSkipReason) - 커서/게임 전면 입력 계통을 확인해 주세요."
+            throw "부활 입력을 20초 동안 한 번도 전송하지 못했습니다 (사유: $(Get-InputSkipText -Reason $dispatchSkipReason)) - 커서/게임 전면 입력 계통을 확인해 주세요."
           }
-          # 안내는 사유군이 바뀔 때마다 1회 (구현 리뷰 P2: 커서 실패 안내 뒤 사용자 조작이 시작되면 '사용자 조작으로 취소' 가 0줄이었음)
+          # 안내는 사유군이 바뀔 때마다 1회 (구현 리뷰 P2: 커서 실패 안내 뒤 사용자 조작이 시작되면 그 까닭이 0줄이었음)
           $skipGroup = $(if ($skipOutcome -eq 'yield') { 'user' } else { 'auto' })
           if ($reviveState.SkipLoggedReason -ne $skipGroup) {
             $reviveState.SkipLoggedReason = $skipGroup
             if ($skipGroup -eq 'user') {
-              Write-RunLog "$($script:contentTag) 부활 입력을 사용자 조작으로 취소 - 조작이 끝나면 다음 감지에서 다시 시도합니다"
+              Write-RunLog "$($script:contentTag) 부활 입력을 건너뜀 (사유: $(Get-InputSkipText -Reason $dispatchSkipReason -Detail $dispatchSkipDetail)) - 다음 감지에서 다시 시도합니다"
             } else {
-              Write-RunLog "$($script:contentTag) 부활 입력을 건너뜀 (사유: $dispatchSkipReason) - 20초 안에 전송되지 않으면 오류로 정지합니다"
+              Write-RunLog "$($script:contentTag) 부활 입력을 건너뜀 (사유: $(Get-InputSkipText -Reason $dispatchSkipReason)) - 20초 안에 전송되지 않으면 오류로 정지합니다"
             }
           }
         } else {
@@ -6119,7 +6618,7 @@ function Wait-ForDungeonClearScreen {
         } elseif ($script:lastClickSkipReason -eq 'user-active') {
           # 사유를 구분해 기록합니다 (2026-09-08 18:16 실기: 조작으로 생략된 클릭이 '커서 확인 실패'로
           # 적혀 진단이 헛돌음). 이 루프는 600초 감시형이라 대기 없이 다음 감지에서 재시도합니다.
-          Write-RunLog "$($script:contentTag) 컷신 - 사용자 조작으로 장면 넘기기 클릭을 건너뜀 (다음 감지에서 재시도)"
+          Write-RunLog "$($script:contentTag) 컷신 - 장면 넘기기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
         } else {
           Write-RunLog "$($script:contentTag) 컷신 - 커서 미확인으로 장면 넘기기 클릭을 건너뜀 (다음 감지에서 재시도)"
         }
@@ -6129,6 +6628,7 @@ function Wait-ForDungeonClearScreen {
 
     if ($script:screenCaptureFailing) {
       # 원격 창 최소화 등으로 캡처가 안 되는 동안은 제한 시간을 멈춥니다.
+      if (-not $watchReadFailed) { $deadlineYieldMs = [double]$script:userYieldTotalMs }   # 아래에서 제한 시간을 되돌릴 때의 기준값
       Test-SafeStopDuringCaptureFail
       # 두 감시의 판독에서 시작된 실패는 마감을 그대로 둡니다 (2026-12-20 - 그 전에는 이 판독이 실패를 등록하지 않아 되돌림도 없었음. 한 번의 짧은 실패가 마감을
       # 한 한도만큼 늦추지 않게). 실패가 다음 회전까지 이어지면 그 회전의 바닥이 예전처럼 되돌립니다
@@ -6449,6 +6949,7 @@ function New-ReviveState {
   #   PendingKind      : 보낸 부활 종류 (가루 부활/캠프파이어 부활/여신상 부활/전멸 재도전 - 완료 로그·계수 분류용)
   #   PendingNotBefore : 이 시각 전의 사망 표본은 '전송 무효' 로 확정하지 않음 (전송 직후 정착 창 - 실측 R키→완료 3~4초. 구현 리뷰 P1:
   #                      3초 대기 직후 표본이 아직 사망이면 두 번째 입력을 보내 가루·파티 부활 횟수를 중복 소모할 수 있음)
+  #   SentUnseenMs     : 보낼 때까지 가려져 있던 시간의 합 - 그 뒤 늘었으면 그사이를 못 본 것 (Reset-ReviveUnseenDeath, 2026-12-27)
   #   LastConfirmedKind: 직전에 성공이 확인된 부활 종류 (호출부가 완료 로그에 표기)
   #   Episode          : 유효 사망·전멸 표본을 본 뒤 유효 생존 표본을 아직 못 봄 (Dead↔Wiped 전환은 같은 에피소드)
   #   EpisodeSince     : 에피소드가 열린 시각 (거점 버튼 등장 정착 $reviveAnchorSettleMs 판정용 - 실기 2 첫 클릭 미수신 3/3)
@@ -6461,7 +6962,7 @@ function New-ReviveState {
   #                      스윕의 커서 대피 등)가 있었으면 그 구간은 사용자 시간이라 누적하지 않음 (리뷰 P2) / SkipLoggedReason: 안내 로그를 남긴 생략
   #                      사유군 ('user'/'auto', 바뀌면 다시 안내)
   return @{
-    PowderConfirmed = 0; CheckpointConfirmed = 0; Dispatched = 0; Pending = $false; PendingKind = ''; PendingNotBefore = $null; LastConfirmedKind = ''
+    PowderConfirmed = 0; CheckpointConfirmed = 0; Dispatched = 0; Pending = $false; PendingKind = ''; PendingNotBefore = $null; SentUnseenMs = [double]0; LastConfirmedKind = ''
     Episode = $false; EpisodeSince = $null; StatueMode = $false; PowderPopupSeen = $false; SkipElapsedMs = [double]0; SkipLastAt = $null; SkipLastYieldMs = [double]0; SkipLoggedReason = ''
     # 부활 불가 화면(안내 + 거점 앵커 미탐 - 09-26 실사고) 대기: 시작 시각 / 그때의 캡처 실패 누적·양보 누적(둘 다 대기 시간에서 뺌 - 규칙 4·15) / 안내 로그 1회
     BlockedSince = $null; BlockedFailMs = [double]0; BlockedYieldMs = [double]0; BlockedLogged = $false
@@ -6535,13 +7036,29 @@ function Resolve-ReviveSample {
 }
 
 function Register-ReviveDispatch {
-  param([hashtable]$State, [string]$Kind, [datetime]$Now, [int]$SettleSeconds = 4)
+  param([hashtable]$State, [string]$Kind, [datetime]$Now, [int]$SettleSeconds = 4, [double]$UnseenMs = 0)
   # 부활 입력이 **실제로 나갔을 때만** 호출합니다 (클릭 생략·전면 미확인은 호출부가 Resolve-ReviveDispatchSkip 으로 처리).
   $State.Dispatched++
   $State.Pending = $true
   $State.PendingKind = $Kind
   $State.PendingNotBefore = $Now.AddSeconds($SettleSeconds)
+  $State.SentUnseenMs = $UnseenMs
   $State.SkipElapsedMs = [double]0; $State.SkipLastAt = $null; $State.SkipLoggedReason = ''
+}
+
+function Reset-ReviveUnseenDeath {
+  param([hashtable]$State, [datetime]$Now, [double]$UnseenMs)
+  # 부활을 보낸 뒤 게임이 가려져 있었으면, 그사이 살아났다가 또 쓰러진 것으로 보고 앞 쓰러짐의 기록을 지웁니다. 지웠으면 참 (유효한 쓰러진 표본에서만 부름 - 2026-12-27 '다른 창' 점검).
+  # 살아난 모습을 못 읽어 같은 쓰러짐이 이어지는 것으로 두면: R 뒤 구매 팝업을 본 판은 '가루 부족' 으로 굳어 남은 횟수가 있어도 R 을 안 쓰고, 거점에서 살아났던 판은 횟수가 돌아왔는데도
+  # 거점으로 가고, 세 번이면 '보냈지만 그대로' 로 멈춥니다. 게임이 저절로 올라오면 곧 R 을 보내는데, 바로 그때 사용자가 자기 창을 도로 누르기 쉽습니다.
+  #   - UnseenMs = 총 장부 - 손댐 장부 = 가려져 있던 시간의 합. 조작을 기다린 시간은 두 장부에 함께 들어가 1초가 안 되는 자투리만 남으므로 1초를 넘어야 가려졌던 것으로 봅니다
+  #   - 정착 창이 지나기 전에는 정하지 않습니다 - 잠깐 가려졌을 때 R 이 겹쳐 나가 가루를 두 번 씁니다
+  #   - 보낸 뒤 쓰러진 채인 표본을 이미 봤으면(Pending 해제) 그 전송은 안 먹은 것이라, 그 뒤에 가려졌어도 같은 쓰러짐입니다
+  #   - 확인된 부활 수와 가루 부족 확정은 그대로 둡니다 (살아난 것을 보지는 못했음 · 판 안에서 가루가 생기지는 않음)
+  if (-not $State.Pending -or $Now -lt $State.PendingNotBefore -or ($UnseenMs - $State.SentUnseenMs) -le 1000) { return $false }
+  $State.Dispatched = 0; $State.Pending = $false; $State.PendingKind = ''; $State.PendingNotBefore = $null; $State.Episode = $false; $State.EpisodeSince = $null
+  $State.PowderPopupSeen = $false; $State.CheckpointSeen = $false; $State.BlockedSince = $null; $State.BlockedLogged = $false
+  return $true
 }
 
 function Register-RevivePurchasePopup {
@@ -6859,7 +7376,9 @@ function Test-DungeonClearPrompt {
   $normalized = $ocrText -replace '\s', ''
   # 판독문 스태시 (2026-08-27): 클리어 대기 루프가 이 판정을 매 폴 부르므로, 같은 폴에서
   # 보상 화면 게이트가 이 원문을 재사용해 추가 판독 없이 감지합니다 (모든 조기 return 전에
-  # 저장 - 캡처 실패면 '' 로 갱신돼 게이트도 닫힘, fail-closed. Codex 확인)
+  # 저장 - 캡처 실패면 '' 로 갱신돼 게이트도 닫힘, fail-closed. 리뷰 확인)
+  # 그때의 판독 번호도 함께 적습니다 - 문구가 아니면 아래에서 점수표를 한 번 더 읽고, 거기서 기다렸으면 이 글은 기다리기 앞의 화면입니다 (2026-12-27)
+  $script:lastClearPromptSerial = [int]$script:captureFailSerial
   $script:lastClearPromptText = $normalized
   if ($normalized.Contains('화면을') -and $normalized.Contains('터')) { return $true }
   if ($normalized.Contains('화면을') -and $normalized.Contains('주세요')) { return $true }
@@ -6887,7 +7406,7 @@ function Test-AbyssClearScoreText {
 
   # 클리어 화면 좌측 점수표 서명 (순수 판정 - 진리표 대상). 위 Test-DungeonClearPrompt 의 보조 신호와 같은 식입니다('처치' + ('완벽' 또는 '보너스')).
   # 그 함수는 여러 회귀가 소스에서 그대로 뽑아 쓰므로 고치지 않고 같은 식을 여기 따로 둡니다 - 두 식의 글자 일치를 회귀(test_reentry_clear_screen)가 단언합니다.
-  # 쓰는 곳 = 클리어 화면 확신 단계 'weak' 의 승격 판정(재입장 대기 · 추론 재입장 터치 루프)뿐입니다
+  # 쓰는 곳 = 클리어 화면 확신 단계 'weak' 의 승격 판정(재입장 대기 · 추론 재입장 터치 루프)과 그사이 판이 끝났는지 보는 한 표본(Test-RunEndedScreen)입니다
   if ([string]::IsNullOrEmpty($Text)) { return $false }
   $scoreText = $Text -replace '\s', ''
   return ($scoreText.Contains('처치') -and ($scoreText.Contains('완벽') -or $scoreText.Contains('보너스')))
@@ -6930,7 +7449,7 @@ function Read-AbyssClearScoreText {
 function Format-AbyssReentryDiagSummary {
   param(
     [string]$Context,          # 재입장 대기 문맥 (Wait-AbyssReentry -Context)
-    [string]$Stage,            # '중간' / '시간 초과'
+    [string]$Stage,            # '중간 N초' / '시간 초과' / '클리어 화면 확인'
     $KindCounts,               # 분류별 유효 표본 수 (키 = Resolve-AbyssHandoffStartScreen 분류 - 타입 없이 받음)
     [int]$InsideMax,           # 던전 안 최장 연속
     [string]$LastKind,         # 마지막 유효 분류
@@ -7950,29 +8469,36 @@ function Test-AbyssSelectionScreen {
   # 기존 제목 '비스' 검사는 보조 기준으로 유지합니다 (배너가 가려진 경우 대비).
   # 이름이 하나뿐이면 제목까지 봅니다 (2026-12-24 실기: 필드에서 옆 사람의 길드 이름 '<신전>' 을 읽고 고르는 화면으로 봐 멈춤).
   # 저장된 그림 39,410장에서 진짜 고르는 화면 318장은 모두 둘 이상 읽혔고, 하나뿐인 49장(옆 사람 이름 · 로딩 글 · 상점)은 모두 다른 화면이었습니다
-  $cardsText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssCards[0] -ReferenceY $rgAbyssCards[1] `
-    -RegionWidth $rgAbyssCards[2] -RegionHeight $rgAbyssCards[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-  $cardNames = @($allDungeonKeywords | Where-Object { $cardsText.Contains($_) })
-  if ($cardNames.Count -lt 2) {
-    $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssSelect[0] -ReferenceY $rgAbyssSelect[1] `
-      -RegionWidth $rgAbyssSelect[2] -RegionHeight $rgAbyssSelect[3] -Scale 3 -Engine $ocrKoreanEngine
-    $normalized = $ocrText -replace '\s', ''
-    if (-not $normalized.Contains('비스')) { return $false }
+  # 부르는 곳 넷이 '예' 를 번호 비교보다 먼저 받으므로 섞인 '예' 는 여기서 막습니다: 이름을 읽은 뒤 다른 창이 걷히기를 기다렸으면 이름과 '패널 없음' 이 서로 다른 때의
+  # 화면이라 이름부터 다시 읽습니다. 돌 때마다 기다림이 하나씩 끝난 것이라 끝없이 돌지 않습니다 (2026-12-27)
+  while ($true) {
+    $cardsText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssCards[0] -ReferenceY $rgAbyssCards[1] `
+      -RegionWidth $rgAbyssCards[2] -RegionHeight $rgAbyssCards[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+    $cardNames = @($allDungeonKeywords | Where-Object { $cardsText.Contains($_) })
+    if ($cardNames.Count -lt 2) {
+      $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssSelect[0] -ReferenceY $rgAbyssSelect[1] `
+        -RegionWidth $rgAbyssSelect[2] -RegionHeight $rgAbyssSelect[3] -Scale 3 -Engine $ocrKoreanEngine
+      $normalized = $ocrText -replace '\s', ''
+      if (-not $normalized.Contains('비스')) { return $false }
+    }
+    # 양성일 때만 재매칭 패널을 배제합니다 (2026-09-21 설계 합의 A3): '다시 하기' 뒤 패널의 "허상의 정박지 / 입문" 줄이
+    # 카드 영역에 걸려 '우연한만남!6`4허상의정박지/입문' 으로 읽히면 위 키워드가 맞아 선택 화면으로 오판됩니다
+    # (09-18 실측 3프레임). 이 판정이 '회차 완료' 의 근거로 쓰이는 4곳(클리어 감시·복귀 루프·커스텀 복구·나가기 헬퍼)
+    # 모두 여기서 걸러집니다. 음성일 때는 추가 판독이 없어 폴링 비용 불변.
+    # ⑥a (2026-09-26 설계 합의): 파티 준비 패널도 같은 줄('…허상의정박지/입문')이 카드 영역에 걸려 선택 화면으로 오판됩니다
+    # (실기 -1 2/4 준비 패널 29/29 + 09-21 4/4 6프레임 - 패널 배제 뒤 74/74 거짓). 한 번 판독(Get-AbyssPanelKind)으로 두 패널을 함께
+    # 배제하고, 접힌 준비 패널('입장 대기 중')도 선택 화면이 아니므로 함께 배제합니다 (설계 4.2 - 캡처 실패면 거짓 유지).
+    # 그 사이 다른 창이 걷히기를 기다렸으면 아래에서 이름부터 다시 읽으므로, '예' 는 늘 마지막 실패나 기다림 뒤에 새로 찍은 셋입니다
+    $evidenceSerial = $script:captureFailSerial
+    $panelKindNow = Get-AbyssPanelKind -Game $Game
+    if ($script:screenCaptureFailing) { return $false }   # 배제 판독이 캡처 실패면 '선택 화면 아님' - 실패 중 양성 반환 금지 (구현 리뷰 P1)
+    if ($panelKindNow -ne 'none') { return $false }
+    $entryWaitingNow = Test-AbyssEntryWaiting -Game $Game
+    if ($script:screenCaptureFailing) { return $false }
+    if ($entryWaitingNow) { return $false }
+    if ($script:captureFailSerial -ne $evidenceSerial) { continue }
+    return $true
   }
-  # 양성일 때만 재매칭 패널을 배제합니다 (2026-09-21 설계 합의 A3): '다시 하기' 뒤 패널의 "허상의 정박지 / 입문" 줄이
-  # 카드 영역에 걸려 '우연한만남!6`4허상의정박지/입문' 으로 읽히면 위 키워드가 맞아 선택 화면으로 오판됩니다
-  # (09-18 실측 3프레임). 이 판정이 '회차 완료' 의 근거로 쓰이는 4곳(클리어 감시·복귀 루프·커스텀 복구·나가기 헬퍼)
-  # 모두 여기서 걸러집니다. 음성일 때는 추가 판독이 없어 폴링 비용 불변.
-  # ⑥a (2026-09-26 설계 합의): 파티 준비 패널도 같은 줄('…허상의정박지/입문')이 카드 영역에 걸려 선택 화면으로 오판됩니다
-  # (실기 -1 2/4 준비 패널 29/29 + 09-21 4/4 6프레임 - 패널 배제 뒤 74/74 거짓). 한 번 판독(Get-AbyssPanelKind)으로 두 패널을 함께
-  # 배제하고, 접힌 준비 패널('입장 대기 중')도 선택 화면이 아니므로 함께 배제합니다 (설계 4.2 - 캡처 실패면 거짓 유지).
-  $panelKindNow = Get-AbyssPanelKind -Game $Game
-  if ($script:screenCaptureFailing) { return $false }   # 배제 판독이 캡처 실패면 '선택 화면 아님' - 실패 중 양성 반환 금지 (구현 리뷰 P1)
-  if ($panelKindNow -ne 'none') { return $false }
-  $entryWaitingNow = Test-AbyssEntryWaiting -Game $Game
-  if ($script:screenCaptureFailing) { return $false }
-  if ($entryWaitingNow) { return $false }
-  return $true
 }
 
 function Invoke-ClickUntil {
@@ -8029,11 +8555,13 @@ function Invoke-ClickUntil {
     if ($sourceStillVisible) {
       Focus-Game -Game $Game
       Click-GamePoint -Game $Game -ReferenceX $Point[0] -ReferenceY $Point[1]
+      if ($script:lastClickPerformed) { $script:entryWaitBaseMs = [double]$script:userYieldTotalMs }   # 어비스 입장이 씀 (이동 · 화면 전환의 부름에는 뜻이 없음 - 입장을 누르기 앞에서 비움)
     } elseif ($null -ne $FallbackPoint -and $null -ne $FallbackCondition -and
               (& $FallbackCondition) -and -not $script:screenCaptureFailing) {
       Write-RunLog "[안내] $Description - 원래 버튼이 팝업에 가려져 예비 지점을 클릭합니다"
       Focus-Game -Game $Game
       Click-GamePoint -Game $Game -ReferenceX $FallbackPoint[0] -ReferenceY $FallbackPoint[1]
+      if ($script:lastClickPerformed) { $script:entryWaitBaseMs = [double]$script:userYieldTotalMs }
     }
     # 경합 창 백업: 게이트 통과 후 클릭 직전에 조작이 시작돼 생략됐으면 같은 양보 경로
     if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
@@ -8357,11 +8885,13 @@ function Invoke-EventSkipOrConfirm {
   # -Outcome (선택, 2026-09-11): 반환값과 별개로 **이번 회전에서 무슨 일이 있었는지**를 돌려줍니다.
   #   'user-active' = 사용자 조작을 만나 기다린 뒤 아무것도 누르지 않고 $false 로 돌아감
   #   'sent'        = Space 를 눌렀음 (Press-KeyOnce 는 클릭 메타를 안 건드려 호출부가 알 수 없음)
+  #   'not-sent'    = 출석 완료 창은 보이는데 게임 창을 앞으로 못 올려 Space 를 못 보냄. 창이 있으니 $true 를 돌려줍니다 - $false 면 부른 쪽이 아무 창도 없는 줄 알고
+  #                   화면 가운데를 누릅니다 (2026-12-27 '다른 창' 설계 나29)
   #   'confirm-word' = '확인' 글자 클릭을 실제로 보냈음 (화면 게이트 없이 낱말 하나로 누른 경우 - 어비스 복귀 루프가 마감 연장 사유에서 뺍니다. 반환값은 그대로 $true)
   #   그 밖의 경로는 빈 문자열 - 호출부가 $script:lastClickPerformed 메타로 판단합니다.
   # 왜 필요한가: 양보 후의 $false 를 '처리할 이벤트 없음'으로 읽는 호출부(Clear-EventOverlay)가
-  # 중앙/X 폴백으로 내려가 양보 직후 엉뚱한 화면을 눌렀습니다. 반환값을 바꾸면 안 됩니다 -
-  # 다른 호출부(어비스 복귀 루프)는 $false 를 '다음 판정으로'로 쓰고 있어 그대로 두어야 합니다.
+  # 중앙/X 폴백으로 내려가 양보 직후 엉뚱한 화면을 눌렀습니다. 반환값은 그대로 두고 부른 쪽이 이 값을 봅니다 -
+  # 어비스 복귀 루프도 'user-active' 면 그 회전을 끝냅니다 (2026-12-27).
   if ($Outcome -is [ref]) { $Outcome.Value = '' }
   # (스텔라 픽/알 수 없는 화면 폴백은 시도 횟수 상태와 묶여 있어 여기에 포함하지 않습니다)
   # 협동 미션 전체 창은 범용 '지원'/'확인' 탐색보다 먼저 전용 제목으로 판정합니다 (이 창에
@@ -8384,21 +8914,30 @@ function Invoke-EventSkipOrConfirm {
   $rewardText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgEventReward[0] -ReferenceY $rgEventReward[1] `
     -RegionWidth $rgEventReward[2] -RegionHeight $rgEventReward[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
   if ($rewardText.Contains('지원')) {
-    # 키 주입에는 게이트가 없어 조작 중에도 그냥 나갑니다 - 대기 후 화면 판독부터 다시 (Codex P1).
+    # 조작 중이면 키를 보내지 않고, 대기 후 화면 판독부터 다시 (리뷰 P1).
     # 이 함수는 호출부 루프가 매 회전 재판독하는 구조라 $false 반환 = '이번엔 처리 안 함'으로 안전
     if (Test-UserRecentlyActive) {
       Wait-UserYieldEnd -Game $Game -Context '이벤트 화면 처리'
       if ($Outcome -is [ref]) { $Outcome.Value = 'user-active' }
       return $false
     }
-    # Space 경로는 Focus-Game 을 유지합니다 - 키 입력은 전역이라 게임이 전면이어야 하고, 바로 위
-    # 게이트가 조작을 잡은 회전에서는 여기까지 오지 않습니다(게이트 통과 후 시작된 조작은 경합 창 -
-    # Space 에는 클릭 같은 마지막 취소 게이트가 없어 기존 한계). 가려졌을 때만 전면화하는 Invoke-AutoRefocus 로 바꾸면
-    # '가려졌고 유휴가 3~15초' 인 틈에 Space 가 다른 창으로 갑니다 (2026-09-11 설계 리뷰 주의).
+    # Space 경로는 Focus-Game 을 유지합니다 - 키 입력은 전역이라 게임이 전면이어야 합니다. 바로 위 게이트를 지난 뒤
+    # 손을 대거나 가려지면 키 함수가 스스로 물러납니다 (2026-12-27). 정한 초가 지나야 올리는 Invoke-AutoRefocus 로 바꾸면
+    # 그 전에는 앞 창이 아니라 Space 가 못 나갑니다 (2026-09-11 설계 리뷰 주의).
     Focus-Game -Game $Game
     Press-KeyOnce -VirtualKey ([byte]32)   # Space = 확인
-    if ($Outcome -is [ref]) { $Outcome.Value = 'sent' }
-    Write-RunLog "[안내] ${LogPrefix}출석 완료(지원품 지급) 화면 - Space로 확인"
+    if ($script:lastKeySkipReason -eq 'user-active') {
+      # 위 게이트 뒤에 손을 대서 키가 물러났습니다 - 위 양보와 같은 길 (횟수도 안 씀)
+      Wait-UserYieldEnd -Game $Game -Context '이벤트 화면 처리'
+      if ($Outcome -is [ref]) { $Outcome.Value = 'user-active' }
+      return $false
+    }
+    if ($script:lastKeySkipReason) {
+      if ($Outcome -is [ref]) { $Outcome.Value = 'not-sent' }
+    } else {
+      if ($Outcome -is [ref]) { $Outcome.Value = 'sent' }
+      Write-RunLog "[안내] ${LogPrefix}출석 완료(지원품 지급) 화면 - Space로 확인"
+    }
     Start-Sleep -Seconds 2
     return $true
   }
@@ -8455,7 +8994,7 @@ function Close-WeeklyCoopResetPopup {
     if ($script:lastClickPerformed) {
       Write-RunLog "[안내] ${LogPrefix}주간 협동 미션 팝업 감지 - 닫기 클릭"
     } elseif ($script:lastClickSkipReason -eq 'user-active') {
-      Write-RunLog "[안내] ${LogPrefix}주간 협동 미션 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소했습니다 (조작 종료 후 다음 감지에서 재시도)"
+      Write-RunLog "[안내] ${LogPrefix}주간 협동 미션 팝업 감지 - 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 다음 감지에서 재시도"
       Wait-UserYieldEnd -Game $Game -Context '주간 협동 미션 팝업 닫기'
       return $true
     } else {
@@ -8501,7 +9040,7 @@ function Clear-EventOverlay {
   while ($attempt -lt $maxAttempts) {
     # 이번 회전의 클릭 결과만 읽기 위해 사유 메타를 비웁니다 (Invoke-ClickUntil 과 같은 이유 -
     # 지난 회전의 'user-active' 가 남아 아래 백업 분기를 오발동하면 재판독 없이 도는 바쁜 루프).
-    # Space 경로(Press-KeyOnce)는 메타를 건드리지 않아 자연히 '전송'으로 처리됩니다.
+    # Space 경로(Press-KeyOnce)는 클릭 메타를 건드리지 않습니다 - 물러났는지는 $eventOutcome 이 알려 줍니다.
     $script:lastClickSkipReason = ''
     $eventOutcome = ''
     if ($script:screenCaptureFailing) {
@@ -8511,8 +9050,8 @@ function Clear-EventOverlay {
       # 사전 게이트 - 캡처 실패와 같은 자리, 같은 이유로 시도 횟수를 쓰지 않습니다. 분기 안의
       # Focus-Game 은 이 게이트 뒤라, **게이트가 조작을 잡은 회전에서는** 전면화·ALT 주입이
       # 나가지 않습니다(게이트 통과 후 판독 중 시작된 조작은 경합 창 - 아래 백업이 되돌림).
-      # Focus-Game 을 Invoke-AutoRefocus(가려졌고 유휴 ≥15초일 때만)로 바꾸면 안 됩니다 -
-      # '가려졌고 유휴 3~15초' 인 틈에 전면화 없이 클릭이 다른 창으로 갑니다. Invoke-ClickUntil 도
+      # Focus-Game 을 Invoke-AutoRefocus(가려졌고 손을 뗀 지 정한 초(기본 60)가 지났을 때만)로 바꾸면 안 됩니다 -
+      # 앞 창이 아닌데 그 초가 아직 안 지난 틈에는 게임을 올리지 않아 누를 수 없습니다. Invoke-ClickUntil 도
       # 게이트 뒤에 Focus-Game(전면화 **시도** - 실패 시 경고만)을 둡니다 (구현 리뷰 합의).
       # 양보 뒤에는 아래 공통 꼬리의 Test-KnownScreen 으로 떨어집니다 - 사용자가 양보 중에
       # 팝업을 닫았으면 거기서 끝나고, 중앙/X 를 한 번 더 누르지 않습니다.
@@ -8649,22 +9188,53 @@ function Resolve-DgEnterConfirmPopup {
   # '던전에 입장하시겠습니까?' 확인 팝업(도전 미수락 시 표시)이 떠 있으면
   # '일주일 동안 보지 않기'를 체크한 뒤 팝업의 입장하기를 눌러 진행합니다.
   # 팝업이 없으면 아무것도 하지 않고 false 를 돌려줍니다.
-  $weekPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgDgWeekPopup[0] -ReferenceY $rgDgWeekPopup[1] `
-    -RegionWidth $rgDgWeekPopup[2] -RegionHeight $rgDgWeekPopup[3] -Scale 4 -SearchText '일주일'
-  if (-not $weekPoint) { return $false }
-  # 체크박스는 '일주일' 글자 바로 왼쪽에 있습니다 (기준 좌표로 40px, 창 크기에 맞춰 환산)
-  $rectWeek = New-Object HoneyNogiInput+RECT
-  [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$rectWeek) | Out-Null
-  $checkOffset = [int][Math]::Round(40 * ($rectWeek.Right - $rectWeek.Left) / $referenceWidth)
-  Focus-Game -Game $Game
-  Click-ScreenPoint -X ($weekPoint.X - $checkOffset) -Y $weekPoint.Y
-  Write-RunLog "$($script:contentTag) 입장 확인 팝업 - '일주일 동안 보지 않기' 체크"
-  Start-Sleep -Milliseconds 600
-  Focus-Game -Game $Game
-  Click-GamePoint -Game $Game -ReferenceX $ptDgConfirmEnter[0] -ReferenceY $ptDgConfirmEnter[1]
-  Write-RunLog "$($script:contentTag) 입장 확인 팝업 - 입장하기 클릭"
-  Start-Sleep -Milliseconds 1000
-  return $true
+  # 두 누르기 가운데 하나라도 물러나면(클릭 직전에 손을 댐) 기다린 뒤 창이 그대로인지부터 다시 봅니다. 예전에는 안 누르고도 '체크' · '클릭' 이라고 적고 참을 돌려줘,
+  # 창이 떠 있는 채로 입장을 기다렸습니다 (2026-12-27 '다른 창' 설계 나24)
+  # 물러난 것과 팝업의 '입장하기' 를 누른 때를 $script:enterSentTouchMs 에 적어 둡니다 - 기다리는 사이 팝업이 사라졌는데 우리가 누른 것이 아니면, 부른 쪽이 입장으로 넘겨짚지 않게
+  # 입장 단추를 누른 때($script:entryWaitBaseMs)는 창이 보이면 비우고, 창의 '입장하기' 가 정말 눌리면 다시 적습니다 (2026-12-27 점검)
+  $popupSeen = $false
+  $weekChecked = $false   # 체크는 두 번 누르면 풀리므로 눌린 것을 기억합니다
+  while ($true) {
+    $weekPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgDgWeekPopup[0] -ReferenceY $rgDgWeekPopup[1] `
+      -RegionWidth $rgDgWeekPopup[2] -RegionHeight $rgDgWeekPopup[3] -Scale 4 -SearchText '일주일'
+    if (-not $weekPoint) { return $popupSeen }   # 기다리는 사이 창이 사라졌으면 본 것으로 답함 (부른 쪽이 화면을 다시 읽음)
+    $popupSeen = $true
+    $script:entryWaitBaseMs = [double]-1   # 앞의 누름은 이 창을 띄웠을 뿐 들어간 것이 아님. 그대로 두면 여기서 오래 물러난 사이 창과 옵션 화면이 닫혔을 때, 그 밑의 앞 판 결과 화면을 새 판의 끝으로 셈
+    Focus-Game -Game $Game
+    if (-not $weekChecked) {
+      # 체크박스는 '일주일' 글자 바로 왼쪽에 있습니다 (기준 좌표로 40px, 창 크기에 맞춰 환산)
+      $rectWeek = New-Object HoneyNogiInput+RECT
+      [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$rectWeek) | Out-Null
+      $checkOffset = [int][Math]::Round(40 * ($rectWeek.Right - $rectWeek.Left) / $referenceWidth)
+      Click-ScreenPoint -X ($weekPoint.X - $checkOffset) -Y $weekPoint.Y
+      if ($script:lastClickPerformed) {
+        $weekChecked = $true
+        Write-RunLog "$($script:contentTag) 입장 확인 팝업 - '일주일 동안 보지 않기' 체크"
+        Start-Sleep -Milliseconds 600
+        Focus-Game -Game $Game
+      } elseif ($script:lastClickSkipReason -eq 'user-active') {
+        $script:enterSentTouchMs = [double]-1
+        Wait-UserYieldEnd -Game $Game -Context '입장 확인 팝업'
+        Move-CursorOutsideGame -Game $Game   # 다시 읽기 앞 - 사용자 커서가 '일주일' 글자를 덮고 있으면 창이 사라진 것으로 읽힘
+        continue
+      }
+    }
+    Click-GamePoint -Game $Game -ReferenceX $ptDgConfirmEnter[0] -ReferenceY $ptDgConfirmEnter[1]
+    if ($script:lastClickPerformed) {
+      $script:enterSentTouchMs = [double]$script:userTouchTotalMs   # 우리가 눌러 닫힘 - 그 앞의 손댐은 안 셈
+      $script:entryWaitBaseMs = [double]$script:userYieldTotalMs
+      Write-RunLog "$($script:contentTag) 입장 확인 팝업 - 입장하기 클릭"
+      Start-Sleep -Milliseconds 1000
+      return $true
+    }
+    if ($script:lastClickSkipReason -eq 'user-active') {
+      $script:enterSentTouchMs = [double]-1
+      Wait-UserYieldEnd -Game $Game -Context '입장 확인 팝업'
+      Move-CursorOutsideGame -Game $Game   # 다시 읽기 앞 - 위와 같은 까닭
+      continue
+    }
+    return $true   # 커서 미확인 - 지금처럼 한 번으로 끝 (부른 쪽이 화면을 다시 읽음)
+  }
 }
 
 function Resolve-DgBalanceText {
@@ -8735,10 +9305,11 @@ function Get-DgResultCoinBalance {
   # 정합니다. 진짜 모자란 것을 놓쳐도 사냥터는 첫 화면의 색이, 던전 · 심층은 다음 판 시작의 확인이 다시 잡습니다.
   # 두 번 모두 읽기 직전에 커서를 창 밖으로 뺍니다: 게임 커서가 장면 넘기기를 누른 자리(1195, 66)에 남아 수를 덮으면 '5/150' 이 '50' 으로, '14/150' 이
   # '4/150' 으로 읽힐 수 있습니다 (2026-12-25 01:26:26 실측 '50').
-  # 결과 화면이 이미 넘어갔을 수 있으면(못 읽음 - 화면을 못 뜬 때도 · 두 번 읽은 수가 다름 · 사용자 조작을 기다림) $script:resultScreenSkippedByUser 를
+  # 결과 화면이 이미 넘어갔을 수 있으면(못 읽음 - 화면을 못 뜬 때도 · 두 번 읽은 수가 다름 · 사용자 조작이나 다른 창이 걷히기를 기다림) $script:resultScreenSkippedByUser 를
   # 세웁니다. 부른 쪽은 그 표시를 보고 옛 자리를 누르지 않고, 결과 화면이 보일 때만 누르는 복귀 대기로 갑니다 (규칙 4 · 15)
   param([System.Diagnostics.Process]$Game)
   $yieldBefore = [double]$script:userYieldTotalMs
+  $touchBefore = [double]$script:userTouchTotalMs
   $unsureReason = ''
   Move-CursorOutsideGame -Game $Game   # 결과 화면 잔량 판독 직전 대피
   $balance = Read-DgBalancePair -Game $Game -Scale 4
@@ -8754,7 +9325,7 @@ function Get-DgResultCoinBalance {
     }
   }
   if (-not $unsureReason -and [double]$script:userYieldTotalMs -gt $yieldBefore) {
-    $unsureReason = '잔량을 읽는 동안 사용자 조작을 기다렸습니다'
+    $unsureReason = $(if ([double]$script:userTouchTotalMs -gt $touchBefore) { '잔량을 읽는 동안 사용자 조작을 기다렸습니다' } else { '잔량을 읽는 동안 다른 창이 걷히기를 기다렸습니다' })
   }
   if ($unsureReason) {
     $script:resultScreenSkippedByUser = $true
@@ -8844,6 +9415,7 @@ function Wait-DgTributeCostSettles {
     [int]$TimeoutSeconds = 16
   )
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $settleYieldMs = [double]$script:userYieldTotalMs   # 판독 안에서 기다린 시간(조작 양보 · 가려짐)은 뺍니다 (2026-12-27 '다른 창' 설계 나3)
   $lastRead = $null
   do {
     Start-Sleep -Milliseconds 2500
@@ -8862,8 +9434,9 @@ function Wait-DgTributeCostSettles {
         return @{ Matched = $true; Value = $lastRead }
       }
       $deadline = (Get-Date).AddSeconds($TimeoutSeconds)   # 복구 시점부터 다시 셉니다
+      $settleYieldMs = [double]$script:userYieldTotalMs
     }
-  } while ((Get-Date) -lt $deadline)
+  } while ((Get-Date) -lt (Get-YieldAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$settleYieldMs)))
   return @{ Matched = $false; Value = $lastRead }
 }
 
@@ -8984,6 +9557,9 @@ function Invoke-VerifiedContentExit {
     if ($exitCenterNow.Contains('계속하')) {
       if (Press-KeyVerified -Game $Game -VirtualKey ([byte]32) -Label '나가기(Space)') {
         Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 나가기(Space) 선택"
+      } elseif ($script:lastKeySkipReason -eq 'user-active') {
+        # 손을 대고 있어 못 보냈으면 그 자리에서 끝나길 기다립니다 - 그냥 돌면 한도를 사용자 시간으로 다 씁니다 (한도는 고리 조건이 기다린 만큼 늦춤)
+        Wait-UserYieldEnd -Game $Game -Context '나가기 확인'
       }
       $fieldStreak = 0
       continue
@@ -9193,9 +9769,9 @@ function Close-CurrencyOverviewScreen {
   $ccTitle = (Get-GameRegionOcrText -Game $Game -ReferenceX 25 -ReferenceY 45 `
       -RegionWidth 260 -RegionHeight 50 -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
   if (-not (($ccTitle.Contains('보유') -or $ccTitle.Contains('유한')) -and $ccTitle.Contains('재화'))) { return $false }
-  Write-RunLog "$($script:contentTag) '보유한 재화' 화면 감지(오클릭 추정) - 닫기(X) 클릭"
   Focus-Game -Game $Game
   Click-GamePoint -Game $Game -ReferenceX 1228 -ReferenceY 67
+  Write-RunLog "$($script:contentTag) '보유한 재화' 화면 감지(오클릭 추정) - 닫기(X) 클릭$(if (-not $script:lastClickPerformed) { "을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })"
   Start-Sleep -Seconds 1
   return $true
 }
@@ -9353,7 +9929,7 @@ function Close-CoopMissionScreen {
     Click-ScreenPoint -X $coopConfirmPoint.X -Y $coopConfirmPoint.Y
     # 전송된 클릭에만 '확인 클릭' 을 씁니다 (2026-09-20 거짓 로그 정정 - 조작 양보·커서 미확인으로 건너뛴 클릭까지
     # 눌렀다고 남았음. 반환 $true 와 호출부의 메타 판독은 그대로 - 로그만 바뀝니다)
-    Write-RunLog $(if ($script:lastClickPerformed) { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 클릭" } else { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도" })
+    Write-RunLog $(if ($script:lastClickPerformed) { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 클릭" } else { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })
     Start-Sleep -Seconds 1
     return $true
   }
@@ -9366,7 +9942,7 @@ function Close-CoopMissionScreen {
     Focus-Game -Game $Game
     Click-GamePoint -Game $Game -ReferenceX 636 -ReferenceY 654
     # 클릭 뒤에, 전송된 경우에만 기록합니다 (2026-09-20 거짓 로그 정정 - 클릭 전에 '실측 좌표로 클릭' 을 남겼음)
-    Write-RunLog $(if ($script:lastClickPerformed) { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 글자 탐색 실패, 실측 좌표로 클릭 (부제 재확인 완료)" } else { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 글자 탐색 실패, 실측 좌표 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도" })
+    Write-RunLog $(if ($script:lastClickPerformed) { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 글자 탐색 실패, 실측 좌표로 클릭 (부제 재확인 완료)" } else { "$($script:contentTag) 협동 미션 완료 화면 감지 - 확인 글자 탐색 실패, 실측 좌표 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })
     Start-Sleep -Seconds 1
     return $true
   }
@@ -9414,10 +9990,10 @@ function Get-UnplayableScreenKind {
   # 진행 불가 화면 판정 (설계 4.2). 판독 전에 스스로 커서를 창 밖으로 물립니다 - 커서가 게임 창 위면 게임이 그린 커서가 글자를 덮습니다(실측 커서 위 0/6 ·
   # 창 밖 6/6 - Move-CursorOutsideGame 주석). 대화 상자 영역($rgUnplayableDialog)을 읽고, -IncludeTitle(공용 스윕만)이면 하단 문구를 먼저 읽어 타이틀이면
   # 대화 상자를 읽지 않습니다. 대피가 사용자 조작을 기다려도 판정이 호출부의 탐색 · 클릭보다 앞이라 기다린 뒤 옛 좌표를 누르는 일이 없습니다(규칙 4).
-  # 무장 계약 - 캡처 실패 → 복구 회전에서는 정지하지 않습니다(규칙 15 ①):
-  #   - 직전 판정의 진입 뒤로 캡처 실패가 한 번도 등록되지 않았을 때만(진입 일련번호 = 무장 값) 종류를 돌려줍니다. 일련번호는 Register-CaptureFailure 마다
-  #     +1 이고 캡처 성공은 바꾸지 않아 '같다' = '두 판정 진입 사이 실패 0' 입니다. 실패 사건만 보므로 시계 해상도 · 호출부 회전 경계와 무관합니다.
-  #   - 아니면 무장만 합니다(무장 값 = 이 판정의 진입 일련번호): 양성이면 'unplayable-pending'(보류), 음성이면 '' - 실패 없이 이어진 다음 판정이 확정합니다.
+  # 무장 계약 - 캡처 실패 → 복구 회전에서는 정지하지 않습니다(규칙 15 ①). 다른 창이 걷히기를 기다린 회전도 같습니다 (2026-12-27):
+  #   - 직전 판정의 진입 뒤로 캡처 실패도 기다림도 한 번 없었을 때만(진입 일련번호 = 무장 값) 종류를 돌려줍니다. 일련번호(판독 번호)는 캡처 실패마다, 그리고 읽는 입구에서
+  #     기다린 뒤마다 +1 이고 캡처 성공은 바꾸지 않아 '같다' = '두 판정 진입 사이 실패 · 기다림 0' 입니다. 사건만 보므로 시계 해상도 · 호출부 회전 경계와 무관합니다.
+  #   - 아니면 무장만 합니다(무장 값 = 이 판정의 진입 일련번호): 양성이면 'unplayable-pending'(보류), 음성이면 '' - 실패도 기다림도 없이 이어진 다음 판정이 확정합니다.
   #     보류는 종류가 아니라 정지 사유 함수에 넘기면 throw 입니다 - 호출부가 먼저 가릅니다(스윕은 그 회전을 비우고 참, 클리어 대기는 연결 끊김만 정확 비교).
   #   - 무장 값은 이 함수만 씁니다(초기화는 스크립트 범위 한 줄 - 시작은 무장이라 실패 없이 첫 판정에 닿으면 그 판정이 확정).
   #   - 판정 자리는 회전마다 한 번이어야 합니다(공용 스윕 · 클리어 대기 두 곳). 한 회전에 판정이 둘이면 둘째가 첫째의 무장으로 같은 회전에 확정할 수 있어,
@@ -9517,7 +10093,7 @@ function Close-QuestRewardScreen {
     Focus-Game -Game $Game
     Click-ScreenPoint -X $confirmPoint.X -Y $confirmPoint.Y
     # 전송된 클릭에만 '확인 클릭' (2026-09-20 거짓 로그 정정 - 협동 완료와 같은 계약, 반환·메타 판독은 그대로)
-    Write-RunLog $(if ($script:lastClickPerformed) { "[안내] ${LogPrefix}퀘스트 클리어 보상 화면 감지 - 확인 클릭" } else { "[안내] ${LogPrefix}퀘스트 클리어 보상 화면 감지 - 확인 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도" })
+    Write-RunLog $(if ($script:lastClickPerformed) { "[안내] ${LogPrefix}퀘스트 클리어 보상 화면 감지 - 확인 클릭" } else { "[안내] ${LogPrefix}퀘스트 클리어 보상 화면 감지 - 확인 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })
     Start-Sleep -Seconds 1
     return $true
   }
@@ -9531,7 +10107,7 @@ function Invoke-PurchasePopupSweep {
   # 입장/매칭 대기 루프용 (2026-07-28 실기 20:45: 심층 입장 직후 물약 팝업이 화면을 덮어
   # HUD/퀘스트 기반 입장 완료 감지가 45초 내내 가려짐 - 클리어 대기 루프와 입장 직후 키
   # 입력에는 같은 처리가 있었지만 입장 대기 루프들에는 없었음). 캡처 실패 중에는 무동작.
-  # 진행 불가 화면(연결 끊김 창 · 서버 점검 창 · 타이틀)이면 누르지 않고 정지(exit 4)하고, 캡처 복구 직후라 판정을 미룬 회전(보류)은 아무것도 누르지 않고 $true 입니다.
+  # 진행 불가 화면(연결 끊김 창 · 서버 점검 창 · 타이틀)이면 누르지 않고 정지(exit 4)하고, 캡처가 복구됐거나 다른 창이 걷힌 직후라 판정을 미룬 회전(보류)은 아무것도 누르지 않고 $true 입니다.
   # 주의: Wait-ForScreen 의 Condition 안에서 쓸 때는 반환값이 파이프라인에 새어 나가
   # 대기 성공으로 오판되지 않게 `if (Invoke-PurchasePopupSweep ...) { return $false }`
   # 계약으로 소비해야 합니다 (리뷰 지적 - PS 5.1 스크립트블록 출력 오염).
@@ -9550,10 +10126,10 @@ function Invoke-PurchasePopupSweep {
   # (2026-12-07 - 설계 .claude\설계\점검이벤트\설계_v1.3.md 5.1). 판정 함수가 스스로 커서를 물린 뒤 읽어(아래 기존 대피는 대개 무동작), '닫기' 탐색과
   # 클릭 사이가 아니라 그 앞에 둡니다 - 대피가 조작을 기다린 뒤 옛 좌표를 누르지 않게(규칙 4)
   $unplayableKind = Get-UnplayableScreenKind -Game $Game -IncludeTitle
-  # 무장만 한 판정이 양성을 봤으면(캡처 복구 직후) 이 회전은 아무것도 탐색 · 클릭하지 않고 참 - 참은 기존 계약('이번 판독 흐름을 처리했다')대로 호출부가
+  # 무장만 한 판정이 양성을 봤으면(캡처가 복구됐거나 다른 창이 걷힌 직후) 이 회전은 아무것도 탐색 · 클릭하지 않고 참 - 참은 기존 계약('이번 판독 흐름을 처리했다')대로 호출부가
   # 다음 회전에 다시 부르게 하고, 그 판정이 확정합니다. 거짓이면 호출부가 같은 회전에 다른 판독 · 클릭으로 가고 시작 스윕 반복은 끝납니다 (설계 4.5 · 5.1 ⓟ)
   if ($unplayableKind -eq 'unplayable-pending') {
-    Write-RunLog '[안내] 진행 불가 화면으로 보입니다 - 캡처 복구 직후라 누르지 않고 한 번 더 확인합니다'
+    Write-RunLog '[안내] 진행 불가 화면으로 보입니다 - 화면을 다시 본 직후라 누르지 않고 한 번 더 확인합니다'
     return $true
   }
   if ($unplayableKind) {
@@ -9580,7 +10156,7 @@ function Invoke-PurchasePopupSweep {
     if ($script:lastClickPerformed) {
       Write-RunLog '[안내] 구매 팝업 감지 - 닫기 클릭 (입장 대기 중)'
     } elseif ($script:lastClickSkipReason -eq 'user-active') {
-      Write-RunLog '[안내] 구매 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소했습니다 (조작 종료 후 다음 감지에서 재시도)'
+      Write-RunLog "[안내] 구매 팝업 감지 - 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 다음 감지에서 재시도"
       Wait-UserYieldEnd -Game $Game -Context '구매 팝업 닫기'
       return $true
     } else {
@@ -9614,14 +10190,9 @@ function Invoke-PurchasePopupSweep {
   return $false
 }
 
-function Invoke-AfterEntryKeys {
-  param([System.Diagnostics.Process]$Game, [string]$LogPrefix, $KeyContract = $null)
-
-  # 입장 직후 키 입력: config.json 의 afterEntry.keys 중 enabled 인 키만 순서대로 한 번씩
-  # 입력합니다 (예: 음식 자동 먹기(B)를 끄려면 해당 항목의 enabled 를 false 로).
-  # 어비스 본류/파티원/던전/사냥터 네 흐름이 같은 동작을 씁니다.
-  # -KeyContract(구현 명세 ② 2.2 · 설계 v10 6.3 'AfterEntryKeys 인덱스 계약')는 어비스 본류 키 지점만 넘깁니다 - 넘기지 않으면(던전·심층·
-  # 사냥터·파티원) 아래 동작이 그대로이고 완료 기록을 읽지도 쓰지도 않으며 반환값도 없습니다. 계약 갈래는 키 루프 앞(ⓐ)·안(ⓑ)·끝(ⓒ) 세 자리입니다.
+function Close-AfterEntryPurchasePopup {
+  # 입장 직후 키를 보내기 앞에서 구매 제안 팝업이 떠 있는지 보고, 있으면 닫습니다 (Invoke-AfterEntryKeys 가 부름 · 아무 값도 안 내보냄).
+  # 키 고리의 맨 앞에서 한 번, 그리고 키가 물러나 기다린 뒤마다 다시 부릅니다 - 가려진 사이 뜬 팝업도 음식 키를 먹습니다 (2026-12-27 '다른 창' 설계 나30)
   #
   # 키 입력 전 구매 제안 팝업 사전 처리 (2026-07-28 실기: 물약 부족 상태로 입장하면 구매
   # 팝업이 이미 떠 있어 B(음식) 키가 팝업에 먹혀 음식을 못 먹음 - 02:56 로그 실측. 클리어
@@ -9630,6 +10201,8 @@ function Invoke-AfterEntryKeys {
   # 처리를 건너뛰고 바로 키 입력 (실패를 '팝업 잔존'으로 오인 금지 - 리뷰 지적).
   # 키 입력 후 재입력은 하지 않음 - 팝업이 키보다 늦게 떴다면 키는 이미 전달된 것이고,
   # B 재입력은 음식 중복 소모 위험 (상태 확인 없는 재입력 금지 정책).
+  param([System.Diagnostics.Process]$Game, [string]$LogPrefix)
+
   if (-not $script:screenCaptureFailing) {
     $entryPopupClicks = 0
     # '봤다'와 '닫았다'는 **다른 사실**입니다. 예전에는 클릭 횟수 하나로 둘 다 대신했는데,
@@ -9695,7 +10268,7 @@ function Invoke-AfterEntryKeys {
         # 기다리므로 창 밖 조작은 여기서 취소됨). 기다린 뒤 **같은 번호**로 재탐색 - 4회째 잔존 판정은
         # 클릭보다 앞이라 되돌림은 1~3회에서만 일어납니다. 양보 중 팝업이 사라졌으면 $entryPopupSeen 이
         # 참이라 연쇄 재확인(1.2초) 을 한 번 거친 뒤 종료 - 기존 계약 그대로 (설계 합의).
-        Write-RunLog "$LogPrefix 구매 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소했습니다 (조작 종료 후 재확인, 시도 횟수는 쓰지 않습니다)"
+        Write-RunLog "$LogPrefix 구매 팝업 감지 - 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재확인 (시도 횟수는 쓰지 않습니다)"
         Wait-UserYieldEnd -Game $Game -Context '입장 직후 구매 팝업 닫기'
         $popupTry--
         continue
@@ -9719,6 +10292,20 @@ function Invoke-AfterEntryKeys {
       }
     }
   }
+}
+
+function Invoke-AfterEntryKeys {
+  param([System.Diagnostics.Process]$Game, [string]$LogPrefix, $KeyContract = $null, [double]$SeenWaitMs = -1)
+
+  # 입장 직후 키 입력: config.json 의 afterEntry.keys 중 enabled 인 키만 순서대로 한 번씩
+  # 입력합니다 (예: 음식 자동 먹기(B)를 끄려면 해당 항목의 enabled 를 false 로).
+  # 어비스 본류/파티원/던전/사냥터 네 흐름이 같은 동작을 씁니다. 키 앞에서 구매 팝업을 먼저 닫습니다 (Close-AfterEntryPurchasePopup).
+  # -KeyContract(구현 명세 ② 2.2 · 설계 v10 6.3 'AfterEntryKeys 인덱스 계약')는 어비스 본류 키 지점만 넘깁니다 - 넘기지 않으면(던전·심층·
+  # 사냥터·파티원) 아래 동작이 그대로이고 완료 기록을 읽지도 쓰지도 않으며 반환값도 없습니다. 계약 갈래는 키 루프 앞(ⓐ)·안(ⓑ)·끝(ⓒ) 세 자리입니다.
+  # 마지막으로 게임플레이 화면을 확인한 때의 총 장부. 부른 쪽이 던전 안을 보고 바로 들어오면 지금 값이고, 그 뒤에 다른 것을 더 읽었으면(던전 안에서 시작한 어비스 판) 본 때의 값을
+  # -SeenWaitMs 로 받습니다 - 그사이 기다린 것도 아래에서 알아봅니다
+  $keyWaitMs = $(if ($SeenWaitMs -ge 0) { $SeenWaitMs } else { [double]$script:userYieldTotalMs })
+  Close-AfterEntryPurchasePopup -Game $Game -LogPrefix $LogPrefix
   # 인덱스 계약 ⓐ 키 루프 앞 (구현 명세 ② 2.2 · 설계 v10 6.3 'AfterEntryKeys 인덱스 계약' 1): 계약 = 이어받기 상태($script:handoff) - 열쇠 항목
   # nonce(Nonce)와 그 항목의 키 시작값(AfterEntry @{ Index; Keys } - 자기 항목 생성이나 시작의 이어받기가 정한 값). 기록된 키 목록(Key 만, 라벨 무시)이
   # 있는데 지금 켠 키 목록과 개수·순서·값 중 하나라도 다르면(회차 사이 설정 변경) 키를 하나도 보내지 않고 [경고] 1줄 뒤 'skipped' - 판은 계속합니다.
@@ -9756,19 +10343,53 @@ function Invoke-AfterEntryKeys {
         Write-RunLog "$LogPrefix ${actionLabel} - 이전 실행이 이미 보낸 키라 다시 보내지 않습니다 (${keyName})"
         continue
       }
-      $indexTag = Set-AbyssAfterEntryIndex -Nonce $contractNonce -Index $keyIndex -Keys $currentKeyCodes -Total $keyTotal
-      if ($indexTag -ne 'changed') {
-        Write-RunLog "[완료] 입장 직후 키 입력 기록 실패 - 재화 중복 소모를 막기 위해 남은 키를 보내지 않고 정지합니다 (${keyIndex}/${keyTotal}, 캐릭터는 던전 안)"
-        return 'stop'
-      }
     }
-    # 전면 확인 후에만 전송 + 정직한 로그 (2026-08-11 ④). 음식(B)처럼 소모성 키가 다른
-    # 창으로 새면서 '입력완료'로 기록되던 것 방지. 재입력은 하지 않습니다 - 자동사냥 꺼짐
-    # 감시가 Space 를 이어받고, B 재입력은 중복 소모 위험(기존 정책 그대로).
-    if (Press-KeyVerified -Game $Game -VirtualKey ([byte]$action.Key) -Label $action.Label) {
-      Write-RunLog ("{0} {1} ({2} 키 입력완료)" -f $LogPrefix, $action.Label, (Get-KeyDisplayName $action.Key))
-    } else {
-      Write-RunLog ("{0} {1} - 게임 전면을 확인하지 못해 키 입력을 건너뜀 ({2})" -f $LogPrefix, $action.Label, (Get-KeyDisplayName $action.Key))
+    $indexRecorded = $false   # 키마다 한 번만 기록 - 아래에서 물러나 다시 돌아도 또 적지 않습니다
+    while ($true) {
+      # 가려졌거나 다른 창을 쓰는 중이면 끝날 때까지 기다린 뒤 팝업부터 다시 봅니다. 기록보다 앞이라, 기다리는 사이 게임이 꺼져 끝나도 안 보낸 키가 보낸 것으로 남지 않습니다
+      if ((Test-GameCovered -Game $Game) -or (-not (Test-GameForeground -Game $Game) -and ((Get-UserHandsOffSeconds) -lt 2.5))) {
+        Wait-UserYieldEnd -Game $Game -Context '입장 직후 키'
+        Close-AfterEntryPurchasePopup -Game $Game -LogPrefix $LogPrefix
+        continue
+      }
+      # 기다린 사이 판이 끝났을 수 있습니다 - 클리어 화면이나 결과 화면에서 Space · 음식 키는 다른 단추를 누릅니다. 기다린 적이 있을 때만 게임플레이 화면(HUD)을 보고(한 번은 못 읽을 수
+      # 있어 0.7초 뒤 한 번 더), 안 보이면 남은 키를 보내지 않습니다. 읽는 사이 또 기다렸으면 정하지 않고 팝업부터 다시 봅니다(구매 팝업이 HUD 를 가렸을 수 있음). 판은 이어 갑니다 (2026-12-27)
+      if ([double]$script:userYieldTotalMs -ne $keyWaitMs) {
+        $keyWaitMs = [double]$script:userYieldTotalMs
+        $hudSeen = Test-HomeEndEscHud -Game $Game
+        if (-not $hudSeen) {
+          Start-Sleep -Milliseconds 700
+          $hudSeen = Test-HomeEndEscHud -Game $Game
+        }
+        if ([double]$script:userYieldTotalMs -ne $keyWaitMs) {
+          Close-AfterEntryPurchasePopup -Game $Game -LogPrefix $LogPrefix
+          continue
+        }
+        if (-not $hudSeen) {
+          Write-RunLog "$LogPrefix 키를 보내기 전에 기다린 사이 게임플레이 화면(HUD)이 보이지 않습니다 - 판이 끝났을 수 있어 남은 키를 보내지 않습니다"
+          if ($null -ne $KeyContract) { return 'skipped' }
+          return
+        }
+      }
+      if (($null -ne $KeyContract) -and (-not $indexRecorded)) {
+        $indexTag = Set-AbyssAfterEntryIndex -Nonce $contractNonce -Index $keyIndex -Keys $currentKeyCodes -Total $keyTotal
+        if ($indexTag -ne 'changed') {
+          Write-RunLog "[완료] 입장 직후 키 입력 기록 실패 - 재화 중복 소모를 막기 위해 남은 키를 보내지 않고 정지합니다 (${keyIndex}/${keyTotal}, 캐릭터는 던전 안)"
+          return 'stop'
+        }
+        $indexRecorded = $true
+      }
+      # 전면 확인 후에만 전송 + 정직한 로그 (2026-08-11 ④). 음식(B)처럼 소모성 키가 다른
+      # 창으로 새면서 '입력완료'로 기록되던 것 방지. 보낸 키는 다시 보내지 않습니다 - 자동사냥 꺼짐
+      # 감시가 Space 를 이어받고, B 재입력은 중복 소모 위험(기존 정책 그대로).
+      if (Press-KeyVerified -Game $Game -VirtualKey ([byte]$action.Key) -Label $action.Label) {
+        Write-RunLog ("{0} {1} ({2} 키 입력완료)" -f $LogPrefix, $action.Label, (Get-KeyDisplayName $action.Key))
+        break
+      } else {
+        if ($script:lastKeySkipReason -eq 'user-active') { continue }   # 한 번도 안 보냄 - 위에서 기다린 뒤 다시
+        Write-RunLog ("{0} {1} - {2}: 키 입력을 건너뜀 ({3})" -f $LogPrefix, $action.Label, (Get-InputSkipText -Reason $script:lastKeySkipReason -Detail $script:lastKeySkipDetail), (Get-KeyDisplayName $action.Key))
+        break
+      }
     }
   }
   # 인덱스 계약 ⓒ - 계약 갈래의 정상 끝(보낼 키를 다 보냈거나 이미 보낸 키만 남음). 계약이 없으면 지금처럼 반환값 없이 끝납니다
@@ -9798,6 +10419,7 @@ function Wait-ForResultScreen {
   # 반환: 반복 버튼 지점(던전 = 다시 하기 / 사냥터 = 새 임무 선택). 못 찾으면 throw.
   $resultDeadline = (Get-Date).AddSeconds(90)
   $seenYieldMs = [double]$script:userYieldTotalMs   # 양보 마감 연장 기준값 (허브와 같은 계약)
+  $entryYieldMs = [double]$script:userYieldTotalMs  # 들어올 때의 총 장부 - 판독 안에서 다른 창이 걷히기를 기다린 것도 양보입니다 (위 기준값은 마감을 늦출 때마다 다시 맞춰 못 씀 - 2026-12-27)
   $retryPoint = $null
   # 만료 판정 직전 누적 양보 반영 - Close-*Popup 등 판독 헬퍼 안의 커서 대피 양보까지 (반박 검토)
   while ((Get-Date) -lt (Get-YieldAdjustedDeadline -Deadline ([ref]$resultDeadline) -SeenYieldMs ([ref]$seenYieldMs))) {
@@ -9818,7 +10440,7 @@ function Wait-ForResultScreen {
       $yieldedHere = $true
       continue
     }
-    if ($yieldedHere -and $null -ne $PastResultCondition -and -not $script:screenCaptureFailing -and (& $PastResultCondition)) {
+    if (($yieldedHere -or ([double]$script:userYieldTotalMs -ne $entryYieldMs)) -and $null -ne $PastResultCondition -and -not $script:screenCaptureFailing -and (& $PastResultCondition)) {
       Write-RunLog "$($script:contentTag) 사용자 조작 중 결과 화면을 지나 다음 화면에 도달했습니다 - 반복 버튼 클릭 없이 진행합니다"
       $script:resultScreenSkippedByUser = $true
       return $null
@@ -10132,11 +10754,12 @@ function Read-AbyssChanceToggle {
       $needTarget = $false
     }
     $point = Find-AbyssChanceTogglePoint -Game $Game
-    if ($script:captureFailSerial -ne $roundSerial) { continue }   # 탐색 도중 실패 = 시도 미소모 → 서두 동결
+    # 탐색이나 상태 판독 도중 화면이 끊기거나 다른 창이 걷히기를 기다림 = 시도 미소모. 그사이 다른 던전 화면으로 옮겨졌을 수 있어 제목부터 다시 봅니다 (2026-12-27. 끊긴 채면 서두 동결이 먼저)
+    if ($script:captureFailSerial -ne $roundSerial) { $needTarget = $true; $TargetContext = '양보 후'; continue }
     $state = 'unknown'
     if ($point) {
       $state = Get-AbyssChanceToggleState -Game $Game -Point $point
-      if ($script:captureFailSerial -ne $roundSerial) { continue }   # 상태 캡처 실패 = 시도 미소모 → 서두 동결
+      if ($script:captureFailSerial -ne $roundSerial) { $needTarget = $true; $TargetContext = '양보 후'; continue }
     }
     # 판독 중 조작 - 이 판독은 버리고(시도 미소모) 목표부터 다시. 아직 조작 중이면 서두가 양보함
     if (Test-UserRecentlyActive) { $needTarget = $true; $TargetContext = '양보 후'; continue }
@@ -10298,13 +10921,16 @@ function Invoke-DgAutoRetryToggleOff {
     if ($script:screenCaptureFailing) {
       # 캡처 실패 = 판정이 아니라 동결 (규칙 15) - 판독 수를 쓰지 않고 안전 검사 · 복구 탐침
       Test-SafeStopDuringCaptureFail
+      $probeYieldMs = [double]$script:userYieldTotalMs
       [void](Test-CaptureRecovered -Game $Game)
+      if ([double]$script:userYieldTotalMs -ne $probeYieldMs) { $reads = 0; $toggleSeen = $false }   # 화면이 돌아왔는지 보다가 다른 창이 걷히기를 기다렸음 (2026-12-27)
       Start-Sleep -Milliseconds 700
       continue
     }
     if (Test-UserRecentlyActive) {
       # 사용자 조작 = 양보 (규칙 4) - 그사이 사용자가 끄거나 소탕을 켰을 수 있어, 앞에서 센 판독과 '스위치를 봤다'를 버리고 처음부터 다시 읽습니다 (누른 횟수는
       # 그대로). 조작을 아래에서 알아챈 세 자리(커서를 빼다 기다림 · 판독 도중 · 누르기 직전)도 같습니다 - 다음 서두에는 이미 손을 뗀 것으로 보일 수 있습니다.
+      # 판독 도중 다른 창이 걷히기를 기다린 때도 같습니다 - 돌아올 때는 손이 멈춰 있어 총 장부로만 보입니다 (2026-12-27).
       # 위 캡처 실패 갈래에서는 비우지 않습니다 - '글자 없음'과 캡처 실패가 번갈아 오면 4번을 영영 못 채워 끝나지 않습니다 (규칙 15)
       Wait-UserYieldEnd -Game $Game -Context "'자동 재도전' 스위치 끄기"
       $reads = 0; $toggleSeen = $false
@@ -10314,11 +10940,12 @@ function Invoke-DgAutoRetryToggleOff {
     Move-CursorOutsideGame -Game $Game   # 판독 직전 대피 - 누른 뒤 커서가 스위치 위에 남아 색과 글자를 덮음
     if ([double]$script:userYieldTotalMs -ne $parkYieldMs) { $reads = 0; $toggleSeen = $false }   # 커서를 빼다 조작이 끝나길 기다렸음 - 아래는 그 뒤의 새 판독
     $roundSerial = $script:captureFailSerial
+    $readYieldMs = [double]$script:userYieldTotalMs
     $togglePoint = Find-DgAutoRetryTogglePoint -Game $Game
     $toggleState = 'unknown'
     # '우연한 만남'과 같은 위젯이라 색 · 표본 위치가 같습니다 (12-23 그림: 켬 8장 · 끔 10장 모두 맞음)
     if ($togglePoint) { $toggleState = Get-AbyssChanceToggleState -Game $Game -Point $togglePoint }
-    if (Test-UserRecentlyActive) { $reads = 0; $toggleSeen = $false; continue }   # 판독 도중 조작 - 이 판독은 버리고 서두에서 양보 (캡처 실패와 겹치면 서두는 동결이 먼저라 여기서 비움)
+    if ((Test-UserRecentlyActive) -or ([double]$script:userYieldTotalMs -ne $readYieldMs)) { $reads = 0; $toggleSeen = $false; continue }   # 판독 도중 조작이나 기다림 - 이 판독은 버리고 서두에서 양보 (캡처 실패와 겹치면 서두는 동결이 먼저라 여기서 비움)
     if ($script:captureFailSerial -ne $roundSerial) { continue }   # 판독 도중 캡처 실패 - 이 판독은 버리고 서두 동결로
     if ($toggleState -eq 'off') {
       Write-RunLog "$($script:contentTag) '자동 재도전' $(if ($clickTries -gt 0) { '끔' } else { '꺼짐 확인' })"
@@ -10539,7 +11166,7 @@ function Set-DgOptionDifficulty {
   # 눌림/전환 연출이 다시 시작돼 확인이 영원히 연출 구간에 걸리는 자기 방해 루프.
   # 23:56 실기: 오류 3초 뒤 캡처는 판정 완벽 통과 = 기다리기만 하면 되는 상태였음)
   # 사용자 조작 중이면 확정 클릭 전에 기다렸다가 **탐색·선확인부터** 다시 합니다 (2026-09-08
-  # 전수 분류 - 루프 밖에서 얻은 $point 재사용 금지, 대기 중 사용자가 골랐으면 클릭 생략 - Codex)
+  # 전수 분류 - 루프 밖에서 얻은 $point 재사용 금지, 대기 중 사용자가 골랐으면 클릭 생략 - 리뷰)
   if (Test-UserRecentlyActive) {
     Wait-UserYieldEnd -Game $Game -Context "난이도 '$Label' 확정"
     if (-not (Resume-DgOptionDifficultyAfterYield -Game $Game -Label $Label -PointRef ([ref]$point))) { return $false }
@@ -10570,7 +11197,7 @@ function Set-DgOptionDifficulty {
     Focus-Game -Game $Game
     Click-ScreenPoint -X $point.X -Y $point.Y
   }
-  Write-RunLog "$($script:contentTag) 난이도 '$Label' 확정 클릭 (옵션 화면)"
+  if ($script:lastClickPerformed) { Write-RunLog "$($script:contentTag) 난이도 '$Label' 확정 클릭 (옵션 화면)" }   # 커서 미확인으로 두 번 다 못 눌렀으면 안 적음 - 아래 확인이 갈래를 정함
   Start-Sleep -Milliseconds 900
   for ($passiveTry = 1; $passiveTry -le 3; $passiveTry++) {
     if (Test-DifficultySelectedAt -Game $Game -ScreenPoint $point) { return $true }
@@ -10579,13 +11206,15 @@ function Set-DgOptionDifficulty {
   # 전부 실패했을 때만 같은 좌표를 최종 1회 재클릭하고 다시 수동 확인 (그래도 실패면
   # 기존 계약대로 경고 후 $false - Strict 처리는 호출부 몫).
   # 사용자 조작 중이면 대기 후 **현재 선택 상태부터** 다시 보고, 아직 필요할 때만 최종 미전송
-  # 클릭을 보냅니다 (함수 전체 재시작으로 최초·최종 예산을 초기화하지 않음 - Codex).
+  # 클릭을 보냅니다 (함수 전체 재시작으로 최초·최종 예산을 초기화하지 않음 - 리뷰).
   $finalClickSent = $false
+  $finalClickRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 자리와 선택부터 다시 봄 (2026-12-27 - 예전에는 쉬지 않고 옛 자리를 되풀이해 누름)
   while (-not $finalClickSent) {
-    if (Test-UserRecentlyActive) {
+    if ($finalClickRecheck -or (Test-UserRecentlyActive)) {
+      $finalClickRecheck = $false
       Wait-UserYieldEnd -Game $Game -Context "난이도 '$Label' 재클릭"
       # 양보 중 창이 움직였거나 화면이 바뀌었으면 $point 는 이미 다른 자리입니다 - 앞선 두 양보
-      # 분기와 같이 좌표를 다시 찾고, 못 찾으면 클릭하지 않고 실패 처리합니다 (2026-09-09 Codex P2:
+      # 분기와 같이 좌표를 다시 찾고, 못 찾으면 클릭하지 않고 실패 처리합니다 (2026-09-09 리뷰 P2:
       # 이 최종 재클릭 분기만 재탐색이 빠져 있어 옛 절대 좌표를 그대로 눌렀음)
       if (-not (Resume-DgOptionDifficultyAfterYield -Game $Game -Label $Label -PointRef ([ref]$point))) { return $false }
       if (Test-DifficultySelectedAt -Game $Game -ScreenPoint $point) {
@@ -10596,8 +11225,9 @@ function Set-DgOptionDifficulty {
     }
     Focus-Game -Game $Game
     Click-ScreenPoint -X $point.X -Y $point.Y
-    if ($script:lastClickPerformed) { $finalClickSent = $true }
-    elseif ($script:lastClickSkipReason -ne 'user-active') { break }   # 커서 미확인 - 기존대로 확인만 이어감
+    if ($script:lastClickPerformed) { $finalClickSent = $true; continue }
+    if ($script:lastClickSkipReason -eq 'user-active') { $finalClickRecheck = $true; continue }
+    break   # 커서 미확인 - 기존대로 확인만 이어감
   }
   Start-Sleep -Milliseconds 900
   for ($finalTry = 1; $finalTry -le 3; $finalTry++) {
@@ -10617,7 +11247,7 @@ function Set-DgOptionDifficulty {
 
 function Resume-DgOptionDifficultyAfterYield {
   # Set-DgOptionDifficulty 의 양보 후 재개 공통부: 옵션 화면에서 난이도 글자를 **다시 탐색**해
-  # 좌표를 갱신합니다 (대기 중 화면이 바뀌었을 수 있어 루프 밖 좌표 재사용 금지 - Codex).
+  # 좌표를 갱신합니다 (대기 중 화면이 바뀌었을 수 있어 루프 밖 좌표 재사용 금지 - 리뷰).
   # 못 찾으면 $false - 호출부는 기존 '글자 미발견' 계약대로 경고 후 실패 반환 (fail-closed).
   param([System.Diagnostics.Process]$Game, [string]$Label, [ref]$PointRef)
   Move-CursorOutsideGame -Game $Game   # 판독 직전 대피 (방금 클릭한 알약을 커서가 가림)
@@ -10977,7 +11607,7 @@ function Set-DgToggleCard {
   # 거짓이었습니다 - 호출부(6247/6259/6334/6369/7085 등)가 소모량 교차 검증에 실패하면
   # 반대 설정 입장을 막으려 곧바로 exit 4 로 정지합니다. 그러면 제보 로그가
   # '진행한다더니 왜 멈췄지?'가 되어 다음 진단이 헛돕니다 (2026-08-09 7차 점검 -
-  # Wait-GameRestoredIfMinimized 와 같은 계열의 '한 호출부만 보고 결과를 단정한 문구').
+  # 옛 최소화 복원 대기의 경고와 같은 계열의 '한 호출부만 보고 결과를 단정한 문구').
   # 최종 실패 '경고 순간'의 화면을 남깁니다 (2026-09-07 사용자 지적 - 경고 시점 화면이
   # 없으면 로그만으로는 진단이 부정확. 이번 콘솔 사고 규명이 '그 순간 화면 부재'로 막혔고,
   # 폴백 직전/정지 시점 캡처는 첫 경고보다 8~15초 늦음). 실패한 그 카드의 영역을 그대로
@@ -12661,10 +13291,13 @@ function Invoke-NormalDungeonCycle {
     # 필드 상태(HUD + 던전 목표 없음, 연속 2회)면 재입장 없이 복구 완료 처리하고, 나가기 팝업에서
     # 끊긴 경우는 나가기(Space)를 이어서 처리합니다 (교차 리뷰 반영 - 기존 로직은 필드를
     # '던전 화면 아님' 오류로 처리해 마지막 판 복구가 항상 실패).
+    # 세 글자를 읽는 사이 판독 번호가 바뀌었으면 서로 다른 때의 화면이라 정하지 않습니다. 다른 창이 걷히기를 기다리기만
+    # 했으면 여덟 번 가운데 한 번으로도 안 치고, 화면이 끊긴 것이면 지금처럼 칩니다 (2026-12-27).
     if ($script:dgLastRun -and -not $onOptionsScreen -and -not $optionsByProbe -and -not $recoveryOnSelection) {
       $recoveryFieldStreak = 0
       $recoveryPopupHandled = $false
       for ($recoveryProbe = 1; $recoveryProbe -le 8; $recoveryProbe++) {
+        $probeSerial = $script:captureFailSerial; $probeLossSerial = $script:captureLossSerial
         $probeFailed = $false
         $probeHud = Test-HomeEndEscHud -Game $Game
         if ($script:screenCaptureFailing) { $probeFailed = $true }
@@ -12674,6 +13307,11 @@ function Invoke-NormalDungeonCycle {
         $probeCenter = Get-GameOcrText -Game $Game
         if ($script:screenCaptureFailing) { $probeFailed = $true }
         if ($probeFailed) { Start-Sleep -Milliseconds 1500; continue }
+        if ($script:captureFailSerial -ne $probeSerial) {
+          $recoveryFieldStreak = 0
+          if ($script:captureLossSerial -eq $probeLossSerial) { $recoveryProbe-- }
+          Start-Sleep -Milliseconds 1500; continue
+        }
         $recoveryStep = Get-DgLastRunExitStep -HudVisible $probeHud -QuestText $probeQuest `
           -CenterText $probeCenter -RetryVisible $false
         if ($recoveryStep -eq 'field-evidence') {
@@ -12686,8 +13324,15 @@ function Invoke-NormalDungeonCycle {
           $recoveryFieldStreak = 0
           Focus-Game -Game $Game
           Press-KeyOnce -VirtualKey ([byte]32)
-          Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 나가기(Space) 선택 (마지막 판 복구)"
-          $recoveryPopupHandled = $true
+          if ($script:lastKeyPerformed) {
+            Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 나가기(Space) 선택 (마지막 판 복구)"
+            $recoveryPopupHandled = $true
+          } elseif ($script:lastKeySkipReason -eq 'user-active') {
+            # 키 직전에 손을 대서 물러났습니다 - 여덟 번 가운데 한 번으로 치지 않고, 기다린 뒤 화면부터 다시 (2026-12-27. 앞으로 못 올린 것은 지금처럼 한 번을 씀)
+            Wait-UserYieldEnd -Game $Game -Context '마지막 판 마무리 복구'
+            $recoveryProbe--
+            continue
+          }
         } elseif ($recoveryPopupHandled) {
           # 팝업 처리 직후의 전환(로딩/페이드)은 'wait'로 읽힙니다 - 끊지 않고 필드 확인을
           # 계속합니다 (리뷰 조건: 팝업 처리 후 즉시 break 금지)
@@ -12875,9 +13520,16 @@ function Invoke-NormalDungeonCycle {
   if (-not $onOptionsScreen -and -not $onSelectionScreen) {
     # 던전 안에서만 퀘스트 추적기에 'N층 M구역 클리어' 목표가 표시됩니다.
     # ('던전' 키워드는 필드의 주간 퀘스트("심층 던전 클리어" 등)와 겹쳐 오인하므로 '구역'만 사용)
-    $questText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
-      -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-    if ((Test-HomeEndEscHud -Game $Game) -and $questText.Contains('구역')) {
+    # 추적기와 HUD 는 같은 때의 화면이어야 합니다. 둘 사이에 다른 창이 걷히기를 기다렸으면(끊김 번호는 그대로고 판독 번호만 오름) 그사이 밖으로 나갔을 수 있어
+    # 추적기부터 다시 읽습니다 - 옛 추적기와 새 HUD 가 섞이면 필드에서 클리어를 기다리게 됩니다 (2026-12-27)
+    do {
+      $insideLossSerial = $script:captureLossSerial
+      $insideSerial = $script:captureFailSerial
+      $questText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
+        -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+      $insideHud = Test-HomeEndEscHud -Game $Game
+    } while (($script:captureFailSerial -ne $insideSerial) -and ($script:captureLossSerial -eq $insideLossSerial))
+    if ($insideHud -and $questText.Contains('구역')) {
       $insideAlready = $true
       Write-RunLog "$($script:contentTag) 시작: 던전 안 상태 감지 - 클리어 대기부터 재개"
     } elseif (Find-DgRetryButtonPoint -Game $Game) {
@@ -13413,34 +14065,45 @@ function Invoke-NormalDungeonCycle {
       # 봤다면 재호출도 무클릭으로 끝나 '소모량 증거에 따른 강제 1회'의 의미가 사라집니다.
       # 사용자 조작 중이면 대기 후 **소모량을 다시 읽어** 정정이 아직 필요한지 확인합니다 - 조작 중
       # 사용자가 카드를 눌렀을 수 있어 옛 판독으로 누르면 반대로 만듭니다 (2026-09-08 양보 배치)
-      if ($lootWordPoint -and (Test-UserRecentlyActive)) {
-        Wait-UserYieldEnd -Game $Game -Context '더블 루팅 정정'
-        # 양보 후 재판독은 **대피 뒤에** 합니다 - 사용자의 커서가 소모량 숫자를 덮으면 판독이
-        # 비고, 그 미판독이 아래에서 '정정 필요 유지'로 흘러 현재 화면 확인 없이 클릭이 나갑니다.
-        Move-CursorOutsideGame -Game $Game   # 양보 후 재판독 직전 대피
-        $lootYieldCost = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
-        if ($null -ne $lootYieldCost -and $lootYieldCost -eq $expectedCost) {
-          Write-RunLog "$($script:contentTag) 양보 중 공물 소모량이 예상(${expectedCost})으로 맞춰졌습니다 - 정정 클릭 생략"
-          $lootWordPoint = $null
+      # 누르기가 물러났을 때도(클릭 직전에 손을 댐) 같은 길로 소모량부터 다시 읽고 누릅니다. 예전에는 한 번 물러나면 '재확인만' 하고 지나가, 커스텀이면 정지하고
+      # 아니면 어긋난 채 들어갔습니다 (2026-12-27 '다른 창' 설계 나22)
+      $lootFixRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 소모량부터 다시 읽음
+      $lootFixWarned = $false    # 불일치 [경고] 는 한 번만
+      while ($lootWordPoint) {
+        if ($lootFixRecheck -or (Test-UserRecentlyActive)) {
+          $lootFixRecheck = $false
+          Wait-UserYieldEnd -Game $Game -Context '더블 루팅 정정'
+          # 양보 후 재판독은 **대피 뒤에** 합니다 - 사용자의 커서가 소모량 숫자를 덮으면 판독이
+          # 비고, 그 미판독이 아래에서 '정정 필요 유지'로 흘러 현재 화면 확인 없이 클릭이 나갑니다.
+          Move-CursorOutsideGame -Game $Game   # 양보 후 재판독 직전 대피
+          $lootYieldCost = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
+          if ($null -ne $lootYieldCost -and $lootYieldCost -eq $expectedCost) {
+            Write-RunLog "$($script:contentTag) 양보 중 공물 소모량이 예상(${expectedCost})으로 맞춰졌습니다 - 정정 클릭 생략"
+            $lootWordPoint = $null
+          }
+          # 미판독(null)이면 **이번 회차 정정은 보류**합니다 (2026-09-09 리뷰 P2).
+          # 예전에는 `$null -ne x -and x -eq 기대` 형태라 null 이 '정정 필요 유지'로 흘러,
+          # 양보 중 사용자가 화면을 옮겼거나 캡처가 끊긴 상태에서 카드를 눌러 **반대로** 만들 수
+          # 있었습니다(은동전 오소모). 즉시 정지로 바꾸지 않고 아래 재확인·복구 흐름에 맡깁니다.
+          # 10 · 20 이 아닌 수도 같습니다 - 화면이 바뀌었거나 잘못 읽은 것이라 아직 어긋나 있다는 근거가 아닙니다 (2026-12-27 구현 리뷰)
+          elseif ($dgValidCosts -notcontains $lootYieldCost) {
+            Write-RunLog "$($script:contentTag) 양보 후 공물 소모량을 확인하지 못했습니다 (읽은 값 '$lootYieldCost') - 이번 정정 클릭은 보류하고 재확인만 진행합니다"
+            $lootWordPoint = $null
+          }
+          if (-not $lootWordPoint) { break }
         }
-        # 미판독(null)이면 **이번 회차 정정은 보류**합니다 (2026-09-09 Codex P2).
-        # 예전에는 `$null -ne x -and x -eq 기대` 형태라 null 이 '정정 필요 유지'로 흘러,
-        # 양보 중 사용자가 화면을 옮겼거나 캡처가 끊긴 상태에서 카드를 눌러 **반대로** 만들 수
-        # 있었습니다(은동전 오소모). 즉시 정지로 바꾸지 않고 아래 재확인·복구 흐름에 맡깁니다.
-        elseif ($null -eq $lootYieldCost) {
-          Write-RunLog "$($script:contentTag) 양보 후 공물 소모량을 읽지 못했습니다 - 이번 정정 클릭은 보류하고 재확인만 진행합니다"
-          $lootWordPoint = $null
+        if (-not $lootFixWarned) {
+          $lootFixWarned = $true
+          Write-RunLog "[경고] 공물 소모량 불일치 (예상 ${expectedCost}, 실제 ${actualCost}) - 더블 루팅 버튼을 눌러 정정합니다"
         }
-      }
-      if ($lootWordPoint) {
-        Write-RunLog "[경고] 공물 소모량 불일치 (예상 ${expectedCost}, 실제 ${actualCost}) - 더블 루팅 버튼을 눌러 정정합니다"
         Focus-Game -Game $Game
         Click-GamePoint -Game $Game -ReferenceX ([int]$lootWordPoint.X) -ReferenceY ([int]$lootWordPoint.Y)
-        if (-not $script:lastClickPerformed) {
-          Write-RunLog "[경고] 더블 루팅 정정 클릭이 전송되지 않았습니다 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 재확인만 진행합니다"
-        }
-        Start-Sleep -Milliseconds 1100
-      } else {
+        if ($script:lastClickPerformed) { Start-Sleep -Milliseconds 1100; break }
+        if ($script:lastClickSkipReason -eq 'user-active') { $lootFixRecheck = $true; continue }
+        Write-RunLog '[경고] 더블 루팅 정정 클릭이 전송되지 않았습니다 (커서 미확인) - 재확인만 진행합니다'
+        break
+      }
+      if (-not $lootWordPoint) {
         Write-RunLog "[경고] 공물 소모량 불일치 (예상 ${expectedCost}, 실제 ${actualCost}) - 버튼 위치 판독이 없어 정정 클릭 없이 재확인합니다"
       }
       $recheck = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
@@ -13551,14 +14214,16 @@ function Invoke-NormalDungeonCycle {
       # Get-DgOffAnchorFallbackDecision 주석 - 초기/2차 Set 클릭·확인 전무 + 심층 + 재확인).
       $offAnchorClicked = $false
       $offFallbackDiagSaved = $false
-      # 폴백 시도 루프 (2026-09-07 양보 확장 - Codex 합의): 사용자 조작으로 클릭이 버려지면
+      # 폴백 시도 루프 (2026-09-07 양보 확장 - 설계 합의): 사용자 조작으로 클릭이 버려지면
       # 포기(정지)하지 않고 조작 종료를 기다린 뒤 **증거를 처음부터 재확보**합니다 - 2차
       # Set 재호출로 상태·단어 좌표를 갱신하고 게이트·신선 소모량을 다시 평가한 뒤 클릭
       # (대기 후 옛 좌표 강행 클릭 금지 - v2.1.1 stale-click 계약). 실제 클릭이 나가면
       # 1회로 계상하고 종료. 조작이 아닌 종료 사유(게이트 탈락·소모량 소멸·커서 실패)는
       # 기존처럼 한 번에 확정 종료합니다.
+      $offClickRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 증거부터 다시 확보 (2026-12-27 - 예전에는 쉬지 않고 옛 자리를 되풀이해 누름)
       while (-not $offAnchorClicked -and -not $offCardConfirmed) {
-        if (Test-UserRecentlyActive) {
+        if ($offClickRecheck -or (Test-UserRecentlyActive)) {
+          $offClickRecheck = $false
           Wait-UserYieldEnd -Game $Game -Context '소탕 해제 폴백'
           # 조작 중 화면·카드가 바뀌었을 수 있어 2차 확인부터 다시 - 여기서 해제가 확인되면
           # ($offCardConfirmed) 폴백 자체가 불필요해져 루프가 자연 종료됩니다
@@ -13574,10 +14239,10 @@ function Invoke-NormalDungeonCycle {
               -SecondClicked $offSecondClicked -HasWordPoint ([bool]$offUnknownPoint) `
               -RecheckCost $offRecheckCost -ValidCosts $dgValidCosts)) { break }
         # 클릭 '직전' 원인 화면을 저장합니다 - 폴백이 성공하면 정지가 없어 진단이 안 남고,
-        # 정지 후 저장은 이미 클릭한 뒤라 원래 렌더 상태가 사라질 수 있습니다 (Codex 지적).
+        # 정지 후 저장은 이미 클릭한 뒤라 원래 렌더 상태가 사라질 수 있습니다 (리뷰 지적).
         # 양보 재시도 바퀴에서 중복 저장하지 않도록 1회 한정.
         # 직전 2차 Set 실패의 set-fail 캡처가 방금 저장돼 있으면 재사용합니다 (여기까지
-        # 폴백 게이트가 '클릭 전무'를 보장해 그 사이 화면 변경 입력이 없음 - Codex 합의.
+        # 폴백 게이트가 '클릭 전무'를 보장해 그 사이 화면 변경 입력이 없음 - 설계 합의.
         # 2026-09-07 실측: 두 캡처의 ROI 6장이 바이트 단위로 동일한 같은 프레임 중복이었음).
         # 5초는 다른 카드의 잔존 set-fail 오재사용 방지용 보조 조건(stale 방지)일 뿐,
         # 같은 프레임 판정의 근거가 아닙니다.
@@ -13591,7 +14256,7 @@ function Invoke-NormalDungeonCycle {
           }
         }
         # 진단 저장(수 초)으로 소모량 증거가 낡을 수 있어 클릭 직전에 한 번 더 재확인합니다
-        # (Codex 계약: 잔상 소멸 직전 판독으로 클릭하면 이미 꺼진 카드를 켜는 방향).
+        # (리뷰 계약: 잔상 소멸 직전 판독으로 클릭하면 이미 꺼진 카드를 켜는 방향).
         # 사라졌으면 클릭 없이 기존 검증 루프로 - null 1회 경로가 해제 확인을 담당합니다.
         $offFreshCost = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
         if ($null -ne $offFreshCost -and ($dgValidCosts -contains $offFreshCost)) {
@@ -13599,14 +14264,10 @@ function Invoke-NormalDungeonCycle {
           Focus-Game -Game $Game
           Click-GamePoint -Game $Game -ReferenceX ([int]$offUnknownPoint.X) -ReferenceY ([int]$offUnknownPoint.Y)
           $offAnchorClicked = [bool]$script:lastClickPerformed
-          if ($offAnchorClicked) {
-            Start-Sleep -Milliseconds 1100
-          } elseif ($script:lastClickSkipReason -eq 'user-active') {
-            continue   # 경합 창에 조작 시작 - 다음 바퀴가 대기 + 증거 재확보부터 다시
-          } else {
-            Write-RunLog '[안내] 폴백 클릭을 건너뜀 (커서 확인 실패) - 기존 계약대로 진행합니다'
-            break
-          }
+          if ($offAnchorClicked) { Start-Sleep -Milliseconds 1100; continue }
+          if ($script:lastClickSkipReason -eq 'user-active') { $offClickRecheck = $true; continue }   # 다음 바퀴가 대기 + 증거 재확보부터 다시
+          Write-RunLog '[안내] 폴백 클릭을 건너뜀 (커서 확인 실패) - 기존 계약대로 진행합니다'
+          break
         } else {
           Write-RunLog "$($script:contentTag) 폴백 클릭 직전 재확인에서 소모량 표시가 사라졌습니다 - 클릭 없이 기존 검증으로 진행합니다"
           break
@@ -13776,6 +14437,7 @@ function Invoke-NormalDungeonCycle {
     $lootFallbackDone = $false
     $imePopupWaitTotal = 0
     for ($enterTry = 1; $enterTry -le 5; $enterTry++) {
+      $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false   # 시도마다 - 누르기 앞에서 기다린 사이 끝난 판은 우리 판이 아님
       # 캡처 실패 중에는 입장 여부를 확인할 수 없는 채 클릭/시도 횟수만 소모되므로,
       # 제목 OCR을 복구 탐침 삼아 캡처가 돌아올 때까지 기다렸다가 진행합니다.
       while ($script:screenCaptureFailing) {
@@ -13832,6 +14494,8 @@ function Invoke-NormalDungeonCycle {
         }
         continue
       }
+      $script:enterSentTouchMs = [double]$script:userTouchTotalMs   # 누른 때 - 아래에서 그 뒤에 사용자가 게임을 만졌을 수 있는지 견줌
+      if ($script:lastClickPerformed) { $script:entryWaitBaseMs = [double]$script:userYieldTotalMs }   # 커서를 확인하지 못해 안 눌린 채 오는 때가 있음
       Start-Sleep -Milliseconds 1200
 
       # 7-1. '던전에 입장하시겠습니까?' 확인 팝업(도전 미수락 시)이 뜨면 처리합니다.
@@ -13843,6 +14507,18 @@ function Invoke-NormalDungeonCycle {
       if ($titleNow.Contains('구역')) {
         Start-Sleep -Seconds 2
         $titleNow = Read-DgTitleText -Game $Game
+      }
+      # 누른 뒤에 사용자가 게임을 만졌을 수 있으면(확인 팝업에서 손을 댐 · 덮은 창을 손으로 걷음) 제목이 안 보이는 것만으로 입장으로 치지 않습니다. 그사이 필드로 나가도 제목이 없습니다.
+      # 위에서 누르기가 물러난 때와 같은 판정으로 보냅니다 (시도 안 씀 - 2026-12-27 구현 리뷰: 필드로 나간 것을 입장으로 보고 필드에서 클리어를 기다림)
+      if ([double]$script:userTouchTotalMs -ne $script:enterSentTouchMs) {
+        $enterTry--
+        $yieldEntry = Resolve-DgEntryAfterYield -Game $Game
+        if ($yieldEntry -eq 'entered') { $entered = $true; break }
+        if ($yieldEntry -eq 'unknown') {
+          Write-RunLog "[완료] 사용자 조작 후 옵션 화면도 던전 내부도 확인되지 않습니다 - 입장하기를 다시 누르지 않고 정지합니다. 화면을 확인하고 다시 시작해 주세요"
+          exit 4
+        }
+        continue
       }
       # 캡처 실패 중의 빈 OCR('')을 '옵션 화면을 벗어남'으로 오판하지 않도록 함께 확인합니다.
       if (-not $titleNow.Contains('구역') -and -not $script:screenCaptureFailing) {
@@ -14044,6 +14720,7 @@ function Invoke-NormalDungeonCycle {
     # ★ 옵션 화면이 확인되지 않으면 **추가 클릭을 금지하고 관측으로 넘깁니다**. 옵션 소멸을
     #   입장 성공으로 선언하지 않습니다.
     $dgPartyFindSent = $false
+    $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false
     $dgPartyFindRecheck = $false
     $dgPartyFindMisses = 0   # '파티 찾기' 글자가 안 보인 유효 판독 수
     while (-not $dgPartyFindSent) {
@@ -14120,6 +14797,7 @@ function Invoke-NormalDungeonCycle {
       Click-GamePoint -Game $Game -ReferenceX $ptDgPartyFind[0] -ReferenceY $ptDgPartyFind[1]
       if ($script:lastClickPerformed) {
         $dgPartyFindSent = $true
+        $script:entryWaitBaseMs = [double]$script:userYieldTotalMs
         Write-RunLog "$($script:contentTag) '파티 찾기' 클릭 - 파티 매칭을 기다립니다"
       } elseif ($script:lastClickSkipReason -eq 'user-active') {
         $dgPartyFindRecheck = $true
@@ -14137,24 +14815,33 @@ function Invoke-NormalDungeonCycle {
   #    - 우연한 만남: 바로 로딩되므로 HUD 표시로 판단 (어비스와 동일)
   #    - 파티찾기: 매칭 중에는 캐릭터가 필드에 나와 대기하는데 필드에도 HUD가 보이므로,
   #      HUD 대신 퀘스트 추적기의 'N구역 클리어' 목표(던전 안에서만 표시)로 입장을 판단합니다.
-  Write-RunLog "$($script:contentTag) 던전 로딩 중..."
-  Start-Sleep -Seconds 1
-  if ($ndMatching -eq '우연한 만남') {
-    Wait-ForScreen -Game $Game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {
-      if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
-      Test-DungeonEntered -Game $Game
-    }
-  } else {
-    Wait-ForScreen -Game $Game -TimeoutSeconds $timeoutPartyMatch -Description '파티 매칭 완료 후 던전 입장' -Condition {
-      if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
-      ((Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
-          -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', '').Contains('구역')
+  #    - 누른 뒤 게임이 가려져 있던 사이 판이 끝나 있으면(위 입장하기 고리에서 이미 봤으면 기다리지 않음) 키를 보내지 않고 클리어 화면부터 이어 갑니다 - 그 화면의 Space 는
+  #      다른 단추입니다. 판을 세는 것은 지금처럼 결과 화면을 본 뒤입니다 (2026-12-27)
+  if (-not $script:runEndedBeforeEntry) {
+    Write-RunLog "$($script:contentTag) 던전 로딩 중..."
+    Start-Sleep -Seconds 1
+    if ($ndMatching -eq '우연한 만남') {
+      Wait-ForScreen -Game $Game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {
+        if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
+        (Test-DungeonEntered -Game $Game) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $Game -Kind 'dungeon'))
+      }
+    } else {
+      Wait-ForScreen -Game $Game -TimeoutSeconds $timeoutPartyMatch -Description '파티 매칭 완료 후 던전 입장' -Condition {
+        if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
+        ((Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
+            -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', '').Contains('구역') -or
+          ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $Game -Kind 'dungeon' -NoResult))
+      }
     }
   }
-  Write-RunLog "$($script:contentTag) 던전 입장 완료 감지"
+  if ($script:runEndedBeforeEntry) {
+    Write-RunLog "$($script:contentTag) 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다"
+  } else {
+    Write-RunLog "$($script:contentTag) 던전 입장 완료 감지"
 
-  # 입장 후 키 입력 (자동출발/음식 - 어비스와 동일한 설정을 그대로 사용)
-  Invoke-AfterEntryKeys -Game $Game -LogPrefix $script:contentTag
+    # 입장 후 키 입력 (자동출발/음식 - 어비스와 동일한 설정을 그대로 사용)
+    Invoke-AfterEntryKeys -Game $Game -LogPrefix $script:contentTag
+  }
 
   }  # end if (-not $insideAlready)
 
@@ -14166,7 +14853,8 @@ function Invoke-NormalDungeonCycle {
   if ($clearOutcome -eq 'clear') {
     Focus-Game -Game $Game
     Click-GamePoint -Game $Game -ReferenceX $ptClearCenter[0] -ReferenceY $ptClearCenter[1]
-    Write-RunLog "$($script:contentTag) 던전 클리어 - 화면 터치"
+    # 앞부분은 패널이 '클리어 완료' 로 바꿔 보여 주는 글이라, 못 눌렀을 때도 그대로 두고 뒤에 까닭을 붙입니다 (아래 결과 화면 대기가 다시 누름)
+    Write-RunLog "$($script:contentTag) 던전 클리어 - 화면 터치$(if (-not $script:lastClickPerformed) { "를 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 결과 화면 대기 중 다시 누릅니다" })"
   } else {
     Write-RunLog "$($script:contentTag) 클리어 화면을 이미 지나친 상태($clearOutcome) - 결과 화면 처리로 진행"
   }
@@ -14239,7 +14927,7 @@ function Invoke-NormalDungeonCycle {
     if ($script:lastClickPerformed) {
       Write-RunLog "$($script:contentTag) 마지막 판 완료 - '나가기' 클릭 - 필드 복귀를 확인합니다"
     } elseif ($script:lastClickSkipReason -eq 'user-active') {
-      Write-RunLog "$($script:contentTag) 마지막 판 완료 - 사용자 조작으로 '나가기' 클릭을 취소했습니다 - 조작 종료 후 재확인"
+      Write-RunLog "$($script:contentTag) 마지막 판 완료 - '나가기' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재확인"
       Wait-UserYieldEnd -Game $Game -Context "마지막 판 '나가기'"
     } else {
       Write-RunLog "$($script:contentTag) 마지막 판 완료 - 커서 확인이 안 돼 '나가기' 클릭을 건너뜀 - 아래 확인에서 재시도"
@@ -14262,6 +14950,8 @@ function Invoke-NormalDungeonCycle {
       }
       # 판독 도중 캡처 실패는 누적 래치로 잡습니다 - 뒤 판독이 성공하면 전역 플래그가
       # 지워져 중간 실패를 놓칠 수 있음 (리뷰 조건: 실패 누적)
+      # 읽는 사이 다른 창이 걷히기를 기다렸거나 끊겼다 되살아난 것은 판독 번호로 봅니다 - 네 글자가 서로 다른 때의 화면이라 버리고, 필드 증거도 새로 셉니다 (2026-12-27)
+      $probeSerial = $script:captureFailSerial
       $probeFailed = $false
       $probeHud = Test-HomeEndEscHud -Game $Game
       if ($script:screenCaptureFailing) { $probeFailed = $true }
@@ -14273,9 +14963,10 @@ function Invoke-NormalDungeonCycle {
       $probeRetry = [bool](Find-DgRetryButtonPoint -Game $Game)
       if ($script:screenCaptureFailing) { $probeFailed = $true }
       # 판독 도중 캡처 실패가 있었으면 이번 판독분은 신뢰하지 않습니다
+      if ($script:captureFailSerial -ne $probeSerial) { $probeFailed = $true; $fieldStreak = 0 }
       if ($probeFailed) { continue }
-      # 판독 뒤·분기 전 양보 게이트 (설계 합의): 'popup-exit' 의 Space 는 취소 게이트가 없고 'wait' 는
-      # 클릭이 없어 클릭 메타로는 잡히지 않습니다 - 커서가 게임 밖인 조작이 계속되면 양보 누적도 없이
+      # 판독 뒤·분기 전 양보 게이트 (설계 합의): 'wait' 는 누르는 것도 키도 없어 물러난 표시로는
+      # 잡히지 않습니다 - 커서가 게임 밖인 조작이 계속되면 양보 누적도 없이
       # 40초가 그대로 소모됐습니다. 조작 중엔 판독은 허용하되 분기로 넘어가지 않고, 기다린 뒤 전체 재판독
       # (옛 $exitStep 으로 이어가지 않음). 필드 증거 연속도 리셋합니다.
       if (Test-UserRecentlyActive) {
@@ -14300,7 +14991,7 @@ function Invoke-NormalDungeonCycle {
         # (다시 하기 경로의 ESC=계속하기와 반대. '탐험'+'계속하' 두 신호 확인 시에만 입력)
         Focus-Game -Game $Game
         Press-KeyOnce -VirtualKey ([byte]32)
-        Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 나가기(Space) 선택"
+        if ($script:lastKeyPerformed) { Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 나가기(Space) 선택" }   # 물러났으면 안 적고 다음 회전이 다시
         Start-Sleep -Seconds 1
         continue
       }
@@ -14423,7 +15114,7 @@ function Invoke-NormalDungeonCycle {
           Write-RunLog "$($script:contentTag) '다음 층으로' 클릭 - 다음 층 구역 선택 화면 대기"
         } else {
           # 생략된 클릭을 눌렀다고 적지 않습니다 - 아래 대기가 결과 화면이 남아 있으면 상태 기반으로 재클릭
-          Write-RunLog "$($script:contentTag) '다음 층으로' 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 결과 화면이 남아 있으면 대기 중 재클릭"
+          Write-RunLog "$($script:contentTag) '다음 층으로' 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 결과 화면이 남아 있으면 대기 중 재클릭"
         }
         # 전환 확인은 아래 다시 하기 대기와 같은 규칙: 제목이 던전 UI(구역/선택 화면)로
         # 바뀌면 성공, '던전 탐험을 계속하시겠습니까?' 팝업은 계속하기로 넘기고,
@@ -14450,6 +15141,7 @@ function Invoke-NormalDungeonCycle {
             $movedToNextFloor = $true
             break
           }
+          $floorPopupSerial = $script:captureFailSerial   # 아래 ESC 는 팝업과 '계속하' 자리를 같은 때에 읽었을 때만 (2026-12-27)
           $floorCenterNow = (Get-GameOcrText -Game $Game) -replace '\s', ''
           if ($floorCenterNow.Contains('계속하')) {
             $floorContPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] `
@@ -14461,15 +15153,16 @@ function Invoke-NormalDungeonCycle {
               if ($script:lastClickPerformed) {
                 Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택"
               } else {
-                Write-RunLog "$($script:contentTag) '계속하기' 클릭을 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도"
-                # 조작 생략은 즉시 양보 대기·마감 연장 - 다음 게이트 전에 마감이 끝날 수 있음 (Codex P2)
+                Write-RunLog "$($script:contentTag) '계속하기' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
+                # 조작 생략은 즉시 양보 대기·마감 연장 - 다음 게이트 전에 마감이 끝날 수 있음 (리뷰 P2)
                 if ($script:lastClickSkipReason -eq 'user-active') {
                   Invoke-UserYieldWithDeadline -Game $Game -Context "'다음 층으로' 전환 대기" -Deadline ([ref]$floorDeadline) -SeenYieldMs ([ref]$floorSeenYieldMs)
                 }
               }
-            } else {
-              Press-KeyOnce -VirtualKey ([byte]27)   # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비)
-              Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택"
+            } elseif ($script:captureFailSerial -eq $floorPopupSerial) {
+              # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비). 읽는 사이 다른 창이 걷히기를 기다렸거나 화면이 끊겼으면 안 보내고 다음 회전이 새로 읽습니다 - 팝업이 이미 사라졌으면 ESC 가 던전 창을 통째로 닫습니다
+              Press-KeyOnce -VirtualKey ([byte]27)
+              if ($script:lastKeyPerformed) { Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택" }   # 물러났으면 안 적고 다음 회전이 다시
             }
             Start-Sleep -Seconds 1
             continue
@@ -14541,7 +15234,7 @@ function Invoke-NormalDungeonCycle {
     if ($script:lastClickPerformed) {
       Write-RunLog "$($script:contentTag) '다시 하기' 클릭 - 옵션 화면 복귀 대기"
     } else {
-      Write-RunLog "$($script:contentTag) '다시 하기' 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 복귀 대기 중 결과 화면이 남아 있으면 재클릭"
+      Write-RunLog "$($script:contentTag) '다시 하기' 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 복귀 대기 중 결과 화면이 남아 있으면 재클릭"
     }
   }
   $optionsDeadline = (Get-Date).AddSeconds(40)
@@ -14573,6 +15266,7 @@ function Invoke-NormalDungeonCycle {
       $backToOptions = $true
       break
     }
+    $popupSerial = $script:captureFailSerial   # 아래 ESC 는 팝업과 '계속하' 자리를 같은 때에 읽었을 때만 (2026-12-27)
     $centerNow = (Get-GameOcrText -Game $Game) -replace '\s', ''
     if ($centerNow.Contains('계속하')) {
       $contPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] `
@@ -14583,14 +15277,15 @@ function Invoke-NormalDungeonCycle {
         if ($script:lastClickPerformed) {
           Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택"
         } else {
-          Write-RunLog "$($script:contentTag) '계속하기' 클릭을 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도"
+          Write-RunLog "$($script:contentTag) '계속하기' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
           if ($script:lastClickSkipReason -eq 'user-active') {
             Invoke-UserYieldWithDeadline -Game $Game -Context "'다시 하기' 복귀 대기" -Deadline ([ref]$optionsDeadline) -SeenYieldMs ([ref]$optionsSeenYieldMs)
           }
         }
-      } else {
-        Press-KeyOnce -VirtualKey ([byte]27)   # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비)
-        Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택"
+      } elseif ($script:captureFailSerial -eq $popupSerial) {
+        # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비). 읽는 사이 기다렸거나 화면이 끊겼으면 안 보내고 다음 회전이 새로 읽습니다 ('다음 층으로' 대기와 같음)
+        Press-KeyOnce -VirtualKey ([byte]27)
+        if ($script:lastKeyPerformed) { Write-RunLog "$($script:contentTag) '던전 탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택" }   # 물러났으면 안 적고 다음 회전이 다시
       }
       Start-Sleep -Seconds 1
       continue
@@ -14606,7 +15301,7 @@ function Invoke-NormalDungeonCycle {
       if ($script:lastClickPerformed) {
         Write-RunLog "$($script:contentTag) 공지 게시판 팝업 감지 - X로 닫기 (복귀 대기 중)"
       } else {
-        Write-RunLog "$($script:contentTag) 공지 게시판 X 닫기 클릭을 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도"
+        Write-RunLog "$($script:contentTag) 공지 게시판 X 닫기 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도"
         if ($script:lastClickSkipReason -eq 'user-active') {
           Invoke-UserYieldWithDeadline -Game $Game -Context "'다시 하기' 복귀 대기" -Deadline ([ref]$optionsDeadline) -SeenYieldMs ([ref]$optionsSeenYieldMs)
         }
@@ -14630,13 +15325,15 @@ function Invoke-NormalDungeonCycle {
     # 던전 내부 감지 (2026-08-17 06:00 실사고 - 오류 캡처 실측: 우연한 만남 파티의 재입장이
     # 옵션 화면을 생략하고 곧장 입장해 이 대기가 40초 초과 → exit 1 → 복구 회차 안전 중단
     # 연쇄). HUD + 퀘스트 트래커의 층·구역이 목표 스테이지와 일치해야 하고 2연속으로
-    # 확인합니다. 캡처 실패가 섞인 표본은 버리고 연속을 초기화합니다 (Codex 조건).
+    # 확인합니다. 캡처 실패가 섞인 표본은 버리고 연속을 초기화합니다 (리뷰 조건).
+    # 추적기와 HUD 를 읽는 사이 다른 창이 걷히기를 기다렸거나 화면이 끊겼다 되살아난 회전도 같습니다 - 옛 추적기의 목표와 필드의 HUD 를 합쳐 나간 것을 재입장으로 봅니다 (2026-12-27)
     # 옵션/결과 화면에서는 HUD가 가려져 오탐 여지가 없고, 위의 양성 신호들이 항상 먼저 봅니다.
     if (-not $script:screenCaptureFailing) {
+      $insideSerial = [int]$script:captureFailSerial   # 이 표본의 판독 번호
       $waitQuestText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
           -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
       if (-not $script:screenCaptureFailing -and (Test-HomeEndEscHud -Game $Game) -and
-          (Test-DgQuestStageMatch -QuestText $waitQuestText -Stage $ndStage)) {
+          (Test-DgQuestStageMatch -QuestText $waitQuestText -Stage $ndStage) -and ($script:captureFailSerial -eq $insideSerial)) {
         $insideStreak++
         if ($insideStreak -ge 2) {
           $reenteredInside = $true
@@ -14755,9 +15452,16 @@ function Invoke-HuntingGroundCycle {
       $onResultScreen = $true
     } else {
       # 사냥 중에는 퀘스트 추적기에 '몬스터 소탕 N회'/'구역 정찰' 같은 사냥 임무가 표시됩니다
-      $questText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
-        -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-      if ((Test-HomeEndEscHud -Game $Game) -and ($questText.Contains('소탕') -or $questText.Contains('정찰'))) {
+      # 추적기와 HUD 는 같은 때의 화면이어야 합니다. 둘 사이에 다른 창이 걷히기를 기다렸으면(끊김 번호는 그대로고 판독 번호만 오름) 그사이 밖으로 나갔을 수 있어
+      # 추적기부터 다시 읽습니다 - 옛 추적기와 새 HUD 가 섞이면 필드에서 클리어를 기다리게 됩니다 (2026-12-27)
+      do {
+        $insideLossSerial = $script:captureLossSerial
+        $insideSerial = $script:captureFailSerial
+        $questText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
+          -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+        $insideHud = Test-HomeEndEscHud -Game $Game
+      } while (($script:captureFailSerial -ne $insideSerial) -and ($script:captureLossSerial -eq $insideLossSerial))
+      if ($insideHud -and ($questText.Contains('소탕') -or $questText.Contains('정찰'))) {
         $insideAlready = $true
         Write-RunLog '[사냥터] 시작: 사냥 진행 중 감지 - 완료 대기부터 재개'
       } else {
@@ -14826,22 +15530,29 @@ function Invoke-HuntingGroundCycle {
         })
     if (-not $htDiffConfirmed) {
       # 같은 화면(첫 화면 입장 버튼 잔존)일 때만 성공 전송 기준 1회 정정 재클릭 후 재확인.
-      # 사용자 조작 중이면 대기 후 화면·선택 상태·좌표를 다시 확인하고 정정 기회를 보존 (Codex -
+      # 사용자 조작 중이면 대기 후 화면·선택 상태·좌표를 다시 확인하고 정정 기회를 보존 (리뷰 -
       # 예전에는 생략되면 probe 없이 곧바로 정지)
-      while (Find-HtEntryButtonPoint -Game $Game) {
-        if (Test-UserRecentlyActive) {
+      $htDiffRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 자리와 선택부터 다시 봄 (2026-12-27 - 예전에는 쉬지 않고 옛 자리를 되풀이해 누름)
+      # 물러난 바로 뒤에는 첫 화면 단추를 먼저 읽지 않습니다 - 사용자의 커서가 단추를 덮고 있으면 다른 화면으로 보고 멈춥니다. 기다린 뒤 다음 바퀴가 읽습니다 (2026-12-27 구현 리뷰)
+      while ($htDiffRecheck -or (Find-HtEntryButtonPoint -Game $Game)) {
+        if ($htDiffRecheck -or (Test-UserRecentlyActive)) {
+          $htDiffRecheck = $false
           Wait-UserYieldEnd -Game $Game -Context "난이도 '$htDifficulty' 정정"
           Move-CursorOutsideGame -Game $Game   # 판독 직전 대피
+          if (-not (Find-HtEntryButtonPoint -Game $Game)) { break }   # 기다리는 사이 다른 화면으로 넘어갔으면 끝 - 난이도 글자와 색은 던전 화면에도 있어 그것만으로 고른 것으로 치지 않음
+          $htDiffSerial = $script:captureFailSerial   # 첫 화면을 본 때의 판독 번호
           $htDiffRefound = Find-GameTextPoint -Game $Game -ReferenceX $rgHtDifficulty[0] -ReferenceY $rgHtDifficulty[1] `
             -RegionWidth $rgHtDifficulty[2] -RegionHeight $rgHtDifficulty[3] -Scale 4 -SearchText $difficultySearch -ExactText $difficultyKey
           if (-not $htDiffRefound) {
-            # 재탐색 실패 = 옛 절대 좌표 폐기 (창 이동 등으로 화면 좌표가 바뀌었을 수 있음 - Codex P1).
+            # 재탐색 실패 = 옛 절대 좌표 폐기 (창 이동 등으로 화면 좌표가 바뀌었을 수 있음 - 리뷰 P1).
             # 정정 없이 아래 '확인 실패 정지'로 (fail-closed)
             Write-RunLog "[사냥터] 양보 후 난이도 '$htDifficulty' 글자를 다시 찾지 못해 정정 클릭을 하지 않습니다"
             break
           }
           $difficultyPoint = $htDiffRefound
-          if (Test-DifficultySelectedAt -Game $Game -ScreenPoint $difficultyPoint) { $htDiffConfirmed = $true; break }
+          $htDiffSelected = Test-DifficultySelectedAt -Game $Game -ScreenPoint $difficultyPoint
+          if ($script:captureFailSerial -ne $htDiffSerial) { $htDiffRecheck = $true; continue }   # 글자나 색을 읽다 다른 창이 걷히기를 기다림 - 셋이 같은 때의 화면이 아니니 단추부터 다시
+          if ($htDiffSelected) { $htDiffConfirmed = $true; break }
           continue
         }
         Focus-Game -Game $Game
@@ -14856,7 +15567,8 @@ function Invoke-HuntingGroundCycle {
           })
           break
         }
-        if ($script:lastClickSkipReason -ne 'user-active') { break }
+        if ($script:lastClickSkipReason -eq 'user-active') { $htDiffRecheck = $true; continue }
+        break   # 커서 미확인 - 지금처럼 정정 없이 끝
       }
     }
     if (-not $htDiffConfirmed) {
@@ -14934,34 +15646,43 @@ function Invoke-HuntingGroundCycle {
       } else {
       # 이번 회차에 카드를 한 번도 누르지 않았을 때만 정정 클릭을 허용합니다 (잔상 아님).
       # 사용자 조작 중이면 대기 후 소모량을 다시 읽어 정정이 아직 필요한지 확인합니다 (던전과 같은 계약)
+      # 누르기가 물러났을 때도 같은 길로 소모량부터 다시 읽고 누릅니다 (2026-12-27 '다른 창' 설계 나23 - 던전과 같은 꼴)
       $htLootNeedsFix = $true
-      if (Test-UserRecentlyActive) {
-        Wait-UserYieldEnd -Game $Game -Context '더블 루팅 정정'
-        # 양보 후 재판독은 **대피 뒤에** 합니다 - 사용자의 커서가 소모량 숫자를 덮으면 판독이
-        # 비고, 그 미판독이 아래에서 '정정 필요 유지'로 흘러 현재 화면 확인 없이 클릭이 나갑니다.
-        Move-CursorOutsideGame -Game $Game   # 양보 후 재판독 직전 대피
-        $htLootYieldCost = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
-        if ($null -ne $htLootYieldCost -and $htLootYieldCost -eq $expectedCost) {
-          Write-RunLog "[사냥터] 양보 중 공물 소모량이 예상(${expectedCost})으로 맞춰졌습니다 - 정정 클릭 생략"
-          $htLootNeedsFix = $false
+      $htLootFixRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 소모량부터 다시 읽음
+      $htLootFixWarned = $false    # 불일치 [경고] 는 한 번만
+      while ($htLootNeedsFix) {
+        if ($htLootFixRecheck -or (Test-UserRecentlyActive)) {
+          $htLootFixRecheck = $false
+          Wait-UserYieldEnd -Game $Game -Context '더블 루팅 정정'
+          # 양보 후 재판독은 **대피 뒤에** 합니다 - 사용자의 커서가 소모량 숫자를 덮으면 판독이
+          # 비고, 그 미판독이 아래에서 '정정 필요 유지'로 흘러 현재 화면 확인 없이 클릭이 나갑니다.
+          Move-CursorOutsideGame -Game $Game   # 양보 후 재판독 직전 대피
+          $htLootYieldCost = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
+          if ($null -ne $htLootYieldCost -and $htLootYieldCost -eq $expectedCost) {
+            Write-RunLog "[사냥터] 양보 중 공물 소모량이 예상(${expectedCost})으로 맞춰졌습니다 - 정정 클릭 생략"
+            $htLootNeedsFix = $false
+          }
+          # 미판독(null)이면 **이번 회차 정정은 보류**합니다 (2026-09-09 리뷰 P2).
+          # 예전에는 `$null -ne x -and x -eq 기대` 형태라 null 이 '정정 필요 유지'로 흘러,
+          # 양보 중 사용자가 화면을 옮겼거나 캡처가 끊긴 상태에서 카드를 눌러 **반대로** 만들 수
+          # 있었습니다(은동전 오소모). 즉시 정지로 바꾸지 않고 아래 재확인·복구 흐름에 맡깁니다.
+          # 10 · 20 이 아닌 수도 같습니다 (던전과 같은 까닭 - 2026-12-27 구현 리뷰)
+          elseif ($dgValidCosts -notcontains $htLootYieldCost) {
+            Write-RunLog "[사냥터] 양보 후 공물 소모량을 확인하지 못했습니다 (읽은 값 '$htLootYieldCost') - 이번 정정 클릭은 보류하고 재확인만 진행합니다"
+            $htLootNeedsFix = $false
+          }
+          if (-not $htLootNeedsFix) { break }
         }
-        # 미판독(null)이면 **이번 회차 정정은 보류**합니다 (2026-09-09 Codex P2).
-        # 예전에는 `$null -ne x -and x -eq 기대` 형태라 null 이 '정정 필요 유지'로 흘러,
-        # 양보 중 사용자가 화면을 옮겼거나 캡처가 끊긴 상태에서 카드를 눌러 **반대로** 만들 수
-        # 있었습니다(은동전 오소모). 즉시 정지로 바꾸지 않고 아래 재확인·복구 흐름에 맡깁니다.
-        elseif ($null -eq $htLootYieldCost) {
-          Write-RunLog "[사냥터] 양보 후 공물 소모량을 읽지 못했습니다 - 이번 정정 클릭은 보류하고 재확인만 진행합니다"
-          $htLootNeedsFix = $false
+        if (-not $htLootFixWarned) {
+          $htLootFixWarned = $true
+          Write-RunLog "[경고] 공물 소모량 불일치 (예상 ${expectedCost}, 실제 ${actualCost}) - 더블 루팅 버튼을 눌러 정정합니다"
         }
-      }
-      if ($htLootNeedsFix) {
-        Write-RunLog "[경고] 공물 소모량 불일치 (예상 ${expectedCost}, 실제 ${actualCost}) - 더블 루팅 버튼을 눌러 정정합니다"
         Focus-Game -Game $Game
         Click-GamePoint -Game $Game -ReferenceX $ptHtLootButton[0] -ReferenceY $ptHtLootButton[1]
-        if (-not $script:lastClickPerformed) {
-          Write-RunLog "[경고] 더블 루팅 정정 클릭이 전송되지 않았습니다 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 재확인만 진행합니다"
-        }
-        Start-Sleep -Milliseconds 1100
+        if ($script:lastClickPerformed) { Start-Sleep -Milliseconds 1100; break }
+        if ($script:lastClickSkipReason -eq 'user-active') { $htLootFixRecheck = $true; continue }
+        Write-RunLog '[경고] 더블 루팅 정정 클릭이 전송되지 않았습니다 (커서 미확인) - 재확인만 진행합니다'
+        break
       }
       $recheck = Get-DgTributeCost -Game $Game -ValidCosts $dgValidCosts
       if ($null -ne $recheck -and $recheck -eq $expectedCost) {
@@ -15044,6 +15765,7 @@ function Invoke-HuntingGroundCycle {
     #   사라지면 매칭이 시작된 것'이라는 가정은 **사냥터에서 실측된 바 없어** 쓰지 않습니다
     #   (규칙 8 - 그 서술은 던전·어비스 주석에만 있습니다).
     $htPartyFindSent = $false
+    $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false
     $htPartyFindRecheck = $false
     while (-not $htPartyFindSent) {
       if ($htPartyFindRecheck -or (Test-UserRecentlyActive)) {
@@ -15073,6 +15795,7 @@ function Invoke-HuntingGroundCycle {
       Click-GamePoint -Game $Game -ReferenceX $ptDgPartyFind[0] -ReferenceY $ptDgPartyFind[1]
       if ($script:lastClickPerformed) {
         $htPartyFindSent = $true
+        $script:entryWaitBaseMs = [double]$script:userYieldTotalMs
         Write-RunLog "[사냥터] '파티 찾기' 클릭 - 파티 매칭을 기다립니다"
       } elseif ($script:lastClickSkipReason -eq 'user-active') {
         $htPartyFindRecheck = $true
@@ -15091,6 +15814,7 @@ function Invoke-HuntingGroundCycle {
     $imePopupWaitTotal = 0
     $lootFallbackDone = $false
     for ($enterTry = 1; $enterTry -le 4; $enterTry++) {
+      $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false   # 시도마다 (던전 입장과 같음)
       # 캡처 실패 중에는 입장 여부를 확인할 수 없는 채 클릭/시도 횟수만 소모되므로,
       # 입장 버튼 탐색을 복구 탐침 삼아 캡처가 돌아올 때까지 기다렸다가 진행합니다.
       while ($script:screenCaptureFailing) {
@@ -15140,29 +15864,51 @@ function Invoke-HuntingGroundCycle {
         }
         continue
       }
+      $script:enterSentTouchMs = [double]$script:userTouchTotalMs   # 누른 때 - 아래에서 그 뒤에 사용자가 게임을 만졌을 수 있는지 견줌
+      if ($script:lastClickPerformed) { $script:entryWaitBaseMs = [double]$script:userYieldTotalMs }   # 커서를 확인하지 못해 안 눌린 채 오는 때가 있음
       Start-Sleep -Milliseconds 1200
       Resolve-DgEnterConfirmPopup -Game $Game | Out-Null
-      $stillEntry = [bool](Find-HtEntryButtonPoint -Game $Game)
-      if ($stillEntry) {
-        Start-Sleep -Seconds 2
+      do {
+        # 버튼과 입력기 팝업을 따로 읽어 함께 정하므로, 읽는 사이 다른 창이 걷히기를 기다렸으면 둘 다 새로 읽습니다 - 팝업이 버튼을 덮은 옛 화면의 '버튼 없음' 과 걷힌 뒤의
+        # '팝업 없음' 을 섞으면 첫 화면을 입장으로 봅니다. 화면이 끊긴 것(끊김 번호)은 지금처럼 그대로 지나갑니다 (2026-12-27)
+        $entrySerial = [int]$script:captureFailSerial
+        $entryLossSerial = [int]$script:captureLossSerial
         $stillEntry = [bool](Find-HtEntryButtonPoint -Game $Game)
-      }
-      # 캡처 실패 중에는 버튼 탐색이 무조건 실패($null)하므로 '입장됨'으로 오판하지 않습니다.
-      if (-not $stillEntry -and -not $script:screenCaptureFailing) {
-        # IME 팝업이 버튼 자리를 덮으면 '버튼이 안 보임'이 입장의 증거가 못 되고 클릭도
-        # 팝업에 먹혔을 수 있음 - 이 시도를 세지 않고 팝업 소멸을 기다립니다 (2026-07-29 실기).
-        if (Test-DgImePopupVisible -Game $Game) {
-          if ($imePopupWaitTotal -eq 0) {
-            Write-RunLog '[안내] 입력기 팝업이 입장하기 버튼 자리를 가리고 있습니다 - 사라질 때까지 대기'
-          }
-          if ($imePopupWaitTotal -ge 40) {
-            throw '입력기 팝업이 계속 게임 화면을 가려 입장을 확인할 수 없습니다. 게임 창을 한 번 클릭해 팝업을 닫은 뒤 다시 시작해 주세요.'
-          }
+        if ($stillEntry) {
           Start-Sleep -Seconds 2
-          $imePopupWaitTotal += 2
-          $enterTry--
-          continue
+          $stillEntry = [bool](Find-HtEntryButtonPoint -Game $Game)
         }
+        # 캡처 실패 중에는 버튼 탐색이 무조건 실패($null)하므로 '입장됨'으로 오판하지 않습니다.
+        $entryGone = (-not $stillEntry -and -not $script:screenCaptureFailing)
+        $imeOverEntry = ($entryGone -and (Test-DgImePopupVisible -Game $Game))
+      } while (($script:captureFailSerial -ne $entrySerial) -and ($script:captureLossSerial -eq $entryLossSerial))
+      # IME 팝업이 버튼 자리를 덮으면 '버튼이 안 보임'이 입장의 증거가 못 되고 클릭도
+      # 팝업에 먹혔을 수 있음 - 이 시도를 세지 않고 팝업 소멸을 기다립니다 (2026-07-29 실기).
+      if ($imeOverEntry) {
+        if ($imePopupWaitTotal -eq 0) {
+          Write-RunLog '[안내] 입력기 팝업이 입장하기 버튼 자리를 가리고 있습니다 - 사라질 때까지 대기'
+        }
+        if ($imePopupWaitTotal -ge 40) {
+          throw '입력기 팝업이 계속 게임 화면을 가려 입장을 확인할 수 없습니다. 게임 창을 한 번 클릭해 팝업을 닫은 뒤 다시 시작해 주세요.'
+        }
+        Start-Sleep -Seconds 2
+        $imePopupWaitTotal += 2
+        $enterTry--
+        continue
+      }
+      # 누른 뒤에 사용자가 게임을 만졌을 수 있으면 버튼이 안 보이는 것만으로 입장으로 치지 않습니다 (던전 입장과 같은 계약 - 2026-12-27 구현 리뷰).
+      # 입력기 팝업 확인 뒤에서 견줍니다 - 팝업을 읽는 사이에도 덮은 창을 손으로 걷고 필드로 나갈 수 있음
+      if ([double]$script:userTouchTotalMs -ne $script:enterSentTouchMs) {
+        $enterTry--
+        $yieldEntry = Resolve-HtEntryAfterYield -Game $Game
+        if ($yieldEntry -eq 'entered') { $entered = $true; break }
+        if ($yieldEntry -eq 'unknown') {
+          Write-RunLog "[완료] 사용자 조작 후 첫 화면도 사냥터 내부도 확인되지 않습니다 - 입장하기를 다시 누르지 않고 정지합니다. 화면을 확인하고 다시 시작해 주세요"
+          exit 4
+        }
+        continue
+      }
+      if ($entryGone) {
         $entered = $true
         break
       }
@@ -15208,19 +15954,26 @@ function Invoke-HuntingGroundCycle {
 
   # 4. 입장 완료 대기: 사냥터는 필드형이라 HUD로는 구분되지 않으므로,
   #    퀘스트 추적기에 사냥 임무('소탕'/'정찰')가 나타나는 것으로 판단합니다.
-  Write-RunLog '[사냥터] 사냥터 로딩 중...'
-  Start-Sleep -Seconds 1
-  $entryWaitSeconds = $(if ($htMatching -eq '파티찾기') { $timeoutPartyMatch } else { $timeoutEntry })
-  Wait-ForScreen -Game $Game -TimeoutSeconds $entryWaitSeconds -Description '사냥터 입장 완료' -Condition {
-    if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
-    $questNow = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
-        -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-    ($questNow.Contains('소탕') -or $questNow.Contains('정찰'))
+  #    가려진 사이 판이 끝나 있던 때는 던전과 같습니다 (2026-12-27)
+  if (-not $script:runEndedBeforeEntry) {
+    Write-RunLog '[사냥터] 사냥터 로딩 중...'
+    Start-Sleep -Seconds 1
+    $entryWaitSeconds = $(if ($htMatching -eq '파티찾기') { $timeoutPartyMatch } else { $timeoutEntry })
+    Wait-ForScreen -Game $Game -TimeoutSeconds $entryWaitSeconds -Description '사냥터 입장 완료' -Condition {
+      if (Invoke-PurchasePopupSweep -Game $Game) { return $false }
+      $questNow = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgQuestTracker[0] -ReferenceY $rgQuestTracker[1] `
+          -RegionWidth $rgQuestTracker[2] -RegionHeight $rgQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+      (Test-HtMissionQuestText -Text $questNow) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $Game -Kind 'hunting' -NoResult:($htMatching -eq '파티찾기')))
+    }
   }
-  Write-RunLog '[사냥터] 사냥터 입장 완료 감지'
+  if ($script:runEndedBeforeEntry) {
+    Write-RunLog '[사냥터] 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다'
+  } else {
+    Write-RunLog '[사냥터] 사냥터 입장 완료 감지'
 
-  # 입장 후 키 입력 (자동출발/음식 - 어비스/던전과 동일한 설정 사용)
-  Invoke-AfterEntryKeys -Game $Game -LogPrefix '[사냥터]'
+    # 입장 후 키 입력 (자동출발/음식 - 어비스/던전과 동일한 설정 사용)
+    Invoke-AfterEntryKeys -Game $Game -LogPrefix '[사냥터]'
+  }
 
   }  # end if (-not $insideAlready)
 
@@ -15231,7 +15984,7 @@ function Invoke-HuntingGroundCycle {
   if ($clearOutcome -eq 'clear') {
     Focus-Game -Game $Game
     Click-GamePoint -Game $Game -ReferenceX $ptClearCenter[0] -ReferenceY $ptClearCenter[1]
-    Write-RunLog '[사냥터] 사냥 완료 - 화면 터치'
+    Write-RunLog "[사냥터] 사냥 완료 - 화면 터치$(if (-not $script:lastClickPerformed) { "를 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 결과 화면 대기 중 다시 누릅니다" })"
   } else {
     Write-RunLog "[사냥터] 완료 화면을 이미 지나친 상태($clearOutcome) - 결과 화면 처리로 진행"
   }
@@ -15285,7 +16038,7 @@ function Invoke-HuntingGroundCycle {
     if ($script:lastClickPerformed) {
       Write-RunLog "[사냥터] '새 임무 선택' 클릭 - 첫 화면 복귀 대기"
     } else {
-      Write-RunLog "[사냥터] '새 임무 선택' 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 복귀 대기 중 결과 화면이 남아 있으면 다시 누릅니다"
+      Write-RunLog "[사냥터] '새 임무 선택' 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 복귀 대기 중 결과 화면이 남아 있으면 다시 누릅니다"
     }
   }
   $returnDeadline = (Get-Date).AddSeconds(40)
@@ -15311,6 +16064,7 @@ function Invoke-HuntingGroundCycle {
     }
     # 가방이 차면 '새 임무 선택' 뒤에 아이템 정리 화면(정리 대상 → Space 정리하기)이
     # 끼어듭니다 (2026-07-18 00:14 실측). 게임 내 정리 규칙대로 정리하고 계속합니다.
+    $cleanupSerial = $script:captureFailSerial   # 아래 ESC 는 팝업과 '계속하' 자리를 같은 때에 읽었을 때만 (2026-12-27)
     $cleanupText = (Get-GameOcrText -Game $Game) -replace '\s', ''
     # '탐험을 계속하시겠습니까?' 팝업(밖에서 진행할 퀘스트 안내)이 끼어들면 계속하기를
     # 선택합니다 - 이 팝업에서 Space 는 '나가기'라 절대 Space 로 넘기면 안 됩니다.
@@ -15318,12 +16072,16 @@ function Invoke-HuntingGroundCycle {
       $contPoint = Find-GameTextPoint -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] `
         -RegionWidth $rgClearExit[2] -RegionHeight $rgClearExit[3] -SearchText '계속하'
       Focus-Game -Game $Game
+      $contSent = $false
       if ($contPoint) {
         Click-ScreenPoint -X $contPoint.X -Y $contPoint.Y
-      } else {
-        Press-KeyOnce -VirtualKey ([byte]27)   # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비)
+        $contSent = $script:lastClickPerformed
+      } elseif ($script:captureFailSerial -eq $cleanupSerial) {
+        # ESC = 계속하기 (버튼 지점을 못 찾은 경우 예비). 읽는 사이 기다렸거나 화면이 끊겼으면 안 보내고 다음 회전이 새로 읽습니다 (던전의 같은 자리와 같음)
+        Press-KeyOnce -VirtualKey ([byte]27)
+        $contSent = $script:lastKeyPerformed
       }
-      Write-RunLog "[사냥터] '탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택"
+      if ($contSent) { Write-RunLog "[사냥터] '탐험을 계속하시겠습니까?' 팝업 - 계속하기 선택" }   # 못 나갔으면 안 적고 다음 회전이 화면부터 다시
       Start-Sleep -Seconds 1
       continue
     }
@@ -15334,7 +16092,7 @@ function Invoke-HuntingGroundCycle {
       }
       Focus-Game -Game $Game
       Press-KeyOnce -VirtualKey ([byte]32)   # Space = 정리하기
-      Write-RunLog '[사냥터] 아이템 정리 화면 감지 - Space로 정리하기'
+      if ($script:lastKeyPerformed) { Write-RunLog '[사냥터] 아이템 정리 화면 감지 - Space로 정리하기' }   # 못 나갔으면 안 적고 다음 회전이 화면부터 다시
       Start-Sleep -Seconds 2
       continue
     }
@@ -15344,7 +16102,7 @@ function Invoke-HuntingGroundCycle {
     if (-not $script:screenCaptureFailing -and (Test-NoticeBoardPopup -Game $Game)) {
       Focus-Game -Game $Game
       Click-NoticeBoardClose -Game $Game
-      Write-RunLog $(if ($script:lastClickPerformed) { '[사냥터] 공지 게시판 팝업 감지 - X로 닫기 (복귀 대기 중)' } else { "[사냥터] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' }))" })
+      Write-RunLog $(if ($script:lastClickPerformed) { '[사냥터] 공지 게시판 팝업 감지 - X로 닫기 (복귀 대기 중)' } else { "[사냥터] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail))" })
       Start-Sleep -Seconds 2
       continue
     }
@@ -15354,7 +16112,7 @@ function Invoke-HuntingGroundCycle {
       if ($script:lastClickPerformed) {
         Write-RunLog "[사냥터] 결과 화면이 남아 있어 '새 임무 선택'을 다시 클릭합니다"
       } else {
-        Write-RunLog "[사냥터] '새 임무 선택' 재클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
+        Write-RunLog "[사냥터] '새 임무 선택' 재클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"
         if ($script:lastClickSkipReason -eq 'user-active') {
           Invoke-UserYieldWithDeadline -Game $Game -Context '사냥터 첫 화면 복귀' -Deadline ([ref]$returnDeadline) -SeenYieldMs ([ref]$returnSeenYieldMs)
         }
@@ -16135,7 +16893,7 @@ function Test-AbyssMemberClockExpired {
 # ------------------------------------------------------------
 #  퇴장 전이 (설계 2.8 '퇴장 전이 표' · ㉷) - P 의 'left'(필드 확인)는 **끊김 없이 관측된 퇴장 전이 계약**으로만 나옵니다:
 #  ①무장(P 자신의 나가기·접기 전송 확인) → ②떠남(무장 뒤 unknown 표본 - 퇴장 로딩) → ③도착(떠남 뒤 field 연속 2) 이고, 그 사이에
-#  ④끊김(양보·캡처 실패 'interrupt' / 스윕 참 회전 'sweep' / 펼친 준비 패널 / 떠남 뒤 퇴장 전 화면 / P 재펼침 탐침 전송 'probe-sent')이 없고
+#  ④끊김(손댐·캡처 실패 'interrupt' / 스윕 참 회전 'sweep' / 펼친 준비 패널 / 떠남 뒤 퇴장 전 화면 / P 재펼침 탐침 전송 'probe-sent')이 없고
 #  ⑤커밋 화면이 없어야 합니다(P 본문이 먼저 거름). 근거: HUD + 추적기 던전명 없음은 던전 안 추적기 오독(09-21 7/10·09-25 4/9·09-29 2/6)과
 #  입장 과도에서도 2초 넘게 이어져 필드의 증거가 못 되고(리뷰1 P1-1), 파티원은 입력 없이도 입장합니다(토글 ON 파티장의 자동 준비 - 관측 4).
 #  필드 위 준비 패널 (2026-12-27 - 깬 마지막 판이 횟수에서 빠진 10-01 20:50 · 12-27 15:40, 화면 차례가 같은 10-01 20:35): 파티장의 다음 준비 요청은 '나가기' 뒤 필드로 따라와 뜨고, 패널이
@@ -16145,48 +16903,53 @@ function Test-AbyssMemberClockExpired {
 #  표시가 읽힌 패널이 하나는 있어야 'left' 입니다(입장 과도의 필드 모양과 구별).
 #  필드 표본 분류기 C 단계 5 (2026-12-01): 그 가운데 위치 표본이 미정인 표본('hud-undecided' - 빈 판독 · 던전 조각 · 던전 시계)은 도착 표본(field)으로도
 #  떠남 표본(unknown)으로도 세지 않고 도착 연속만 끊습니다 - 무장 · 떠남은 그대로라 미정 뒤 필드 후보 2연속이면 'left' 가 그대로 납니다.
+#  다른 창에 가려졌던 틈 (2026-12-27): 사용자가 게임을 만지지 않은 채 가려졌다 걷힌 틈('covered')은 끊김이 아닙니다. 다만 그 사이 다음 판에 들어갔을 수 있어(파티원은
+#  입력 없이도 입장), 걷힌 뒤 필드 모양이 W 이상 이어져야 도착으로 봅니다 - 저장소가 '필드에 있다' 를 확정하는 폭과 같습니다.
 # ------------------------------------------------------------
 function New-AbyssMemberLeaveTransition {
   # Stage: 'none'(무장 없음 - 전송이 없었거나 무장이 풀림) / 'collapse-sent'(무장 - 접기 전송. 판정은 'sent' 와 같고 라벨·로그 구별용) /
   #        'sent'(무장 - 나가기 전송, 또는 접기 뒤 접힘·파티원 보상을 봄) / 'departed'(무장 뒤 떠남 표본을 봄)
+  # CoveredGap: 무장 뒤 가려진 틈이 있었음 - 떠남을 봤든 못 봤든 필드 모양이 W 이상 이어져야 'left'
   # PanelSeen: 이 떠남(departed) 뒤에 보상 위가 아닌 준비 패널을 봤는지 (왼쪽 표시를 읽었든 못 읽었든)
   # PanelCount: 지금 필드 연속(FieldCount) 가운데 왼쪽 표시가 읽힌 준비 패널 표본 수 (PanelSeen 이면 1 이상이어야 'left' · 로그 문구에도 씀)
-  return @{ Stage = 'none'; FieldCount = 0; FieldSince = $null; DepartSamples = 0; LastSendAt = $null; PanelSeen = $false; PanelCount = 0 }
+  return @{ Stage = 'none'; FieldCount = 0; FieldSince = $null; DepartSamples = 0; LastSendAt = $null; CoveredGap = $false; PanelSeen = $false; PanelCount = 0 }
 }
 
 function Update-AbyssMemberLeaveTransition {
   param(
     [hashtable]$Transition,
-    [string]$Event,             # 'leave-sent' / 'collapse-sent' / 'interrupt' / 'sweep' / 'probe-sent' / 'sample'
+    [string]$Event,             # 'leave-sent' / 'collapse-sent' / 'interrupt' / 'covered' / 'sweep' / 'probe-sent' / 'sample'
     [string]$Screen = '',       # 'sample' 의 화면 키 (커밋·즉시 반환 화면은 P 본문이 먼저 걸러 넘기지 않음)
     [datetime]$Now,             # 표본 시각 (하니스는 가상 시계)
-    [int]$SettleSeconds         # W - 나가기 없는 필드 모양의 'stayed-field' 확정 폭 ($memberFieldSettleSeconds)
+    [int]$SettleSeconds         # W - 나가기 없는 필드 모양의 'stayed-field' · 가려진 틈 뒤의 'left' 확정 폭 ($memberFieldSettleSeconds)
   )
 
-  # 퇴장 전이 표(설계 2.8 - 12사건 × 4단계 · 10번째는 분류기 C 단계 5 의 'sample hud-undecided', 11 · 12번째는 2026-12-27 의 'sample panel-field' · 'sample panel-undecided')를
+  # 퇴장 전이 표(설계 2.8 - 13사건 × 4단계 · 10번째는 분류기 C 단계 5 의 'sample hud-undecided', 11 ~ 13번째는 2026-12-27 의 'sample panel-field' · 'sample panel-undecided' · 'covered')를
   # 그대로 적용하고 판정 '' / 'left' / 'stayed-field' 를 돌려줍니다 (판독 없음 - 진리표 §1(i)).
-  #  - 필드 연속 수(FieldCount·FieldSince)는 'sample field' 와 (departed 의) 'sample panel-field' 에서만 늘고 다른 모든 사건에서 비웁니다.
+  #  - 필드 연속 수(FieldCount·FieldSince)는 'sample field' 와 (틈 없는 departed 의) 'sample panel-field' 에서만 늘고 다른 모든 사건에서 비웁니다.
   #  - 'sample field' : none → 연속 2 이상이고 첫 표본부터 W 이상이면 'stayed-field' (나가기 없는 필드 모양 - W 는 입장 과도 4.2초 미만·보스 오독
   #                     교대가 그 안에 끝나 committed 로 이어지게 하는 폭) / collapse-sent·sent → 세지 않음(떠남 없는 필드 모양 - 판정 없음) /
-  #                     departed → 연속 2 면 'left'
+  #                     departed → 연속 2 면 'left' / 틈(CoveredGap)이 있으면 세 무장 단계 모두 → 연속 2 이상이고 첫 표본부터 W 이상일 때 'left'
   #  - 'sample unknown': none 은 그대로(무장 없는 unknown 은 떠남이 아님 - 입장 로딩도 이 키) / 무장 단계면 departed (DepartSamples +1)
   #  - 'sample member-reward·entry-waiting': collapse-sent·sent → sent / departed → none (떠남 뒤 퇴장 전 화면 = 전이 끊김)
   #  - 'sample hud-undecided'(위치 표본 미정 - 분류기 C 단계 5): 필드 연속만 비우고 Stage·DepartSamples·LastSendAt 은 그대로 (떠남도 도착도 아님 - 무장을 풀면
   #    'left' 가 막혀 마감 'unconfirmed' 가 됨, 설계 2절 P 행). departed 에서는 필드 2연속을 다시 세고, none 에서는 W 를 처음부터 셉니다
-  #  - 'sample panel-field'(필드 위 준비 패널 - 준비 전 · 보상 위 아님 · 왼쪽 표시 읽힘): departed → field 와 같은 셈(섞여도 이어짐) / 그 밖의 단계 → none
+  #  - 'covered'(손을 안 댄 채 가려졌다 걷힘): 필드 연속만 비우고 무장 단계면 틈을 세움. 틈은 새 전송 · 퇴장 전 화면 · 무장 해제에서 지워짐 (떠남 · 미정 표본에서는 그대로).
+  #    틈이 있으면 아래 두 준비 패널 표본도 펼친 패널처럼 무장을 풉니다 - 가려진 사이 다음 판에 들어갔는지 모르는 채 뜬 준비 요청이라 도착으로 세지 않음
+  #  - 'sample panel-field'(필드 위 준비 패널 - 준비 전 · 보상 위 아님 · 왼쪽 표시 읽힘): 틈 없는 departed → field 와 같은 셈(섞여도 이어짐) / 그 밖 → none
   #    (펼친 패널과 같은 무장 해제 - 떠남을 보지 못한 필드 위 패널은 도착이 아님)
-  #  - 'sample panel-undecided'(준비 패널인데 필드인지 모름 - 왼쪽 표시나 버튼을 못 읽음): departed → 필드 연속만 비우고 단계는 그대로('hud-undecided' 와
-  #    같은 처리 - 준비 패널이 뜬 첫 표본에서 버튼을 못 읽은 09-29 210545 처럼(필드에 선 뒤 대기 중에 봄) 한 번 못 읽었다고 무장을 풀면 뒤의 도착을 셀 수 없음) / 그 밖의 단계 → none
+  #  - 'sample panel-undecided'(준비 패널인데 필드인지 모름 - 왼쪽 표시나 버튼을 못 읽음): 틈 없는 departed → 필드 연속만 비우고 단계는 그대로('hud-undecided' 와
+  #    같은 처리 - 준비 패널이 뜬 첫 표본에서 버튼을 못 읽은 09-29 210545 처럼(필드에 선 뒤 대기 중에 봄) 한 번 못 읽었다고 무장을 풀면 뒤의 도착을 셀 수 없음) / 그 밖 → none
   #  - 위 두 표본을 본 떠남(PanelSeen)의 'left' = 필드 연속 2 이상 + 그 연속에 panel-field 1 이상. 'sample unknown' 이 연속과 함께 PanelCount 를 비우므로, 패널 뒤 입장 로딩 →
-  #    입장 과도의 필드 모양 2연속은 'left' 가 아닙니다 (패널을 거치지 않은 떠남은 field 2연속 그대로)
+  #    입장 과도의 필드 모양 2연속은 'left' 가 아닙니다 (패널을 거치지 않은 떠남은 field 2연속 그대로). 패널을 본 뒤 가려진 떠남은 그 연속에 패널이 들 수 없어 'left' 가 나오지 않고 마감에서 'unconfirmed'
   #  - 'sample ready-available·ready-other'(펼친 패널 - P 가 보상 위로 읽은 것)·'interrupt'·'sweep'·'probe-sent' → none (무장 해제 - 다시 무장하는 길은 P 자신의 다음
   #    퇴장 방향 전송뿐). 'sweep' 은 스윕 참 회전의 관측 공백(한 회전 약 2~5.5초 - 재매칭 노출 11.5·17초를 가릴 수 있음, 리뷰2 P1-1),
   #    'probe-sent' 는 무장 중 재펼침 탐침이 자동 펼침 경합으로 '준비 완료' 를 누를 수 있는 전송이라(리뷰3 P1-1) 'interrupt' 와 같이 풉니다
   #  - DepartSamples 는 결과 Stage 가 none·collapse-sent·sent 인 사건에서 0, LastSendAt 은 두 전송 사건에서 $Now. PanelSeen 은 결과 Stage 가 departed 가 아니면 거짓
   $stage = [string]$Transition.Stage
   $verdict = ''
-  if ($Event -eq 'sample' -and ($Screen -eq 'field' -or ($Screen -eq 'panel-field' -and $stage -eq 'departed'))) {
-    if ($stage -eq 'sent' -or $stage -eq 'collapse-sent') {
+  if ($Event -eq 'sample' -and ($Screen -eq 'field' -or ($Screen -eq 'panel-field' -and $stage -eq 'departed' -and (-not $Transition.CoveredGap)))) {
+    if (($stage -eq 'sent' -or $stage -eq 'collapse-sent') -and (-not $Transition.CoveredGap)) {
       # 무장했지만 떠남 없이 본 필드 모양 - 세지 않고 관측을 이어 갑니다 (빠른 PC 가정 - 미관측. 마감이면 P 가 'unconfirmed')
       $Transition.FieldCount = 0
       $Transition.FieldSince = $null
@@ -16198,10 +16961,15 @@ function Update-AbyssMemberLeaveTransition {
         $Transition.PanelSeen = $true
         $Transition.PanelCount = [int]$Transition.PanelCount + 1
       }
-      if ($stage -eq 'departed') {
-        # 준비 패널을 본 떠남은 연속 안에 왼쪽 표시가 읽힌 패널이 하나는 있어야 합니다 - 패널 뒤의 로딩은 다음 판으로 들어가는 로딩일 수 있음
-        if ([int]$Transition.FieldCount -ge 2 -and ((-not [bool]$Transition.PanelSeen) -or [int]$Transition.PanelCount -ge 1)) { $verdict = 'left' }
-      } elseif ([int]$Transition.FieldCount -ge 2 -and ($Now - [datetime]$Transition.FieldSince).TotalSeconds -ge $SettleSeconds) {
+      $settled = [int]$Transition.FieldCount -ge 2 -and ($Now - [datetime]$Transition.FieldSince).TotalSeconds -ge $SettleSeconds
+      # 준비 패널을 본 떠남은 연속 안에 왼쪽 표시가 읽힌 패널이 하나는 있어야 합니다 - 패널 뒤의 로딩은 다음 판으로 들어가는 로딩일 수 있음
+      $panelProven = (-not [bool]$Transition.PanelSeen) -or [int]$Transition.PanelCount -ge 1
+      if ($Transition.CoveredGap) {
+        # 가려진 사이 떠남을 못 봤거나 다음 판에 들어갔을 수 있음 - 필드가 W 이상 이어진 것만 도착으로
+        if ($settled -and $panelProven) { $verdict = 'left' }
+      } elseif ($stage -eq 'departed') {
+        if ([int]$Transition.FieldCount -ge 2 -and $panelProven) { $verdict = 'left' }
+      } elseif ($settled) {
         $verdict = 'stayed-field'
       }
     }
@@ -16212,9 +16980,13 @@ function Update-AbyssMemberLeaveTransition {
     if ($Event -eq 'leave-sent') {
       $Transition.Stage = 'sent'
       $Transition.LastSendAt = $Now
+      $Transition.CoveredGap = $false
     } elseif ($Event -eq 'collapse-sent') {
       $Transition.Stage = 'collapse-sent'
       $Transition.LastSendAt = $Now
+      $Transition.CoveredGap = $false
+    } elseif ($Event -eq 'covered') {
+      if ($stage -ne 'none') { $Transition.CoveredGap = $true }   # Stage·DepartSamples·LastSendAt 은 그대로
     } elseif ($Event -eq 'sample' -and $Screen -eq 'unknown') {
       if ($stage -ne 'none') {
         $Transition.Stage = 'departed'
@@ -16222,14 +16994,16 @@ function Update-AbyssMemberLeaveTransition {
       }
     } elseif ($Event -eq 'sample' -and ($Screen -eq 'member-reward' -or $Screen -eq 'entry-waiting')) {
       if ($stage -eq 'collapse-sent' -or $stage -eq 'sent') { $Transition.Stage = 'sent' } else { $Transition.Stage = 'none' }
+      $Transition.CoveredGap = $false
     } elseif ($Event -eq 'sample' -and $Screen -eq 'hud-undecided') {
       # 위치 표본 미정 (분류기 C 단계 5) - 위에서 필드 연속만 비웠고 Stage·DepartSamples·LastSendAt 은 그대로 둡니다 (아래 else 로 새면 무장 해제)
-    } elseif ($Event -eq 'sample' -and $Screen -eq 'panel-undecided' -and $stage -eq 'departed') {
-      # 필드인지 모르는 준비 패널 (2026-12-27) - 위 미정과 같은 처리(연속만 비움)에 패널을 봤다는 표시만 남깁니다. 떠남이 아니면 아래 else 로 가 무장 해제
+    } elseif ($Event -eq 'sample' -and $Screen -eq 'panel-undecided' -and $stage -eq 'departed' -and (-not $Transition.CoveredGap)) {
+      # 필드인지 모르는 준비 패널 (2026-12-27) - 위 미정과 같은 처리(연속만 비움)에 패널을 봤다는 표시만 남깁니다. 떠남이 아니거나 가려진 틈이 있으면 아래 else 로 가 무장 해제
       $Transition.PanelSeen = $true
     } else {
       # interrupt / sweep / probe-sent / 펼친 준비 패널 표본 (그 밖의 표본도 보수적으로 무장 해제 - P 본문이 커밋·즉시 반환 화면을 먼저 거름)
       $Transition.Stage = 'none'
+      $Transition.CoveredGap = $false
     }
   }
   if ([string]$Transition.Stage -ne 'departed') {
@@ -16273,7 +17047,7 @@ function Invoke-AbyssMemberLeave {
   #  준비 완료는 누르지 않습니다. 접힌 패널의 준비 상태를 모르면 재펼침 탐침(D 재펼침과 같은 게이트)으로 먼저 확인합니다.
   #  '나가기' 뒤 필드로 따라온 파티장의 다음 준비 패널도 누르지 않습니다 - 왼쪽 '준비완료 n/m' 표시가 읽히면 필드 도착의 표본으로만 씁니다 (2026-12-27).
   # 반환 @{ Result; Screen; OverReward; Consumed; Stage; ExitSends }:
-  #  'left'       = 끊김 없이 관측된 퇴장 전이 계약 성립 (Update-AbyssMemberLeaveTransition 이 'left' 를 줄 때만 - 파일 머리 주석)
+  #  'left'       = 끊김 없이 관측된 퇴장 전이 계약 성립 (Update-AbyssMemberLeaveTransition 이 'left' 를 줄 때만 - 그 함수 위 주석. 가려졌던 틈은 끊김이 아니고 필드 모양이 W 이상이면 됨. 단 가려진 뒤 뜬 준비 패널은 무장을 풂)
   #  'stayed'     = 퇴장 방향 전송 0 으로 끝남 (나갈 수 없는 화면·필드 모양 W 이상·마감·커서 소진)
   #  'unconfirmed'= 나가기를 보냈지만 필드를 끊김 없이 확인하지 못함 (전송 뒤 무장 해제·로딩 미관측·마감)
   #  'committed'  = 커밋 화면(준비됨·재매칭·던전 안 1표본) - 입장이 일어남. D 는 inside 1표본으로 입장을 확정하지 않고 자기 2연속을 기다림
@@ -16283,16 +17057,20 @@ function Invoke-AbyssMemberLeave {
   #           위치 표본 미정이 마감까지 이어지면 'hud-undecided'(필드 표본 분류기 C 단계 5 - 커서 소진은 클릭 화면에서만 끊기므로 이 키를 싣지 않음).
   #  Stage·ExitSends 는 D 의 문구(라벨)와 테스트 단언에만 씁니다.
   # 회전 순서 (설계 2.8): 서두(메타·표식 비움) → ① 동결 → ② 양보 → [탐침 복구 표식이면 복구 회전] → ③ 스윕(참이면 먼저 'sweep' 무장 해제) →
-  #  ④ 판독 → ⑤ 유효성 → ⑥ 연속성('interrupt') → ⑦ 분류 → ⑧ 중단 → ⑨ 커밋 → ⑩ 즉시 반환 → ⑪ 성공 판정('sample') → ⑫ 마감 → ⑬ 클릭 → 700ms.
+  #  ④ 판독 → 가려진 틈('covered' · 확인 시계 맞춤) → ⑤ 유효성 → ⑥ 연속성('interrupt' · 'covered') → ⑦ 분류 → ⑧ 중단 → ⑨ 커밋 → ⑩ 즉시 반환 → ⑪ 성공 판정('sample') → ⑫ 마감 → ⑬ 클릭 → 700ms.
   # 마감($memberLeaveLimitSeconds, 양보·캡처 실패 제외 - 규칙 4·15)은 굶김 회전(㉺)·복구 회전(㉻)도 보므로, 팝업이 영영 닫히지 않거나 캡처가
   # 매 회전 끊겼다 돌아와도 P 는 유한하게 끝납니다. 남는 무한 경로는 캡처가 계속 실패하는 동안의 동결과 끝없는 조작뿐입니다 (8절 1).
   $leaveClock = New-AbyssMemberClock -LimitSeconds $memberLeaveLimitSeconds
   $leaveTransition = New-AbyssMemberLeaveTransition
-  # ⑥ 연속성 기준값 - P 시작 때와 ⑥ 블록 안에서만 정합니다 (양보·동결·스윕·클릭 분기의 continue 는 건드리지 않아, 그 사이의 양보·캡처
-  # 실패가 모두 다음 유효 표본에서 한 번에 잡힘 - 리뷰1 반영본 검증 P2)
+  # ⑥ 연속성 기준값 - P 시작 때와 ⑥ 블록 안에서만 정합니다 (양보·동결·스윕·클릭 분기의 continue 는 건드리지 않아, 그 사이의 손댐·캡처
+  # 실패·가려짐이 모두 다음 유효 표본에서 한 번에 잡힘 - 리뷰1 반영본 검증 P2)
+  # 기준값은 넷 - 손댐 장부·끊김 번호가 바뀌면 '끊김' 이고, 총 장부·판독 번호만 바뀐 것은 다른 창이 걷히기를 기다린 것입니다 (2026-12-27)
+  $sampleTouchMs = [double]$script:userTouchTotalMs
+  $sampleLossSerial = $script:captureLossSerial
   $sampleYieldMs = [double]$script:userYieldTotalMs
   $sampleFailSerial = $script:captureFailSerial
-  $readyKnown = $false            # 접힌 패널이 준비 전(ready-available)으로 확인됨 - 보상 위 펼친 패널을 본 뒤 참, 끊김(⑥·스윕)이면 무효
+  $coverCreditMs = [double]$script:userYieldTotalMs   # 가려진 틈마다 확인 시계를 맞춰 준 데까지의 총 장부 - 같은 틈은 한 번만
+  $readyKnown = $false            # 접힌 패널이 준비 전(ready-available)으로 확인됨 - 보상 위 펼친 패널을 본 뒤 참, 끊김·가려진 틈(⑥)·스윕이면 무효
   $exitSends = 0                  # 퇴장 방향(접기·나가기) 실제 전송 수 - 무장·안전 중지 소비·결과(stayed/unconfirmed)의 기준. 탐침은 세지 않음
   $probeSends = 0                 # 재펼침 탐침 실제 전송 수 (P 당 2회)
   $collapseSends = 0              # 접기 실제 전송 수 (P 당 2회, 2초 간격)
@@ -16327,7 +17105,7 @@ function Invoke-AbyssMemberLeave {
       $freezeRecovered = -not $script:screenCaptureFailing
       continue
     }
-    # ② 조작 양보 (규칙 4) - 양보 시간은 ⑥ 이 다음 유효 표본에서 누적 차분으로 잡아 무장을 풉니다
+    # ② 조작 양보 (규칙 4) - 손댄 시간은 ⑥ 이 다음 유효 표본에서 누적 차분으로 잡아 무장을 풉니다 (손을 안 댄 채 가려지기만 한 것은 틈으로 남깁니다)
     if (Test-UserRecentlyActive) { Wait-UserYieldEnd -Game $Game -Context '파티원 나가기 확인'; continue }
     if ($freezeRecovered) {
       # 직전 회전 ① 의 탐침 복구 - 이 회전은 스윕·판독 없이 ⑫ 마감만 봅니다 (마감은 실패 시간을 이미 뺌 - 규칙 15, ㉻)
@@ -16389,6 +17167,17 @@ function Invoke-AbyssMemberLeave {
           if (Test-AbyssPartyReadyBadgeText -Text $partyBadgeText) { break }
         }
       }
+      # 직전 유효 표본 이후의 틈 (2026-12-27): 손댐 장부·끊김 번호가 바뀌었으면 끊김, 총 장부·판독 번호만 바뀌었으면 다른 창에 가려졌던 것입니다. 읽는 중에 가려진 회전은 ⑤ 가 버리고
+      # 회전 서두·클릭 앞에서 기다린 것은 ⑥ 으로 바로 가므로, 두 길이 갈라지기 앞인 여기서 봅니다. 나가기를 이미 보냈으면 틈을 남기고, 걷힌 뒤 필드 W 를 볼 시간이 모자라지 않게
+      # 확인 시계의 남은 시간이 20초보다 적으면 20초로 맞춥니다 - 가려질 때마다 한 번(처음 한 번만 맞추면 두 번 가려진 때가 '확인 못 함' 이 됨)
+      $gapKind = $(if (([double]$script:userTouchTotalMs -ne $sampleTouchMs) -or ($script:captureLossSerial -ne $sampleLossSerial)) { 'interrupt' }
+        elseif (([double]$script:userYieldTotalMs -ne $sampleYieldMs) -or ($script:captureFailSerial -ne $sampleFailSerial)) { 'covered' } else { '' })
+      if (($gapKind -eq 'covered') -and ([string]$leaveTransition.Stage -ne 'none') -and ([double]$script:userYieldTotalMs -ne $coverCreditMs)) {
+        $coverCreditMs = [double]$script:userYieldTotalMs
+        [void](Update-AbyssMemberLeaveTransition -Transition $leaveTransition -Event 'covered' -Now (Get-Date) -SettleSeconds $memberFieldSettleSeconds)
+        Update-AbyssMemberClockFreeze -Clock $leaveClock   # 기다린 시간부터 뺀 뒤의 남은 시간을 봅니다
+        if (([datetime]$leaveClock.Deadline - (Get-Date)).TotalSeconds -lt 20) { Set-AbyssMemberClock -Clock $leaveClock -Milliseconds 20000 }
+      }
       # ⑤ 유효성 - 아직 실패 중이면 다음 회전 ① 동결, 판독 도중 실패했다가 이미 복구면 복구 회전(이 판독으로 판정하지 않고 ⑫ 마감만 - ㉻)
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
         $turnRecovered = -not $script:screenCaptureFailing
@@ -16397,17 +17186,20 @@ function Invoke-AbyssMemberLeave {
         }
       } else {
         $sweepStreak = 0   # 유효 표본 - 스윕 연속 수는 여기서만 비움
-        # ⑥ 연속성 - 직전 유효 표본 이후 양보·캡처 실패가 있었으면(누적 차분 - 사건 지점을 열거하지 않음) 준비 확인을 무효화하고 무장을 풉니다.
+        # ⑥ 연속성 - 직전 유효 표본 이후 손댐·캡처 실패가 있었으면(누적 차분 - 사건 지점을 열거하지 않음) 준비 확인을 무효화하고 무장을 풉니다.
         #    관측이 끊긴 사이의 입장은 커밋 화면을 남기지 않습니다(토글 ON 자동 입장·사용자 준비 - 관측 4·09-29 4판). 캡처 실패를 부정 증거로
-        #    쓰는 것이 아니라 연속 관측이라는 양성 증거가 없다는 사실을 씁니다 (규칙 15 - 리뷰1 P1-1)
-        if ([double]$script:userYieldTotalMs -ne $sampleYieldMs -or $script:captureFailSerial -ne $sampleFailSerial) {
+        #    쓰는 것이 아니라 연속 관측이라는 양성 증거가 없다는 사실을 씁니다 (규칙 15 - 리뷰1 P1-1). 손을 안 댄 채 가려지기만 한 틈은 무장을 풀지 않고
+        #    준비 확인만 무효화합니다 - 그 사이 파티장의 자동 준비로 준비됐을 수 있어, 나가기 전에 다시 펼쳐 봅니다 (2026-12-27)
+        if ($gapKind) {
           $readyKnown = $false
           $interruptStage = [string]$leaveTransition.Stage
-          [void](Update-AbyssMemberLeaveTransition -Transition $leaveTransition -Event 'interrupt' -Now (Get-Date) -SettleSeconds $memberFieldSettleSeconds)
-          if ($interruptStage -ne 'none' -and (-not $unarmLogged)) {
+          [void](Update-AbyssMemberLeaveTransition -Transition $leaveTransition -Event $gapKind -Now (Get-Date) -SettleSeconds $memberFieldSettleSeconds)
+          if ($gapKind -eq 'interrupt' -and $interruptStage -ne 'none' -and (-not $unarmLogged)) {
             $unarmLogged = $true
             Write-RunLog '[파티원] 나가기 뒤 화면 전이가 끊겼습니다(조작·캡처 실패) - 필드로 확정하지 않습니다 (나갈 화면이 다시 보이면 다시 누릅니다)'
           }
+          $sampleTouchMs = [double]$script:userTouchTotalMs
+          $sampleLossSerial = $script:captureLossSerial
           $sampleYieldMs = [double]$script:userYieldTotalMs
           $sampleFailSerial = $script:captureFailSerial
         }
@@ -16438,7 +17230,7 @@ function Invoke-AbyssMemberLeave {
         }
         # ⑪ 성공 판정 - 남은 일곱 화면(member-reward·entry-waiting·ready-available·ready-other·unknown·field·hud-undecided)만 전이 함수에 넘깁니다.
         #    보상 위가 아닌 준비 패널은 전이 함수에 넘길 키만 바꿉니다 - 왼쪽 표시가 읽혔으면 'panel-field', 못 읽었거나 버튼을 못 읽었으면 'panel-undecided'
-        #    ($screen 은 그대로 - 라벨 · 결과 · 클릭 분기가 씀). 떠남(departed)이 아니면 두 키 모두 전이 함수가 펼친 패널로 다룹니다(무장 해제 - ⑥ 이 이 회전에
+        #    ($screen 은 그대로 - 라벨 · 결과 · 클릭 분기가 씀). 떠남(departed)이 아니거나 가려진 틈이 있으면 두 키 모두 전이 함수가 펼친 패널로 다룹니다(무장 해제 - ⑥ 이 이 회전에
         #    무장을 풀었을 때도 같음)
         $sampleStage = [string]$leaveTransition.Stage
         $transitionScreen = $screen
@@ -16457,7 +17249,7 @@ function Invoke-AbyssMemberLeave {
           $unarmCause = $(if ($screen -like 'ready-*') { '준비 패널' } else { '나가기 전 화면' })
           Write-RunLog "[파티원] 나가기 뒤 화면 전이가 끊겼습니다(${unarmCause}) - 필드로 확정하지 않습니다 (나갈 화면이 다시 보이면 다시 누릅니다)"
         }
-        if ($screen -eq 'field' -and ($sampleStage -eq 'sent' -or $sampleStage -eq 'collapse-sent') -and (-not $noLoadingLogged)) {
+        if ($screen -eq 'field' -and ($sampleStage -eq 'sent' -or $sampleStage -eq 'collapse-sent') -and (-not $leaveTransition.CoveredGap) -and (-not $noLoadingLogged)) {
           $noLoadingLogged = $true
           Write-RunLog '[파티원] 퇴장 방향 클릭 뒤 로딩 화면 없이 필드로 보입니다 - 필드로 확정하지 않고 관측을 이어 갑니다'
         }
@@ -16465,8 +17257,13 @@ function Invoke-AbyssMemberLeave {
           # 필드 연속에 준비 패널 표본이 섞였으면 무엇으로 확인했는지 적습니다 (2026-12-27). 마지막 표본이 패널이면 파티장의 요청이 화면에 남은 채 끝난다는 것도 함께
           $leftEvidence = $(if ([int]$leaveTransition.PanelCount -gt 0) { "필드 모양 $([int]$leaveTransition.FieldCount)연속(왼쪽 '준비완료' 표시가 있는 준비 패널 $([int]$leaveTransition.PanelCount)표본)" } else { 'HUD·던전 목표 없음 2연속' })
           $leftNote = $(if ($transitionScreen -eq 'panel-field') { ' - 파티장의 다음 준비 요청은 누르지 않고 그대로 둡니다' } else { '' })
-          Write-RunLog ("[파티원] 필드 확인 (퇴장 방향 클릭 → 로딩 {0}표본 → {2}, 전송 뒤 {1}초){3}" -f `
-            [int]$leaveTransition.DepartSamples, [Math]::Round(((Get-Date) - [datetime]$leaveTransition.LastSendAt).TotalSeconds, 1), $leftEvidence, $leftNote)
+          if ($leaveTransition.CoveredGap) {
+            Write-RunLog ("[파티원] 필드 확인 (퇴장 방향 클릭 → 가려졌다 걷힌 뒤 HUD·던전 목표 없음 {0}표본 · {1}초, 전송 뒤 {2}초)" -f `
+              [int]$leaveTransition.FieldCount, [Math]::Round(((Get-Date) - [datetime]$leaveTransition.FieldSince).TotalSeconds, 1), [Math]::Round(((Get-Date) - [datetime]$leaveTransition.LastSendAt).TotalSeconds, 1))
+          } else {
+            Write-RunLog ("[파티원] 필드 확인 (퇴장 방향 클릭 → 로딩 {0}표본 → {2}, 전송 뒤 {1}초){3}" -f `
+              [int]$leaveTransition.DepartSamples, [Math]::Round(((Get-Date) - [datetime]$leaveTransition.LastSendAt).TotalSeconds, 1), $leftEvidence, $leftNote)
+          }
           return @{ Result = 'left'; Screen = $screen; OverReward = $overReward; Consumed = $consumed; Stage = [string]$leaveTransition.Stage; ExitSends = $exitSends }
         }
         if ($transitionVerdict -eq 'stayed-field') {
@@ -17399,11 +18196,12 @@ function Test-AbyssSelectionProvenance {
   # 그래서 복귀 완료는 '확정된 필드 → 워커 ESC → 메뉴 → 워커 '어비스' 클릭 전송' 이 끊김 없이 이어진 출처가 살아 있을 때만 셉니다
   # (보관 로그의 '선택 화면 복귀 확인' 60/60 이 모두 이 경로 - 관측된 정상 경로로 성공 조건을 좁힘, 새 클릭 없음).
   #  - Expected: 발급됨('어비스' 클릭 전송 확인 뒤 1곳) 이고 그 뒤 폐기 사건(양보·캡처 실패 동결·단계 전환)이 없었음
-  #  - ExpectedSerial / ExpectedYieldMs: 발급 순간의 캡처 실패 일련번호·양보 누적
-  #  - ReferenceSerial: 그 선택 화면 판독 단계 **직전** 의 일련번호 (복귀 루프 1) = 회전 서두 $turnSerial, 확인 루프 = 그 시도의 판독 직전 값).
-  #    그 단계 안(양성 판독 전)의 같은 회전 실패는 허용합니다 - 양성은 마지막 실패 뒤 새로 찍은 성공 캡처 셋(증거 → 패널 배제 → 접힌 패널 배제)이라
+  #  - ExpectedSerial / ExpectedYieldMs: 발급 순간의 끊김 번호(화면이 정말 안 찍힌 수)·손댐 장부(손을 대서 기다린 시간). 다른 창이 걷히기를 기다린 것은
+  #    둘 다 그대로라 출처를 버리지 않습니다 (2026-12-27 '다른 창' 설계 4.2)
+  #  - ReferenceSerial: 그 선택 화면 판독 단계 **직전** 의 끊김 번호 (복귀 루프 1) = 회전 서두 $turnLossSerial, 확인 루프 = 그 시도의 판독 직전 값).
+  #    그 단계 안(양성 판독 전)의 같은 회전 실패는 허용합니다 - 양성은 마지막 실패나 기다림 뒤 새로 찍은 성공 캡처 셋(증거 → 패널 배제 → 접힌 패널 배제)이라
   #    무효 표본이 아닙니다. 발급부터 그 단계 직전까지의 실패는 모두 거부합니다 (캡처 공백 중 게임 상태는 멈추지 않음 - 필드 토큰 3차 리뷰와 같은 근거)
-  #  - YieldMs: 판정 시점의 양보 누적 - 발급 뒤 어디서든(게이트 밖 헬퍼 안 양보 포함) 양보가 있었으면 거부 (양보 중 재입장·오버레이 가능 - 09-22 01:48)
+  #  - YieldMs: 판정 시점의 손댐 장부 - 발급 뒤 어디서든(게이트 밖 헬퍼 안 양보 포함) 손을 대서 기다렸으면 거부 (양보 중 재입장·오버레이 가능 - 09-22 01:48)
   # '다른 던전 가기' 대기(Wait-AbyssOtherSelection)도 이 함수를 씁니다 - 출처 상태는 루프마다 지역 변수이고 서로 넘기지 않습니다(설계 v11 R6 2.8)
   return ($Expected -and ($ExpectedSerial -eq $ReferenceSerial) -and ($ExpectedYieldMs -eq $YieldMs))
 }
@@ -17473,6 +18271,7 @@ function Return-ToAbyssSelection {
   $fieldProven = $false        # 이 루프가 필드(필드 후보 표본의 W 확정 - HUD + 추적기 위치 표본 분류)를 직접 확인한 뒤에만 메뉴의 '어비스' 를 누름 (설계 합의 A1)
   $insideStreak = 0            # 던전 안(HUD + 추적기 던전명) 연속 확인 수
   $insideSince = $null         # 던전 안 첫 확인 시각 - 나가기 클릭 직후 6~7초 전환 잔상을 20초 창 안에서 재관측
+  $insideYieldMs = [double]$script:userYieldTotalMs   # 위 둘을 세기 시작한 때의 총 장부 - 양보하거나 다른 창이 걷히기를 기다렸으면 새로 셈 (2026-12-27)
   $menuCloseTries = 0          # 필드 미확인 상태로 열린 메뉴를 ESC 로 닫은 횟수 (상한 3 → 코드 4)
   $panelLoggedKinds = @{}      # 패널 감지 로그를 종류별 1회만 (재매칭 / 준비 / 접힌 준비 - ⑥a)
   # 토큰 발급 시점의 기준값 2종 (2026-09-21 구현 리뷰 2차 P1): 1차 반영은 서두 양보 게이트에서만 토큰을 폐기해, 메뉴 '어비스' 클릭이
@@ -17506,6 +18305,8 @@ function Return-ToAbyssSelection {
   # 만료 판정 직전에 누적 양보를 반영 (2026-09-08: 조작 중 클릭이 버려지는 동안 60초가 그대로 소모)
   while ($true) {
     $turnSerial = $script:captureFailSerial   # 회전 단위 캡처 실패 판정용 (구현 리뷰 P2)
+    $turnLossSerial = $script:captureLossSerial   # 출처를 견주는 끊김 번호 - 다른 창이 걷히기를 기다린 것은 출처를 버릴 까닭이 아닙니다 (2026-12-27)
+    $script:clickHoldAfterWait = $false   # 직전 회전의 판독에서 기다린 것의 물림은 새로 읽는 이 회전에 해당하지 않습니다 - 남기면 출처를 쥔 클릭이 까닭 없이 물러나 출처를 버립니다 (2026-12-27)
     $turnNow = Get-Date
     $script:lastClickSkipReason = ''   # 직전 회전의 생략 메타가 남아 오발동하지 않게 (규칙 4)
     $fieldSettleAlive = $fieldSettleNext; $fieldSettleNext = $false   # 직전 회전이 필드 확정 대기로 끝났을 때만 필드 모양 연속이 이어짐 (그 밖의 회전은 모두 끊음 - 2.14)
@@ -17533,6 +18334,9 @@ function Return-ToAbyssSelection {
       Write-RunLog '[어비스] 선택 화면 복귀 확인'
       return
     }
+    # 던전 안 표본 사이에 기다린 시간은 '던전 안 20초' 에 넣지 않고 이어진 수까지 새로 셉니다 - 넣으면 걷히고 한 번만 더 읽혀도 '던전 안' 으로 멈춥니다 (2026-12-27).
+    # 판독 안의 기다림은 게이트를 안 거치므로 총 장부로 봅니다
+    if ([double]$script:userYieldTotalMs -ne $insideYieldMs) { $insideStreak = 0; $insideSince = $null; $insideYieldMs = [double]$script:userYieldTotalMs }
     # 0) 화면 캡처가 안 되는 동안은 판단이 불가능하므로 판정·조작 없이 기다립니다 - continue 형 동결 (⑥e 설계 2.13, 09-30 리뷰5 P2-1).
     #    양보 게이트 **앞** 에서 입력 없는 복구 캡처를 회전마다 1회 합니다: 옛 블록은 continue 없이 게이트로 떨어져, 캡처 실패 + 조작 중이면 조작이
     #    끝날 때까지 캡처 시도가 0 이었고(규칙 15 ⑤) 그 양보 대기와 흐르는 실패 누적이 같은 벽시계 시간을 마감에 두 번 더했습니다.
@@ -17606,12 +18410,12 @@ function Return-ToAbyssSelection {
       continue
     }
 
-    # 1) 어비스 선택 화면 - 아래 복구 회전 블록보다 먼저 봅니다 (⑥e 설계 2.13 - 09-30 리뷰4 P3-1: 양성은 이 회전의 마지막 캡처 실패 뒤 새로 찍은
+    # 1) 어비스 선택 화면 - 아래 복구 회전 블록보다 먼저 봅니다 (⑥e 설계 2.13 - 09-30 리뷰4 P3-1: 양성은 이 회전의 마지막 캡처 실패나 기다림 뒤 새로 찍은
     #    성공 캡처 셋(증거 → 패널 배제 → 접힌 패널 배제)으로만 나오므로 무효 표본이 아닙니다 - 순서를 뒤집으면 마감 경계의 성공이 throw 가 됨).
     #    그러나 양성은 던전 밖의 증명이 아닙니다(오버레이 - 09-20 23:25 실사고) - 완료는 워커 자신의 '어비스' 클릭 출처가 살아 있을 때만입니다 (2.14)
     if (Test-AbyssSelectionScreen -Game $Game) {
       if (Test-AbyssSelectionProvenance -Expected $selectionExpected -ExpectedSerial $selectionExpectedSerial `
-            -ExpectedYieldMs $selectionExpectedYieldMs -ReferenceSerial $turnSerial -YieldMs ([double]$script:userYieldTotalMs)) {
+            -ExpectedYieldMs $selectionExpectedYieldMs -ReferenceSerial $turnLossSerial -YieldMs ([double]$script:userTouchTotalMs)) {
         $selectionConfirmed = $true   # 오클릭 ESC 뒤·느린 전이의 완료 - 다음 회전 서두 한 곳에서 완료 (09-15 '어비스' → 상세 → ESC → 선택 화면 경로)
         continue
       }
@@ -17658,7 +18462,7 @@ function Return-ToAbyssSelection {
       # 메뉴 열기가 가능했으므로 **폐기**합니다 - 아래 '필드 미확인' 경로가 ESC 로 닫고 필드부터 재증명합니다. 캡처 실패를 '재판독' 으로
       # 두면 안 되는 이유(3차 리뷰): 규칙 15 의 동결은 시간·표본의 동결이지 게임 상태의 동결이 아니고, 복구 뒤 보이는 것은 안·밖을 가리는
       # 메뉴뿐이라 '필드에서 워커가 연 그 메뉴' 라는 출처를 재판독으로는 되찾을 수 없습니다. 토큰 폐기는 부정 판정이 아니라 권한의 fail-closed.
-      if ($fieldProven -and (($script:captureFailSerial -ne $fieldProvenSerial) -or ([double]$script:userYieldTotalMs -ne $fieldProvenYieldMs))) {
+      if ($fieldProven -and (($script:captureLossSerial -ne $fieldProvenSerial) -or ([double]$script:userTouchTotalMs -ne $fieldProvenYieldMs))) {
         $fieldProven = $false
         Write-RunLog '[어비스] 복귀 중 필드 확인 뒤 캡처 실패·조작 양보가 있어 메뉴 출처를 다시 확인합니다 (그 사이 재입장·메뉴 열기 가능)'
       }
@@ -17677,7 +18481,7 @@ function Return-ToAbyssSelection {
           $menuCloseTries++
           Write-RunLog "[어비스] 복귀 중 메뉴가 열려 있지만 필드를 아직 확인하지 못해 ESC 로 닫고 화면을 먼저 확인합니다 ($menuCloseTries/3)"
         } else {
-          Write-RunLog '[어비스] 복귀 중 메뉴 닫기 ESC 를 보내지 못했습니다 (게임 전면 확인 실패) - 다음 회전에서 재시도'
+          Write-RunLog "[어비스] 복귀 중 메뉴 닫기 ESC 를 보내지 못했습니다 ($(Get-InputSkipText -Reason $script:lastKeySkipReason -Detail $script:lastKeySkipDetail)) - 다음 회전에서 재시도"
         }
         Start-Sleep -Seconds 2
         continue
@@ -17727,11 +18531,13 @@ function Return-ToAbyssSelection {
         Start-Sleep -Seconds 2
         continue
       }
+      # 글자를 읽는 사이 다른 창이 걷히기를 기다린 회전 - 찾은 자리가 옛 화면의 것일 수 있어 누르지 않고 새로 읽습니다 (누르려다 물러나면 출처까지 버림 - 2026-12-27)
+      if ($script:captureFailSerial -ne $turnSerial) { Start-Sleep -Milliseconds 700; continue }
       Focus-Game -Game $Game
       Click-ScreenPoint -X $abyssMenuPoint.X -Y $abyssMenuPoint.Y
       # 실제 클릭일 때만 '클릭'으로 기록 - 생략을 눌렀다고 적으면 로그가 거짓 (22:51 실사고)
       if (-not $script:lastClickPerformed) {
-        Write-RunLog "[어비스] 어비스 메뉴 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
+        Write-RunLog "[어비스] 어비스 메뉴 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"
         if ($script:lastClickSkipReason -eq 'user-active') {
           $fieldProven = $false; $insideStreak = 0; $insideSince = $null; $selectionExpected = $false   # 조작 생략·양보 = 토큰·연속 수·선택 화면 출처 폐기 (누적 양보 차분이 0 인 경계에서도 fail-closed - 구현 리뷰 3차 P1 / 2.14)
           Invoke-UserYieldWithDeadline -Game $Game -Context '어비스 선택 화면 복귀' -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs)
@@ -17742,25 +18548,30 @@ function Return-ToAbyssSelection {
       $fieldProven = $false   # 토큰 소비 - 다음 메뉴는 다시 필드 확인이 필요 (구현 리뷰 P1)
       # 선택 화면 출처 발급 - 여기 한 곳, 전송 확인 뒤 (⑥e 설계 2.14 - 09-30 리뷰5 P1-1): 확정된 필드(W) → 워커 ESC → 이 메뉴 → 워커 '어비스' 클릭이
       # 끊김 없이 이어졌다는 기록입니다 (위 토큰 대조가 발급 뒤 양보·캡처 실패를 이미 거름). 기준값 둘로 발급 뒤의 캡처 실패·양보를 판정 때 거부합니다
-      $selectionExpected = $true; $selectionExpectedSerial = $script:captureFailSerial; $selectionExpectedYieldMs = [double]$script:userYieldTotalMs
+      $selectionExpected = $true; $selectionExpectedSerial = $script:captureLossSerial; $selectionExpectedYieldMs = [double]$script:userTouchTotalMs
       Start-Sleep -Seconds 2
       # **클릭 검증** (2026-08-08 사용자 요청): 눌렀는데 다른 화면이 열렸으면 메뉴로 되돌립니다.
       # 검증 없이 넘기면 엉뚱한 창(아르바이트 등)이 열린 채 '알 수 없는 화면'으로만 돌다가
       # 시간 초과로 끝납니다 - 무엇이 잘못됐는지도 로그에 안 남습니다.
-      foreach ($abyssOpenTry in 1..6) {
-        Start-Sleep -Seconds 1
-        if ($script:screenCaptureFailing) { continue }
-        $confirmSerial = $script:captureFailSerial   # 이 시도의 판독 직전 일련번호 - 아래 판정 안의 같은 단계 실패만 허용 (2.14)
-        if (Test-AbyssSelectionScreen -Game $Game) {
-          # 워커 자신의 클릭 뒤 첫 선택 화면 판독 - 출처가 살아 있으면 여기서 완료를 예약합니다(다음 회전 서두에서 완료). 다음 회전 1) 에서 출처를 보면
-          # 그 사이 양보 게이트(시스템 전체 입력 - 최근 2.5초)가 클릭 직후의 평범한 입력(다른 창 마우스 이동)만으로 출처를 폐기해 정상 복귀가 코드 4 로
-          # 멈춥니다 - 워커 자신의 전이를 끊김 없이 확인한 이 순간이 증거의 끝이라, 그 뒤의 조작·캡처 실패는 완료를 되돌리지 않습니다 (2.14 확인 창)
-          $selectionConfirmed = Test-AbyssSelectionProvenance -Expected $selectionExpected -ExpectedSerial $selectionExpectedSerial `
-            -ExpectedYieldMs $selectionExpectedYieldMs -ReferenceSerial $confirmSerial -YieldMs ([double]$script:userYieldTotalMs)
-          break
+      # 확인 고리 표시 (2026-12-27): 이 6초 안에 가려지면 게임을 눌러 걷은 손은 출처를 버릴 손댐으로 치지 않고, 걷힌 뒤 커서 치우기도 기다리지 않습니다 - 화면은 이미 우리 클릭으로 열렸고,
+      # 그 손이 멈추기를 기다리는 사이 선택 화면을 못 봅니다 (Wait-GameUsable · Wait-GameUncoveredForRead 가 봄)
+      $script:coverConfirmWindow = $true
+      try {
+        foreach ($abyssOpenTry in 1..6) {
+          Start-Sleep -Seconds 1
+          if ($script:screenCaptureFailing) { continue }
+          $confirmSerial = $script:captureLossSerial   # 이 시도의 판독 직전 끊김 번호 - 아래 판정 안의 같은 단계 실패만 허용 (2.14)
+          if (Test-AbyssSelectionScreen -Game $Game) {
+            # 워커 자신의 클릭 뒤 첫 선택 화면 판독 - 출처가 살아 있으면 여기서 완료를 예약합니다(다음 회전 서두에서 완료). 다음 회전 1) 에서 출처를 보면
+            # 그 사이 양보 게이트(시스템 전체 입력 - 최근 2.5초)가 클릭 직후의 평범한 입력(다른 창 마우스 이동)만으로 출처를 폐기해 정상 복귀가 코드 4 로
+            # 멈춥니다 - 워커 자신의 전이를 끊김 없이 확인한 이 순간이 증거의 끝이라, 그 뒤의 조작·캡처 실패는 완료를 되돌리지 않습니다 (2.14 확인 창)
+            $selectionConfirmed = Test-AbyssSelectionProvenance -Expected $selectionExpected -ExpectedSerial $selectionExpectedSerial `
+              -ExpectedYieldMs $selectionExpectedYieldMs -ReferenceSerial $confirmSerial -YieldMs ([double]$script:userTouchTotalMs)
+            break
+          }
+          if (Test-AbyssMenu -Game $Game) { break }      # 아직 메뉴 - 토큰을 이미 소비해(위) 다음 회전은 이 메뉴를 다시 누르지 않고 ESC 로 닫은 뒤 필드부터 다시 증명합니다
         }
-        if (Test-AbyssMenu -Game $Game) { break }      # 아직 메뉴 - 토큰을 이미 소비해(위) 다음 회전은 이 메뉴를 다시 누르지 않고 ESC 로 닫은 뒤 필드부터 다시 증명합니다
-      }
+      } finally { $script:coverConfirmWindow = $false }
       if ($selectionConfirmed) { continue }   # 오클릭 판정 판독·ESC 없이 곧바로 회전 서두의 완료로 (2.14)
       # 오클릭 판정 - 세 판독 직전 일련번호를 잡아 둡니다 (⑥e 설계 2.13 - 반영본 검증, 09-30 리뷰5): 플래그는 세 판독 앞에서 한 번만 보므로, 세 판독에서
       # 캡처 실패가 시작되면(판정 함수는 실패면 거짓) 아래 조건이 참이 되어 실패한 음성으로 ESC 를 보내거나 플래그 참인 채 양보하던 자리입니다
@@ -17772,7 +18583,7 @@ function Return-ToAbyssSelection {
         if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $misclickSerial) { Start-Sleep -Milliseconds 700; continue }
         Write-RunLog '[어비스] 어비스가 아닌 화면이 열렸습니다 - ESC 로 되돌립니다'
         Write-LifeDiagnostics -Game $Game -Context '어비스 메뉴 오클릭'
-        # 키 주입도 조작 중에는 보내지 않습니다 (Press-KeyOnce 에는 게이트가 없어 그냥 나감 - 리뷰 P1).
+        # 키도 조작 중에는 보내지 않고 기다립니다 (키 함수는 물러나기만 하고 기다리지는 않음 - 리뷰 P1).
         # 대기 후에는 바깥 while 의 화면 판정부터 다시 (그 사이 사용자가 스스로 닫았을 수 있음)
         if (Test-UserRecentlyActive) {
           $fieldProven = $false; $insideStreak = 0; $insideSince = $null; $selectionExpected = $false   # 조작 생략·양보 = 토큰·연속 수·선택 화면 출처 폐기 (누적 양보 차분이 0 인 경계에서도 fail-closed - 구현 리뷰 3차 P1 / 2.14)
@@ -17871,7 +18682,7 @@ function Return-ToAbyssSelection {
           if ($noticeCloseTries -lt $noticeCloseTryLimit) { Update-AbyssReturnDeadlineOnSend -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs) -ExtendLeftMs ([ref]$returnExtendLeftMs) -KeepMs $returnKeepMs }
           $noticeCloseTries++
         } else {
-          Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
+          Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"
           if ($script:lastClickSkipReason -eq 'user-active') {
             $fieldProven = $false; $insideStreak = 0; $insideSince = $null; $selectionExpected = $false   # 조작 생략·양보 = 토큰·연속 수·선택 화면 출처 폐기 (누적 양보 차분이 0 인 경계에서도 fail-closed - 구현 리뷰 3차 P1 / 2.14)
             Invoke-UserYieldWithDeadline -Game $Game -Context '어비스 선택 화면 복귀' -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs)
@@ -17917,9 +18728,9 @@ function Return-ToAbyssSelection {
       if ($script:lastClickPerformed) {
         Write-RunLog "[어비스] ESC 클릭 ($escClickTail)"
         $fieldProven = $true   # 필드(필드 후보 표본의 W 확정)를 확인하고 워커가 직접 연 메뉴에만 유효한 일회성 토큰 (구현 리뷰 P1)
-        $fieldProvenYieldMs = [double]$script:userYieldTotalMs; $fieldProvenSerial = $script:captureFailSerial; $fieldProvenTrackerText = [string]$script:lastQuestTrackerText   # 발급 시점 기준값 - 메뉴 분기에서 대조 (구현 리뷰 2차 P1)
+        $fieldProvenYieldMs = [double]$script:userTouchTotalMs; $fieldProvenSerial = $script:captureLossSerial; $fieldProvenTrackerText = [string]$script:lastQuestTrackerText   # 발급 시점 기준값 - 메뉴 분기에서 대조 (구현 리뷰 2차 P1)
       } else {
-        Write-RunLog "[어비스] ESC 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
+        Write-RunLog "[어비스] ESC 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"
         if ($script:lastClickSkipReason -eq 'user-active') {
           if ($escMissCount -gt 0) { $escMissCount-- }   # 보내지 못한 고정점은 차례를 쓰지 않습니다 - 다음 실패가 다시 고정점입니다 (규칙 4: cursor-not-ready 는 그대로 소모)
           $fieldProven = $false; $insideStreak = 0; $insideSince = $null; $selectionExpected = $false   # 조작 생략·양보 = 토큰·연속 수·선택 화면 출처 폐기 (누적 양보 차분이 0 인 경계에서도 fail-closed - 구현 리뷰 3차 P1 / 2.14)
@@ -17947,6 +18758,8 @@ function Return-ToAbyssSelection {
       Start-Sleep -Seconds 2
       continue
     }
+    # 여기까지의 판독이 서로 다른 때의 화면이면(읽는 사이 기다림 · 화면 끊김) '어느 상태도 아님' 으로 정하지 않고 새로 읽습니다 - 아래로 가면 출처와 연속 수를 버리고 이벤트 화면을 닫으려 누릅니다 (2026-12-27)
+    if ($script:captureFailSerial -ne $turnSerial) { Start-Sleep -Milliseconds 700; continue }
 
     # 5) 어느 상태도 아니면 출석/이벤트 화면이 덮였을 수 있으므로 '건너뛰기'/'확인' 버튼을
     #    찾아 클릭합니다 (6시 리셋 이벤트가 복귀 도중 뜨는 경우 대응. 없으면 그냥 대기).
@@ -17965,6 +18778,10 @@ function Return-ToAbyssSelection {
         if (($script:lastClickPerformed -and $eventOutcome -ne 'confirm-word') -or ($eventOutcome -eq 'sent')) { Update-AbyssReturnDeadlineOnSend -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs) -ExtendLeftMs ([ref]$returnExtendLeftMs) -KeepMs $returnKeepMs }
         continue
       }
+
+      # 헬퍼가 사용자 조작을 기다리고 돌아왔으면 이 회전은 여기서 끝냅니다 - 위 판정은 모두 기다리기 전의 화면이라, 그대로 내려가면 알 수 없는 화면 20초로 X 후보를 누를 수 있습니다
+      # (규칙 4. 2026-12-27 구현 리뷰 - 예전부터 있던 길에 '키가 물러남' 이 더해졌습니다)
+      if ($eventOutcome -eq 'user-active') { continue }
 
       # 5-1) 오늘의 스텔라 픽(스텔라그램) 팝업이 복귀 중에 뜨면 바로 처리합니다.
       #      기존에는 '알 수 없는 화면 20초 → X 닫기'로 느리게 넘겼고 X로 닫으면 오늘 픽을
@@ -18041,7 +18858,7 @@ function Return-ToAbyssSelection {
           # 탭 글자로 창을 확정한 뒤 누른 X 라 아는 창입니다 - 눌러 보는 X 후보(사용자 결정 U-R-2)와 다릅니다 (U-R-8)
           Update-AbyssReturnDeadlineOnSend -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs) -ExtendLeftMs ([ref]$returnExtendLeftMs) -KeepMs $returnKeepMs
         } else {
-          Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도"
+          Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"
           # 'user-active' 만 양보하고 횟수를 남깁니다 - 'cursor-not-ready' 는 시간과 횟수를 소모합니다 (규칙 4). 둘 다 연장 없음
           if ($script:lastClickSkipReason -eq 'user-active') { Invoke-UserYieldWithDeadline -Game $Game -Context '어비스 선택 화면 복귀' -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) } else { $noticeCloseTries++ }
         }
@@ -18134,7 +18951,7 @@ function Invoke-AbyssHandoffStart {
   #    클리어 S·로딩·알 수 없음·확정 전 필드 모양·위치 표본 미정 → 관측 지속. 시계는 재개 시계 하나(New-AbyssResumeClock - 원 워커가 쓴 시간이 예산에서 빠짐)이고 미결 마감 · ' (start-unknown)' · 이벤트 화면 정리를 쓰지 않습니다
   #  - Role resume 유예: 시계가 지났어도 곧바로 'timeout' 이 되는 것은 기다리는 상태(패널류 · 팝업 · S · 알 수 없음 · 확정 전 필드 모양 · 위치 표본 미정)뿐입니다 - 던전 안 첫 유예 · 던전 안 연장 · 첫 유효 회전 전 · 되돌림 뒤 창
   #    넷은 이 루프가, 3버튼 창은 재입장 대기가 봅니다(Resolve-AbyssResumeGrace - 수동 시작은 시계가 늘 지나 있어 유예가 없으면 정상 판이 정지로 끝남, 설계 v11 R5 4.3 ④)
-  #  - Role resume 의 ⑥ 간접 양보: 이 열만 필드 모양 연속을 끊고 표본 시각을 양보 뒤로 둡니다(양보 시간이 W 에 들지 않게 - 처음 쓰는 열이라 기존 동작이 바뀌지 않음). own·next 는 관측이 없어 그대로입니다(규칙 8 · 설계 v11 R5 2.2 · 이슈 목록 카드)
+  #  - Role resume 의 ⑥ 간접 양보: 쓴 유예를 되돌립니다. 필드 모양 연속을 끊고 표본 시각을 양보 뒤로 두는 것(양보 시간이 W 에 들지 않게 - 설계 v11 R5 2.2)은 2026-12-27 부터 own·next 도 같습니다
   #  - 필드 확정(W): 필드 모양(분류 'field' = HUD + 추적기 던전명 없음 + 위치 표본 미정 아님 - 필드 후보, 분류기 C 설계 v1.2 2절) 유효 표본이 끊김 없이 2개 이상이고 첫 표본 회전의 시작부터 $memberFieldSettleSeconds 이상일 때만
   #    던전 밖으로 봅니다(어비스 복귀 루프와 같은 정의 - Step-AbyssFieldSettle). 필드 모양일 뿐 필드의 증거가 아닙니다 - 던전 안 추적기 오독(입장 과도·보스
   #    이펙트)이 2표본 넘게 이어지는 일이 관측이라, 확정 전에는 기록·닫기·통과·정지를 하지 않고 연속 수만 셉니다. 필드 모양이 아닌 회전(동결·양보·스윕 참·
@@ -18259,12 +19076,12 @@ function Invoke-AbyssHandoffStart {
         if (-not $selectionNow) { $menuNow = Test-AbyssMenu -Game $Game }
         if ((-not $selectionNow) -and (-not $menuNow) -and (-not $hudNow)) { $detailNow = Test-AbyssKnownDetailScreen -Game $Game }
       }
-      # ⑥ 간접 양보 리셋 (스윕·판독 헬퍼 안의 커서 대피 양보 - 서두 게이트가 못 보는 조작) - 실패 표본 폐기보다 앞. Role resume 만 쓴 유예를 되돌리고 필드 연속도 끊어 이 회전의
-      #    필드 표본을 양보 뒤 새 시각에서 1표본으로 다시 시작합니다 - 양보 시간이 W 에 들지 않게(설계 v11 R5 2.2). own·next 는 관측이 없어 그대로입니다(규칙 8 · 이슈 목록 카드)
+      # ⑥ 간접 양보 리셋 (스윕·판독 헬퍼 안의 커서 대피 양보 - 서두 게이트가 못 보는 조작) - 실패 표본 폐기보다 앞. Role resume 은 쓴 유예도 되돌립니다. 세 역할 모두 필드 연속을 끊어 이 회전의
+      #    필드 표본을 양보 뒤 새 시각에서 1표본으로 다시 시작합니다 - 양보 시간이 W 에 들지 않게(설계 v11 R5 2.2 · own·next 는 2026-12-27 부터)
       if ([double]$script:userYieldTotalMs -ne $turnYieldMs) {
         if ($resumeRole -and ($insideStreak -gt 0)) { $insideGraceRun = 0; $insideGraceReverted = $true }
         $insideStreak = 0
-        if ($resumeRole) { $settleAlive = $false; $fieldAt = Get-Date }
+        $settleAlive = $false; $fieldAt = Get-Date
       }
       # ⑦ 유효성 - 아직 실패 중이면 다음 회전 ① 동결(던전 안 연속 유지), 판독 도중 실패했다가 이미 복구면 복구 회전(이 판독으로 판정하지 않고 마감만)
       if ($script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial) {
@@ -18508,7 +19325,9 @@ function Wait-AbyssReentry {
     [bool]$PanelSeen = $false,         # 패널 관측의 초기값 - 호출부가 그 판에서 이미 본 패널류 자기 표본
     [switch]$ResumeGrace,              # 마감 유예 - 시계가 지난 회전에서도 던전 안 1표본(한 연속 · 조작 양보로 끊기면 다시)·3버튼 무변화 창·첫 유효 회전 전·조작 양보가 연속을 끊은 뒤 새 표본 전 회전(유예 시계 안)을 미룸. 재개 워커와 파티장의 대기 셋이 씀
     [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',   # 대기 목표 - 'entry' = 던전 안 2연속 / 'reward' = 3버튼 보상 화면 / 'field' = 필드 확정(W). 뒤의 둘은 파티장 '준비 취소' 뒤 확인만 (구현 단위 ⑥d)
-    [switch]$ChallengeFewMembers       # 파티장의 준비 대기 - 권장 인원 팝업 '도전하기' 클릭(⑪) · 파티장 안내 글 · 가려진 창 전면화 (구현 단위 ⑥d)
+    [switch]$ChallengeFewMembers,      # 파티장의 준비 대기 - 권장 인원 팝업 '도전하기' 클릭(⑪) · 파티장 안내 글 · 가려진 창 전면화 (구현 단위 ⑥d)
+    [switch]$ClearScreenGrace,         # 마감 유예(클리어 화면) - 마지막으로 알아본 화면이 클리어 화면인데 또렷한 표본이 둘 이어지지 않았으면 10회전까지 더 봄. 아래와 함께 누른 뒤의 두 대기('다시 하기' 뒤 · 파티장 첫 입장)만 (2026-12-27)
+    [switch]$ClearScreenEarlyEnd       # 일찍 끝내기 - 이 대기 동안 게임이 한 판이 끝날 만큼($minRunDurationMs) 가려져 있었고 또렷한 클리어 화면이 셋 이어지면(그 회전에 HUD 없음) 마감이 온 것과 똑같이 끝냄
   )
 
   # 어비스 재입장 대기 (구현 명세 ④ · 설계 v11 R5 2·3절). 머리 주석 여섯 항목(설계 v11 R5 12절):
@@ -18518,13 +19337,14 @@ function Wait-AbyssReentry {
   #     패널 관측·필드 확정·계측 → ⑨ 결론(같은 회전의 마감보다 먼저) → ⑩ 마감(파티원 시계 - 양보·캡처 실패 차분, 되돌림 없음) → ⑪ 팝업 도전 클릭 ·
   #     가려진 창 전면화(둘 다 -ChallengeFewMembers 호출만) → ⑫ 대기(굶김 0 · 복구 2초 · 그 밖 700ms). 조작 생략·아직 캡처 실패 중인 회전은 마감을 확정하지 않습니다(규칙 4·15).
   #     동결 블록은 여러 줄·단독 줄 continue 입니다(동결 지점 계수 규칙)
-  #  ② 결과: @{ Result; LastKind; PanelSeen; PromptStreak } 하나 - Result 'entered'(던전 안 2연속) / 'timeout'(조정 마감 - LastKind = 마지막 유효 분류) /
+  #  ② 결과: @{ Result; LastKind; PanelSeen; PromptStreak; LongUnseen } 하나 - Result 'entered'(던전 안 2연속) / 'timeout'(조정 마감 - LastKind = 마지막 유효 분류) /
   #     (보고 켬) 'cancelled'(패널류를 본 뒤의 3버튼) · 'reclick'(패널류 없이 무변화 창이 지난 3버튼) / (필드 결과 켬) 'field-cancelled'(필드 확정 W -
   #     재매칭 패널에서 ESC 로 매칭을 끊으면 게임이 필드로 내보냄, 2026-10-28 관측 2 · 구현 단위 5b-8) / (목표 'reward') 'reward'(3버튼) /
   #     (목표 'field') 'field'(필드 확정 W). 재클릭·이어받기·정지 문구는 호출부.
-  #     PromptStreak = 끝의 엄격 클리어 화면 연속(분류 prompt ∧ 하단 확신 단계 strong, 또는 weak ∧ 점수표 - Get-AbyssClearPromptTextLevel). 결론에는 쓰지
-  #     않고(prompt 는 지금처럼 관측 지속), Complete-AbyssRetrySelection 의 시간 초과 갈래(원 워커 호출 B · 재개 워커의 재클릭 뒤 호출 D - 같은 함수)가
-  #     '새 판이 클리어까지 끝났다' 는 추론에만 씁니다(재입장대기_클리어화면 설계 7.1 · 8.9).
+  #     PromptStreak = 끝의 엄격 클리어 화면 연속(분류 prompt ∧ 하단 확신 단계 strong, 또는 weak ∧ 점수표 - Get-AbyssClearPromptTextLevel). ⑨ 의 결론에는 쓰지
+  #     않고(prompt 는 지금처럼 관측 지속), Complete-AbyssRetrySelection 의 시간 초과 갈래(원 워커 호출 B · 재개 워커의 재클릭 뒤 호출 D - 같은 함수)와 파티장 첫 입장이
+  #     '새 판이 클리어까지 끝났다' 는 추론에 씁니다(재입장대기_클리어화면 설계 7.1 · 8.9). ⑩ 은 마감을 당기거나(-ClearScreenEarlyEnd) 미루는(-ClearScreenGrace) 데만 봅니다.
+  #     LongUnseen = 이 대기 동안 게임이 가려져 있던 시간(총 장부 - 손댐 장부)이 $minRunDurationMs 를 넘음 - 'cancelled' 의 정지 글이 '못 본 사이 새 판이 끝났을 수 있음' 을 함께 적는 데 씁니다
   #     끊김: ② 조작 양보 · ③ 탐침 복구 뒤 · ④ 스윕 참(모든 갈래) · ⑥ 간접 양보 · ⑦ 판독 도중 캡처 실패 · prompt 아닌 유효 분류 · 엄격 아닌 prompt (① 동결
   #     구간은 늘 ⑦·④ 실패로 시작해 ③ 으로 끝나 따로 끊지 않음 - 동결 블록은 표준 다섯 요소 그대로) - 그래서 시간 초과 순간 2 이상이면 그 시간 초과 회전
   #     자체가 유효하게 읽은 엄격 클리어 화면 회전입니다(설계 6.1)
@@ -18540,6 +19360,10 @@ function Wait-AbyssReentry {
   #     오기 전의 동결·복구 회전도 미룸) - 첫 표본의 한 번은 상한 없이, 그 연속을 잇는 동결·복구 회전과 끊은 뒤 새 표본 전 회전은 던전 안 유예가 처음
   #     미룬 회전부터 무변화 창 길이 안에서만(판독 실패 ↔ 탐침 복구가 이어져도 끝나게 - 되돌림은 표식만이라 이 길이는 호출당 하나). 3버튼과 첫 유효
   #     회전 전(캡처 실패로 아직 한 번도 못 읽은 회전)은 무변화 창 안에서만 - 판정식은 Resolve-AbyssResumeGrace 한 곳입니다
+  #     클리어 화면은 따로입니다(-ClearScreenGrace · -ClearScreenEarlyEnd - 2026-12-27 '다른 창' 단위 5-2). 유예: 문구가 캐릭터에 겹쳐 흐리게 읽히면 마감 회전에 연속이 하나뿐일 수 있어
+  #     (2026-11-30 정지 - 클리어 화면 113표본인데 끝 연속 1) 10회전까지 더 봅니다. 그사이 3버튼이 보이면 'cancelled' 로 정하지 않고 지금처럼 'timeout' 입니다. 일찍 끝내기: 오래 가려졌다
+  #     걷히면 새 판이 이미 끝나 있을 수 있는데, 마감까지 서 있으면 돌아온 사용자가 그 화면을 눌러 3버튼이 되고 취소와 못 가려 멈춥니다. 한 판이 끝날 만큼($minRunDurationMs)
+  #     가려지지 않았으면 켜지지 않고, 사용자가 게임을 만진 시간은 세지 않습니다(손으로 딴 판을 돌았을 수 있음)
   #  ⑤ 관찰 전용: 키·이벤트 정리·journal·exit 가 없고, 클릭은 -ChallengeFewMembers 를 명시한 호출(파티장의 준비 대기)의 권장 인원 팝업 '도전하기' 하나뿐입니다
   #     (클릭 직전 새 판독의 팝업 서명 + '나가기' 없음 + 조정 3초 재도전 - 옛 3초 Space 반복을 대신함). 진단(재입장대기_클리어화면 A - 로그 전용 · 판정 무관):
   #     분류별 수·판독 없는 회전 수를 세어 시간 초과 때 집계 1줄, 결론 없이 조정 $abyssReentryDiagSeconds 초가 지나면 진단 캡처 1장 + 집계 1줄(Format-AbyssReentryDiagSummary)
@@ -18582,6 +19406,11 @@ function Wait-AbyssReentry {
   $challengeMisses = 0
   $wantField = [bool]$ReportFieldReturn -or ($Target -eq 'field')
   $lastFocus = Get-Date
+  # 클리어 화면의 유예 · 일찍 끝내기 (머리 ④)
+  $unseenBaseMs = [double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs   # 이 대기의 시작 - '다시 하기' 는 누른 바로 뒤, 파티장 첫 입장은 준비 화면을 확인한 뒤
+  $longUnseen = $false
+  $lastSeenKind = ''                 # 마지막으로 알아본 화면 ('unknown' 은 그대로 둠)
+  $promptGraceTurns = 0              # 클리어 화면 때문에 마감을 미룬 횟수 (읽지 못한 회전도 셈)
   while ($true) {
     # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타가 남아 스윕 분류가 오발동하지 않게 비웁니다
     $turnSerial = $script:captureFailSerial
@@ -18693,6 +19522,8 @@ function Wait-AbyssReentry {
           -SelectionVisible $selectionNow -MenuVisible $menuNow -LocationUndecided ($locationSample.State -eq 'hud-undecided')
         $lastKind = $screen
         $insideGraceReverted = $false   # 새 유효 표본 - 되돌림 뒤 창을 닫음(이 회전부터는 그 분류로 ⑩ 의 창을 고름)
+        if ($screen -ne 'unknown') { $lastSeenKind = $screen }
+        $longUnseen = (([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs) - $unseenBaseMs) -gt $minRunDurationMs
         if ($screen -eq 'inside') {
           if ($insideStreak -eq 0) { $insideSince = $turnStart; $insideRun++ }
           $insideStreak++
@@ -18700,7 +19531,7 @@ function Wait-AbyssReentry {
           $insideStreak = 0
           $insideSince = $null
         }
-        # 끝의 엄격 클리어 화면 연속 (결과 PromptStreak - 결론에 쓰지 않음, 위 ② 의 끊김 규칙): 분류 prompt ∧ (strong ∨ (weak ∧ 점수표))만 잇습니다
+        # 끝의 엄격 클리어 화면 연속 (결과 PromptStreak - ⑨ 결론에는 안 쓰고 ⑩ 마감만 봄, 위 ② 의 끊김 규칙): 분류 prompt ∧ (strong ∨ (weak ∧ 점수표))만 잇습니다
         $promptStrict = (($screen -eq 'prompt') -and (($promptLevel -eq 'strong') -or (($promptLevel -eq 'weak') -and $promptScoreOk)))
         $promptStreak = $(if ($promptStrict) { $promptStreak + 1 } else { 0 })
         # 진단 계측 (로그 전용 - 조건문 없이 갱신)
@@ -18754,7 +19585,7 @@ function Wait-AbyssReentry {
         # 무변화 판정 → ⑨ 결론 (같은 회전의 마감보다 먼저 - 마감 경계의 성공이 이김)
         $quietExpired = Test-AbyssMemberClockExpired -Clock $quietClock
         $result = Resolve-AbyssReentryVerdict -Kind $screen -InsideStreak $insideStreak -PanelSeen $panelObserved -Target $Target `
-          -ReportRewardReturn ([bool]$ReportRewardReturn) -ReportFieldReturn ([bool]$ReportFieldReturn) -QuietExpired $quietExpired -FieldSettled $fieldSettled
+          -ReportRewardReturn ([bool]$ReportRewardReturn -and ($promptGraceTurns -eq 0)) -ReportFieldReturn ([bool]$ReportFieldReturn) -QuietExpired $quietExpired -FieldSettled $fieldSettled
         if ($result -eq 'entered') {
           $entryUnknown = $runUnknown; $entryField = $runField; $entryUndecided = $runUndecided; $entryBreaks = $runBreaks
           $entryFieldPart = (@($runFieldSince) | Where-Object { $null -ne $_ } | ForEach-Object { ", 첫 필드 모양 표본부터 던전 안 $([Math]::Round(($insideSince - $_).TotalSeconds, 1))초" }) -join ''
@@ -18780,7 +19611,9 @@ function Wait-AbyssReentry {
           -RecoveredTurns $diagRecoveredTurns -ReadFailTurns $diagReadFailTurns -TrackerText $lastTrackerText -BottomText $lastBottomText)
     }
     # ⑩ 마감 - 유효·굶김·복구·탐침 복구 뒤 회전이 봅니다 (조정 시간 - 양보·캡처 실패 제외, 경계 -ge)
-    if (Test-AbyssMemberClockExpired -Clock $reentryClock) {
+    #    오래 가려진 뒤의 또렷한 클리어 화면 셋은 마감이 온 것과 같습니다 (-ClearScreenEarlyEnd). 연속은 무효 회전마다 0 이라 셋째는 늘 이 회전이 읽은 화면이고, HUD 도 이 회전의 것입니다
+    $promptEarly = $ClearScreenEarlyEnd -and $longUnseen -and ($promptStreak -ge 3) -and (-not $hudNow)
+    if ((Test-AbyssMemberClockExpired -Clock $reentryClock) -or $promptEarly) {
       $graceHold = $false
       if ($ResumeGrace) {
         # resume 유예 - 창 고르기는 Resolve-AbyssResumeGrace 한 곳입니다(이어받기 선분기 Role resume 열과 같은 판정). 여기서는 두 시계 판정(입력) · 표식 대입 · 유예 시계 진행만 합니다.
@@ -18793,9 +19626,13 @@ function Wait-AbyssReentry {
         if (($graceWindow -eq 'inside-first') -or ($graceWindow -eq 'reverted')) { Resume-AbyssMemberClock -Clock $insideGraceClock }
         $graceHold = ($graceWindow -ne '')
       }
+      if ((-not $graceHold) -and $ClearScreenGrace -and ($lastSeenKind -eq 'prompt') -and ($promptStreak -lt 2) -and ($promptGraceTurns -lt 10)) {
+        $promptGraceTurns++
+        $graceHold = $true
+      }
       if (-not $graceHold) {
         # 시간 초과 집계 (재입장대기_클리어화면 A2 - 로그 전용): 무엇을 보며 기다렸는지 남깁니다(호출부의 정지·추론 판단보다 먼저)
-        Write-RunLog (Format-AbyssReentryDiagSummary -Context $Context -Stage '시간 초과' -KindCounts $diagKindCounts -InsideMax $diagInsideMax `
+        Write-RunLog (Format-AbyssReentryDiagSummary -Context $Context -Stage $(if ($promptEarly) { '클리어 화면 확인' } else { '시간 초과' }) -KindCounts $diagKindCounts -InsideMax $diagInsideMax `
             -LastKind $lastKind -PromptStreak $promptStreak -YieldTurns $diagYieldTurns -SweepTurns $diagSweepTurns `
             -RecoveredTurns $diagRecoveredTurns -ReadFailTurns $diagReadFailTurns -TrackerText $lastTrackerText -BottomText $lastBottomText)
         $result = 'timeout'
@@ -18836,7 +19673,7 @@ function Wait-AbyssReentry {
     }
     Start-Sleep -Milliseconds 700
   }
-  return @{ Result = $result; LastKind = $lastKind; PanelSeen = $panelObserved; PromptStreak = $promptStreak }
+  return @{ Result = $result; LastKind = $lastKind; PanelSeen = $panelObserved; PromptStreak = $promptStreak; LongUnseen = $longUnseen }
 }
 
 function Wait-AbyssOtherSelection {
@@ -18870,6 +19707,8 @@ function Wait-AbyssOtherSelection {
   while ($true) {
     # 서두 - 규칙 4: 직전 회전 클릭의 생략 메타와 직전 회전의 판독값을 비웁니다(복구 회전이 옛 분류·옛 점으로 누르지 않게)
     $turnSerial = $script:captureFailSerial
+    $turnLossSerial = $script:captureLossSerial   # 출처를 견주는 끊김 번호 (복귀 루프와 같음 - 2026-12-27)
+    $script:clickHoldAfterWait = $false   # 직전 회전의 판독에서 기다린 것의 물림은 새로 읽는 이 회전에 해당하지 않습니다 - 남기면 출처를 쥔 클릭이 까닭 없이 물러나 출처를 버립니다 (2026-12-27)
     $script:lastClickSkipReason = ''
     $turnYieldMs = [double]$script:userYieldTotalMs
     $sweepStarved = $false
@@ -18919,6 +19758,7 @@ function Wait-AbyssOtherSelection {
         $questNow = $false
         if ($hudNow) { $questNow = Test-InDungeonQuest -Game $Game }
         $selectionNow = Test-AbyssSelectionScreen -Game $Game
+        $selectionSerial = $script:captureFailSerial   # 선택 화면을 읽은 때의 판독 번호
         $panelKind = Get-AbyssPanelKind -Game $Game
       }
     } catch {
@@ -18931,11 +19771,12 @@ function Wait-AbyssOtherSelection {
       # ⑥ 간접 양보 (스윕 안 커서 대피 양보 - 게이트가 못 보는 조작) - 던전 안 연속을 끊습니다. 출처는 양보 누적 차분이 거부합니다(Test-AbyssSelectionProvenance)
       if ([double]$script:userYieldTotalMs -ne $turnYieldMs) { $insideStreak = 0 }
       # 선택 화면 양성 - 아래 ⑦ 유효성보다 먼저 봅니다 (설계 v11 R6 2.4 · 구현 명세 ⑤b3 명세 리뷰 1 P2 - 복귀 루프 1) 과 같은 순서: 양성은 이 회전의 마지막
-      #   캡처 실패 뒤 새로 찍은 성공 캡처 셋이라 무효 표본이 아닙니다 - ⑦ 뒤로 두면 판독 도중 실패가 낀 회전·마감 경계의 성공이 'unconfirmed' 가 됨).
-      #   분류 순위 1(패널 - 같은 조건)이 이기는 회전과 지금 실패 중인 회전(패널 = 마지막 판독)은 빼고, 출처 기준은 회전 서두 일련번호(같은 회전 실패 허용)
-      if ($selectionNow -and (-not (($panelKind -ne 'none') -or (Test-AbyssEntryWaitingText -Text ([string]$pairRead.Text)))) -and (-not $script:screenCaptureFailing)) {
+      #   캡처 실패나 기다림 뒤 새로 찍은 성공 캡처 셋이라 무효 표본이 아닙니다 - ⑦ 뒤로 두면 판독 도중 실패가 낀 회전·마감 경계의 성공이 'unconfirmed' 가 됨).
+      #   분류 순위 1(패널 - 같은 조건)이 이기는 회전과 지금 실패 중인 회전(패널 = 마지막 판독)은 빼고, 출처 기준은 회전 서두 일련번호(같은 회전 실패 허용).
+      #   선택 화면을 본 **뒤** 패널 판독이 끊기거나 기다린 회전도 뺍니다 - 기다리는 사이 화면이 바뀔 수 있어 옛 선택 화면이 됩니다. 다음 회전이 새로 읽습니다 (2026-12-27 구현 리뷰)
+      if ($selectionNow -and (-not (($panelKind -ne 'none') -or (Test-AbyssEntryWaitingText -Text ([string]$pairRead.Text)))) -and (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $selectionSerial)) {
         if (Test-AbyssSelectionProvenance -Expected $otherExpected -ExpectedSerial $otherExpectedSerial `
-              -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial $turnSerial -YieldMs ([double]$script:userYieldTotalMs)) {
+              -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial $turnLossSerial -YieldMs ([double]$script:userTouchTotalMs)) {
           return @{ Result = 'confirmed'; Sends = $otherSends; LastKind = 'selection' }
         }
         # 출처 없는 선택 화면 - 누르지도(오버레이 X 는 미관측 조작) 완료로 치지도 않고 명시 폐기 뒤 지켜봅니다 (continue 없이 아래로 - 복구 회전은 마감만, 유효 회전은 ⑧~⑩)
@@ -18989,30 +19830,34 @@ function Wait-AbyssOtherSelection {
         $otherSends++
         Write-RunLog "[어비스] '다른 던전 가기' 클릭 - 글자 탐색 기준좌표 ($($pairRead.Other.X),$($pairRead.Other.Y))"
         # 출처 발급 - 전송 확인 뒤 한 곳 · 마감은 이 전송부터 다시 셈
-        $otherExpected = $true; $otherExpectedSerial = $script:captureFailSerial; $otherExpectedYieldMs = [double]$script:userYieldTotalMs
+        $otherExpected = $true; $otherExpectedSerial = $script:captureLossSerial; $otherExpectedYieldMs = [double]$script:userTouchTotalMs
         Set-AbyssMemberClock -Clock $selectClock
         Start-Sleep -Seconds 2
-        foreach ($confirmTry in 1..6) {
-          Start-Sleep -Seconds 1
-          if ($script:screenCaptureFailing) { continue }
-          $confirmSerial = $script:captureFailSerial
-          $confirmSelection = $false
-          try {
-            $confirmSelection = Test-AbyssSelectionScreen -Game $Game
-          } catch {
-            if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
-              throw
+        # 확인 고리 표시 - 복귀 루프의 '어비스' 클릭 뒤와 같은 까닭 (2026-12-27)
+        $script:coverConfirmWindow = $true
+        try {
+          foreach ($confirmTry in 1..6) {
+            Start-Sleep -Seconds 1
+            if ($script:screenCaptureFailing) { continue }
+            $confirmSerial = $script:captureLossSerial
+            $confirmSelection = $false
+            try {
+              $confirmSelection = Test-AbyssSelectionScreen -Game $Game
+            } catch {
+              if (-not ($script:screenCaptureFailing -and ($script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains $_.Exception.Message))) {
+                throw
+              }
+            }
+            if ($confirmSelection) {
+              if (Test-AbyssSelectionProvenance -Expected $otherExpected -ExpectedSerial $otherExpectedSerial `
+                    -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial $confirmSerial -YieldMs ([double]$script:userTouchTotalMs)) {
+                return @{ Result = 'confirmed'; Sends = $otherSends; LastKind = 'selection' }
+              }
+              $otherExpected = $false
+              break
             }
           }
-          if ($confirmSelection) {
-            if (Test-AbyssSelectionProvenance -Expected $otherExpected -ExpectedSerial $otherExpectedSerial `
-                  -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial $confirmSerial -YieldMs ([double]$script:userYieldTotalMs)) {
-              return @{ Result = 'confirmed'; Sends = $otherSends; LastKind = 'selection' }
-            }
-            $otherExpected = $false
-            break
-          }
-        }
+        } finally { $script:coverConfirmWindow = $false }
         continue
       }
       if ($script:lastClickSkipReason -eq 'user-active') {
@@ -19044,7 +19889,8 @@ function Complete-AbyssOtherSelection {
     [System.Diagnostics.Process]$Game,
     [ValidateSet('ready', 'rematch-cancelled')][string]$Ending = 'ready',   # 'ready' = 선택 화면에서 회차 완료(ReadySelection) / 'rematch-cancelled' = 재매칭 · 파티 준비(파티장) 손 취소 뒤 정지(설계 v11 R6 3.5 ① · 파티장은 글만 다름)
     [string]$Nonce = '',                                                     # 재입장 요청 판의 기록 nonce - 폴백 ② 의 패널 → 재입장 대기 갈래(호출 E)만 씀
-    [switch]$ExitOnly                                                        # 재개의 재입장 요청 기록 실패 - '다른 던전 가기' 대기 없이 곧바로 폴백 ②(맥락 A)로 갑니다 (구현 명세 ⑤b2 C-3)
+    [switch]$ExitOnly,                                                       # 재개의 재입장 요청 기록 실패 - '다른 던전 가기' 대기 없이 곧바로 폴백 ②(맥락 A)로 갑니다 (구현 명세 ⑤b2 C-3)
+    [switch]$LongUnseen                                                      # 'rematch-cancelled' 만 - '다시 하기' 뒤 게임이 60초 넘게 가려져 있던 판. 취소와 '새 판이 끝나 사용자가 넘김' 을 못 가려 둘 다 적습니다 (2026-12-27)
   )
 
   # '다른 던전 가기' 경로의 끝 (구현 명세 ⑤b3 1.3 · ⑤b4 1.5 · 설계 v11 R6 2.7·3.1·3.2·3.3·5.1). 대기 결과 6종을 가릅니다:
@@ -19059,7 +19905,9 @@ function Complete-AbyssOtherSelection {
   $otherResult = [string]$otherWait.Result
   if ($otherResult -eq 'confirmed') {
     if ($Ending -eq 'rematch-cancelled') {
-      if (Test-AbyssPartyLeaderRun) {
+      if ($LongUnseen) {
+        Write-RunLog "[완료] 입장이 취소됐거나, 못 본 사이 새 판이 끝나 보상 화면으로 넘어가 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+      } elseif (Test-AbyssPartyLeaderRun) {
         Write-RunLog "[완료] 파티 준비가 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
       } else {
         Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
@@ -19111,7 +19959,9 @@ function Complete-AbyssOtherSelection {
   }
   Return-ToAbyssSelection -Game $Game -SafeStopExitCode $returnExitCode
   if ($Ending -eq 'rematch-cancelled') {
-    if (Test-AbyssPartyLeaderRun) {
+    if ($LongUnseen) {
+      Write-RunLog "[완료] 입장이 취소됐거나, 못 본 사이 새 판이 끝나 보상 화면으로 넘어가 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
+    } elseif (Test-AbyssPartyLeaderRun) {
       Write-RunLog "[완료] 파티 준비가 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
     } else {
       Write-RunLog "[완료] 재매칭이 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"
@@ -19132,13 +19982,14 @@ function Get-AbyssReentryLimitSeconds {
 
 function New-AbyssResumeClock {
   # 재개 시계 (구현 명세 ⑤c W3 · 설계 v11 R5 4.3 ①②⑤). 기준 시각 = 마지막 전송 시각(없으면 재입장 요청 시각, 둘 다 없으면 지금) · 예산 = 원 워커와 같은 모드 예산입니다. 원 워커 · 기동
-  # 구간의 시간은 예산에서 빠지고, 시계 기준값은 이 순간이라 이 워커의 양보 · 캡처 실패 차분만 더해집니다. 이미 지났으면 남은 0 - 판정 창은 유예가 지킵니다
+  # 구간의 시간은 예산에서 빠지고, 시계 기준값은 이 순간이라 이 뒤의 양보 · 캡처 실패 차분만 더해집니다. 그래서 이 워커가 여기까지 오면서 이미 기다린 시간(조작 양보 · 가려짐)은 남은
+  # 시간에 더해 둡니다 - 0 으로 자르기 **전에** 더해야 이미 지난 예산이 되살아나지 않습니다 (2026-12-27 '다른 창' 설계 나4). 이미 지났으면 남은 0 - 판정 창은 유예가 지킵니다
   $resumeBudget = Get-AbyssReentryLimitSeconds
   $resumeBase = ConvertFrom-AbyssJournalTime $script:handoff.At.retryClicked
   if ($null -eq $resumeBase) { $resumeBase = ConvertFrom-AbyssJournalTime $script:handoff.At.retryAttempt }
   $resumeClock = New-AbyssMemberClock -LimitSeconds $resumeBudget
   if ($null -ne $resumeBase) {
-    Set-AbyssMemberClock -Clock $resumeClock -Milliseconds ([Math]::Max([double]0, ($resumeBase.AddSeconds($resumeBudget) - (Get-Date)).TotalMilliseconds))
+    Set-AbyssMemberClock -Clock $resumeClock -Milliseconds ([Math]::Max([double]0, ($resumeBase.AddSeconds($resumeBudget) - (Get-Date)).TotalMilliseconds + [double]$script:userYieldTotalMs))
   }
   return $resumeClock
 }
@@ -19153,7 +20004,8 @@ function Invoke-AbyssRetryClick {
   # '다시 하기' 클릭 루프 (구현 명세 ⑤b4 1.2 · 설계 v11 R5 2.7 · R3 3.3). 머리 주석 다섯:
   #  ① 회전 순서는 Wait-AbyssReentry 와 같은 골격 - 서두(메타·이 회전 판독값 비움) → ① 동결 → ② 조작 양보 → ③ 탐침 복구 뒤 → ④ 팝업 스윕 → ⑤ 판독
   #     (짝(하단 판독문 겸함) → HUD → (HUD 일 때) 추적기 → 패널 - 패널이 클릭 앞 마지막 판독) → ⑦ 유효성 → ⑧ 분류 → ⑨ 짝 없음 결론(같은 회전의 마감보다 먼저) → ⑩ 마감 → ⑪ 클릭 → ⑫ 대기(굶김 0 · 복구 2초 · 짝 재판독 1초 · 그 밖 700ms).
-  #     ⑥(간접 양보)이 없는 이유: 이어 세는 표본이 없고, 스윕 안 커서 대피 양보는 이 회전 판독 앞이라 판독은 양보 뒤의 새 판독입니다
+  #     ⑥(간접 양보)이 없는 이유: 이어 세는 표본이 없고, 스윕 안 커서 대피 양보는 이 회전 판독 앞이라 판독은 양보 뒤의 새 판독입니다. 판독과 판독 사이에 다른 창이 걷히기를
+  #     기다린 회전은 ⑦이 판독 번호로 버립니다 (2026-12-27)
   #  ② 클릭 자리는 워커에 하나(설계 v11 R3 S10): 분류 'reward3' 이고 같은 판독의 '다시 하기' 점 → (이 워커의 첫 시도만) 재입장 요청 기록(retry-attempt)
   #     → commit 표지가 거짓이면 안전 중지 예약 → 시간 재판단 → 클릭 → 전송이면 commit 표지(첫 문장) → 재입장 클릭 기록(retry-clicked)
   #  ③ 결과 @{ Result; LastKind } - 'sent' / 'no-pair'(짝 없음 2회) / 'skipped'(커서 미확인 3회) / 'last'(지정 시각) / 'safe-stop' / 'record-failed'(첫 기록 실패 -
@@ -19355,13 +20207,15 @@ function Invoke-AbyssPartyEnterClick {
   #  ① 회전 순서는 Invoke-AbyssRetryClick 과 같은 골격 - 서두 → ① 동결 → ② 조작 양보 → ③ 탐침 복구 뒤 → ④ 팝업 스윕 → ⑤ 판독(버튼(못 맞추면 표지를 피한
   #     영역 한 번 더) → 하단 → HUD → (HUD 일 때) 추적기 → 패널) → ⑦ 유효성 → ⑧ 분류 → ⑨ 결론(같은 회전의 마감보다 먼저) → ⑩ 마감 → ⑪ 클릭 → 전면화 → ⑫ 대기
   #  ② 결과 @{ Result; Sends } - 'party-needed'(동료 필요 팝업 - 더 누르지 않음) / 'confirmed'(준비 대기 시작 확인) / 'unconfirmed'(조정
-  #     $abyssPartyEnterLimitSeconds 동안 확인 못 함) / 'skipped'(첫 전송 전 커서 미확인 3회). 정지 · 안내는 부르는 쪽(Invoke-AbyssPartyLeaderEntry)
+  #     $abyssPartyEnterLimitSeconds 동안 확인 못 함) / 'skipped'(첫 전송 전 커서 미확인 3회) / 'ended'(누른 뒤 게임이 가려져 있던 사이 판이 끝나 있음 - 2026-12-27).
+  #     정지 · 안내는 부르는 쪽(Invoke-AbyssPartyLeaderEntry)
   #  ③ 동료 필요 팝업 판정이 '입장하기' 판정과 클릭보다 앞입니다 - 팝업 뒤의 흐린 '입장하기' 가 같은 자리에 읽힙니다(2026-09-16 그림).
   #     버튼은 'enter' 일 때만 누릅니다 - '입장 취소' · '준비 취소' 는 이미 접수된 입장이라 누르면 취소됩니다(2026-07-17 사고)
   #  ④ 판정 · 클릭 · 전면화는 유효 회전($screen 을 ⑧ 이 채운 회전)에서만 합니다 - 판독 하나가 실패했다가 같은 회전에 풀린 복구 회전은 마감만 봅니다(규칙 15)
   #  ⑤ 마지막 확정 뒤로 조작 · 팝업 정리 · 캡처 실패 · 전송이 끼었으면 누르기 전에 목표를 다시 확정하고(Confirm-AbyssPartyEnterTarget), 그 회전은 누르지
   #     않습니다 - 혼자하기 탭 · 다른 던전 · 켜진 토글이어도 버튼 글자는 같습니다. 못 봐도 여기서 정지하지 않습니다('입장하기' 가 접수되면 상세 화면이 닫혀
   #     제목이 사라지므로 막 접수된 판일 수 있음 - 결론은 다음 회전의 ⑨ 와 ⑩ 마감)
+  $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false
   $context = '파티장 입장하기 클릭'
   $enterClock = New-AbyssMemberClock -LimitSeconds $abyssPartyEnterLimitSeconds
   $reclickClock = New-AbyssMemberClock -LimitSeconds $abyssPartyEnterReclickSeconds -Paused   # 첫 전송 때부터 흐름
@@ -19385,6 +20239,7 @@ function Invoke-AbyssPartyEnterClick {
     $buttonState = ''      # 이 회전의 판독값 - 앞 회전 값으로 누르지 않게 서두에서 비움
     $panelKind = ''
     $screen = ''           # ⑧ 이 유효 회전에만 채움 - 빈 값이면 판정 · 클릭이 없는 회전
+    $runEnded = $false     # 누른 뒤 기다린 사이 판이 끝나 있음 (⑤ 가 정하고 유효 회전의 ⑨ 만 씀)
     # ① 동결 (규칙 15) - 마감은 되돌리지 않습니다(시계가 캡처 실패 차분을 더함)
     if ($script:screenCaptureFailing) {
       Test-SafeStopDuringCaptureFail
@@ -19431,6 +20286,7 @@ function Invoke-AbyssPartyEnterClick {
         $questNow = $false
         if ($hudNow) { $questNow = Test-InDungeonQuest -Game $Game }
         $panelKind = Get-AbyssPanelKind -Game $Game
+        $runEnded = ($enterSends -gt 0) -and (-not $hudNow) -and ($panelKind -eq 'none') -and (Test-RunEndedMeanwhile -Game $Game -Kind 'abyss')
       }
     } catch {
       # 창 좌표 throw 제한 catch - 캡처 실패(원인 gameWindowGone) 중의 두 문구(공용 판독 · 스윕 예비 좌표 클릭)만 정확 일치로 받습니다(아래 ⑦ 이 다음 회전 동결로 보냄)
@@ -19456,6 +20312,9 @@ function Invoke-AbyssPartyEnterClick {
         if ((@('ready', 'matching', 'popup', 'entry-waiting', 'inside') -contains $screen) -or (@('ready-done', 'cancel') -contains $buttonState)) {
           Write-RunLog "[어비스] 준비 대기 시작 확인 ($(Get-AbyssPartyEnterEvidenceLabel -Screen $screen -ButtonState $buttonState))"
           return @{ Result = 'confirmed'; Sends = $enterSends }
+        }
+        if ($runEnded) {
+          return @{ Result = 'ended'; Sends = $enterSends }
         }
       }
     }
@@ -19490,6 +20349,7 @@ function Invoke-AbyssPartyEnterClick {
             Write-RunLog '[어비스] 입장하기가 눌리지 않은 것 같아 다시 클릭합니다'
           }
           $enterSends++
+          $script:entryWaitBaseMs = [double]$script:userYieldTotalMs
           $targetVerified = $false                       # 누른 것이 이동을 시작했을 수 있습니다 - 다시 누르기 전에 확정부터
           Set-AbyssMemberClock -Clock $reclickClock      # 전송마다 간격을 다시 셈 (본 마감은 건드리지 않음)
         } elseif ($script:lastClickSkipReason -eq 'user-active') {
@@ -19671,14 +20531,14 @@ function Complete-AbyssRetrySelection {
     }
     $retrySends++
     # 필드 결과는 함께하기(우연한 만남 · 파티장)만 - 혼자하기는 재매칭 패널이 없고 '다시 하기' 뒤 필드 관측 0/27 (사용자 결정 2026-11-01 · 모드 판단은 Get-AbyssReentryLimitSeconds 와 같은 식)
-    # 권장 인원 팝업 도전과 마감 유예는 파티장만 (구현 단위 ⑥d) - 콜론 꼴이어야 합니다(띄어 쓰면 스위치가 늘 켜짐)
-    $reentry = Wait-AbyssReentry -Game $Game -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -ChallengeFewMembers:(Test-AbyssPartyLeaderRun) -ResumeGrace:(Test-AbyssPartyLeaderRun)
+    # 권장 인원 팝업 도전과 재개 유예(-ResumeGrace)는 파티장만 (구현 단위 ⑥d) - 콜론 꼴이어야 합니다(띄어 쓰면 스위치가 늘 켜짐). 클리어 화면의 유예 · 일찍 끝내기는 모든 방식
+    $reentry = Wait-AbyssReentry -Game $Game -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -ChallengeFewMembers:(Test-AbyssPartyLeaderRun) -ResumeGrace:(Test-AbyssPartyLeaderRun) -ClearScreenGrace -ClearScreenEarlyEnd
     $reentryResult = [string]$reentry.Result
     if ($reentryResult -eq 'entered') {
       Complete-AbyssInsideHandoff -Nonce $Nonce
     }
     if ($reentryResult -eq 'cancelled') {
-      Complete-AbyssOtherSelection -Game $Game -Ending 'rematch-cancelled' -Nonce $Nonce
+      Complete-AbyssOtherSelection -Game $Game -Ending 'rematch-cancelled' -Nonce $Nonce -LongUnseen:([bool]$reentry.LongUnseen)
     }
     if ($reentryResult -eq 'field-cancelled') {
       Stop-AbyssReentryFieldCancelled
@@ -19697,8 +20557,10 @@ function Complete-AbyssRetrySelection {
       Stop-AbyssReentryTimeout -Game $Game
     }
     # 'reclick' - 패널 없이 3버튼이 무변화 창 동안 그대로(설계 v10 재클릭 요청). 판당 전송 2 가 상한(설계 v10 - 원 워커는 지역 카운터)
+    # 오래 가려져 있던 판이면 앞 판의 보상 화면이 아니라, 그사이 새 판이 끝나 사용자가 넘긴 화면일 수도 있습니다. 둘을 못 가려 이어 가는 쪽으로 누르되, 그 판을 안 센 것을 알 수 있게 적습니다 (2026-12-27)
     if ($retrySends -lt 2) {
       Write-RunLog "[어비스] '다시 하기' 뒤 보상 화면이 그대로라 한 번 더 누릅니다"
+      if ([bool]$reentry.LongUnseen) { Write-RunLog '[어비스] 게임이 오래 가려져 있던 사이 새 판이 끝나 넘긴 화면이면 그 판은 세지 않습니다' }
     }
   }
   Write-RunLog "[어비스] '다시 하기' 를 두 번 눌러도 보상 화면이 그대로입니다 - '다른 던전 가기' 로 선택 화면에서 마칩니다"
@@ -19729,7 +20591,7 @@ function Complete-AbyssPromptTimeoutHandoff {
   )
 
   # 추론 재입장 끝 (재입장대기_클리어화면 설계 7.1 · 8.9 · 2026-11-16 14:19 정지 대응). 워커 자신의 '다시 하기' 클릭 뒤 재입장 대기(원 워커 호출 B · 재개 워커의
-  # 재클릭 뒤 호출 D - 둘 다 Complete-AbyssRetrySelection 이 부름)가 던전 안 2연속을 못 본 채 시간 초과로 끝났지만
+  # 재클릭 뒤 호출 D - 둘 다 Complete-AbyssRetrySelection 이 부름)가 던전 안 2연속을 못 본 채 시간 초과나 일찍 끝내기로 끝났지만
   # 끝 화면이 새 판의 클리어 화면(엄격 2연속)일 때만 부릅니다 - 그날 정지 캡처가 그 화면이었고(새 판에 들어가 클리어까지 끝났는데 워커가 입장을 놓침) 4시간 넘게 멈춰 있었습니다.
   #  ① 표지(reenteredBy 'prompt-timeout')를 따로 먼저 저장 - 실패면 [경고] 1줄 뒤 돌아갑니다(부르는 쪽이 지금의 시간 초과 정지 코드 4). 표지 없이 넘기면 다음 워커가
   #     정상 next 로 클리어 화면을 받아, 옛 보상 화면 오독 때 이미 계상된 판을 또 계상하는 길이 열립니다(설계 리뷰 2차)
@@ -19743,7 +20605,7 @@ function Complete-AbyssPromptTimeoutHandoff {
       default { '기록 실패' }
     }
     # 문구는 -f 식이 아니라 문자열로 둡니다(워커 로그 심각도 회귀가 문자열 인자만 분류)
-    Write-RunLog "[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (${failureKind}) - 넘기지 않고 입장 대기 시간 초과로 정지합니다"
+    Write-RunLog "[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (${failureKind}) - 넘기지 않고 정지합니다"
     return
   }
   Write-LifeDiagnostics -Game $Game -Context "'다시 하기' 뒤 입장 대기 끝 클리어 화면" -CaptureOnly
@@ -20300,6 +21162,7 @@ function Invoke-AbyssPartyLeaderEntry {
   param([System.Diagnostics.Process]$Game)
 
   # 파티장 첫 입장 (구현 명세 R8 8.2): '입장하기' 클릭 루프 → 파티원 준비 대기(권장 인원 팝업은 '도전하기') → 던전 안 2연속. 입장이 확인됐을 때만 돌아옵니다.
+  # 누른 뒤 게임이 가려져 있던 사이 그 판이 끝나 있으면(클리어 화면) 표시(runEndedBeforeEntry)를 세우고 돌아옵니다 - 첫 입장이라 앞 판의 클리어 화면이 있을 수 없습니다 (2026-12-27)
   # 준비 화면 미확인과 파티원 무응답에 따른 조건 정지는 이 안에서 코드 4 입니다 - 코드 1 이면 커스텀 반복이 같은 항목을 다시 시작해 파티원이 기다리는 자리에서 한 번 더 누릅니다.
   # (받지 않는 예외는 여느 흐름처럼 코드 1 입니다. 취소 뒤 보상 화면에서 던전 밖으로 나가다 복귀 마감이 지난 판은 안전 중지가 걸려 있으면 코드 4, 아니면 코드 1 입니다 - 준비 요청은 이미 취소된 뒤입니다)
   # 동료 필요 팝업은 닫지 않고 남겨 둔 채 멈춥니다(사용자 결정 2026-12-12 ③ - 버튼 넷 모두 누르지 않음). 그대로 다시 시작한 판은 본류의 시작 판독(Read-AbyssLeaderStartScreen)이 같은 글로 멈춥니다
@@ -20308,6 +21171,10 @@ function Invoke-AbyssPartyLeaderEntry {
   if ($enterResult -eq 'party-needed') {
     Write-RunLog '[완료] 파티 없이 파티장으로 시작했습니다 - 게임에서 파티를 짠 뒤 다시 시작해 주세요'
     exit 4
+  }
+  if ($enterResult -eq 'ended') {
+    $script:runEndedBeforeEntry = $true
+    return
   }
   if ($enterResult -ne 'confirmed') {
     Write-LifeDiagnostics -Game $Game -Context '파티장 첫 입장 준비 화면 미확인' -CaptureOnly
@@ -20321,7 +21188,11 @@ function Invoke-AbyssPartyLeaderEntry {
     exit 4
   }
   Write-RunLog '[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
-  $entryWait = Wait-AbyssReentry -Game $Game -LimitSeconds $timeoutPartyMatch -Context '파티장 첫 입장 대기' -ChallengeFewMembers -ResumeGrace
+  $entryWait = Wait-AbyssReentry -Game $Game -LimitSeconds $timeoutPartyMatch -Context '파티장 첫 입장 대기' -ChallengeFewMembers -ResumeGrace -ClearScreenGrace -ClearScreenEarlyEnd
+  if (([string]$entryWait.Result -eq 'timeout') -and ([string]$entryWait.LastKind -eq 'prompt') -and ([int]$entryWait.PromptStreak -ge 2) -and (Test-WaitedSinceEntryPress)) {
+    $script:runEndedBeforeEntry = $true
+    return
+  }
   if ([string]$entryWait.Result -ne 'entered') {
     # 돌아오는 것은 '준비 취소' 순간에 입장이 확인된 판뿐입니다 - 본류가 새 판으로 이어 갑니다
     Complete-AbyssLeaderNoResponse -Game $Game -Stage 'first' -LastKind ([string]$entryWait.LastKind)
@@ -20331,7 +21202,7 @@ function Invoke-AbyssPartyLeaderEntry {
 function Complete-AbyssResumeWait {
   param(
     [System.Diagnostics.Process]$Game,
-    [hashtable]$Reentry                        # 재개 시작 대기(호출 C)의 반환 @{ Result; LastKind; PanelSeen; PromptStreak } (PromptStreak 는 C 에서 읽지 않음)
+    [hashtable]$Reentry                        # 재개 시작 대기(호출 C)의 반환 @{ Result; LastKind; PanelSeen; PromptStreak; LongUnseen } (PromptStreak 는 C 에서 읽지 않음)
   )
 
   # 재개 시작 대기의 끝 (구현 명세 ⑤c · 설계 v11 R5 3.1 ⑤ resume 행 · R3 3.2 ③④ · R6 3.5). 돌아오지 않습니다 - 모든 길이 안에서 exit 입니다(재개는 본류로 돌아가지 않음).
@@ -20349,7 +21220,7 @@ function Complete-AbyssResumeWait {
     Complete-AbyssInsideHandoff -Nonce $resumeNonce
   }
   if ($reentryResult -eq 'cancelled') {
-    Complete-AbyssOtherSelection -Game $Game -Ending 'rematch-cancelled' -Nonce $resumeNonce
+    Complete-AbyssOtherSelection -Game $Game -Ending 'rematch-cancelled' -Nonce $resumeNonce -LongUnseen:([bool]$Reentry.LongUnseen)
   }
   if ($reentryResult -eq 'field-cancelled') {
     Stop-AbyssReentryFieldCancelled
@@ -20394,13 +21265,45 @@ function Get-KeyDisplayName {
 }
 
 function Press-KeyOnce {
+  # 키 하나를 보냅니다. 값은 안 내보내고, 보냈는지와 못 보낸 까닭을 $script:lastKeyPerformed · lastKeySkipReason · lastKeySkipDetail 에 적습니다.
+  # 키는 앞 창으로 들어갑니다. 그래서 가려졌으면 올려 보지도 않고 물러나고, 앞 창이 아니면 손을 뗀 뒤에만 앞으로 올려 보고 보냅니다 (2026-12-27)
   param([byte]$VirtualKey)
 
+  $script:lastKeyPerformed = $false
+  $script:lastKeySkipReason = ''
+  $script:lastKeySkipDetail = ''
+  if ($script:gameProcess) {
+    $holdDetail = ''
+    if (Test-GameCovered -Game $script:gameProcess) {
+      $holdDetail = Get-CoverSkipDetail -Game $script:gameProcess
+    } elseif (-not (Test-GameForeground -Game $script:gameProcess)) {
+      if ((Get-UserHandsOffSeconds) -lt 2.5) {
+        $holdDetail = 'touching'
+      } else {
+        Focus-Game -Game $script:gameProcess
+        $holdDetail = Get-FocusWithdrawDetail -Game $script:gameProcess
+        if (-not $holdDetail) {
+          if (Test-GameCovered -Game $script:gameProcess) {
+            $holdDetail = Get-CoverSkipDetail -Game $script:gameProcess   # 올리는 0.5초 사이에 덮임 - 앞 창이 됐든 안 됐든 지금 가려졌으면 그것이 까닭
+          } elseif (-not (Test-GameForeground -Game $script:gameProcess)) {
+            $script:lastKeySkipReason = 'not-foreground'   # 올려 봤는데 앞 창이 안 됨
+            return
+          }
+        }
+      }
+    }
+    if ($holdDetail) {
+      $script:lastKeySkipReason = 'user-active'
+      $script:lastKeySkipDetail = $holdDetail
+      return
+    }
+  }
   Update-UserInputObservation   # 주입 전 사용자 입력 증거 보존 (v2.1.1)
   [HoneyNogiInput]::keybd_event($VirtualKey, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 120
   [HoneyNogiInput]::keybd_event($VirtualKey, 0, 2, [UIntPtr]::Zero)
   Register-SelfInput
+  $script:lastKeyPerformed = $true
 }
 
 function Press-KeyVerified {
@@ -20413,23 +21316,45 @@ function Press-KeyVerified {
   # 키를 반복하면 부활 R·음식 B 같은 소모성 입력이 중복될 수 있습니다.
   # 실패 시 키 전송 0회 - 호출부는 성공일 때만 계상(부활 횟수·입력 카운터)해야 합니다.
   # 경고는 연속 실패의 첫 1회만 (커서/전면화 경고와 같은 계약).
+  # 가려졌거나 다른 창에 손을 대고 있으면 사용자 시간입니다: 올려 보지 않고 그만두며, 부른 쪽이 횟수나 상한을 쓰지 않게 까닭을 'user-active' 로 적고 안내도 남기지 않습니다 (규칙 4).
+  # 까닭은 그만두는 그 자리에서 적습니다 - 끝에서 다시 재면 그사이 걷히거나 손을 떼 '올려 봐도 앞 창이 안 됨' 으로 잘못 적습니다
   param([System.Diagnostics.Process]$Game, [byte]$VirtualKey, [string]$Label = '')
-  $keySent = $false
+  $script:lastKeyPerformed = $false
+  $script:lastKeySkipReason = ''
+  $script:lastKeySkipDetail = ''
+  $keyReady = $false
+  $holdDetail = ''
   foreach ($keyFocusTry in 1..3) {
-    if (Test-GameForeground -Game $Game) { $keySent = $true; break }
+    if (Test-GameCovered -Game $Game) { $holdDetail = Get-CoverSkipDetail -Game $Game; break }
+    if (Test-GameForeground -Game $Game) { $keyReady = $true; break }
+    if ((Get-UserHandsOffSeconds) -lt 2.5) { $holdDetail = 'touching'; break }
     Focus-Game -Game $Game
+    $holdDetail = Get-FocusWithdrawDetail -Game $Game
+    if ($holdDetail) { break }
     Start-Sleep -Milliseconds 400
-    if (Test-GameForeground -Game $Game) { $keySent = $true; break }
+    if (Test-GameForeground -Game $Game) { $keyReady = $true; break }
     Start-Sleep -Milliseconds 500
   }
-  if ($keySent) {
+  if ($keyReady) {
     Press-KeyOnce -VirtualKey $VirtualKey
+    if ($script:lastKeySkipReason) { return $false }   # 앞 창으로 확인한 바로 뒤 가려져 키가 물러남 - 까닭은 거기서 적음
     if ($script:keyVerifyWarnActive) {
       Write-RunLog '[안내] 게임 전면 확인이 정상으로 돌아와 키 입력을 재개했습니다'
       $script:keyVerifyWarnActive = $false
     }
     return $true
   }
+  # 세 번 다 올려 봤는데 앞 창이 안 됨 - 지금 가려졌거나 손을 대고 있으면 그것이 까닭입니다
+  if (-not $holdDetail) {
+    if (Test-GameCovered -Game $Game) { $holdDetail = Get-CoverSkipDetail -Game $Game }
+    elseif (Test-UserRecentlyActive) { $holdDetail = 'touching' }
+  }
+  if ($holdDetail) {
+    $script:lastKeySkipReason = 'user-active'
+    $script:lastKeySkipDetail = $holdDetail
+    return $false
+  }
+  $script:lastKeySkipReason = 'not-foreground'
   if (-not $script:keyVerifyWarnActive) {
     $keyLabelText = $(if ($Label) { " ($Label)" } else { '' })
     Write-RunLog "[안내] 게임 창을 전면으로 확인하지 못해 키 입력을 건너뛰었습니다$keyLabelText - 다음 감지에서 다시 시도합니다 (연속 실패 중에는 이 안내를 반복하지 않습니다)"
@@ -21193,9 +22118,11 @@ function Wait-LifeCaptureAlive {
   # 프리즈된 화면에 드래그·클릭을 보내는 것도 함께 막습니다 (안 보이는 채로 조작 금지).
   param([System.Diagnostics.Process]$Game, [datetime]$Deadline, [string]$Context = '')
   if (-not $script:screenCaptureFailing) { return $true }
+  # 한도를 값으로 받으므로, 이 안에서 기다린 시간(복구 탐침이 가려져 기다린 것 등)은 여기서 직접 뺍니다 (2026-12-27 '다른 창' 설계 나5)
+  $aliveYieldMs = [double]$script:userYieldTotalMs
   Write-RunLog "[생활] 화면이 그려지지 않습니다 - 복구를 기다립니다 (${Context})"
   while ($script:screenCaptureFailing) {
-    if ((Get-Date) -gt $Deadline) {
+    if ((Get-Date) -gt (Get-YieldAdjustedDeadline -Deadline ([ref]$Deadline) -SeenYieldMs ([ref]$aliveYieldMs))) {
       Write-RunLog "[생활] 사이클 한도 초과 - ${Context} 중단 (화면 미표시 상태)"
       return $false
     }
@@ -21205,7 +22132,7 @@ function Wait-LifeCaptureAlive {
   }
   # 대기 중에 한도를 넘겼을 수 있습니다 - 여기서 $true 를 돌려주면 호출부가 곧바로 드래그를
   # 보냅니다 (한도 초과 후 입력 금지 계약 위반 - 리뷰 지적)
-  if ((Get-Date) -gt $Deadline) {
+  if ((Get-Date) -gt (Get-YieldAdjustedDeadline -Deadline ([ref]$Deadline) -SeenYieldMs ([ref]$aliveYieldMs))) {
     Write-RunLog "[생활] 화면은 복구됐지만 사이클 한도를 넘겼습니다 - ${Context} 중단"
     return $false
   }
@@ -21218,13 +22145,19 @@ function Confirm-LifeGameFront {
   # 2026-08-07 실사고: 개발 창(에디터/터미널)이 게임을 덮은 채로 자동화가 계속 돌아
   # 판독이 그 창의 글자('mabinogi_gui.ps1', 'GroupBox' 등)를 읽고, 클릭도 엉뚱한 곳에
   # 들어갔습니다. 판독·클릭 전에 이 확인을 통과해야 진행합니다.
+  # 다른 창을 쓰는 중이거나 가려졌으면 끝날 때까지 기다린 뒤에 올립니다 (2026-12-27 '다른 창' 설계 가13). 그래서 거짓은 올려 봐도 앞 창이 안 될 때뿐입니다.
+  # 기다렸으면(총 장부가 늘었으면) 부른 쪽이 그 앞에 읽은 자리를 쥐고 있을 수 있어 첫 누르기를 한 번 물립니다
   param([System.Diagnostics.Process]$Game)
   foreach ($frontTry in 1..3) {
     if (Test-GameForeground -Game $Game) { return $true }
+    $yieldBeforeMs = [double]$script:userYieldTotalMs
+    Wait-UserYieldEnd -Game $Game -Context '게임 창 앞으로 올리기'
+    if ([double]$script:userYieldTotalMs -ne $yieldBeforeMs) { $script:clickHoldAfterWait = $true }
     Focus-Game -Game $Game
-    Start-Sleep -Milliseconds 600
+    Start-Sleep -Milliseconds 700
   }
-  Write-RunLog '[생활] 게임 창이 전면이 아닙니다(다른 창이 가림) - 이번 판단을 보류합니다'
+  if (Test-GameForeground -Game $Game) { return $true }
+  Write-RunLog "[생활] $(Get-InputSkipText -Reason 'not-foreground') - 이번 판단을 보류합니다"
   return $false
 }
 
@@ -21407,8 +22340,8 @@ function Invoke-LifeListScroll {
   # 같은 화면에서 드래그는 전 방향 확실히 동작(실험 05/06 캡처) → 드래그로 전환.
   # 게임 전면 + 커서 확인 후에만 입력하고, 실제 드래그 수행 여부를 반환합니다.
   param([System.Diagnostics.Process]$Game, [int]$Steps)
-  # 이 호출이 '사용자 조작으로 취소됐는가' 표시 - 호출부가 예산 면제 판단에 씁니다.
-  # **조기 반환보다 앞에서** 초기화해야 이전 호출의 표시가 남지 않습니다 (Codex 조건)
+  # 이 호출이 '사용자가 조작 중이거나 게임이 가려져 취소됐는가' 표시 - 호출부가 예산 면제 판단에 씁니다.
+  # **조기 반환보다 앞에서** 초기화해야 이전 호출의 표시가 남지 않습니다 (리뷰 조건)
   $script:lifeScrollYielded = $false
   if ($Steps -eq 0) { return $false }
   # 사용자 조작 중에는 **기다립니다**. 예전에는 기다리지 않고 건너뛰기만 했는데(v2.1.1),
@@ -21418,21 +22351,22 @@ function Invoke-LifeListScroll {
   #   판독이 완전히 동일했습니다(목록 미이동). 기다리지 않으면 양보가 누적되지 않아
   #   마감 연장도 안 걸립니다 - '조작했더니 자동화가 정지'하는 반복 실사고 유형입니다.
   # 대기 뒤 **이 호출에서는 드래그하지 않고** 돌아갑니다 - 대기 중 목록이 움직였을 수 있어
-  # 호출부가 현재 목록을 다시 읽고 다음 드래그를 정하게 합니다 (규칙 4 상태 기반, Codex 합의).
-  if (Test-UserRecentlyActive) {
+  # 호출부가 현재 목록을 다시 읽고 다음 드래그를 정하게 합니다 (규칙 4 상태 기반, 설계 합의).
+  # 게임이 가려졌거나 최소화된 때도 같습니다 (2026-12-27) - 덮은 창을 누르고 끌게 되고, 최소화면 아래 자리 계산이 던져 채집 회차가 죽습니다
+  if ((Test-UserRecentlyActive) -or (Test-GameCovered -Game $Game)) {
     Wait-UserYieldEnd -Game $Game -Context '채집 목록 스크롤'
     $script:lifeScrollYielded = $true
-    Write-RunLog '[생활] 목록 스크롤: 사용자 조작이 끝나기를 기다렸습니다 - 이 회전은 예산을 쓰지 않고 목록을 다시 읽습니다'
+    Write-RunLog '[생활] 목록 스크롤: 손을 떼고 게임이 보일 때까지 기다렸습니다 - 이 회전은 예산을 쓰지 않고 목록을 다시 읽습니다'
     return $false
   }
-  # 이 함수도 아래에서 Get-ScaledScreenPoint 를 직접 부르므로 최소화 복원 계약에 포함합니다
-  # (Click-GamePoint 에만 넣으면 여기서 예외가 그대로 나가 채집 회차가 죽습니다 - 5차 점검).
-  Wait-GameRestoredIfMinimized -Game $Game
   if (-not (Test-GameForeground -Game $Game)) {
     Focus-Game -Game $Game
+    # 올리지 않고 물러났으면 끌기 시도로 세지 않습니다. 0.4초를 쉰 뒤에 보면 늦습니다 - 그사이 게임이 앞 창이 돼도 '늘 위' 큰 창은 남아 있을 수 있습니다
+    if (@('user-active', 'covered') -contains $script:lastFocusOutcome) { $script:lifeScrollYielded = $true; return $false }
     Start-Sleep -Milliseconds 400
     if (-not (Test-GameForeground -Game $Game)) {
-      Write-RunLog '[생활] 목록 스크롤: 게임 전면화 실패로 건너뜀'
+      if ((Test-UserRecentlyActive) -or (Test-GameCovered -Game $Game)) { $script:lifeScrollYielded = $true; return $false }
+      Write-RunLog "[생활] 목록 스크롤: $(Get-InputSkipText -Reason 'not-foreground') - 건너뜀"
       return $false   # 다음 탐색 회차에서 재시도
     }
   }
@@ -21570,6 +22504,29 @@ function Get-LifeQuestOwnerText {
   return ''
 }
 
+function Test-LifeQuestAreaCovered {
+  # 게임의 퀘스트 칸이 다른 창에 덮였는가 - '퀘스트 없음' 이 덮은 창의 글을 읽은 것인지 가릅니다. 읽는 입구의 네 점(Get-GameCoverFacts)은 이 칸을 비껴가서 게임 오른쪽만 덮은 창을 모릅니다.
+  # 보는 점은 다섯(넓은 판독 칸의 네 귀 안쪽 10% · 퀘스트 첫 줄 가운데)이고, 하나라도 다른 창이거나 게임 창을 볼 수 없으면(최소화 등) 참입니다.
+  # 창이 없는 자리(화면 밖으로 나간 부분)는 게임을 올려도 안 보이므로 덮인 것으로 치지 않습니다
+  param([System.Diagnostics.Process]$Game)
+  $gameHandle = $Game.MainWindowHandle
+  if ($null -eq $gameHandle) { $gameHandle = [IntPtr]::Zero }   # 꺼진 게임은 PS 5.1 에서 빈 값
+  $wideX, $wideY, $wideWidth, $wideHeight = $rgLifeQuestWide
+  $lineX, $lineY, $lineWidth, $lineHeight = $rgLifeQuestTracker
+  $leftX = $wideX + $wideWidth * 0.1
+  $rightX = $wideX + $wideWidth * 0.9
+  $topY = $wideY + $wideHeight * 0.1
+  $bottomY = $wideY + $wideHeight * 0.9
+  $probeX = [double[]]@(@($leftX, $rightX, $leftX, $rightX, ($lineX + $lineWidth * 0.5)) | ForEach-Object { $_ / $referenceWidth })
+  $probeY = [double[]]@(@($topY, $topY, $bottomY, $bottomY, ($lineY + $lineHeight * 0.5)) | ForEach-Object { $_ / $referenceHeight })
+  $answer = [HoneyNogiCover]::Probe($gameHandle, [uint32]$Game.Id, $probeX, $probeY)
+  if ($answer[0] -ne 0) { return $true }
+  for ($probeIndex = 0; $probeIndex -lt $probeX.Count; $probeIndex++) {
+    if ($answer[3 + 4 * $probeIndex] -eq 2) { return $true }
+  }
+  return $false
+}
+
 function Get-LifeQuestState {
   # 채집 퀘스트 상태 (설계 합의 4상태 축약): 'present' / 'absent' / 'unknown'.
   # 판독은 좁은 영역(첫 줄) → 없으면 넓은 영역(우측 퀘스트 목록 전체) 순서로 두 번 봅니다 -
@@ -21594,13 +22551,14 @@ function Get-LifeQuestState {
       -RegionWidth $rgLifeQuestWide[2] -RegionHeight $rgLifeQuestWide[3] -Scale 3 -Engine $ocrKoreanEngine)
   $script:lifeQuestStateEvidence.Wide = (([string]$stateWideText) -replace '\s', '')
   if (Test-LifeQuestFragments -QuestText $stateWideText) { $script:lifeEmptyWideStreak = 0; return 'present' }
-  # ② 안 읽혔을 때만 '다른 창이 가린 건 아닌지' 확인합니다 - 전면화 후 한 번 더 읽고,
+  # ② 안 읽혔을 때만 '다른 창이 가린 건 아닌지' 확인합니다 - 퀘스트 칸이 덮였으면 전면화 후 한 번 더 읽고,
   #    전면화조차 안 되면 판단을 포기합니다(unknown - 부재로 세지 않음. 2026-08-07 실사고:
-  #    개발 창이 게임을 덮은 채 그 글자를 읽고 '퀘스트 없음'으로 완료 오판)
-  if (-not (Test-GameForeground -Game $Game)) {
-    Focus-Game -Game $Game
-    Start-Sleep -Milliseconds 700
-    if (-not (Test-GameForeground -Game $Game)) { return 'unknown' }
+  #    개발 창이 게임을 덮은 채 그 글자를 읽고 '퀘스트 없음'으로 완료 오판).
+  #    다른 창을 쓰는 중이면 손을 뗀 뒤에 올립니다 (Confirm-LifeGameFront).
+  #    앞 창이 아니어도 그 칸이 보이면 올리지 않고 읽은 글로 정합니다 (2026-12-27 '다른 창' 점검). '없음' 은 한 번씩 잘못 읽히는데, 그때마다 손을 뗄 때까지 기다리면
+  #    그사이 캔 수를 못 봐서 다 캔 판과 끊긴 판을 못 가립니다. 이어서 읽으면 다음 판독이 바로잡고, 다 정한 뒤에는 고리가 한 번 올려 다시 봅니다
+  if (-not (Test-GameForeground -Game $Game) -and (Test-LifeQuestAreaCovered -Game $Game)) {
+    if (-not (Confirm-LifeGameFront -Game $Game)) { return 'unknown' }
     $stateNarrowText = (Get-GameRegionOcrText -Game $Game `
         -ReferenceX $rgLifeQuestTracker[0] -ReferenceY $rgLifeQuestTracker[1] `
         -RegionWidth $rgLifeQuestTracker[2] -RegionHeight $rgLifeQuestTracker[3] -Scale 3 -Engine $ocrKoreanEngine)
@@ -21631,6 +22589,16 @@ function Get-LifeQuestState {
   if (Test-HomeEndEscHud -Game $Game) { $script:lifeQuestStateEvidence.Hud = 'HUD 보임'; return 'absent' }
   $script:lifeQuestStateEvidence.Hud = 'HUD 안 보임'
   return 'unknown'
+}
+
+function Confirm-LifeQuestAbsent {
+  # 방금 'absent' 를 읽은 뒤, 그것으로 정하기 바로 앞에서 부릅니다. 게임이 앞 창이면 그대로 'absent', 아니면 앞으로 올려 다시 읽은 상태를 돌려줍니다.
+  # 끝내 못 올리면 'unknown' 입니다: 작은 창이 보는 점 다섯을 비껴 퀘스트 글만 덮으면 그 창의 글이 '없음' 으로 읽히는데, 그것으로 정하면 남은 채집을 다 캔 것으로 세거나
+  #   진행 중인 채집 위에 메뉴를 엽니다 (2026-12-27 구현 리뷰 - 못 올린 답을 버려 8개만 캔 판을 '10개 완료' 로 셌음)
+  param([System.Diagnostics.Process]$Game)
+  if (Test-GameForeground -Game $Game) { return 'absent' }
+  if (-not (Confirm-LifeGameFront -Game $Game)) { return 'unknown' }
+  return (Get-LifeQuestState -Game $Game)
 }
 
 function Get-LifeQuestCountText {
@@ -21897,53 +22865,62 @@ function Close-LifeBlockingDialog {
   #   팝업이 남아 있는데도 문자열이 달라 '닫았습니다'(closed)가 나갑니다. 7차 주석이 막으려던
   #   거짓 성공을 반대 방향으로 남겨 둔 셈이었습니다 (2026-08-10 8차 점검).
   #   이 함수 진입 시점에는 직전 입력이 이미 처리된 뒤라 '클릭 직후 대피 금지'와 무관합니다.
-  Move-CursorOutsideGame -Game $Game
-  # 판정은 팝업 본문이 있는 '중앙 한 영역'만 씁니다 - 서로 다른 위치의 낱말을 이어붙이면
-  # 정상 화면의 '실패'/'연결' 같은 단어가 조합돼 오판합니다 (리뷰 조건)
-  $dialogText = (Get-GameRegionOcrText -Game $Game -ReferenceX 380 -ReferenceY 300 `
-      -RegionWidth 520 -RegionHeight 200 -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-  if (-not $dialogText) { return 'none' }
-  # 강한 조합만 인정 (단일 낱말 금지)
-  $isDisconnected = ($dialogText.Contains('서버와연결') -or $dialogText.Contains('연결이끊') -or
-    $dialogText.Contains('다시접속') -or $dialogText.Contains('ERROR83'))
-  $isMaterialShortage = ($dialogText.Contains('아이템이없습니다') -or
-    ($dialogText.Contains('필요한아이템') -and $dialogText.Contains('없습니다')))
-  $isErrorDialog = (($dialogText.Contains('오류가발생') -and $dialogText.Contains('습니다')) -or
-    $dialogText.Contains('Blocked') -or $dialogText.Contains('퇴장실패') -or $dialogText.Contains('입장실패'))
-  if ($isDisconnected) {
-    Write-RunLog "[생활] 게임 서버 연결이 끊어졌습니다 (판독 '$dialogText') - 재접속이 필요합니다"
-    return 'disconnected'
-  }
-  if (-not $isMaterialShortage -and -not $isErrorDialog) { return 'none' }
-  # 준비물 부족이면 팝업을 닫기 전에 품목 줄을 읽어 둡니다 (닫은 뒤에는 사라짐).
-  # 실측 좌표: 본문 아래 아이템 상자 x418~855 / y445~494 ('입문용 곤충 채집망  0 / 1')
-  if ($isMaterialShortage) {
-    $script:lifeMissingItemText = Get-GameRegionOcrText -Game $Game -ReferenceX 418 -ReferenceY 445 `
-      -RegionWidth 440 -RegionHeight 50 -Scale 4 -Engine $ocrKoreanEngine
-  }
-  # 닫기 버튼은 팝업 종류에 따라 다릅니다 (실측: 준비물 부족 = '취소' y623 / 오류 팝업 =
-  # '확인' y618). **하단 버튼 밴드에서만** 찾고, 못 찾으면 클릭하지 않습니다 - 본문에 있는
-  # '확인' 같은 낱말이나 고정 좌표를 누르면 엉뚱한 조작이 됩니다 (리뷰 조건)
-  $buttonBand = @(400, 560, 480, 120)
-  $closePoint = $null
-  foreach ($buttonText in @('취소', '확인')) {
-    $closePoint = Find-GameTextPoint -Game $Game -ReferenceX $buttonBand[0] -ReferenceY $buttonBand[1] `
-        -RegionWidth $buttonBand[2] -RegionHeight $buttonBand[3] -SearchText $buttonText -ExactText $buttonText
-    if ($closePoint) { break }
-  }
-  Focus-Game -Game $Game
-  if ($closePoint) {
-    Click-ScreenPoint -X $closePoint.X -Y $closePoint.Y
-  } else {
-    # 팝업 자체가 강한 조합으로 확정된 상태에서만 실측 예비 좌표를 씁니다 (버튼 글자가
-    # 초록 배경에서 안 읽히는 실측 - 2026-08-06 라운드 6: '사냥터 퇴장 실패'가 닫히지
-    # 않아 5연속 실패). 아래 '닫힘 확인'이 오클릭을 걸러 냅니다.
-    Write-RunLog "[생활] 닫기 버튼 글자를 못 읽어 실측 좌표로 닫기를 시도합니다 (판독 '$dialogText')"
-    Click-GamePoint -Game $Game -ReferenceX 636 -ReferenceY 618
+  # 닫기 누르기가 물러나면(클릭 직전에 손을 댐) 기다린 뒤 글자부터 다시 읽고 같은 자리부터 누릅니다. 예전에는 안 누르고도 '닫았습니다' 라고 적었고, 오류 창이면 곧바로 다른
+  # 창에 맞춘 자리(636,453)를 눌렀습니다 (2026-12-27 '다른 창' 설계 나27)
+  $closeSent = $false   # 이 창에 누르기가 한 번이라도 나갔는지 - '닫았습니다' 는 나갔을 때만 적음
+  while ($true) {
+    Move-CursorOutsideGame -Game $Game
+    # 판정은 팝업 본문이 있는 '중앙 한 영역'만 씁니다 - 서로 다른 위치의 낱말을 이어붙이면
+    # 정상 화면의 '실패'/'연결' 같은 단어가 조합돼 오판합니다 (리뷰 조건)
+    $dialogText = (Get-GameRegionOcrText -Game $Game -ReferenceX 380 -ReferenceY 300 `
+        -RegionWidth 520 -RegionHeight 200 -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+    if (-not $dialogText) { return 'none' }
+    # 강한 조합만 인정 (단일 낱말 금지)
+    $isDisconnected = ($dialogText.Contains('서버와연결') -or $dialogText.Contains('연결이끊') -or
+      $dialogText.Contains('다시접속') -or $dialogText.Contains('ERROR83'))
+    $isMaterialShortage = ($dialogText.Contains('아이템이없습니다') -or
+      ($dialogText.Contains('필요한아이템') -and $dialogText.Contains('없습니다')))
+    $isErrorDialog = (($dialogText.Contains('오류가발생') -and $dialogText.Contains('습니다')) -or
+      $dialogText.Contains('Blocked') -or $dialogText.Contains('퇴장실패') -or $dialogText.Contains('입장실패'))
+    if ($isDisconnected) {
+      Write-RunLog "[생활] 게임 서버 연결이 끊어졌습니다 (판독 '$dialogText') - 재접속이 필요합니다"
+      return 'disconnected'
+    }
+    if (-not $isMaterialShortage -and -not $isErrorDialog) { return 'none' }
+    # 준비물 부족이면 팝업을 닫기 전에 품목 줄을 읽어 둡니다 (닫은 뒤에는 사라짐).
+    # 실측 좌표: 본문 아래 아이템 상자 x418~855 / y445~494 ('입문용 곤충 채집망  0 / 1')
+    if ($isMaterialShortage) {
+      $script:lifeMissingItemText = Get-GameRegionOcrText -Game $Game -ReferenceX 418 -ReferenceY 445 `
+        -RegionWidth 440 -RegionHeight 50 -Scale 4 -Engine $ocrKoreanEngine
+    }
+    # 닫기 버튼은 팝업 종류에 따라 다릅니다 (실측: 준비물 부족 = '취소' y623 / 오류 팝업 =
+    # '확인' y618). **하단 버튼 밴드에서만** 찾고, 못 찾으면 클릭하지 않습니다 - 본문에 있는
+    # '확인' 같은 낱말이나 고정 좌표를 누르면 엉뚱한 조작이 됩니다 (리뷰 조건)
+    $buttonBand = @(400, 560, 480, 120)
+    $closePoint = $null
+    foreach ($buttonText in @('취소', '확인')) {
+      $closePoint = Find-GameTextPoint -Game $Game -ReferenceX $buttonBand[0] -ReferenceY $buttonBand[1] `
+          -RegionWidth $buttonBand[2] -RegionHeight $buttonBand[3] -SearchText $buttonText -ExactText $buttonText
+      if ($closePoint) { break }
+    }
+    Focus-Game -Game $Game
+    if ($closePoint) {
+      Click-ScreenPoint -X $closePoint.X -Y $closePoint.Y
+    } else {
+      # 팝업 자체가 강한 조합으로 확정된 상태에서만 실측 예비 좌표를 씁니다 (버튼 글자가
+      # 초록 배경에서 안 읽히는 실측 - 2026-08-06 라운드 6: '사냥터 퇴장 실패'가 닫히지
+      # 않아 5연속 실패). 아래 '닫힘 확인'이 오클릭을 걸러 냅니다.
+      Write-RunLog "[생활] 닫기 버튼 글자를 못 읽어 실측 좌표로 닫기를 시도합니다 (판독 '$dialogText')"
+      Click-GamePoint -Game $Game -ReferenceX 636 -ReferenceY 618
+    }
+    if ($script:lastClickPerformed) { $closeSent = $true; break }
+    if ($script:lastClickSkipReason -ne 'user-active') { break }   # 커서 미확인 - 지금처럼 한 번으로 끝
+    Wait-UserYieldEnd -Game $Game -Context '생활 확인 창 닫기'
   }
   Start-Sleep -Seconds 2
   if ($isMaterialShortage) {
-    Write-RunLog "[생활] 준비물 부족 팝업 감지 - 닫았습니다$(Format-LifeMissingItemNotice -ItemText ([string]$script:lifeMissingItemText))"
+    $itemNotice = Format-LifeMissingItemNotice -ItemText ([string]$script:lifeMissingItemText)
+    Write-RunLog $(if ($closeSent) { "[생활] 준비물 부족 팝업 감지 - 닫았습니다$itemNotice" } else { "[생활] 준비물 부족 팝업 감지 - 닫기 클릭을 건너뜀 (커서 미확인)$itemNotice" })
     return 'material'
   }
   # 오류 팝업은 '실제로 사라졌는지' 확인한 뒤에만 처리됐다고 봅니다 (리뷰 조건).
@@ -21956,18 +22933,21 @@ function Close-LifeBlockingDialog {
   Move-CursorOutsideGame -Game $Game
   $afterText = (Get-GameRegionOcrText -Game $Game -ReferenceX 380 -ReferenceY 300 `
       -RegionWidth 520 -RegionHeight 200 -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-  if ($afterText -eq $dialogText) {
+  while ($afterText -eq $dialogText) {
     Click-GamePoint -Game $Game -ReferenceX 636 -ReferenceY 453
-    Start-Sleep -Seconds 2
+    if ($script:lastClickPerformed) { $closeSent = $true }
+    $reserveHeld = (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active')   # 물러났으면 기다린 뒤 창이 그대로인지 보고 다시 누름
+    if ($reserveHeld) { Wait-UserYieldEnd -Game $Game -Context '생활 확인 창 닫기' } else { Start-Sleep -Seconds 2 }
     Move-CursorOutsideGame -Game $Game
     $afterText = (Get-GameRegionOcrText -Game $Game -ReferenceX 380 -ReferenceY 300 `
         -RegionWidth 520 -RegionHeight 200 -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+    if (-not $reserveHeld) { break }
   }
   if ($afterText -eq $dialogText) {
     Write-RunLog "[생활] 팝업이 닫히지 않았습니다 (판독 '$afterText') - 다음 회차에서 재시도"
     return 'none'
   }
-  Write-RunLog "[생활] 진행을 막는 팝업 감지 - 닫았습니다 (판독 '$dialogText')"
+  Write-RunLog $(if ($closeSent) { "[생활] 진행을 막는 팝업 감지 - 닫았습니다 (판독 '$dialogText')" } else { "[생활] 진행을 막는 팝업이 사라졌습니다 (판독 '$dialogText')" })
   return 'closed'
 }
 
@@ -21979,8 +22959,10 @@ function Write-LifeDiagnostics {
   # 대기 루프 안이라 추가 OCR 3회의 시간·로그 소음을 피한다. 2026-08-14 신설)
   # -WithLogCopy: 같은 시각 이름의 로그 사본(error_시각.log)도 남깁니다 - 코드 1 이 아닌 출구는 최상위 catch 의 사본을 타지 않아, run 로그 회전 뒤에는 조사 재료가 사라집니다
   # (11-03 08:45 은 png 가 회전으로 없어져 error_*.log 사본으로 조사했습니다. 구현 단위 복귀 연장 1.3)
+  # 게임이 가려져 있으면 기다리지 않고 가려진 그대로 남깁니다 (Write-DgStageDiagnostics 와 같은 까닭)
   param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy)
   $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
+  $script:coverWaitSuspended = $true
   try {
     if ($Game) {
       $diagRect = New-Object HoneyNogiInput+RECT
@@ -22021,6 +23003,7 @@ function Write-LifeDiagnostics {
   } catch {
     Write-RunLog "[진단] 진단 수집 실패: $($_.Exception.Message)"
   } finally {
+    $script:coverWaitSuspended = $false
     # finally 라 캡처 실패 catch 와 위 -CaptureOnly 반환을 모두 지나도 사본이 남습니다. 복사 · 회전은 최상위 catch 의 오류 로그 사본과 같은 규칙입니다
     # (그 자리는 [분석용] 줄과 진단 줄이 얽혀 있어 함수로 빼지 않고 회전 식이 겹치는 것을 받아들였습니다 - 구현 단위 복귀 연장 2.4)
     if ($WithLogCopy) {
@@ -22071,8 +23054,8 @@ function Close-LifeOpenWindows {
     $script:lastClickSkipReason = ''
     if (Test-UserRecentlyActive) {
       # 사전 게이트 - 아래 Focus-Game(전면화 시도 + ALT 주입)이 조작 중에 나가지 않게 합니다.
-      # Invoke-AutoRefocus 로 바꾸면 안 됩니다: 가려졌고 유휴 3~15초인 틈에 전면화 없이 다른 창을
-      # 누릅니다 (출석·공지 넘기기 09-11 합의와 같은 근거). 게이트 통과 후 시작된 조작은 아래 백업이 잡습니다.
+      # Invoke-AutoRefocus 로 바꾸면 안 됩니다: 앞 창이 아닌데 손을 뗀 지 정한 초(기본 60)가 아직 안 지난 틈에는 게임을 올리지 않아
+      # 누를 수 없습니다 (출석·공지 넘기기 09-11 합의와 같은 근거). 게이트 통과 후 시작된 조작은 아래 백업이 잡습니다.
       Wait-UserYieldEnd -Game $Game -Context '생활 시작 정리(상세 팝업 확인)'
       continue
     }
@@ -22091,7 +23074,7 @@ function Close-LifeOpenWindows {
     }
     if ($script:lastClickSkipReason -eq 'user-active') {
       # 클릭 직전 경합 - 게이트는 지났는데 조작이 시작됨. 기다린 뒤 상세 OCR 부터 다시.
-      Write-RunLog '[생활] 시작 정리: 사용자 조작으로 상세 팝업 확인 클릭을 취소했습니다 - 조작 종료 후 다시 확인'
+      Write-RunLog "[생활] 시작 정리: 상세 팝업 확인 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 다시 확인"
       Wait-UserYieldEnd -Game $Game -Context '생활 시작 정리(상세 팝업 확인)'
       continue
     }
@@ -22120,7 +23103,7 @@ function Close-LifeOpenWindows {
       $closed = $true
       Write-RunLog "[생활] 시작 정리: 정보/스킬 창 닫기(X) - $sentTries 회차"
     } elseif ($script:lastClickSkipReason -eq 'user-active') {
-      Write-RunLog '[생활] 시작 정리: 사용자 조작으로 창 닫기(X) 클릭을 취소했습니다 - 조작 종료 후 재확인(시도 횟수는 쓰지 않습니다)'
+      Write-RunLog "[생활] 시작 정리: 창 닫기(X) 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재확인 (시도 횟수는 쓰지 않습니다)"
       Wait-UserYieldEnd -Game $Game -Context '생활 시작 정리(창 닫기)'
       continue
     } else {
@@ -22240,7 +23223,7 @@ function Invoke-LifeMenuSequence {
       # 부정하지 않고, 재진입 때 Test-LifeWindowOpen 이 현재 화면을 다시 읽습니다 (Codex).
       if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
         $script:lifeMenuYielded = $true
-        Write-RunLog '[생활] 잔존 창 닫기: 사용자 조작으로 클릭을 취소했습니다 - 조작 종료 후 재시도(재시도 횟수는 쓰지 않습니다)'
+        Write-RunLog "[생활] 잔존 창 닫기: 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 재시도 (재시도 횟수는 쓰지 않습니다)"
         return $false
       }
       # 실제 클릭일 때만 '닫고'라고 씁니다 (위 시작 정리와 같은 계약 - 8차 점검)
@@ -22265,7 +23248,10 @@ function Invoke-LifeMenuSequence {
     if ((Get-Date) -gt (Get-LifeCycleDeadline)) { Write-RunLog '[생활] 사이클 한도 초과 - 메뉴 진행 중단'; return $false }
     # C 는 토글이라, 대기 중 사용자가 이미 내 정보를 열었으면 누르면 안 됩니다 - 아직 안 열린 상태만 진행
     if (Test-LifeYieldBeforeInput -Game $Game -Step '내 정보 열기' -ScreenStillValid { -not (Test-LifeInfoScreen -Game $Game) }) { return $false }
-    if (-not (Press-LifeMenuKey -Game $Game)) { return $false }
+    if (-not (Press-LifeMenuKey -Game $Game)) {
+      if ($script:lastKeySkipReason -eq 'user-active') { $script:lifeMenuYielded = $true }   # 가려졌거나 다른 창을 쓰는 중이라 못 보냄 - 부른 쪽이 기다린 뒤 시도를 안 쓰고 다시 (규칙 4)
+      return $false
+    }
     $infoSeen = $false
     # 간격 재배분 (2026-08-22): 총 sleep 예산 4.5초·5회는 그대로 두고 첫 두 확인만 앞당깁니다
     # (450+450+900+900+1800 = 4500ms). 창이 빨리 열리는 정상 경로에서 ~0.45초 절약, 실패
@@ -22295,7 +23281,7 @@ function Invoke-LifeMenuSequence {
   # 링크 클릭만 이 계약을 지키고 있었음). 조작 취소는 회전 미계상으로 돌립니다.
   if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
     $script:lifeMenuYielded = $true
-    Write-RunLog "[생활] '생활 스킬' 클릭이 사용자 조작으로 전송되지 않았습니다 - 이번 회전 중단(재시도 횟수는 쓰지 않습니다)"
+    Write-RunLog "[생활] '생활 스킬' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 이번 회전 중단 (재시도 횟수는 쓰지 않습니다)"
     return $false
   }
   $menuMoved = $false
@@ -22329,7 +23315,7 @@ function Invoke-LifeMenuSequence {
   # 링크 클릭만 이 계약을 지키고 있었음). 조작 취소는 회전 미계상으로 돌립니다.
   if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
     $script:lifeMenuYielded = $true
-    Write-RunLog "[생활] '스킬 셀' 클릭이 사용자 조작으로 전송되지 않았습니다 - 이번 회전 중단(재시도 횟수는 쓰지 않습니다)"
+    Write-RunLog "[생활] '스킬 셀' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 이번 회전 중단 (재시도 횟수는 쓰지 않습니다)"
     return $false
   }
   Start-Sleep -Milliseconds 1200
@@ -22365,6 +23351,11 @@ function Invoke-LifeMenuSequence {
   # 스킬 셀을 방금 눌러 목록이 최상단인 시점이라 순서 기반 위치 계산을 허용합니다.
   # 판독 전에 화면이 살아 있는지 확인합니다 - 캡처가 끊긴 채 이 판독을 하면 순서 폴백이
   # '보이지도 않는 행'을 돌려주고 그대로 클릭까지 갑니다 (2026-08-07 감사 high)
+  # 대상을 찾는 사이 다른 창이 걷히기를 기다렸거나(판독 번호에서 끊김 번호를 뺀 수가 늚), 끌기 앞에서 기다린 뒤 줄이 하나도 안 읽혔으면 끝에서 '목록에 없음' 으로 정하지 않습니다 -
+  # 그사이 창이 닫히거나 목록이 움직였을 수 있습니다. 화면이 잠깐 안 찍힌 것만으로는 지금처럼 정합니다: 그 표본은 이미 버리고 다시 읽으므로, 되돌리면 메뉴를 사이클 한도까지 되풀이합니다 (2026-12-27)
+  $searchWaitCount = $script:captureFailSerial - $script:captureLossSerial
+  $searchDragYielded = $false    # 이 순서에서 끌기 앞 기다림이 있었는지 (끌기 함수가 부를 때마다 자기 표시를 지워 여기서 받아 둠)
+  $searchListLost = $false       # 그 뒤 줄이 하나도 안 읽혀 탐색을 끊었는지
   if (-not (Wait-LifeCaptureAlive -Game $Game -Deadline (Get-LifeCycleDeadline) -Context '대상 빠른 확인')) { return $false }
   $quickScan = Find-LifeTargetScan -Game $Game -TargetName $TargetName -Order @($SkillEntry.Order) -FreshList
   if ($null -ne $quickScan.Y) {
@@ -22400,7 +23391,8 @@ function Invoke-LifeMenuSequence {
           if ($script:lifeScrollYielded) {
             # 사용자 조작으로 취소된 회전 - **전송 실패 3회 제한에서 면제**합니다(증가도 초기화도
             # 하지 않음). 다만 대기 중 목록이 움직였을 수 있어 **다음 드래그 전에 현재 목록을
-            # 다시 읽습니다** - 그냥 continue 하면 루프 서두가 판독 없이 또 끕니다 (Codex 합의).
+            # 다시 읽습니다** - 그냥 continue 하면 루프 서두가 판독 없이 또 끕니다 (설계 합의).
+            $searchDragYielded = $true
             $topRows = @(Get-LifeTargetRows -Game $Game -Scale 4)
             if ($topRows.Count -gt 0) {
               $topRowsKey = (($topRows | ForEach-Object { [string]$_.Text }) -join '|')
@@ -22475,6 +23467,7 @@ function Invoke-LifeMenuSequence {
       $scrollStep++
       if ($visibleRows.Count -eq 0) {
         Write-RunLog '[생활] 대상 목록이 더 이상 읽히지 않습니다 - 탐색 중단'
+        $searchListLost = $searchDragYielded
         break
       }
       # 끝 판정은 '스크롤을 실제로 보냈는데도' 행 구성이 그대로일 때만 - 전면화/커서 확인
@@ -22496,6 +23489,7 @@ function Invoke-LifeMenuSequence {
         # 궤적에서도 빼서 '정상 탐색 스텝'처럼 보이지 않게 합니다 (Codex 합의).
         # $lastScrollSent 는 $false 그대로 - 취소 뒤 동일 판독을 '목록 끝'으로 확정하면 안 됩니다.
         $scrollStep--
+        $searchDragYielded = $true
         if ($scanTrail.Count -le 1) { $scanTrail = @() }
         else { $scanTrail = @($scanTrail[0..($scanTrail.Count - 2)]) }
       }
@@ -22508,6 +23502,12 @@ function Invoke-LifeMenuSequence {
     # 오류 캡처를 보관 10개에서 밀어내는 부작용도 함께 막습니다)
     if ($script:screenCaptureFailing) {
       Write-RunLog '[생활] 화면이 그려지지 않아 대상 목록을 확인하지 못했습니다 - 복구 후 재시도'
+      return $false
+    }
+    if ($searchListLost -or (($script:captureFailSerial - $script:captureLossSerial) -ne $searchWaitCount)) {
+      # 찾는 사이 기다렸음 - 조작으로 접힌 회전과 같게, 횟수를 안 쓰고 메뉴부터 다시 (되풀이는 사이클 한도가 끝냄)
+      Write-RunLog "[생활] '$TargetName' 을 찾는 사이 기다린 적이 있어 목록에 없다고 정하지 않습니다 - 메뉴부터 다시 봅니다(재시도 횟수는 쓰지 않습니다)"
+      $script:lifeMenuYielded = $true
       return $false
     }
     Write-RunLog "[오류] 채집 대상 '$TargetName' 을 목록에서 찾지 못했습니다 - 미해금이거나 화면 인식 실패입니다."
@@ -22537,7 +23537,7 @@ function Invoke-LifeMenuSequence {
   # 링크 클릭만 이 계약을 지키고 있었음). 조작 취소는 회전 미계상으로 돌립니다.
   if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
     $script:lifeMenuYielded = $true
-    Write-RunLog "[생활] '대상 행' 클릭이 사용자 조작으로 전송되지 않았습니다 - 이번 회전 중단(재시도 횟수는 쓰지 않습니다)"
+    Write-RunLog "[생활] '대상 행' 클릭을 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 이번 회전 중단 (재시도 횟수는 쓰지 않습니다)"
     return $false
   }
   Start-Sleep -Milliseconds 1200
@@ -22771,7 +23771,7 @@ function Invoke-LifeMenuSequence {
   # 클릭이 실제로 나갔는지 확인 - 생략됐으면 퀘스트 생성 확인으로 넘어가지 않고 사이클 실패 (Codex)
   if (-not $script:lastClickPerformed) {
     if ($script:lastClickSkipReason -eq 'user-active') { $script:lifeMenuYielded = $true }
-    Write-RunLog "[생활] '가까운 위치 찾기' 클릭이 전송되지 않았습니다 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 이번 회전 중단"
+    Write-RunLog "[생활] '가까운 위치 찾기' 클릭이 전송되지 않았습니다 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 이번 회전 중단"
     return $false
   }
   # 클릭 후 고정 1500ms 는 제거했습니다 (2026-08-12): 유일한 소비자인 생성 확인 루프가
@@ -22868,11 +23868,9 @@ function Invoke-LifeGatherCycle {
   # 판정을 내리면 이동 중에 메뉴를 열게 되므로, present/absent 가 확정될 때까지 기다립니다
   # (최대 약 60초. 로딩은 보통 10~30초 - 2026-08-07 사용자 지적)
   # 이미 전면이면 전면화·안정 대기를 생략합니다 (2026-08-22 - 연속 사이클의 정상 상태는
-  # 항상 전면이라 0.7초+전면화가 매번 낭비였음. 실제로 전면을 바꾼 경우에만 대기 유지)
-  if (-not (Test-GameForeground -Game $Game)) {
-    Focus-Game -Game $Game
-    Start-Sleep -Milliseconds 700
-  }
+  # 항상 전면이라 0.7초+전면화가 매번 낭비였음. 실제로 전면을 바꾼 경우에만 대기 유지).
+  # 못 올려도 그대로 갑니다 - 퀘스트가 안 보일 때 그 칸이 다른 창에 덮였으면 아래 판독이 올려 다시 봅니다
+  [void](Confirm-LifeGameFront -Game $Game)
   $initialState = 'unknown'
   $initialAbsentProbe = 0
   $loadingNoticed = $false
@@ -22907,7 +23905,7 @@ function Invoke-LifeGatherCycle {
         Focus-Game -Game $Game
         Click-NoticeBoardClose -Game $Game
         # 전송된 클릭에만 '닫기'라고 씁니다 (던전·어비스 복귀 분기와 같은 계약)
-        Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기 (시작 확인 중)' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도" })
+        Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기 (시작 확인 중)' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })
         $popupHandled = $true
         $initialPopupLastBranch = '공지 게시판 X'
       }
@@ -22945,6 +23943,8 @@ function Invoke-LifeGatherCycle {
     }
     $initialProbes++
     $probeState = Get-LifeQuestState -Game $Game
+    # 두 번째 '없음' 이면 메뉴를 엽니다 - 어차피 게임을 앞으로 올릴 때라, 먼저 올려 다시 보고 정합니다
+    if ($probeState -eq 'absent' -and $initialAbsentProbe -ge 1) { $probeState = Confirm-LifeQuestAbsent -Game $Game }
     if ($probeState -eq 'present') { $initialState = 'present'; break }
     if ($probeState -eq 'absent') {
       $initialAbsentProbe++
@@ -23062,11 +24062,7 @@ function Invoke-LifeGatherCycle {
         # 불필요 (가림 상황은 Get-LifeQuestState 내부에서 전면화+재판독으로 이미 처리)
         $otherProbe = Get-LifeQuestState -Game $Game
         # 소멸 확정 직전에도 전면 여부만 확인 (이미 전면이면 아무 동작 없음)
-        if ($otherProbe -eq 'absent' -and $otherGoneStreak -ge 2 -and -not (Test-GameForeground -Game $Game)) {
-          Focus-Game -Game $Game
-          Start-Sleep -Milliseconds 700
-          $otherProbe = Get-LifeQuestState -Game $Game
-        }
+        if ($otherProbe -eq 'absent' -and $otherGoneStreak -ge 2) { $otherProbe = Confirm-LifeQuestAbsent -Game $Game }
         if ($otherProbe -ne 'absent') {
           if ($otherProbe -eq 'unknown') { Write-RunLog '[생활] 화면이 전환 중입니다(로딩 추정) - 소멸 판정 보류' }
           $otherGoneStreak = 0
@@ -23120,7 +24116,13 @@ function Invoke-LifeGatherCycle {
       if (-not $script:screenCaptureFailing -and (Test-NoticeBoardPopup -Game $Game)) {
         Focus-Game -Game $Game
         Click-NoticeBoardClose -Game $Game
-        Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 회전에서 재시도" })
+        Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도" })
+        # 물러났으면 위 두 팝업과 같이 기다린 뒤 회전을 되돌립니다 - 공지가 덮인 채 메뉴를 열면 그 회전이 헛돕니다 (2026-12-27 '다른 창' 설계 나28)
+        if (-not $script:lastClickPerformed -and $script:lastClickSkipReason -eq 'user-active') {
+          Wait-UserYieldEnd -Game $Game -Context '채집 메뉴(팝업 정리)'
+          $menuTry--
+          continue
+        }
         Start-Sleep -Seconds 2
       }
       # 진행 차단 모달(연결 끊김/준비물 부족/오류 팝업) 정리 - 남으면 C 키가 먹지 않아 연쇄 실패
@@ -23244,12 +24246,16 @@ function Invoke-LifeGatherCycle {
   $maxCountSeenAt = Get-Date     # 가장 큰 수($progressMaxCount)를 마지막으로 본 때 (도중에 끊긴 판 가르기용)
   $progressDeadline = (Get-Date).AddSeconds($lifeGatherWait)
   $hardDeadline = (Get-Date).AddSeconds($lifeGatherHardCapSeconds)
+  # 기다린 시간(조작 양보 · 다른 창에 가려짐)은 두 한도에서 뺍니다 (2026-12-27 '다른 창' 설계 나6 - 예전에는 다 캤어도 오래 가려져 있었으면 걷히자마자 멈췄음). 기준값은 한도마다 하나씩 -
+  # 진행이 늘어 600초를 다시 셀 때 그쪽만 맞춥니다. 화면이 안 그려진 시간은 예전처럼 빼지 않습니다
+  $progressYieldMs = [double]$script:userYieldTotalMs
+  $hardYieldMs = $progressYieldMs
   while ($true) {
-    if ((Get-Date) -gt $hardDeadline) {
+    if ((Get-Date) -gt (Get-YieldAdjustedDeadline -Deadline ([ref]$hardDeadline) -SeenYieldMs ([ref]$hardYieldMs))) {
       Write-RunLog "[완료] 채집이 절대 상한(${lifeGatherHardCapSeconds}초)을 넘겼습니다 - 조건부 정지 (수량은 늘고 있었지만 끝나지 않았습니다)"
       exit 4
     }
-    if ((Get-Date) -gt $progressDeadline) {
+    if ((Get-Date) -gt (Get-YieldAdjustedDeadline -Deadline ([ref]$progressDeadline) -SeenYieldMs ([ref]$progressYieldMs))) {
       # 멈춘 진짜 원인이 '채집이 느려서'가 아니라 '화면이 안 그려져서'일 수 있습니다
       # (2026-08-07 실측: 채집 3/10 진행 중 RDP 창이 최소화돼 16분간 캡처 실패).
       if ($script:screenCaptureFailing) {
@@ -23278,7 +24284,7 @@ function Invoke-LifeGatherCycle {
       Click-NoticeBoardClose -Game $Game
       # 전송된 클릭에만 'X로 닫기' 를 씁니다 - 사용자 조작으로 클릭이 취소돼도 닫았다고 적던 거짓 로그 (2026-10-02 설계 검토,
       # 초기 확인 루프의 같은 갈래와 같은 꼴). 동작(2초 뒤 재판독)은 그대로입니다 - 대기·회전 환원은 이슈 목록 4절의 B급 후속
-      Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기 (채집 대기 중)' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 다음 감지에서 재시도" })
+      Write-RunLog $(if ($script:lastClickPerformed) { '[생활] 공지 게시판 팝업 감지 - X로 닫기 (채집 대기 중)' } else { "[생활] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 감지에서 재시도" })
       Start-Sleep -Seconds 2
       continue
     }
@@ -23323,6 +24329,7 @@ function Invoke-LifeGatherCycle {
       if ($countValue -gt $progressMaxCount) {
         $progressMaxCount = $countValue
         $progressDeadline = (Get-Date).AddSeconds($lifeGatherWait)
+        $progressYieldMs = [double]$script:userYieldTotalMs
         if ($countText) { Write-RunLog "[생활] 채집 진행: $countText" }
       }
       # 같은 수를 다시 읽은 것도 '본 것'입니다 (멈춘 채 같은 수만 보이다 사라지면 끊긴 것). 더 작은 수는 오독이라 세지 않습니다
@@ -23357,14 +24364,11 @@ function Invoke-LifeGatherCycle {
         # HUD 가 보여도 게임이 전면이 아닐 수 있고(창 영역 밖의 다른 창), 그 상태의 판독은
         # 신뢰할 수 없습니다. 이미 전면이면 아무 일도 하지 않아 사용자 방해가 없습니다
         # (2026-08-07 사용자 지적 반영 - 판독 중에는 전면화하지 않되 확정 직전에만)
-        if (-not (Test-GameForeground -Game $Game)) {
-          Focus-Game -Game $Game
-          Start-Sleep -Milliseconds 700
-          if ((Get-LifeQuestState -Game $Game) -ne 'absent') {
-            Write-RunLog '[생활] 전면화 후 재확인하니 퀘스트가 남아 있습니다 - 완료 판정 취소'
-            $absentStreak = 0
-            continue
-          }
+        $confirmedState = Confirm-LifeQuestAbsent -Game $Game
+        if ($confirmedState -ne 'absent') {
+          Write-RunLog $(if ($confirmedState -eq 'present') { '[생활] 전면화 후 재확인하니 퀘스트가 남아 있습니다 - 완료 판정 취소' } else { '[생활] 퀘스트가 사라졌는지 다시 확인하지 못했습니다 - 완료 판정을 미룹니다' })
+          $absentStreak = 0
+          continue
         }
         # 무엇을 캤는지 남깁니다 - 여러 대상을 번갈아 돌리면 로그만 봐서는 구분이 안 됩니다
         # (2026-08-08 사용자 요청).
@@ -23779,7 +24783,7 @@ function Invoke-NyanMerchantRun {
         if (-not (Test-GameForeground -Game $Game)) { Focus-Game -Game $Game }
         Click-GamePoint -Game $Game -ReferenceX ([int]$firstTag.X + 20) -ReferenceY ([int]$firstTag.Y - 50)
         if (-not $script:lastClickPerformed) {
-          Write-RunLog "[기타] 카드 구매 클릭이 전송되지 않았습니다 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 이번 판 판독부터 다시 시도합니다"
+          Write-RunLog "[기타] 카드 구매 클릭이 전송되지 않았습니다 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 이번 판 판독부터 다시 시도합니다"
           if ($script:lastClickSkipReason -eq 'user-active') { Wait-UserYieldEnd -Game $Game -Context '냥 상인 카드 구매' }
           break
         }
@@ -23799,10 +24803,11 @@ function Invoke-NyanMerchantRun {
         $purchaseGone = $false
         $reclicked = $false
         $purchaseWaitClock = [System.Diagnostics.Stopwatch]::StartNew()
-        $purchaseWaitLostMs = 0   # 캡처 실패로 버린 폴링 시간 - 4초/8초 예산에서 뺍니다 (규칙 15)
+        $purchaseWaitLostMs = 0   # 캡처 실패로 버린 폴링 시간과 판독 안에서 기다린 시간 - 4초/8초 예산에서 뺍니다 (규칙 15 · 2026-12-27 '다른 창' 설계 나7)
         while ((Get-NyanWaitSeconds -Clock $purchaseWaitClock -LostMs $purchaseWaitLostMs) -lt 8) {
           $pollStartMs = $purchaseWaitClock.ElapsedMilliseconds
           Start-Sleep -Milliseconds 150
+          $pollYieldMs = [double]$script:userYieldTotalMs
           $tagsNow = @(Read-NyanPriceTags -Game $Game)
           if ($script:screenCaptureFailing) {
             # 규칙 15: 캡처 실패로 돌아온 빈 배열을 '소멸'로 채택하지 않습니다 (2026-09-13 구현 리뷰 지적 - 종전에는
@@ -23821,6 +24826,8 @@ function Invoke-NyanMerchantRun {
             continue
           }
           if (-not (Test-NyanSameTag -Tags $tagsNow -X ([int]$firstTag.X) -Y ([int]$firstTag.Y))) { $purchaseGone = $true; break }
+          # 이 판독 안에서 기다린 만큼 뺍니다. 화면이 끊긴 회전은 위에서 통째로 뺐고, 아래 조작 양보 둘은 시계를 멈추므로 여기서 또 빼지 않습니다
+          $purchaseWaitLostMs += ([double]$script:userYieldTotalMs - $pollYieldMs)
           if ((Get-NyanWaitSeconds -Clock $purchaseWaitClock -LostMs $purchaseWaitLostMs) -ge 4 -and -not $reclicked) {
             # 조작 중이면 재클릭 기회를 쓰지 않고 대기 - 8초 시계도 멈춥니다 (양보 시간이 예산을 먹지 않게)
             if (Test-UserRecentlyActive) {
@@ -23887,8 +24894,10 @@ function Invoke-NyanMerchantRun {
     # 세 판 연속 6클릭 로그 = 5회 소진 후에도 잔존 가격표(1~2초)를 눌러 게임이 거부한 무효
     # 클릭이었음). 한도 도달이면 소진 재확인 없이 바로 다시 뽑기로 갑니다.
     # 판 중간에서 시작하면 첫 판은 카운트가 실제와 어긋나 무효 클릭이 나올 수 있음
-    # (게임이 거부해 무해 - 첫 리롤부터 정확. Codex 문서화 조건).
+    # (게임이 거부해 무해 - 첫 리롤부터 정확. 리뷰 조건 - 문서화).
     $stableTags = @()
+    # 여기서 '뽑기' 글자를 읽을 때까지 다른 창이 걷히기를 기다렸거나 화면이 끊겼으면 '카드 없음' 은 그 앞의 화면입니다 - 카드가 남았는데 다시 뽑지 않게 판 판독부터 다시 봅니다 (2026-12-27)
+    $boardSerial = $script:captureFailSerial
     $boardLimitReached = ($boardPurchases -ge 5)
     if (-not $boardLimitReached) {
       # 소진 확정. '3연속 빈 판독' 계약은 유지하되(구매 공개 연출이 카드 존을 가리는 순간의
@@ -23904,11 +24913,12 @@ function Invoke-NyanMerchantRun {
         Start-Sleep -Milliseconds 350
         $recheckTags = @(Read-NyanPriceTags -Game $Game)
         if ($script:screenCaptureFailing) { break }
+        if ($script:captureFailSerial -ne $boardSerial) { break }
         if (@($recheckTags).Count -gt 0) { break }
         $emptyRechecks++
         if ($emptyRechecks -ge 2 -and $emptyClock.Elapsed.TotalSeconds -ge 2) { $emptyConfirmed = $true; break }
       }
-      if (-not $emptyConfirmed) { continue }   # 카드 재발견/캡처 실패 - 루프 상단 정상 경로로
+      if (-not $emptyConfirmed) { continue }   # 카드 재발견/캡처 실패/기다림 - 루프 상단 정상 경로로
     }
     # 조작 중이면 뽑기 앵커 탐색·안전 중지 확인·클릭을 시작하지 않고 기다린 뒤 판 판독부터 다시
     # (생략된 클릭으로 REROLL_WAIT 를 시작하면 재등장이 없어 12초 뒤 정지 - 2026-09-08).
@@ -23922,8 +24932,8 @@ function Invoke-NyanMerchantRun {
     # 앵커 클릭은 Focus-Game 510ms + 클릭 430ms 를 치렀고, 키는 120ms. 앵커 판독은 '상인 화면인가'의
     # 상태 확인으로 유지합니다 (전면 확인은 상인 화면 확인이 아님 - 설계 합의).
     # 순서(설계 합의): 필요한 전면 복구 → 앵커 판독 → 사용자 재확인 → 안전 중지 → 전면 최종 확인 → A 1회.
-    # Press-KeyVerified 를 쓰지 않는 이유: 포커스 재시도 중 사용자 조작을 재검사하지 않아 조작 중에도
-    # 키가 나갑니다 (클릭 경로의 user-active 취소 계약과 등가가 아님 - 설계 리뷰 모의 실행으로 확인).
+    # Press-KeyVerified 를 쓰지 않는 이유: 앞 창이 될 때까지 몇 번 올려 보는 함수라 그사이 판이 바뀔 수
+    # 있습니다. 여기서는 올려 보지 않고 판 판독부터 다시 합니다 (조작 중이거나 가려졌으면 키가 스스로 물러남).
     if (-not (Test-GameForeground -Game $Game)) { Focus-Game -Game $Game }
     $rerollWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgNyanReroll[0] -ReferenceY $rgNyanReroll[1] `
         -RegionWidth $rgNyanReroll[2] -RegionHeight $rgNyanReroll[3] -Scale 4 -Engine $ocrKoreanEngine)
@@ -23931,6 +24941,7 @@ function Invoke-NyanMerchantRun {
     foreach ($rerollWord in $rerollWords) {
       if (([string]$rerollWord.Text) -replace '\s', '' -eq '뽑기') { $rerollAnchor = $rerollWord; break }
     }
+    if ($script:captureFailSerial -ne $boardSerial) { continue }
     # 사용자 재확인 - 전면 복구·앵커 판독 사이에 조작이 시작됐을 수 있습니다. 안전 중지 검사보다 **앞**에
     # 둡니다 (Test-UserRecentlyActive 는 후보 재확인으로 350ms 씩 기다릴 수 있어 flag 검사 뒤에 두면
     # '입력 직전 마지막 동작' 계약이 깨짐).
@@ -23940,7 +24951,7 @@ function Invoke-NyanMerchantRun {
     }
     # 안전 중지: 판을 마친 이 지점(다시 뽑기 클릭 직전)이 냥코인 흐름의 유일한 안전 경계입니다.
     # 2026-08-15 실기 결함 - 냥코인 루프에 flag 확인이 없어 안전 중지를 눌러도 영영 안 멈췄음
-    # (전 흐름과 달리 단일 무한 루프라 회차 종료 기반 GUI측 정지도 오지 않음). Codex 조건:
+    # (전 흐름과 달리 단일 무한 루프라 회차 종료 기반 GUI측 정지도 오지 않음). 리뷰 조건:
     # 확인·소비를 클릭 직전 마지막 동작으로(사이에 sleep/OCR 금지), 삭제 실패여도 정지.
     if (Test-Path -LiteralPath $safeStopFlagPath) {
       Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue
@@ -23955,32 +24966,38 @@ function Invoke-NyanMerchantRun {
         continue
       }
       Press-KeyOnce -VirtualKey 0x41
+      if (-not $script:lastKeyPerformed) {
+        # 위 확인과 키 사이에 손을 대서 물러났습니다 - 안 나간 키를 '다시 뽑기' 로 적고 12초를 세지 않게, 기다린 뒤 판 판독부터 (2026-12-27 '다른 창' 설계 나32)
+        Wait-UserYieldEnd -Game $Game -Context '냥 상인 다시 뽑기'
+        continue
+      }
     } else {
       # 앵커 미탐지: 기존 폴백 고정점 클릭 (전면이면 포커스 생략)
       if (-not (Test-GameForeground -Game $Game)) { Focus-Game -Game $Game }
       Click-GamePoint -Game $Game -ReferenceX $ptNyanReroll[0] -ReferenceY $ptNyanReroll[1]
       if (-not $script:lastClickPerformed) {
-        Write-RunLog "[기타] 다시 뽑기 클릭이 전송되지 않았습니다 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 판 판독부터 다시 시도합니다"
+        Write-RunLog "[기타] 다시 뽑기 클릭이 전송되지 않았습니다 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 판 판독부터 다시 시도합니다"
         if ($script:lastClickSkipReason -eq 'user-active') { Wait-UserYieldEnd -Game $Game -Context '냥 상인 다시 뽑기' }
         continue
       }
     }
     Write-RunLog ("[기타] 가격표 소진 - 다시 뽑기 (누적 구매 {0}회)" -f $purchaseCount)
-    # REROLL_WAIT: 가격표 재등장 2연속까지 대기. 대기 중 다시 뽑기 재클릭 금지 (Codex 조건).
+    # REROLL_WAIT: 가격표 재등장 2연속까지 대기. 대기 중 다시 뽑기 재클릭 금지 (리뷰 조건).
     # 2026-08-15 속도 개선: 폴링 400ms(재등장 1회 확인 후엔 250ms) + 벽시계 12초는 Stopwatch
-    # 판정. 캡처 실패 중엔 시계를 멈춰 전역 '캡처 실패 시 시간 동결' 계약을 지킵니다 (Codex
+    # 판정. 캡처 실패 중엔 시계를 멈춰 전역 '캡처 실패 시 시간 동결' 계약을 지킵니다 (리뷰
     # 조건 - 안 멈추면 일시 캡처 장애가 조건부 정지로 오판됨). 재등장 2연속의 두 판독에 **공통인 카드**가
     # 있으면 그 카드들은 이미 '안정 2연속'이므로 pendingBoardTags 로 넘겨 다음 주기 가격표 OCR 을 생략하고,
     # $stableTags 에는 최신 판독 전체를 둡니다 (2026-09-13 공통 카드 규칙. 공통이 없으면 시딩 없이 다음
     # 주기의 새 판독을 최신 전체와 비교합니다).
     # 한도 경로는 구판 가격표가 1~2초 잔존하므로 **0개 판독 1회를 먼저 요구**해 구판을 새
-    # 판으로 오인하지 않습니다 (Codex 반례 - 소진 경로는 이미 0개 3연속을 확인해 면제).
+    # 판으로 오인하지 않습니다 (리뷰 반례 - 소진 경로는 이미 0개 3연속을 확인해 면제).
     # 다시 뽑기 클릭이 커서 방어로 스킵된 경우는 재등장이 안 와 타임아웃 정지 (fail-closed).
     $rerollSeen = 0
     $rerollPrevTags = @()
     $rerollCleared = (-not $boardLimitReached)
     $rerollWaitClock = [System.Diagnostics.Stopwatch]::StartNew()
-    $rerollWaitLostMs = 0   # 캡처 실패로 버린 폴링 시간 - 12초 예산에서 뺍니다 (규칙 15)
+    $rerollWaitLostMs = 0   # 캡처 실패로 버린 폴링 시간과 판독 안에서 기다린 시간 - 12초 예산에서 뺍니다 (규칙 15 · 2026-12-27 '다른 창' 설계 나8)
+    $rerollYieldMs = [double]$script:userYieldTotalMs   # 다시 뽑은 뒤 기다린 적이 있는지 보는 기준값
     while ((Get-NyanWaitSeconds -Clock $rerollWaitClock -LostMs $rerollWaitLostMs) -lt 12) {
       if ($script:screenCaptureFailing) {
         # 복구될 때까지 시계를 멈춘 채 안전 검사·2초 대기·탐침을 반복합니다 (2026-09-14 구현 리뷰 P2: 종전에는 탐침이
@@ -23997,6 +25014,7 @@ function Invoke-NyanMerchantRun {
       }
       $rerollPollStartMs = $rerollWaitClock.ElapsedMilliseconds
       Start-Sleep -Milliseconds $(if ($rerollSeen -ge 1) { 250 } else { 400 })
+      $pollYieldMs = [double]$script:userYieldTotalMs
       $tagsNow = @(Read-NyanPriceTags -Game $Game)
       if ($script:screenCaptureFailing) {
         # 규칙 15: 캡처 실패의 빈 배열로 $rerollCleared 를 세우거나 재등장 카운터를 되돌리지 않습니다 (2026-09-13
@@ -24005,6 +25023,10 @@ function Invoke-NyanMerchantRun {
         $rerollWaitLostMs += ($rerollWaitClock.ElapsedMilliseconds - $rerollPollStartMs)
         continue
       }
+      # 이 판독 안에서 기다린 만큼 뺍니다. 다시 뽑은 뒤 기다린 적이 있고 3초가 지났으면 가격표가 없는 순간을 본 것으로 칩니다 - 그 순간이 가려진 사이에 지나갔으면 새 판을 끝내 못
+      # 알아보고 12초 뒤 멈춥니다. 구판 가격표는 1 ~ 2초만 남으므로 3초가 차기 전에는 안 칩니다
+      $rerollWaitLostMs += ([double]$script:userYieldTotalMs - $pollYieldMs)
+      if (([double]$script:userYieldTotalMs -ne $rerollYieldMs) -and ($rerollWaitClock.ElapsedMilliseconds -ge 3000)) { $rerollCleared = $true }
       if (@($tagsNow).Count -gt 0) {
         if (-not $rerollCleared) { continue }   # 구판 잔존 가격표 - 아직 새 판 아님
         $rerollSeen++
@@ -24075,7 +25097,7 @@ try {
       # 던전의 '다시 하기 vs 선택 화면' 갈림길이 없음) - 리스트와 현재 위치만 남깁니다
       Write-RunLog "[설정] 생활 커스텀 리스트: $([string]$env:HONEYNOGI_CUSTOM_LIST) (현재 $([string]$env:HONEYNOGI_CUSTOM_POSITION))"
     }
-    foreach ($sectionName in @('dungeons', 'normalDungeon', 'huntingGround', 'life', 'etc', 'timeoutsSeconds', 'afterEntry', 'revive', 'rdp', 'window', 'diagnostics')) {
+    foreach ($sectionName in @('dungeons', 'normalDungeon', 'huntingGround', 'life', 'etc', 'timeoutsSeconds', 'afterEntry', 'revive', 'rdp', 'window', 'diagnostics', 'focus')) {
       $section = $config.$sectionName
       if ($null -eq $section) { continue }
       # 설명용 '_' 키와 옛 설정에만 남아 있는 profiles(던전별 좌표)는 빼고 실제 값만 한 줄 JSON으로 남깁니다
@@ -24092,7 +25114,16 @@ try {
     Write-RunLog "[설정] 스냅샷 기록 실패: $($_.Exception.Message)"
   }
 
-  Focus-Game -Game $game
+  # 게임을 앞으로 (2026-12-27). HONEYNOGI_FIRST_RUN = 패널이 넘기는 표시: '1' [시작]을 눌러 띄운 판(이어받기여도 같음) · '0' 저절로 이어진 판. 패널 없이 직접 켜면 값이 없고 첫 판으로 봅니다
+  if ([string]$env:HONEYNOGI_FIRST_RUN -ne '0') {
+    # 사용자가 방금 [시작]을 눌렀으니 다른 창에 덮여 있어도 바로 올립니다. Windows 가 안 올려 준 때에만 손을 떼는 대로 다시 올려 봅니다 (앞 창이 된 뒤로는 정한 초를 지킴)
+    Focus-Game -Game $game -Force
+    [void](Wait-GameUsable -Game $game -Context '첫 판 시작' -RaiseSoon:($script:lastFocusOutcome -ne 'ok'))
+  } else {
+    # 가려졌거나 최소화되어 있으면 걷힐 때까지 기다린 뒤 올립니다. 나란히 두고 다른 일을 하는 중이면 기다리지도 올리지도 않습니다
+    [void](Wait-GameUsable -Game $game -Context '이번 판 시작')
+    Focus-Game -Game $game
+  }
 
   # 게임 창 정렬: RDP 재접속·배율 변화·콘솔 전환 등으로 창 크기가 바뀌면
   # 감지 좌표가 어긋나므로 매 사이클 시작 시 창을 보정합니다.
@@ -24310,6 +25341,9 @@ try {
     # Role resume 은 돌아오지 않습니다 - 선분기와 그 끝 함수 안에서 exit(코드 0 · 11 · 4)로 끝나 StartScreen 을 남기지 않습니다(구현 단계 ⑤c)
     if ($script:handoff.Role -ne 'none') { Invoke-AbyssHandoffStart -Game $game }
   }
+  # 던전 안에서 시작한 판의 입장 직후 키에 넘길 총 장부 - '던전 안' 은 위 선분기나 아래 첫 판독이 정하고 그 뒤에도 여러 화면을 읽습니다. 그사이 게임이 가려져 기다렸으면 판이 끝났을 수 있어
+  # 키 함수가 게임플레이 화면(HUD)을 한 번 더 봅니다 (2026-12-27)
+  $startSeenWaitMs = [double]$script:userYieldTotalMs
   # 본류 시작 판정의 역할 갈래 - 블록 밖이라 모든 실행이 지납니다(던전·심층·사냥터는 기본값이라 늘 참)
   $roleNone = ($script:handoff.Role -eq 'none')
 
@@ -24619,8 +25653,9 @@ try {
   #   필드 후보 표본이면 그 갈래로 끝, HUD 없음 · 미정 · 무효 표본은 비결정입니다(첫 표본에 HUD 가 보였으므로 그 뒤 HUD 없음은 과도로 보고 카드 클릭 갈래로 보내지 않음).
   #   끝까지 결정 표본이 없으면 지금 결론(필드 갈래)을 두 변수에 명시 대입합니다 - 비결정 표본의 원시 값은 쓰지 않고, 첫 판독($startInsideDetected)과 무관하게 필드 갈래인
   #   것도 지금과 같습니다. 첫 표본과 재판독은 한 고리에서 같은 판독 · 복사 · 분류 문장을 씁니다(판독 대입 · 분류 호출 자리 하나). 동결 블록은 두지 않습니다: 무효 표본도
-  #   횟수에 세어 유효 여부와 무관하게 2번에서 끝나고(foreach - 횟수를 되돌리는 길 없음), 끝이 지금 결론이라 캡처 실패가 부정 판정 · 종료를 확정하지 않으며 뒤의 복귀
+  #   횟수에 세어 유효 여부와 무관하게 2번에서 끝나고(횟수를 되돌리는 길은 아래의 '기다리기만 한 표본' 하나), 끝이 지금 결론이라 캡처 실패가 부정 판정 · 종료를 확정하지 않으며 뒤의 복귀
   #   루프가 동결 · 마감 · 필드 확정(W)을 맡습니다(규칙 15 의 미반영 구간). 조작 중이면 양보 뒤 이어 읽고 양보는 횟수를 쓰지 않습니다(규칙 4 - 누르는 것 없음).
+  #   두 판독 사이에 다른 창이 걷히기를 기다리기만 한 표본(끊김 번호는 그대로고 판독 번호만 오름)은 버리고 같은 번째를 다시 읽습니다 - 첫 표본이면 '무효' 의 원시 값으로 갈래를 정하게 됩니다 (2026-12-27).
   #   창 좌표 throw 는 첫 판독처럼 받지 않습니다(설계 8절 - 창 좌표 catch 범위 그대로)
   if ($roleNone) {
     $startRereadRan = $false     # 첫 표본이 미정이라 재판독을 했는지 ([진단] 줄 · 명시 대입)
@@ -24632,12 +25667,15 @@ try {
         Start-Sleep -Milliseconds 700
         if (Test-UserRecentlyActive) { Wait-UserYieldEnd -Game $game -Context '시작 위치 재판독' }   # 양보 뒤 이어 읽음 - 횟수를 쓰지 않음(규칙 4)
       }
-      $startLocationSerial = $script:captureFailSerial   # 두 판독 앞 캡처 실패 일련번호 (Valid - 설계 v1.2 1.3)
-      $fieldHudNow = Test-HomeEndEscHud -Game $game
-      $fieldQuestNow = $(if ($fieldHudNow) { Test-InDungeonQuest -Game $game } else { $false })
-      $startLocationText = $(if ($fieldHudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (HUD 거짓이면 빈 글)
-      $startLocationValid = (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $startLocationSerial)
-      $startLocationSample = Resolve-AbyssLocationSample -Valid $startLocationValid -HudVisible $fieldHudNow -InDungeonQuest $fieldQuestNow -TrackerText $startLocationText
+      do {
+        $startLocationLossSerial = $script:captureLossSerial
+        $startLocationSerial = $script:captureFailSerial   # 두 판독 앞 캡처 실패 일련번호 (Valid - 설계 v1.2 1.3)
+        $fieldHudNow = Test-HomeEndEscHud -Game $game
+        $fieldQuestNow = $(if ($fieldHudNow) { Test-InDungeonQuest -Game $game } else { $false })
+        $startLocationText = $(if ($fieldHudNow) { [string]$script:lastQuestTrackerText } else { '' })   # 위치 표본 분류 입력 - 추적기 판독 바로 뒤 지역값 (HUD 거짓이면 빈 글)
+        $startLocationValid = (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $startLocationSerial)
+        $startLocationSample = Resolve-AbyssLocationSample -Valid $startLocationValid -HudVisible $fieldHudNow -InDungeonQuest $fieldQuestNow -TrackerText $startLocationText
+      } while (($script:captureFailSerial -ne $startLocationSerial) -and ($script:captureLossSerial -eq $startLocationLossSerial))
       if ($startLocationTry -eq 0) {
         if ($startLocationSample.State -ne 'hud-undecided') { break }   # 첫 표본이 미정이 아니면 원시 값 그대로 (무효 포함)
         $startRereadRan = $true
@@ -24869,7 +25907,7 @@ try {
     # 함께하기는 '우연한 만남'/'파티찾기'/'파티장' 세 매칭 방식을 지원합니다.
     if ($dungeonMode -eq 'party') {
       Click-GamePoint -Game $game -ReferenceX $ptPartyTab[0] -ReferenceY $ptPartyTab[1]
-      Write-RunLog $(if ($script:lastClickPerformed) { '[어비스] 함께하기 탭 클릭' } else { "[어비스] 함께하기 탭 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 아래 탭 확인이 재클릭합니다" })
+      Write-RunLog $(if ($script:lastClickPerformed) { '[어비스] 함께하기 탭 클릭' } else { "[어비스] 함께하기 탭 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 아래 탭 확인이 재클릭합니다" })
       # 함께하기 화면(하단 입장하기 버튼)이 뜰 때까지 대기.
       # 캐릭터가 던전에서 멀면 '입장하기' 대신 '이동하기' 단일 버튼이 표시되므로
       # (실측 2026-07-17: 다른 PC에서 함께하기 탭인데 혼자하기 버튼 영역에 '이동') 그 경우도 기다립니다.
@@ -25112,6 +26150,7 @@ try {
         # 됩니다. 이름을 찍다 끊긴 화면은 빈 글이라 '이름을 못 읽음' 과 같고 뒤의 단추 판독이 되살리면 플래그까지 풀리므로, 여기서도 일련번호를 앞뒤로 견주어 판독이 하나라도
         # 끊긴 회전은 누르지 않습니다(구현 리뷰 2026-12-24). 이름을 뒤로 옮기면 이번에는 팝업 판독의 실패를 이름 판독이 가립니다. 파티 찾기 · 혼자하기의 클릭 확인도 같은 꼴입니다
         Write-RunLog '[어비스] 입장하기 클릭 - 파티원 대기 (모이면 자동 입장)'
+        $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false   # 누른 때는 아래 함수가 적음
         Invoke-ClickUntil -Game $game -Point $ptPartyEnter -Description '입장하기 클릭 확인(상세 화면 종료)' `
           -TimeoutSeconds 30 -Condition {
             $popupSerial = $script:captureFailSerial
@@ -25134,6 +26173,7 @@ try {
         # 상세 화면 확인은 오른쪽 버튼 '입장하기' 로 봅니다(Get-AbyssPartyButtonKind -First party - 150% 창 2버튼은 둘째 판독이 받음, 2026-12-18).
         # 'move' · '' 는 '입장 근거 없음' 이라 종료 조건 참입니다(닫힘의 별도 증거는 아님 - 지금과 같은 비교).
         Write-RunLog '[어비스] 파티 찾기 클릭 - 매칭 대기'
+        $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false
         Invoke-ClickUntil -Game $game -Point $ptPartyFind -Description '파티 찾기 클릭 확인(상세 화면 종료)' `
           -TimeoutSeconds 30 -Condition { (Get-AbyssPartyButtonKind -Game $game -First party -Site '파티 찾기 클릭') -ne 'enter' } `
           -SourceCondition {
@@ -25156,13 +26196,31 @@ try {
             [void](Invoke-AbyssPartyNeededPopupEnter -Game $game)
             return $false
           }
-          Test-InDungeonQuest -Game $game
+          (Test-InDungeonQuest -Game $game) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $game -Kind 'abyss'))
         }
       }
-      Write-RunLog '[어비스] 던전 입장 완료 감지'
+      Write-RunLog $(if ($script:runEndedBeforeEntry) { '[어비스] 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다' } else { '[어비스] 던전 입장 완료 감지' })
     } else {
-    Click-GamePoint -Game $game -ReferenceX $ptSoloTab[0] -ReferenceY $ptSoloTab[1]
-    Write-RunLog $(if ($script:lastClickPerformed) { '[어비스] 혼자하기 탭 클릭' } else { "[어비스] 혼자하기 탭 클릭 건너뜀 ($(if ($script:lastClickSkipReason -eq 'user-active') { '사용자 조작' } else { '커서 미확인' })) - 아래 탭 확인이 재클릭합니다" })
+    # 탭 누르기가 물러났으면(클릭 직전에 손을 댐) 기다린 뒤 아직 목표 상세 화면인지 다시 보고 누릅니다. 예전에는 한 번 물러나면 그대로 아래 10초 대기로 가서, 큰 창에서는
+    # 글자를 못 읽어 오류로 멈출 수 있었습니다 (2026-12-27 '다른 창' 설계 나25)
+    $soloRecheck = $false   # 누르기가 물러났으면 손이 쉬고 있어도 기다린 뒤 상세 화면부터 다시 확인
+    while ($true) {
+      if ($soloRecheck -or (Test-UserRecentlyActive)) {
+        $soloRecheck = $false
+        Wait-UserYieldEnd -Game $game -Context '혼자하기 탭'
+        Move-CursorOutsideGame -Game $game   # 커서가 던전 이름을 덮은 채 읽지 않게
+        if (-not (Test-AbyssDetailTargetConfirmed -Game $game)) { break }   # 다른 화면이면 누르지 않음 - 아래 대기와 탭 확인이 판단
+        Focus-Game -Game $game   # 사용자가 쓰던 다른 창이 아직 앞에 있을 수 있음 - 예전의 다시 누르기(탭 확인)도 앞으로 가져온 뒤 눌렀음
+      }
+      Click-GamePoint -Game $game -ReferenceX $ptSoloTab[0] -ReferenceY $ptSoloTab[1]
+      if ($script:lastClickPerformed) { Write-RunLog '[어비스] 혼자하기 탭 클릭'; break }
+      if ($script:lastClickSkipReason -ne 'user-active') {
+        Write-RunLog "[어비스] 혼자하기 탭 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 아래 탭 확인이 재클릭합니다"
+        break
+      }
+      Write-RunLog "[어비스] 혼자하기 탭 클릭 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 기다린 뒤 화면을 새로 읽고 다시 누릅니다"
+      $soloRecheck = $true
+    }
     # 혼자하기 화면의 하단 버튼(입장하기 또는 이동하기)이 나타난 것을 확인합니다
     # (함께하기 탭에서 전환된 경우 화면이 바뀌는 시간을 안전하게 기다림)
     # OCR이 '이'를 'OI'처럼 깨뜨려도('OI동하기' 실측) 살아남는 '장하'/'동하'까지 함께 봅니다.
@@ -25272,6 +26330,7 @@ try {
     # 클릭하는 순간 사용자가 마우스를 움직이면 클릭이 빗나갈 수 있습니다(커서 이동 후
     # 클릭 사이의 짧은 틈에 커서가 옮겨지면 그 자리를 클릭하게 됨). 그래서 상세 화면이
     # 사라진 것(=입장이 접수되어 로딩 시작)이 확인될 때까지 5초마다 다시 클릭합니다.
+    $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false
     Invoke-ClickUntil -Game $game -Point $ptEnter -Description '입장하기 클릭 확인(상세 화면 종료)' `
       -TimeoutSeconds 30 -Condition { -not (Test-DetailScreen -Game $game) } `
       -SourceCondition {
@@ -25282,9 +26341,9 @@ try {
     Start-Sleep -Seconds 1
     Wait-ForScreen -Game $game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {
       if (Invoke-PurchasePopupSweep -Game $game) { return $false }
-      Test-DungeonEntered -Game $game
+      (Test-DungeonEntered -Game $game) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $game -Kind 'abyss'))
     }
-    Write-RunLog '[어비스] 던전 입장 완료 감지'
+    Write-RunLog $(if ($script:runEndedBeforeEntry) { '[어비스] 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다' } else { '[어비스] 던전 입장 완료 감지' })
     }
   }
 
@@ -25292,8 +26351,9 @@ try {
   # 자기 항목·키 인덱스 계약 (구현 명세 ② 2.2 · 설계 v10 6.3 인덱스 계약 · R2 3.3 ⑥): 열쇠가 없는 판(이어받은 항목 없음 - Role none)은 키 전에 자기
   # 항목(entered)을 먼저 남깁니다. 팝업 사전 처리(수 초)보다 앞이라 그 사이 끊겨도 다음 기동이 이 항목을 이어받아 index 0 부터 보냅니다. 남기지 못하면
   # 키를 하나도 보내지 않고 코드 4(캐릭터는 던전 안 - 재화 중복 소모 방지). 키는 열쇠 항목의 인덱스 계약으로 보냅니다('stop' = 키 기록 실패 → 코드 4,
-  # 'skipped' = 키 목록이 기록과 달라 건너뜀 → 판 계속). 시작 때 완료 기록이 손상이었으면(JournalState 'corrupt') 자기 항목·키 없이 진행합니다(경고는
+  # 'skipped' = 키 목록이 기록과 다르거나, 기다린 사이 게임플레이 화면(HUD)이 안 보여 건너뜀 → 판 계속). 시작 때 완료 기록이 손상이었으면(JournalState 'corrupt') 자기 항목·키 없이 진행합니다(경고는
   # 시작 때 1줄). 이 열쇠 항목은 클리어 확정의 cleared 기록이 닫고, 'left'·정리 전용 판은 복귀 루프의 던전 밖 확정 출구가 닫습니다(-LeaveEntryReason)
+  # 누른 뒤 게임이 가려져 있던 사이 판이 끝나 있으면 입장 기록만 남기고 키는 보내지 않습니다 - 클리어 화면부터 이어 갑니다 (2026-12-27)
   if ($script:handoff.JournalState -ne 'corrupt') {
     if (-not $script:handoff.Nonce) {
       $enteredTag = Add-AbyssJournalEnteredEntry -CleanupOnly ([bool]$script:customCleanupOnly)
@@ -25302,8 +26362,10 @@ try {
         exit 4
       }
     }
-    $keyOutcome = Invoke-AfterEntryKeys -Game $game -LogPrefix '[어비스]' -KeyContract $script:handoff
-    if ($keyOutcome -eq 'stop') { exit 4 }
+    if (-not $script:runEndedBeforeEntry) {
+      $keyOutcome = Invoke-AfterEntryKeys -Game $game -LogPrefix '[어비스]' -KeyContract $script:handoff -SeenWaitMs $(if ($startInsideDetected) { $startSeenWaitMs } else { -1 })
+      if ($keyOutcome -eq 'stop') { exit 4 }
+    }
   }
 
   Write-RunLog '[어비스] 클리어 화면 감지 대기 시작'
@@ -25462,6 +26524,7 @@ try {
   # 이미지와 로그가 각각 이름을 조합하지 않고 하나의 기본 이름을 공유하게 해, 오류 세트의
   # 날짜·시각 접미사가 반드시 동일하도록 고정합니다.
   $diagBaseName = "error_$diagStamp"
+  $script:coverWaitSuspended = $true   # 오류로 끝나는 길이라, 가려져 있어도 기다리지 않고 그대로 읽습니다 (2026-12-27)
   try {
     if ($game) {
       $diagRect = New-Object HoneyNogiInput+RECT
@@ -25515,6 +26578,8 @@ try {
     }
   } catch {
     Write-RunLog "[진단] 진단 수집 실패: $($_.Exception.Message)"
+  } finally {
+    $script:coverWaitSuspended = $false
   }
 
   # ===== 오류 로그 사본 보관 =====

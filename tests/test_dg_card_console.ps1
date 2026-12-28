@@ -183,9 +183,12 @@ Assert-Case '배선: 진단 접두 carddiag_ (error_* 보관 정리와 분리)' 
 # ---- 5. 사용자 양보 확장 (2026-09-07 실전 2건째 - 조작 중 클릭 양보가 한도를 소진해 정지) ----
 # 계약(Codex 합의): 양보 회전은 재시도 예산 미소모 + 조작 종료까지 상한 없는 대기 +
 # 대기 후 재판독부터(옛 좌표 강행 클릭 금지 = v2.1.1 stale-click 계약 유지)
-Assert-Case '양보: Wait-UserYieldEnd 함수(상한 없는 대기 + heartbeat)' `
-  (($workerSource.Contains('function Wait-UserYieldEnd')) -and
-   ($workerSource -match 'while \(Test-UserRecentlyActive\) \{\s+Test-SafeStopDuringCaptureFail')) 'True'
+# 2026-12-27: 기다리는 고리는 가려짐까지 함께 보는 Wait-GameUsable 로 옮겨 갔고 Wait-UserYieldEnd 는 그것을 부릅니다. 고리의 조건은 늘 참이고(상한 없음) 쉴 때마다 게임이 꺼졌는지 봅니다
+$waitSource = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-GameUsable')))
+$yieldSource = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-UserYieldEnd')))
+Assert-Case '양보: Wait-UserYieldEnd 는 상한 없는 대기(Wait-GameUsable)를 부르고, 그 고리는 쉬기 앞마다 안전 중지를 봄' `
+  (($yieldSource -match '\[void\]\(Wait-GameUsable -Game \$Game -Context \$Context -UntilHandsOff\)') -and ([regex]::Matches($waitSource, '\bwhile \(').Count -eq 1) -and
+   ($waitSource -match 'while \(\$true\) \{[\s\S]*?Test-SafeStopDuringCaptureFail\s+Start-Sleep -Seconds 1\s')) 'True'
 Assert-Case '양보: 클릭 생략 원인 메타 2종(user-active/cursor-not-ready)' `
   (($workerSource.Contains("`$script:lastClickSkipReason = 'user-active'")) -and
    ($workerSource.Contains("`$script:lastClickSkipReason = 'cursor-not-ready'"))) 'True'

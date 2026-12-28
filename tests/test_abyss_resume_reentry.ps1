@@ -720,6 +720,7 @@ $abyssLocationTimerPattern = Get-SourceAssignmentValue 'abyssLocationTimerPatter
 $abyssReclickQuietSeconds = Get-SourceAssignmentValue 'abyssReclickQuietSeconds'
 # 재입장 대기의 중간 진단 시각(재입장대기_클리어화면 A3 - 호출 C · D 대기가 이 시각을 넘기면 진단 캡처 1회) - 빠지면 0초 시계라 첫 회전에 진단이 찍혀 모형이 소스와 달라집니다
 $abyssReentryDiagSeconds = Get-SourceAssignmentValue 'abyssReentryDiagSeconds'
+$minRunDurationMs = Get-SourceAssignmentValue 'minRunDurationMs'   # 한 판이 끝날 만한 길이 - 재입장 대기의 '오래 못 봄'이 이보다 길게 가려졌을 때만 섭니다. 빠지면 잠깐 가려진 것도 오래로 봄
 # 파티장 첫 입장 · 준비 취소 · 권장 인원 '도전하기' 의 숫자 상수 다섯(구현 명세 ⑥d 3절) - 재입장 대기가 의존으로 끌고 옵니다. 빠지면 도전 간격이 조용히 0초가 됩니다
 #   ('준비 취소' 뒤 확인 창은 $memberFieldSettleSeconds 로 만든 값이라 그 캡처 뒤에 둠)
 $abyssPartyEnterLimitSeconds = Get-SourceAssignmentValue 'abyssPartyEnterLimitSeconds'
@@ -1136,7 +1137,7 @@ function Get-StubScreenKey {
 }
 function Register-StubCaptureFail {
     # 캡처 실패 등록 - 운영 Register-CaptureFailure 의 계약(일련번호 +1 · 플래그가 거짓이었으면 실패 시작 시각)
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     if (-not $script:screenCaptureFailing) {
         $script:screenCaptureFailing = $true
         $script:stubFailSince = $script:vclock
@@ -1231,7 +1232,7 @@ function Invoke-StubSweep {
     if ($null -ne (Find-StubWindow -Windows $script:scenarioSweepYield -Time (Get-VirtualElapsed))) {
         Add-StubEvent 'sweep-yield'
         Step-VirtualClock -Milliseconds $script:scenarioSweepYieldMs
-        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $script:scenarioSweepYieldMs
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $script:scenarioSweepYieldMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $script:scenarioSweepYieldMs
         return $false
     }
     if ($null -ne (Find-StubWindow -Windows $script:scenarioSweep -Time (Get-VirtualElapsed))) {
@@ -1252,14 +1253,14 @@ function Invoke-StubYieldWait {
         # 위임 길의 양보(스윕 클릭이 조작으로 생략된 뒤 다음 회전 게이트가 받는 대기) - 고정 시간만큼 기다리고 누적
         $script:stubYieldQueue = [int]$script:stubYieldQueue - 1
         Step-VirtualClock -Milliseconds $SKIP_YIELD_MS
-        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SKIP_YIELD_MS
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SKIP_YIELD_MS; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $SKIP_YIELD_MS
         return
     }
     $activeWindow = Find-StubWindow -Windows $script:scenarioActive -Time (Get-VirtualElapsed)
     if ($null -eq $activeWindow) { return }
     $waitMs = ([double]$activeWindow.Until - (Get-VirtualElapsed)) * 1000
     Step-VirtualClock -Milliseconds $waitMs
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $waitMs
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $waitMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $waitMs
 }
 function Reset-FlowState {
     # 단계 2.4~2.6 기록·가상 시계·캡처·양보 상태를 비웁니다(행마다 - 연쇄 행의 다음 기동도 같은 워커 새 실행이라 비움)
@@ -1303,11 +1304,11 @@ function Reset-FlowState {
     $script:stubYieldQueue = 0
     # 운영 공용 상태(캡처 계층 · 양보 누적 · 클릭 메타 · 하단 스태시)
     $script:screenCaptureFailing = $false
-    $script:captureFailSerial = 0
+    $script:captureFailSerial = 0; $script:captureLossSerial = 0
     $script:captureFailCause = $null
     $script:stubFailTotalMs = [double]0
     $script:stubFailSince = $null
-    $script:userYieldTotalMs = [double]0
+    $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
     $script:lastClickPerformed = $true
     $script:lastClickSkipReason = ''
     $script:lastClearPromptText = ''
@@ -2604,6 +2605,25 @@ function Test-ResumeRowsA {
         (((Get-ReentryText $r) -ceq 'timeout') -and ((Get-ResumeEndNone $r) -ceq (Get-ResumeEndNoneWant 'party' -MidContext '이어받기 시작' -WaitSeconds ($Tpm - 40))) -and ((Test-NearTime $r.EndT $d7Deadline 3) -eq 'True') -and
             ($r.YieldTotalMs -ge 19000) -and ($r.FailTotalMs -ge 29000)) `
         ('결과 [{0}] · 끝 {1} · 조정 마감 {2} · 양보 {3} · 실패 {4} · [{5}]' -f (Get-ReentryText $r), (Format-Seconds $r.EndT), (Format-Seconds $d7Deadline), $r.YieldTotalMs, $r.FailTotalMs, (Get-ResumeEndNone $r))
+
+    # WA-D8 - 재개 시계를 세우기 전에 이 워커가 기다린 시간(조작 양보 · 가려짐)도 예산에서 뺌 (2026-12-27 '다른 창' 설계 나4). 시계는 세워지는 순간의 총 장부를 기준값으로 삼아 그 앞의 기다림을
+    #   모르므로, 남은 시간을 정할 때 더합니다. 0 으로 자르기 전에 더해야 예산을 이미 넘긴 판에서 기다린 만큼이 통째로 되살아나지 않습니다. 실제 함수를 바로 부릅니다
+    $dungeonMode = 'party'
+    $timeoutPartyMatch = $capturedTimeoutPartyMatch
+    $savedHandoff = $script:handoff; $savedVirtualClock = $script:vclock; $savedYieldTotal = $script:userYieldTotalMs
+    $script:vclock = $VIRTUAL_BASE
+    foreach ($d8Row in @(
+            @{ Name = '보낸 뒤 40초 · 기다린 적 없음 → 예산 − 40'; Ago = 40; Waited = 0; Want = ($Tpm - 40) },
+            @{ Name = '보낸 뒤 130초 · 그 가운데 90초는 기다린 것 → 예산 − 40'; Ago = 130; Waited = 90; Want = ($Tpm - 40) },
+            @{ Name = '예산을 60초 넘김 · 90초는 기다린 것 → 30'; Ago = ($Tpm + 60); Waited = 90; Want = 30 },
+            @{ Name = '예산을 100초 넘김 · 90초는 기다린 것 → 0'; Ago = ($Tpm + 100); Waited = 90; Want = 0 })) {
+        $script:handoff = @{ At = [pscustomobject]@{ retryClicked = $VIRTUAL_BASE.AddSeconds(-[double]$d8Row.Ago).ToString('o'); retryAttempt = $null } }
+        $script:userYieldTotalMs = 1000 * [double]$d8Row.Waited
+        $d8Clock = Invoke-RealNewAbyssResumeClock
+        Assert-Case ('WA-D8 재개 시계의 남은 시간(초): {0} · 기준값 = 지금의 총 장부(그 뒤의 기다림만 더해짐)' -f $d8Row.Name) `
+            (J @(([datetime]$d8Clock.Deadline - $VIRTUAL_BASE).TotalSeconds, $d8Clock.SeenYieldMs)) (J @($d8Row.Want, (1000 * [double]$d8Row.Waited)))
+    }
+    $script:handoff = $savedHandoff; $script:vclock = $savedVirtualClock; $script:userYieldTotalMs = $savedYieldTotal
 }
 
 # ----- A 'reclick' 칸 (5c-3 - 호출 C 가 Q 무변화 뒤 'reclick' 을 낸 뒤의 승계 재클릭 · 재평가 · 멈춤 끝 · 둘째 마감) -----
@@ -3622,6 +3642,10 @@ function Test-ResumeStatic {
                 "timeout[Test-AbyssPartyLeaderRun[Complete-AbyssLeaderNoResponse] ; Stop-AbyssReentryTimeout] < -not `$script:abyssRetryCommitted[Resolve-AbyssRewardDecision ; [string]`$resumeGate.Action -eq 'exit'[(명령 아님) ; Write-RunLog ; Complete-AbyssResumeStop]] < " +
                 "`$retryEnd = Complete-AbyssRetrySelection -Game `$Game -Nonce `$resumeNonce -PriorSends ([int]`$script:handoff.RetryClicks) < " +
                 "`$retryEnd -eq 'record-failed'[Write-RunLog ; Complete-AbyssOtherSelection] < Complete-AbyssResumeStop -Game `$Game"), 0))
+    # 5C-S2b - 재개 시작 대기에서 게임이 60초 넘게 가려져 있다가 '취소' 로 읽힌 판도 원 워커와 같은 글로 멈춥니다(취소와 '새 판이 끝나 사용자가 넘김' 을 못 가림 - 2026-12-27)
+    $cancelCall = @(Get-CommandNodes -Node $waitNode -Name 'Complete-AbyssOtherSelection') | Select-Object -First 1
+    Assert-Case "5C-S2b 재개 끝의 'cancelled' 호출 원문 - '오래 못 봄' 을 넘김" $(if ($null -ne $cancelCall) { Get-NormalizedCode -Node $cancelCall } else { '(없음)' }) `
+        "Complete-AbyssOtherSelection -Game `$Game -Ending 'rematch-cancelled' -Nonce `$resumeNonce -LongUnseen:([bool]`$Reentry.LongUnseen)"
     # 5C-S3 - 재평가: 결정 호출 1 · 감싼 조건 원문 · 인자 다섯(-CustomMode $false 상수 · Next* 0 · CurrentItem 0 - 이름 목록 자체가 고정) · switch 1 · 사유 키 = 결정 함수 순위 ① 값(소스 캡처 -
     #   첫 '-not $CustomMode' if 앞 if 들의 반환 해시 Reason) · 재판단은 이 자리 1(-TimeVerdict 인자 - W-M7)
     $decisionCalls = @(Get-CommandNodes -Node $waitNode -Name 'Resolve-AbyssRewardDecision')

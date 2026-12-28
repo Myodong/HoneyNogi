@@ -415,11 +415,11 @@ foreach ($escCase in $escRenderCases) {
 # 게임이 꺼졌을 때(게임 쪽 충돌 기록) '창의 X 를 누른 것 아니냐' 를 로그만으로는 가릴 수 없었습니다. 꼬리는 어비스 메뉴 · ESC 클릭과 같은
 # ' (글자 탐색 화면좌표 x,y)' 라 GUI 의 진단 꼬리 규칙이 화면에서 지웁니다. 워커 AST 에서 그 문구를 담은 문자열을 모두 찾아 = Write-RunLog 첫 인자 2곳
 # (클리어 대기 · 결과 화면 대기)이고 둘 다 좌표 꼬리로 끝나는지 고정한 뒤, 표본 좌표로 펼친 원문(필터 전)과 화면 표시(필터 뒤)를 정확 일치로 단언합니다.
-# 건너뜀 줄('… 장면 넘기기 클릭을 건너뜀')은 누르지 않은 것이라 좌표가 없고 이 문구에 걸리지 않습니다
+# 건너뜀 줄('… 장면 넘기기 클릭을 건너뜀 (까닭) - …')은 누르지 않은 것이라 좌표가 없어 뺍니다
 $cutsceneClickNodes = @($workerAst.FindAll({ param($node)
       ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
        $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
-      $node.Value.Contains('컷신 - 장면 넘기기 클릭') }, $true))
+      $node.Value.Contains('컷신 - 장면 넘기기 클릭') -and -not $node.Value.Contains('장면 넘기기 클릭을 건너뜀 (') }, $true))
 $cutsceneClickActual = @(foreach ($cutsceneNode in $cutsceneClickNodes) {
     $cutsceneOwner = $cutsceneNode.Parent
     $cutsceneIsFirstArg = ($cutsceneOwner -is [System.Management.Automation.Language.CommandAst] -and
@@ -645,10 +645,14 @@ A3|자동 입장)|log|(최상위)|'[어비스] 파티 매칭 대기 중... (끝�
 P1|(입장 대기 중|log|Invoke-PurchasePopupSweep|'[안내] 구매 팝업 감지 - 닫기 클릭 (입장 대기 중)'
 P2|(입장 대기 중|log|Invoke-PurchasePopupSweep|'[안내] 구매 팝업 감지 - 커서 확인 실패로 닫기 클릭을 건너뜀 (입장 대기 중, 다음 감지에서 재시도)'
 K1|클리어 문구(화면을 터치)|log|Wait-ForDungeonClearScreen|"$($script:contentTag) 클리어 문구(화면을 터치) 감지"
-Y1|사용자 입력 감지(|log|Wait-UserYieldEnd|"[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 조작이 끝날 때까지 ${Context}${particle} 멈추고 기다립니다"
+Y1|사용자 입력 감지(|log|Wait-GameUsable|"[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 조작이 끝날 때까지 ${Context}${particle} 멈추고 기다립니다"
 Y2|사용자 입력 감지(|log|Click-ScreenPoint|"[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 이번 클릭은 건너뜁니다 (조작이 끝나면 다음 감지에서 다시 시도)"
 Y3|사용자 입력 감지(|log|Move-CursorOutsideGame|"[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 조작이 끝날 때까지 자동화를 잠시 양보합니다"
-Y4|사용자 조작 종료 - |log|Wait-UserYieldEnd|"[안내] 사용자 조작 종료 - ${Context}${particle} 다시 진행합니다 ($([int]$yieldClock.Elapsed.TotalSeconds)초 양보)"
+Y4|사용자 조작 종료 - |log|Wait-GameUsable|"[안내] 사용자 조작 종료 - ${Context}${particle} 다시 진행합니다 ($([int]$clock.Elapsed.TotalSeconds)초 양보)"
+V1|이번 클릭은 건너뜁니다|log|Test-InputBlockedByCover|"[안내] $blockedText 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)"
+V2|이번 클릭은 건너뜁니다|log|Click-ScreenPoint|'[안내] 기다리기 전에 읽은 화면이라 이번 클릭은 건너뜁니다 (화면을 새로 읽고 다시 시도)'
+V3|이번 클릭은 건너뜁니다|log|Click-ScreenPoint|"[안내] 사용자 입력 감지($($script:lastUserInputKind)) - 이번 클릭은 건너뜁니다 (조작이 끝나면 다음 감지에서 다시 시도)"
+V4|게임 일부를 가린 채|log|Wait-GameUsable|"[안내] $(Get-CoverSubject -Windows $cover.Windows -Noun '작은 창') 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다"
 '@
 $tidyById = [ordered]@{}
 foreach ($tidyRow in ($tidyFingerprintText -split "`r?`n" | Where-Object { $_ })) {
@@ -875,7 +879,7 @@ $tidy4RenderCases = @(
   @{ Id = 'Y3'; Kind = ''; Vars = @{}
      Raw = '[안내] 사용자 입력 감지() - 조작이 끝날 때까지 자동화를 잠시 양보합니다'
      Shown = '[안내] 사용자 조작 감지 - 조작이 끝날 때까지 멈추고 기다립니다' }
-  @{ Id = 'Y4'; Kind = '키/버튼 입력'; Vars = @{ Context = '어비스 선택 화면 복귀'; particle = '를'; yieldClock = @{ Elapsed = @{ TotalSeconds = 4 } } }
+  @{ Id = 'Y4'; Kind = '키/버튼 입력'; Vars = @{ Context = '어비스 선택 화면 복귀'; particle = '를'; clock = @{ Elapsed = @{ TotalSeconds = 4 } } }
      Raw = '[안내] 사용자 조작 종료 - 어비스 선택 화면 복귀를 다시 진행합니다 (4초 양보)'
      Shown = '[안내] 사용자 조작 종료 - 어비스 선택 화면 복귀를 다시 진행합니다 (4초 양보)' }
 )
@@ -897,6 +901,14 @@ Check-Equal 'GUI 5차: 공통 클릭 건너뜀 안내는 숨김 (사용자 지�
 Check-Equal 'GUI 5차: 부른 쪽 건너뜀 안내는 그대로 (사용자 지적 원문)' `
   (Convert-WorkerLogLineForGui '14:38:02 [어비스] 컷신 - 사용자 조작으로 장면 넘기기 클릭을 건너뜀 (다음 감지에서 재시도)' $false) `
   '14:38:02 [어비스] 컷신 - 사용자 조작으로 장면 넘기기 클릭을 건너뜀 (다음 감지에서 재시도)'
+# 2026-12-27 '다른 창' 설계 나40 이 바꾼 꼴: 부른 쪽 줄은 까닭이 괄호 안 - 그대로 보임. 클리어 터치를 못 누른 줄은 앞부분이 같아 그 회차도 '클리어 완료' 로 보임
+foreach ($skipWord in @('사용자 조작', '다른 창에 가려짐', '게임 창 최소화')) {
+  $skipLine = "14:38:02 [어비스] 컷신 - 장면 넘기기 클릭을 건너뜀 ($skipWord) - 다음 감지에서 재시도"
+  Check-Equal "GUI: 부른 쪽 건너뜀 줄은 까닭 그대로 ($skipWord)" (Convert-WorkerLogLineForGui $skipLine $false) $skipLine
+}
+foreach ($clearTag in @('던전', '심층')) {
+  Check-Equal "GUI: 클리어 터치를 건너뛴 줄도 완료 요약 ($clearTag)" (Convert-WorkerLogLineForGui "10:00:00 [$clearTag] 던전 클리어 - 화면 터치를 건너뜀 (다른 창에 가려짐) - 결과 화면 대기 중 다시 누릅니다" $true) "10:00:00 [$clearTag] 클리어 완료"
+}
 # 근접 변형: 뒤에 글이 더 붙으면 숨기지 않고 4차 접두 변환만(끝 앵커), 다른 줄 안에 인용·[경고] 태그는 그대로(태그 위치·[안내] 고정)
 Check-Equal 'GUI 5차: 끝에 글이 더 붙으면 숨기지 않음 (접두만 변환)' `
   (Convert-WorkerLogLineForGui '12:00:00 [안내] 사용자 입력 감지(마우스 이동) - 이번 클릭은 건너뜁니다 (조작이 끝나면 다음 감지에서 다시 시도) 후속문구' $false) `
@@ -907,6 +919,48 @@ Check-Equal 'GUI 5차: 인용된 공통 안내는 숨기지 않음' `
 Check-Equal 'GUI 5차: [경고] 태그 줄은 숨기지 않음' `
   (Convert-WorkerLogLineForGui '12:00:00 [경고] 사용자 입력 감지(마우스 이동) - 이번 클릭은 건너뜁니다 (조작이 끝나면 다음 감지에서 다시 시도)' $false) `
   '12:00:00 [경고] 사용자 입력 감지(마우스 이동) - 이번 클릭은 건너뜁니다 (조작이 끝나면 다음 감지에서 다시 시도)'
+
+# ── 2026-12-27 '다른 창' 설계 다9 - 게임이 가려졌을 때의 줄 가운데 넷만 숨김: 누르기 건너뜀 셋(가려짐 · 최소화 · 기다린 뒤 첫 클릭)은 5차와 같은 까닭이고, 작은 창을 두고 이어 간다는
+#    줄은 사용자가 할 일이 없음. 워커 원문은 위 지문 표(V1 ~ V4)가 고정하고 여기서는 그 원문을 펼쳐 넣음 - 워커 글이 바뀌면 숨김도 함께 고칠 것
+function Get-CoverSubject { param($Windows, [string]$Noun = '다른 창') return $(if ($coverProgram) { "${Noun}($coverProgram)이" } else { "${Noun}이" }) }
+$coverHiddenCases = @(foreach ($coverProgram in @('chrome', '폴더 창 등', 'setup (1)', '')) {
+    @{ Id = 'V1'; Raw = (Expand-TidyTemplate -Id 'V1' -Vars @{ blockedText = "$(Get-CoverSubject) 게임을 가려" }) }
+    @{ Id = 'V4'; Raw = (Expand-TidyTemplate -Id 'V4' -Vars @{ cover = @{ Windows = @() }; coverProgram = $coverProgram }) }
+  }
+  @{ Id = 'V1'; Raw = (Expand-TidyTemplate -Id 'V1' -Vars @{ blockedText = '게임 창이 최소화되어 있어' }) }
+  @{ Id = 'V2'; Raw = (Expand-TidyTemplate -Id 'V2' -Vars @{}) })
+Check-Equal '다른 창: 펼친 원문 10줄 (프로그램 이름 넷 × 둘 + 최소화 + 물림)' (@($coverHiddenCases | ForEach-Object { $_.Raw }) -join "`n") (@(
+    '[안내] 다른 창(chrome)이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+    '[안내] 작은 창(chrome)이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다',
+    '[안내] 다른 창(폴더 창 등)이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+    '[안내] 작은 창(폴더 창 등)이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다',
+    '[안내] 다른 창(setup (1))이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+    '[안내] 작은 창(setup (1))이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다',
+    '[안내] 다른 창이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+    '[안내] 작은 창이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다',
+    '[안내] 게임 창이 최소화되어 있어 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+    '[안내] 기다리기 전에 읽은 화면이라 이번 클릭은 건너뜁니다 (화면을 새로 읽고 다시 시도)') -join "`n")
+foreach ($coverHidden in $coverHiddenCases) {
+  Check-Equal ('GUI 다른 창: 숨김 ({0}) {1}' -f $coverHidden.Id, $coverHidden.Raw) (Convert-WorkerLogLineForGui ('12:00:00 ' + $coverHidden.Raw) $false) $null
+}
+# 그대로 보일 것: 기다리기 시작 · 10분마다 · 끝 · 올림 · [경고], 그리고 숨길 줄과 닮은 줄(뒤에 글이 더 붙음 · 인용 · 다른 태그). 부른 쪽 줄은 위 5차 행이 봄
+$coverShownCases = @(
+  '[안내] 다른 창(chrome)이 게임을 가리고 있습니다 - 걷히거나 손을 뗀 지 60초가 지날 때까지 기다립니다',
+  '[안내] 게임 창이 최소화되어 있습니다 - 다시 열거나 손을 뗀 지 60초가 지날 때까지 기다립니다',
+  '[안내] 게임이 아직 가려져 있어 기다리는 중입니다 (20분째)',
+  '[안내] 게임을 앞으로 올렸습니다 - 이어서 진행합니다 (61초 기다림)',
+  '[안내] 게임 화면이 다시 보입니다 - 이어서 진행합니다 (8분 12초 기다림)',
+  '[안내] 다른 창(폴더 창 등)이 게임을 가려 게임을 앞으로 올렸습니다',
+  '[안내] 게임 창이 최소화되어 있어 게임을 앞으로 올렸습니다',
+  '[경고] chrome 창이 게임을 가리고 있습니다 - 닫거나 옮겨 주세요',
+  '[안내] 다른 창(chrome)이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도) 후속문구',
+  '[안내] 기다리기 전에 읽은 화면이라 이번 클릭은 건너뜁니다 (화면을 새로 읽고 다시 시도) 후속문구',
+  '[안내] 작은 창(chrome)이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다 후속문구',
+  '[경고] 인용: [안내] 다른 창(chrome)이 게임을 가려 이번 클릭은 건너뜁니다 (걷히면 다음 감지에서 다시 시도)',
+  '[경고] 작은 창(chrome)이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다')
+foreach ($coverShown in $coverShownCases) {
+  Check-Equal ('GUI 다른 창: 그대로 보임 {0}' -f $coverShown) (Convert-WorkerLogLineForGui ('12:00:00 ' + $coverShown) $false) ('12:00:00 ' + $coverShown)
+}
 
 # ── 6차 (2026-10-06 사용자 확정) - 4차에서 지운 입력 종류를 접두로 되살림: 마우스 이동 → '마우스 조작 감지',
 #    키/버튼 입력 → '키보드·버튼 조작 감지', 그 밖 → '사용자 조작 감지' (키/버튼에는 제자리 클릭·휠·다른 장치 버튼도 들어가 '키보드'로 단정 안 함) ──

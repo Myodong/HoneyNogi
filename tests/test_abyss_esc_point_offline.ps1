@@ -135,6 +135,7 @@ Check-Equal '§1 계약값: 두 상수는 Get-ConfigValue 를 거치지 않는 �
 $selectCommands = @($functionAsts['Select-AbyssEscFallbackPoint'].FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true))
 Check-Equal '§1 고르기 함수: 명령 0 (순수 함수 - 창 너비 · 순번만 받음)' $selectCommands.Count 0
 # §3 재생은 워커 Get-GameRegionCapture 본문을 그대로 돌립니다 - 자르기 · 이진화 · 확대를 베끼면 워커가 바뀌어도 재생은 옛 동작으로 통과합니다. 바꾸는 자리는 함수 머리와 화면 취득 한 줄뿐입니다
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $captureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
 $captureHead = 'function Get-GameRegionCapture {'
 $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
@@ -147,7 +148,7 @@ foreach ($functionName in @('Find-GameTextPoint', 'Find-AbyssEscButtonPoint', 'S
 }
 $ocrEnglishEngine = 'en'; $ocrKoreanEngine = 'ko'
 $script:screenCaptureFailing = $false
-$script:captureFailSerial = 0
+$script:captureFailSerial = 0; $script:captureLossSerial = 0
 $script:captureModes = New-Object 'System.Collections.Generic.List[string]'
 $script:ocrEngines = New-Object 'System.Collections.Generic.List[string]'
 $script:mockWindowWidth = 1908; $script:mockWindowHeight = 1076
@@ -161,7 +162,7 @@ function Get-GameRegionCapture {
   $captureMode = $(if ($BinaryWhiteText) { 'bin' } else { 'normal' })
   $script:captureModes.Add($captureMode)
   if ($script:mockFailModes -contains $captureMode) {
-    $script:captureFailSerial++   # Register-CaptureFailure 대응
+    $script:captureFailSerial++; $script:captureLossSerial++   # Register-CaptureFailure 대응
     $script:screenCaptureFailing = $true
     return $null
   }
@@ -226,7 +227,7 @@ $readRows = @(
 )
 foreach ($readRow in $readRows) {
   # 행 사이에 플래그 · 일련번호 · 기록을 되돌립니다 - 앞 행의 캡처 실패가 다음 행의 둘째 판독을 막으면 안 됩니다
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0
   $script:captureModes.Clear(); $script:ocrEngines.Clear(); $script:lastCaptureMode = ''
   $script:mockWindowWidth = $readRow.Width; $script:mockWindowHeight = $readRow.Height
   $script:mockFailModes = $(if ($readRow.ContainsKey('FailModes')) { $readRow.FailModes } else { @() })
@@ -236,7 +237,7 @@ foreach ($readRow in $readRows) {
   Check-Equal ('§2 탐색 {0} ({1})' -f $readRow.Id, $readRow.Note) `
     ('{0} / 모드 {1} / 엔진 {2} / 플래그 {3} / 일련번호 {4}' -f (Format-EscRead $mockRead), ($script:captureModes -join ','), $engineText, $script:screenCaptureFailing, $script:captureFailSerial) $readRow.Expected
 }
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:mockFailModes = @()
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:mockFailModes = @()
 
 # 고정점 고르기 표 - 너비는 리터럴, 점은 소스 캡처입니다
 $smallPointText = '{0},{1}' -f $ptEscButton[0], $ptEscButton[1]

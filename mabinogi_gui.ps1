@@ -246,7 +246,7 @@ $script:esRelease   = [uint32]2147483648   # 0x80000000 (ES_CONTINUOUS only)
 # 앱 버전 (단일 관리 지점): 여기만 올리면 GUI 제목·로그·exe 파일 속성(빌드 시 자동 추출)에
 # 모두 반영됩니다. 파일명은 HoneyNogi.exe 로 고정 - 업데이트는 늘 '덮어쓰기 한 번'.
 # ※ 좌표 버전(coordsVersion)과는 별개입니다 (그쪽은 화면 좌표 변경 시에만 올림)
-$appVersion = '2.1.13'
+$appVersion = '2.1.14'
 
 $scriptRoot = $PSScriptRoot
 $configPath = Join-Path $scriptRoot 'config.json'
@@ -1212,6 +1212,13 @@ function Update-ConfigToLatest {
       $def.life.gatherWaitSeconds = 600
       if ($oldGatherWait -gt 0 -and $oldGatherWait -ne 600) { $script:gatherWaitReset = $oldGatherWait }
     }
+    # 2-0a) 스키마 16→17: 다른 창에 가려졌을 때 게임을 올리기까지의 초(focus.onlyWhenUserIdleSeconds)의 처음 값 15 → 60 (2026-12-27).
+    #      15 는 패널에 칸이 없던 때 거의 모두가 가진 처음 값이라 60 으로 올리고 시작 로그로 알립니다. 그 밖의 값은 config 를 직접 고친 사람의 것이라 지킵니다.
+    #      문턱은 $defSchema 가 아니라 17 고정 - 칸이 생긴 번호라, 이미 17 인 사용자가 패널에서 고른 15 를 다음 이전이 바꾸지 않습니다
+    if ($usrSchema -lt 17 -and $def.focus.onlyWhenUserIdleSeconds -eq 15) {
+      $def.focus.onlyWhenUserIdleSeconds = 60
+      $script:raiseIdleRaised = $true
+    }
     # 2-0b) 스키마 10→11 구버전 완료 마커 수집 (완료 마커 owner version 3 도입 - 설계 v10 1.3·1.7). 던전·어비스·심층 마커 중
     #      파일은 있는데 version 3 으로 읽히지 않는 것(version 2 이하·부분 파일·'{}')의 경로를 **모으기만** 합니다. 무효화는
     #      Save-Config 성공 뒤 아래 진행 초기화 마커 정리와 같은 단계에서 합니다 - 여기서 지우면 저장 실패(기존 설정으로 계속) 때
@@ -1538,6 +1545,11 @@ function Convert-WorkerLogLineForGui {
   if ($Line -match '^\s*(?:\d{2}:\d{2}:\d{2}\s+)?\[안내\] 사용자 입력 감지\([^()]*\) - 이번 클릭은 건너뜁니다 \(조작이 끝나면 다음 감지에서 다시 시도\)\s*$') {
     return $null
   }
+  # 게임이 다른 창에 가려졌을 때의 줄 가운데 넷도 화면에서는 숨깁니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기'). 클릭 공통 함수의 건너뜀 안내 셋(가려짐 · 최소화 · 기다린 뒤
+  # 첫 클릭)은 위 줄과 같은 까닭이고, 올려도 남는 작은 창을 두고 이어 간다는 줄은 사용자가 할 일이 없습니다. 기다리기의 시작 · 10분마다 · 끝, 올림, [경고] 줄은 그대로 보입니다
+  if ($Line -match '^\s*(?:\d{2}:\d{2}:\d{2}\s+)?\[안내\] (?:다른 창(?:\(.+\))?이 게임을 가려|게임 창이 최소화되어 있어) 이번 클릭은 건너뜁니다 \(걷히면 다음 감지에서 다시 시도\)\s*$') { return $null }
+  if ($Line -match '^\s*(?:\d{2}:\d{2}:\d{2}\s+)?\[안내\] 기다리기 전에 읽은 화면이라 이번 클릭은 건너뜁니다 \(화면을 새로 읽고 다시 시도\)\s*$') { return $null }
+  if ($Line -match '^\s*(?:\d{2}:\d{2}:\d{2}\s+)?\[안내\] 작은 창(?:\(.+\))?이 게임 일부를 가린 채 남아 있습니다 - 그대로 이어서 진행합니다\s*$') { return $null }
   # 어비스 클리어 완료 기록(journal) 저장 성공 줄도 화면에서는 숨깁니다 (구현 명세 ① 2.10 W7 · 5절 B8 - 개발자 메모는 파일에만, 설계 R2 M9 와
   # 같은 원칙). 워커는 커스텀·비커스텀 모두 이 줄을 써서 모드와 무관하고, 같은 기록의 저장 실패 [경고] 줄은 사용자가 알아야 해서 그대로 보입니다.
   # 워커 문구와 정확히 같을 때만(시각 접두는 있어도 없어도) 숨깁니다 - 원본 로그 파일은 그대로입니다.
@@ -2483,6 +2495,7 @@ $script:logOffset = [long]0
 $script:recoveryLogOffset = [long]0
 $script:uiReady = $false      # 초기 로딩 중 설정 저장이 일어나지 않게 하는 플래그
 $script:preparedStreak = 0    # 연속 '준비 실행'(코드 10) 횟수 - 화면 오판으로 인한 무한 준비 루프 방지 (컨트롤러와 동일)
+$script:firstLaunchPending = $false   # [시작]을 누른 뒤 아직 첫 워커를 띄우지 않았나 (HONEYNOGI_FIRST_RUN - 2026-12-27 '다른 창이 게임을 가릴 때 기다리기')
 $script:lastWorkerDoneReason = ''  # 이번 회차 로그의 마지막 '[완료]' 사유 - 코드 4 상태줄에 실제 이유 표시용 (2026-08-02)
 # --- 어비스 완료 기록(handoff journal) 기동 상태 (설계 v10 6.1 · v11 R1 3.7·3.8 · 구현 명세 ① 2.5) ---
 # 기동마다 Start-NextCycle(Set-HandoffLaunchEnv)이 정하고 종료 처리가 읽습니다. 실행 시작에 처음으로 돌리고 Stop-AllRun 이 비웁니다
@@ -2521,6 +2534,7 @@ $script:legacyMarkerPathsToClear = @()    # 스키마 10→11 이전이 모은 �
 $script:legacyMarkerClearFailed = $false  # 그 무효화가 실패했는지 (진행 초기화 안내와 별개로 시작 안내에 경고)
 $script:legacyMarkerClearedCount = 0      # 그 무효화에 성공한 건수 (시작 안내 'N건')
 $script:gatherWaitReset = 0          # '진행 없음' 설정을 기본값으로 되돌렸으면 '되돌리기 전 값' (의미 변경 안내용)
+$script:raiseIdleRaised = $false     # 다른 창에 가려졌을 때 게임을 올리는 때를 옛 처음 값 15초에서 60초로 바꿨는지 (시작 로그 안내용)
 $script:configMigrationError = $null # 설정 자동 이전 실패 원인 (실패와 '이전 불필요'를 구분해 시작 로그에 표시)
 $script:acrLockUpdating = $false     # 어비스 커스텀 방식·매칭 잠금 적용 중 재진입 가드 (라디오 Checked 변경 → 패널 갱신 → 재호출 방지)
 $script:acrLockOn = $false           # 어비스 방식·매칭이 리스트 값으로 잠겨 있는지 (비활성 라디오 툴팁 판정용)
@@ -2987,8 +3001,7 @@ $btnManual.Add_Click({
       " - 낚시와 가공은 아직 지원하지 않습니다 (고르면 시작 전에 안내로 막습니다)`n`n" +
       "[사용법]`n" +
       " 1. 대분류에서 [생활]을 고르고, 채집 스킬과 대상을 고릅니다.`n" +
-      " 2. 캐릭터는 아무 데나 서 있어도 됩니다 - 매크로가 '가까운 위치 찾기'로`n" +
-      "    퀘스트를 만들고 자동 이동까지 맡깁니다.`n" +
+      " 2. 캐릭터는 아무 데나 서 있어도 됩니다 (이동은 자동).`n" +
       " 3. [시작]을 누릅니다.`n`n" +
       "[한 사이클 흐름]`n" +
       " 퀘스트 확인 → C(내 정보) → 생활 스킬 → 대상 선택 → 가까운 위치 찾기`n" +
@@ -3009,11 +3022,12 @@ $btnManual.Add_Click({
       " 채집 스킬을 섞어 리스트를 짜고 항목마다 반복 횟수를 정할 수 있습니다.`n" +
       " 진행 위치는 저장되어 다시 켜도 이어집니다.`n`n" +
       "[알아 둘 점]`n" +
-      " - 요구 스킬 레벨이 모자란 대상은 게임이 퀘스트를 만들어 주지 않아`n" +
-      "   자동화로 통과할 수 없습니다 (실패 안내에 요구 레벨을 적어 둡니다).`n" +
+      " - 스킬 레벨이 모자란 대상은 못 캡니다 (안내에 적힘).`n" +
       " - 빈 병 같은 준비물은 미리 사 두세요. 떨어지면 알리고 멈춥니다.`n" +
       " - 가방이 가득 찬 것은 알아보지 못해 끊긴 것으로 보고 다시 해 봅니다.`n" +
-      " - 다른 대상의 채집이 진행 중이면 방해하지 않고 최대 3분 기다립니다."
+      " - 다른 대상의 채집이 진행 중이면 방해하지 않고 최대 3분 기다립니다.`n" +
+      " - 다른 창이 게임을 가리면 기다렸다가, 손을 뗀 지`n" +
+      "   1분(설정에서 바꿈) 뒤 게임을 올려 이어 갑니다."
       [System.Windows.Forms.MessageBox]::Show($lifeManualText, '생활 설명서',
         [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
       return
@@ -3034,7 +3048,9 @@ $btnManual.Add_Click({
       "[주의]`n" +
       " - 카드 구매에 골드가 실제로 소모됩니다.`n" +
       " - 냥코인은 확률로 나오므로 목표가 크면 골드가 많이 들 수 있습니다.`n" +
-      "   '최대 사용 골드' 옵션을 켜 두는 것을 권장합니다."
+      "   '최대 사용 골드' 옵션을 켜 두는 것을 권장합니다.`n" +
+      " - 다른 창이 게임을 가리면 기다렸다가, 손을 뗀 지`n" +
+      "   1분(설정에서 바꿈) 뒤 게임을 올려 이어 갑니다."
       [System.Windows.Forms.MessageBox]::Show($etcManualText, '기타 설명서',
         [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
       return
@@ -3053,7 +3069,9 @@ $btnManual.Add_Click({
     " - OCR이 없으면 최초 [시작] 시 자동 설치합니다`n" +
     "   (영어는 백그라운드 설치, 10~15분 소요될 수 있음)`n" +
     " - 단축키: F9 = 시작 / 안전 중지, F10 = 즉시 중지`n" +
-    "   (게임 화면에서도 동작합니다)`n`n" +
+    "   (게임 화면에서도 동작합니다)`n" +
+    " - 다른 창이 게임을 가리면 기다렸다가, 손을 뗀 지`n" +
+    "   1분(설정에서 바꿈) 뒤 게임을 올려 이어 갑니다.`n`n" +
     "[반복 - 시간 지정]`n" +
     " - 지정한 시각이 지나면 새 판을 시작하지 않습니다. 그 전에 시작한 판은`n" +
     "   끝까지 하고 멈추므로 지정 시각보다 늦게 끝납니다.`n" +
@@ -3122,7 +3140,7 @@ $btnManual.Add_Click({
       # 입장 요청마다(클리어 뒤 포함) '준비 완료'를 누르고 이어 가며, 정지 사유에서만 '나가기'로 필드에 나온 뒤 멈춤).
       # 옛 문구는 클리어마다 보상 화면에서 나가던 옛 흐름의 설명이라 바꿨습니다. 파티장 문단은 파티장 '다시 하기'(구현 단위 ⑥d)에 맞춘 문구이고,
       # 파티원 문단 끝의 반복 조건 문장은 2026-12-12 사용자 결정입니다.
-      # 글을 늘릴 때는 원문 줄 수를 봅니다 - 한도는 41줄이고 test_time_until_mode 가 지킵니다 (2026-12-23 에 37줄). 상자의 글 폭은 321px 로 정해져 있어 긴 줄은 접힙니다.
+      # 글을 늘릴 때는 원문 줄 수를 봅니다 - 한도는 41줄이고 test_time_until_mode 가 지킵니다 (2026-12-27 에 39줄 · 심층 41줄). 상자의 글 폭은 321px 로 정해져 있어 긴 줄은 접힙니다.
       # 앞줄에 이어 붙여도 넘친 글이 다시 접혀, 보이는 줄은 거의 줄지 않습니다. 접은 높이가 작업 영역을 넘을 때만 상자가 넓어져 원문 한 줄이 한 줄로 보입니다.
       # 높이는 13px x 보이는 줄 수 + 127px 입니다 (2026-12-23 실측). 배율 150% 의 1920x1080 은 패널이 1280x720(작업 영역 672px)으로 보므로 원문 41줄(660px)까지 들어가고 37줄은 608px 입니다 (150% 는 계산 - 실물로 본 것은 아님).
       $manualText = $manualCommon +
@@ -5724,7 +5742,7 @@ function Test-HuntingStartBlocked {
 $grpSettings = New-Object System.Windows.Forms.GroupBox
 $grpSettings.Text = '설정'
 $grpSettings.Location = New-Object System.Drawing.Point(15, 340)
-$grpSettings.Size = New-Object System.Drawing.Size(514, 150)
+$grpSettings.Size = New-Object System.Drawing.Size(514, 178)
 $form.Controls.Add($grpSettings)
 
 $chkSpace = New-Object System.Windows.Forms.CheckBox
@@ -5784,7 +5802,7 @@ $grpSettings.Controls.Add($chkAssist)
 # 나뉘어 떨어짐 - 제목 열화 계열 실사고 전부가 1908 창 (이슈 이력 08-11~13).
 $btnRecommendedWindow = New-Object System.Windows.Forms.Button
 $btnRecommendedWindow.Text = '권장 창 모드 ▾'
-$btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 110)   # 아래 가로 1줄 (2026-08-13 시안 - 생활과 동일 배치)
+$btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 138)   # 아래 가로 1줄 (2026-08-13 시안 - 생활과 동일 배치)
 $btnRecommendedWindow.Size = New-Object System.Drawing.Size(158, 28)
 $grpSettings.Controls.Add($btnRecommendedWindow)
 
@@ -5869,9 +5887,15 @@ $script:timerResizeResult.Add_Tick({
 # 보이므로 팝업에는 넣지 않습니다. 켠 항목만 누를 때 상태를 읽어 표시합니다.
 $btnAlwaysOn = New-Object System.Windows.Forms.Button
 $btnAlwaysOn.Text = '적용된 설정'
-$btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 110)
+$btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 138)
 $btnAlwaysOn.Size = New-Object System.Drawing.Size(158, 28)
 $grpSettings.Controls.Add($btnAlwaysOn)
+
+function Get-RaiseIdleNotice {
+  # [적용된 설정]에 적는 한 줄 - 다른 창이 게임을 가렸을 때의 동작 (전투·생활 공용). 손을 뗀 것은 2.5초가 지나야 알 수 있어, 3초보다 짧게 두면 '바로' 입니다 (워커의 로그와 같은 말)
+  param([int]$Seconds)
+  return " - 다른 창에 가려지면 기다렸다가, $(if ($Seconds -lt 3) { '손을 떼면 바로 게임을 올림' } else { "손을 뗀 지 ${Seconds}초 뒤 게임을 올림" })"
+}
 
 $btnAlwaysOn.Add_Click({
     # 생활 대분류: 전투 체크박스 대신 생활 설정만 표시 (리뷰 조건 G.
@@ -5892,6 +5916,7 @@ $btnAlwaysOn.Add_Click({
         $lifeLines.Add(" - 채집 스킬: $([string]$lifeSkillNow.Name)$lifeSkillNote")
         $lifeLines.Add(" - 채집 대상: $lifeTargetName")
         $lifeLines.Add(" - 진행 없음 한도: $([int]$numGatherWait.Value)초 (총 시간 제한 아님)")
+        $lifeLines.Add((Get-RaiseIdleNotice -Seconds ([int]$numRaiseIdle.Value)))
       }
       [System.Windows.Forms.MessageBox]::Show(($lifeLines -join "`n"), '적용된 설정',
         [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
@@ -5909,7 +5934,7 @@ $btnAlwaysOn.Add_Click({
     $lines.Add('[기본 설정 기능]')
     $lines.Add('<화면/창 관리>')
     $lines.Add(' - 게임 창 자동 정렬 (크기·위치 보정)')
-    $lines.Add(' - 게임 창이 가려지면 자동 복구')
+    $lines.Add((Get-RaiseIdleNotice -Seconds ([int]$numRaiseIdle.Value)))
     $lines.Add(' - 화면 캡처 실패 시 일시정지 후 자동 복구 (최소화/끊김/재접속 구분 안내)')
     $lines.Add('')
     $lines.Add('<진행 자동 처리>')
@@ -6045,9 +6070,30 @@ $updateClearHuman = {
 }
 $numClearWait.Add_ValueChanged($updateClearHuman)
 
+# 다른 창이 게임을 가렸을 때, 손을 뗀 뒤 게임을 앞으로 올리기까지의 초 (config focus.onlyWhenUserIdleSeconds). 세 대분류에 모두 해당하므로 숨기지 않고, 자리만 updateCategoryPanels 가 정합니다
+$lblRaiseIdle = New-Object System.Windows.Forms.Label
+$lblRaiseIdle.Text = '다른 창에 가려지면, 손을 뗀 지'
+$lblRaiseIdle.Location = New-Object System.Drawing.Point(15, 110)
+$lblRaiseIdle.Size = New-Object System.Drawing.Size(186, 20)
+$grpSettings.Controls.Add($lblRaiseIdle)
+
+$numRaiseIdle = New-Object System.Windows.Forms.NumericUpDown
+$numRaiseIdle.Location = New-Object System.Drawing.Point(203, 107)
+$numRaiseIdle.Size = New-Object System.Drawing.Size(58, 24)
+$numRaiseIdle.Minimum = 0
+$numRaiseIdle.Maximum = 3600
+$numRaiseIdle.Value = 60
+$grpSettings.Controls.Add($numRaiseIdle)
+
+$lblRaiseIdleTail = New-Object System.Windows.Forms.Label
+$lblRaiseIdleTail.Text = '초 뒤에 게임을 앞으로 올림  (0 = 바로)'
+$lblRaiseIdleTail.Location = New-Object System.Drawing.Point(265, 110)
+$lblRaiseIdleTail.Size = New-Object System.Drawing.Size(244, 20)   # x265 + 244 = 509 (그룹 폭 514 안)
+$grpSettings.Controls.Add($lblRaiseIdleTail)
+
 $btnSave = New-Object System.Windows.Forms.Button
 $btnSave.Text = '설정 저장'
-$btnSave.Location = New-Object System.Drawing.Point(351, 110)
+$btnSave.Location = New-Object System.Drawing.Point(351, 138)
 $btnSave.Size = New-Object System.Drawing.Size(158, 28)
 $grpSettings.Controls.Add($btnSave)
 
@@ -9344,6 +9390,14 @@ function Load-SettingsToUi {
     $numCheckpointLimit.Value = 3
   }
   $numCheckpointLimit.Enabled = $chkRevive.Checked
+  # 다른 창에 가려졌을 때 게임을 올리기까지의 초 - 0~3600 정수만 인정, 그 외(누락·문자열·범위 밖)는 60 (거점 부활 상한과 같은 꼴)
+  $raiseIdleParsed = 0
+  if ($cfg.PSObject.Properties['focus'] -and $cfg.focus.PSObject.Properties['onlyWhenUserIdleSeconds'] -and
+      [int]::TryParse([string]$cfg.focus.onlyWhenUserIdleSeconds, [ref]$raiseIdleParsed) -and $raiseIdleParsed -ge 0 -and $raiseIdleParsed -le 3600) {
+    $numRaiseIdle.Value = $raiseIdleParsed
+  } else {
+    $numRaiseIdle.Value = 60
+  }
   # 어시스트 자동 켜기 설정 복원 (assist 항목이 없던 예전 config 는 기본 켜짐)
   if ($cfg.PSObject.Properties['assist'] -and $cfg.assist.PSObject.Properties['autoEnable']) {
     $chkAssist.Checked = ConvertTo-StrictBoolean $cfg.assist.autoEnable $true
@@ -9745,8 +9799,8 @@ function Save-SettingsFromUi {
       key        = 72
     })
   }
-  # 창 자동 정렬과 가림 자동 복구는 안정 동작의 핵심이라 항상 켜둡니다.
-  # 가림 자동 복구는 "실제로 가려짐 + 사용자 자리 비움"일 때만 동작하므로 성가실 일이 없습니다.
+  # 창 자동 정렬과 가림 대응(가려지면 기다렸다가 올리기)은 안정 동작의 핵심이라 항상 켜둡니다.
+  # 게임을 올리는 것은 "실제로 가려짐 + 손을 뗀 지 정한 초(focus.onlyWhenUserIdleSeconds)가 지남"일 때만이라 성가실 일이 없습니다.
   # 아래 섹션들은 구버전/수동 편집 config 에 없을 수 있으므로, 없으면 만들어 넣어 저장이 죽지 않게 합니다.
   if (-not $cfg.PSObject.Properties['window']) { $cfg | Add-Member -NotePropertyName 'window' -NotePropertyValue ([pscustomobject]@{}) }
   if ($cfg.window.PSObject.Properties['normalize']) { $cfg.window.normalize = $true }
@@ -9766,6 +9820,9 @@ function Save-SettingsFromUi {
   # 가림 복구 주기: 문서대로 '0 = 기능 끄기'를 허용합니다. 키가 아예 없을 때만 기본 8초를 넣습니다.
   if (-not $cfg.PSObject.Properties['focus']) { $cfg | Add-Member -NotePropertyName 'focus' -NotePropertyValue ([pscustomobject]@{}) }
   if (-not $cfg.focus.PSObject.Properties['refocusEverySeconds']) { $cfg.focus | Add-Member -NotePropertyName 'refocusEverySeconds' -NotePropertyValue 8 }
+  # 게임을 올리기까지의 초 - 속성만 갱신·추가 (focus 객체 교체 금지: 다시 올리는 주기와 설명 키 보존)
+  if ($cfg.focus.PSObject.Properties['onlyWhenUserIdleSeconds']) { $cfg.focus.onlyWhenUserIdleSeconds = [int]$numRaiseIdle.Value }
+  else { $cfg.focus | Add-Member -NotePropertyName 'onlyWhenUserIdleSeconds' -NotePropertyValue ([int]$numRaiseIdle.Value) }
   if (-not $cfg.PSObject.Properties['timeoutsSeconds']) { $cfg | Add-Member -NotePropertyName 'timeoutsSeconds' -NotePropertyValue ([pscustomobject]@{}) }
   if ($cfg.timeoutsSeconds.PSObject.Properties['dungeonClear']) { $cfg.timeoutsSeconds.dungeonClear = [int]$numClearWait.Value }
   else { $cfg.timeoutsSeconds | Add-Member -NotePropertyName 'dungeonClear' -NotePropertyValue ([int]$numClearWait.Value) }
@@ -10528,6 +10585,9 @@ function Start-NextCycle {
     # 비커스텀 마무리 실행: 그 판까지만 하고 끝내도록 위 계산 뒤에 '1' 로 덮어씁니다 (설계 v11 R1 3.7 - 워커는 마지막 판 신호가 1순위)
     if ($null -ne $FinishOnlyHold) { $env:HONEYNOGI_LAST_RUN = '1' }
   }
+  # [시작]으로 띄운 첫 판인지('1') 저절로 이어지는 판인지('0') 워커에 알립니다. 이어지는 판은 사용자가 쓰고 있는 창 위로 게임을 올리지 않습니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기').
+  # 값은 매번 다시 넣고, 표시는 정말 띄운 뒤에만 내립니다 - 띄우지 못하고 돌아가는 길에서 잃지 않게
+  $env:HONEYNOGI_FIRST_RUN = $(if ($script:firstLaunchPending) { '1' } else { '0' })
   # 시간 지정의 목표 시각을 워커에 전달합니다 (HONEYNOGI_UNTIL_TIME). 매 회차 **먼저 지우고** 아래 조건일 때만 다시
   # 설정합니다 - GUI 프로세스에 남은 값이 다음 비시간 회차·다른 대분류 워커로 새는 것 방지 (커스텀 env 정리와 같은 이유).
   # 전체 타임스탬프인 이유는 자정 넘김(23:50 에 00:30 지정) 모호성 방지입니다.
@@ -10572,6 +10632,7 @@ function Start-NextCycle {
     Stop-AllRun -IsError -Reason $workerStartFailReason
     return
   }
+  $script:firstLaunchPending = $false
   if ($customContext) {
     $lblStatus.Text = "커스텀: $($customContext.Position) 실행 중"
   } else {
@@ -12705,6 +12766,8 @@ function Invoke-StartAutomation {
     $script:stopRequested = $false
     $script:preparedStreak = 0
     $script:targetTime = $null
+    # 이 뒤에 처음 띄우는 워커가 [시작]으로 띄운 첫 판입니다 (앞 판을 이어받는 재개여도). 첫 판에서만 게임 창을 바로 앞으로 올립니다 - 사용자가 방금 스스로 시작했기 때문입니다
+    $script:firstLaunchPending = $true
     # 시작 버튼마다 새 실행 id (설계 v10 6.1 env 목록 - 비커스텀 어비스 완료 기록의 owner). 워커가 HONEYNOGI_RUN_ID 로 받아 기록하고,
     # 앞 실행의 비커스텀 기록은 id 가 달라 이어받지 않습니다. 정지에서 지우지 않습니다 - 이 자리가 늘 덮어씁니다(명세 5절 C12)
     $script:runId = [guid]::NewGuid().ToString('D')
@@ -13094,33 +13157,43 @@ $updateCategoryPanels = {
   $lblGatherHuman.Visible = $isLife
   # 공용 버튼 3개(권장 창 모드/적용된 설정/설정 저장)는 양 대분류 모두 **아래 가로 1줄**
   # (폭 158×28, x 15/183/351)로 통일됐습니다 (2026-08-13 시안 확정 - 전투는 체크 4개를
-  # 가로 2줄로 압축하고 클리어 대기 줄을 자동부활 오른쪽으로 옮겨 그룹 높이 150을 유지).
-  # 대분류별로 갈리는 것은 버튼 줄의 y(전투 110 / 생활 56)와 저장 안내 위치·그룹 높이뿐.
+  # 가로 2줄로 압축하고 클리어 대기 줄을 자동부활 오른쪽으로 옮김).
+  # 대분류별로 갈리는 것은 버튼 줄의 y(전투 138 / 생활 84 / 기타 72)와 저장 안내 위치·그룹 높이,
+  # 그리고 버튼 줄 바로 위의 '다른 창에 가려지면, 손을 뗀 지 …' 줄(버튼 줄보다 28 위 - 숫자 칸은 31 위)의 y뿐.
   if ($isEtc) {
-    # 기타: 진행 없음 줄도 없어 버튼 3개 한 줄만 (저장 안내는 버튼 줄 위 오른쪽)
-    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 44)
-    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 44)
-    $btnSave.Location = New-Object System.Drawing.Point(351, 44)
+    # 기타: 진행 없음 줄도 없어 '다른 창에 가려지면' 줄과 버튼 3개 줄만 (저장 안내는 그 위 오른쪽)
+    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 72)
+    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 72)
+    $btnSave.Location = New-Object System.Drawing.Point(351, 72)
+    $lblRaiseIdle.Location = New-Object System.Drawing.Point(15, 44)
+    $numRaiseIdle.Location = New-Object System.Drawing.Point(203, 41)
+    $lblRaiseIdleTail.Location = New-Object System.Drawing.Point(265, 44)
     $lblSaveInfo.Location = New-Object System.Drawing.Point(350, 20)
     $lblSaveInfo.Size = New-Object System.Drawing.Size(159, 20)
-    $grpSettings.Height = 82
+    $grpSettings.Height = 110
   }
   elseif ($isLife) {
-    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 56)
-    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 56)
-    $btnSave.Location = New-Object System.Drawing.Point(351, 56)
+    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 84)
+    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 84)
+    $btnSave.Location = New-Object System.Drawing.Point(351, 84)
+    $lblRaiseIdle.Location = New-Object System.Drawing.Point(15, 56)
+    $numRaiseIdle.Location = New-Object System.Drawing.Point(203, 53)
+    $lblRaiseIdleTail.Location = New-Object System.Drawing.Point(265, 56)
     # 저장 안내는 진행 없음 줄 오른쪽 빈 자리로 (버튼 줄과 겹치지 않게)
     $lblSaveInfo.Location = New-Object System.Drawing.Point(350, 28)
     $lblSaveInfo.Size = New-Object System.Drawing.Size(159, 20)
-    $grpSettings.Height = 94
+    $grpSettings.Height = 122
   }
   else {
-    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 110)
-    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 110)
-    $btnSave.Location = New-Object System.Drawing.Point(351, 110)
+    $btnRecommendedWindow.Location = New-Object System.Drawing.Point(15, 138)
+    $btnAlwaysOn.Location = New-Object System.Drawing.Point(183, 138)
+    $btnSave.Location = New-Object System.Drawing.Point(351, 138)
+    $lblRaiseIdle.Location = New-Object System.Drawing.Point(15, 110)
+    $numRaiseIdle.Location = New-Object System.Drawing.Point(203, 107)
+    $lblRaiseIdleTail.Location = New-Object System.Drawing.Point(265, 110)
     $lblSaveInfo.Location = New-Object System.Drawing.Point(353, 88)
     $lblSaveInfo.Size = New-Object System.Drawing.Size(156, 20)
-    $grpSettings.Height = 150
+    $grpSettings.Height = 178
   }
   # 어비스용 패널 (던전·난이도는 한 줄에 나란히. 함께하기일 때만 그 아래에 매칭 줄이 나타남)
   # 매칭 '파티'면 매칭 줄 바로 아래에 역할 줄이 붙습니다. 역할 '파티원'은 던전/난이도
@@ -13503,6 +13576,9 @@ if ($script:configMigrated) {
   }
   if ($script:gatherWaitReset -gt 0) {
     Add-GuiLog "[안내] '진행 없음' 설정의 의미가 바뀌어(사이클 총 시간 → 진행이 멈춘 시간) 기존 값 $($script:gatherWaitReset)초를 기본값 600초로 되돌렸습니다. 이제 채집 수량이 늘어나는 동안은 오래 걸려도 멈추지 않습니다."
+  }
+  if ($script:raiseIdleRaised) {
+    Add-GuiLog "[안내] 다른 창에 가려졌을 때 게임을 올리는 때가 '손을 뗀 지 15초'에서 '60초'로 바뀌었습니다. 설정 상자에서 바꿀 수 있습니다"
   }
 }
 if ($script:configMigrationError) {

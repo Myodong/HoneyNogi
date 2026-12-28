@@ -265,7 +265,7 @@ $CUSTOM_ENV_NAMES = @('HONEYNOGI_CUSTOM_ITEM', 'HONEYNOGI_CUSTOM_PREV', 'HONEYNO
     'HONEYNOGI_CUSTOM_RECOVERY', 'HONEYNOGI_CUSTOM_POSITION', 'HONEYNOGI_CUSTOM_LIST', 'HONEYNOGI_CUSTOM_MARKER', 'HONEYNOGI_CUSTOM_OWNER',
     'HONEYNOGI_CUSTOM_GENERATION', 'HONEYNOGI_LAST_RUN')
 $NEXT_OWNER_ENV_NAMES = @('HONEYNOGI_CUSTOM_NEXT_OWNER', 'HONEYNOGI_CUSTOM_NEXT_BOUNDARY')
-$OTHER_ENV_NAMES = @('HONEYNOGI_REPEAT_INFO', 'HONEYNOGI_UNTIL_TIME', 'HONEYNOGI_RUN_ID', 'HONEYNOGI_APP_VERSION')
+$OTHER_ENV_NAMES = @('HONEYNOGI_REPEAT_INFO', 'HONEYNOGI_UNTIL_TIME', 'HONEYNOGI_RUN_ID', 'HONEYNOGI_APP_VERSION', 'HONEYNOGI_FIRST_RUN')
 $ALL_ENV_NAMES = @($HANDOFF_ENV_NAMES + $CUSTOM_ENV_NAMES + $NEXT_OWNER_ENV_NAMES + $OTHER_ENV_NAMES)
 $ABYSS_SECTION = 'abyssCustomRepeat'
 # 어비스 커스텀 목록 픽스처 - 서로 다른 세 항목. 구현 명세 ⑤b5 의 경로 참 커스텀 행은 워커가 기동 env 의 항목·다음 항목 토큰을 원문 해석 함수
@@ -865,7 +865,9 @@ function Wait-AbyssReentry {
         [bool]$PanelSeen = $false,
         [switch]$ResumeGrace,
         [ValidateSet('entry', 'reward', 'field')][string]$Target = 'entry',
-        [switch]$ChallengeFewMembers
+        [switch]$ChallengeFewMembers,
+        [switch]$ClearScreenGrace,
+        [switch]$ClearScreenEarlyEnd
     )
     $script:reentryCalls++
     [void]$script:reentryFieldFlags.Add([string][bool]$ReportFieldReturn)
@@ -1886,6 +1888,21 @@ function Test-CaseStatic {
             ForEach-Object { [regex]::Escape($_) }) -join '\s*'
     Assert-Case 'S4′ 시작 처리: RUN_ID → 기동 종류·nonce·보류·오류 연속 초기화 순서 1곳 · 커스텀 게이트의 재개 예약 비움 1곳' `
         ('{0}/{1}' -f [regex]::Matches($startCode, $startInitPattern).Count, [regex]::Matches($startCode, $resumeInitPattern).Count) '1/1'
+    # S4″ 첫 판 표시(2026-12-27 '다른 창' 설계 다8): 세우는 대입은 시작 처리의 맨 바깥 1곳(커스텀 갈래 안이면 비커스텀 시작에서 안 섬), 내리는 대입은 최상위 선언과 Start-NextCycle 의
+    #     띄운 뒤 1곳, 환경 변수 대입은 Start-NextCycle 1곳. 값을 먼저 넣고 · 띄우고 · 내리는 차례도 봄 (띄우지 못한 길에서 표시를 잃지 않게)
+    $markAssigns = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and (@('$script:firstLaunchPending', '$env:HONEYNOGI_FIRST_RUN') -ccontains $node.Left.Extent.Text) }, $true))
+    $markTexts = @(foreach ($markAssign in $markAssigns) {
+            $markOwner = $markAssign.Parent
+            while ($markOwner -and -not ($markOwner -is [System.Management.Automation.Language.FunctionDefinitionAst])) { $markOwner = $markOwner.Parent }
+            $markOuter = ($markAssign.Parent -is [System.Management.Automation.Language.NamedBlockAst])
+            '{0}|{1}|{2}' -f $(if ($markOwner) { $markOwner.Name } else { '(최상위)' }), $(if ($markOuter) { '맨 바깥' } else { '갈래 안' }), $markAssign.Extent.Text
+        })
+    Assert-Case 'S4″ 첫 판 표시의 대입 자리: 선언 거짓 · 값 넣기 → 띄운 뒤 거짓(Start-NextCycle) · 세우기(시작 처리 맨 바깥)' ($markTexts -join ' / ') `
+        ('(최상위)|맨 바깥|$script:firstLaunchPending = $false / ' +
+            "Start-NextCycle|맨 바깥|`$env:HONEYNOGI_FIRST_RUN = `$(if (`$script:firstLaunchPending) { '1' } else { '0' }) / " +
+            'Start-NextCycle|맨 바깥|$script:firstLaunchPending = $false / Invoke-StartAutomation|맨 바깥|$script:firstLaunchPending = $true')
+    $markOrder = @('$env:HONEYNOGI_FIRST_RUN = ', '$script:worker = Start-Process -FilePath ''powershell.exe''', "Stop-AllRun -IsError -Reason `$workerStartFailReason", '$script:firstLaunchPending = $false') | ForEach-Object { $nextCycleCode.IndexOf($_) }
+    Assert-Case 'S4″ 차례: 값 넣기 → 띄우기 → 못 띄운 길의 정지 → 내리기' ([int](($markOrder[0] -ge 0) -and ($markOrder[0] -lt $markOrder[1]) -and ($markOrder[1] -lt $markOrder[2]) -and ($markOrder[2] -lt $markOrder[3]))) 1
     # S7 상태 변수 선언(명세 2.5 ②) - 스크립트 최상위에 기본값으로 한 번씩
     $declarations = @{}
     foreach ($statement in $guiAst.EndBlock.Statements) {
@@ -2343,6 +2360,7 @@ function Test-CaseExitPlain {
     Assert-Case 'H1 흐름: 완료 줄 → 다음 판 기동 → 시작 줄 · 정지 0 · 예외 0' ('{0} · [{1}]' -f $row.Flow, $row.Thrown) 'gui|=== 1회차 완료 === / launch|powershell.exe / gui|=== 2회차 시작 === · []'
     Assert-Case 'H1 기동 종류 next · HANDOFF_NONCE = 판별 항목 · RESUME·FINISH_ONLY 빈 값 · LAST_RUN 빈 값' `
         ('{0}/{1} · [{2}] · [{3}]' -f $row.Kind, $row.Nonce, (Format-HandoffEnv $row.LaunchEnv), $row.LaunchEnv['HONEYNOGI_LAST_RUN']) ('next/NA · [{0}||] · []' -f $NONCE_A)
+    Assert-Case "H1 저절로 이어받는 판: 첫 판 표시 HONEYNOGI_FIRST_RUN = 0 (2026-12-27 '다른 창' 설계 다8)" ([string]$row.LaunchEnv['HONEYNOGI_FIRST_RUN']) '0'
     Assert-Case 'H1 필수 기록: 항목 reentered/launched/적용 · nextOwner = 이번 실행 id · 계상 1 · 재입장 오류 연속 2 → 0 · 읽기 1·저장 2(필수 기록 + 후보 고르기)·고르기 1' `
         ('{0} · {1} · {2} · {3} · {4}/{5}/{6}' -f (Get-EntryText $row.Journal $NONCE_A), (Get-NextOwnerText $row.Journal $NONCE_A), $row.Completed, $row.AbyssErrorStreak, $row.Reads, $row.Updates, $row.Resolves) `
         'reentered/launched/1 · run:run-H · 1 · 0 · 1/2/1'

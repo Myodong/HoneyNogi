@@ -32,7 +32,7 @@ Assert-Case '워커: 복귀 성공 후 onSelectionScreen 확정 3곳' `
 $clearBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-ForDungeonClearScreen'))
 $clearCode = (($clearBody -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
 Assert-Case '워커: 클리어 대기 while($true) + 최상단 마감 판정' `
-  ([bool]($clearCode -match 'while \(\$true\) \{\s*\r?\n\s*\$captureFailDelta = \(Get-CaptureFailTotalMs\) - \$seenCaptureFailMs\s*\r?\n\s*if \(\$captureFailDelta -gt 0\) \{[^\r\n]*\}\s*\r?\n\s*\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\) \{')) $true   # 09-25: 서두의 캡처 실패 누적 차분 2줄(규칙 15) + 마감 탐침 일련번호 기록(구현 리뷰 2차) 뒤 곧바로 마감 판정
+  ([bool]($clearCode -match 'while \(\$true\) \{\s*\r?\n\s*\$captureFailDelta = \(Get-CaptureFailTotalMs\) - \$seenCaptureFailMs\s*\r?\n\s*if \(\$captureFailDelta -gt 0\) \{[^\r\n]*\}\s*\r?\n\s*\$yieldTotalNow = \[double\]\$script:userYieldTotalMs\s*\r?\n\s*\$deadline = \$deadline\.AddMilliseconds\([^\r\n]*\); \$deadlineYieldMs = \$yieldTotalNow\s*\r?\n\s*\$extendLimit = \$extendLimit\.AddMilliseconds\([^\r\n]*\); \$extendYieldMs = \$yieldTotalNow\s*\r?\n\s*\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\) \{')) $true   # 09-25: 서두의 캡처 실패 누적 차분 2줄(규칙 15) + 마감 탐침 일련번호 기록(구현 리뷰 2차) 뒤 곧바로 마감 판정 · 2026-12-27: 그 사이에 기다린 시간만큼 두 한도를 늦추는 3줄('다른 창' 설계 나2)
 Assert-Case '워커: 마감 도달의 최종 결말은 throw (무한 대기 금지)' `
   ([bool]($clearCode -match '(?s)if \(\(Get-Date\) -ge \$deadline\) \{.*throw ''던전 클리어 화면 감지 대기 시간이 초과됐습니다\.''')) $true
 Assert-Case '워커: 마감 판정이 폴링 카운터보다 앞(continue 가 건너뛰지 못함)' `
@@ -156,6 +156,51 @@ Assert-Case 'GUI: 상한 라벨·숫자·힌트는 어비스 콘텐츠에서만 
 Assert-Case 'GUI: $isAbyss 는 전투 대분류 안에서 던전·심층·사냥터를 뺀 나머지' ($guiSource -match '\$isAbyss = \$isBattle -and \(-not \$isDungeon -and -not \$isDeep -and -not \$isHunting\)') $true
 Assert-Case 'GUI: 콘텐츠 라디오 4개 모두 가시성 갱신 블록에 배선' (@('rbCatAbyss', 'rbCatDungeon', 'rbCatDeep', 'rbCatHunting') | Where-Object { $guiSource -notmatch ('\$' + $_ + '\.Add_CheckedChanged\(\$updateCategoryPanels\)') }).Count 0
 Assert-Case 'GUI: 적용 설정 요약에 거점 부활 상한 표기' ($guiSource -match '거점 부활 상한 \$\(\[int\]\$numCheckpointLimit\.Value\)회') $true
+# 2026-12-27 '다른 창' 설계 다1 · 다5 · 다11: 다른 창에 가려졌을 때 게임을 올리기까지의 초(focus.onlyWhenUserIdleSeconds)를 설정 상자에서 바꿈. 불러오기 · 저장은 패널의 문장을 그대로 돌립니다
+$raiseIdleStatements = @([System.Management.Automation.Language.Parser]::ParseInput($guiSource, [ref]$null, [ref]$null).FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.IfStatementAst] -or $node -is [System.Management.Automation.Language.AssignmentStatementAst]) }, $true))
+$raiseIdleControls = @($raiseIdleStatements | Where-Object { $_.Extent.Text -cmatch '^\$(?:lblRaiseIdle|numRaiseIdle|lblRaiseIdleTail)\.(?:Text|Minimum|Maximum|Value) = ' -and $_.Extent.StartColumnNumber -eq 1 } | ForEach-Object { $_.Extent.Text })
+Assert-Case "GUI: 게임 올리는 때 - 왼쪽 글 · 0 ~ 3600 · 처음 60 · 오른쪽 글" ($raiseIdleControls -join ' / ') `
+  "`$lblRaiseIdle.Text = '다른 창에 가려지면, 손을 뗀 지' / `$numRaiseIdle.Minimum = 0 / `$numRaiseIdle.Maximum = 3600 / `$numRaiseIdle.Value = 60 / `$lblRaiseIdleTail.Text = '초 뒤에 게임을 앞으로 올림  (0 = 바로)'"
+Assert-Case 'GUI: 게임 올리는 때 - 셋 다 설정 상자 안 · 숨기는 문장 없음 (세 대분류에서 모두 보임)' ('{0}/{1}' -f `
+    [regex]::Matches($guiSource, '(?m)^\$grpSettings\.Controls\.Add\(\$(?:lblRaiseIdle|numRaiseIdle|lblRaiseIdleTail)\)').Count, [regex]::Matches($guiSource, '\$(?:lblRaiseIdle|numRaiseIdle|lblRaiseIdleTail)\.Visible').Count) '3/0'
+$raiseIdleLoad = @($raiseIdleStatements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.Contains('onlyWhenUserIdleSeconds') -and $_.Extent.Text.Contains('$numRaiseIdle.Value = ') })
+Assert-Case 'GUI: 게임 올리는 때 - 불러오는 문장 1곳' $raiseIdleLoad.Count 1
+if ($raiseIdleLoad.Count -eq 1) {
+  $raiseIdleLoadBlock = [scriptblock]::Create($raiseIdleLoad[0].Extent.Text)
+  $raiseIdleRows = @(
+    @{ Name = '저장된 45'; Focus = @{ onlyWhenUserIdleSeconds = 45 }; Want = 45 }, @{ Name = '0 (바로)'; Focus = @{ onlyWhenUserIdleSeconds = 0 }; Want = 0 }, @{ Name = '3600'; Focus = @{ onlyWhenUserIdleSeconds = 3600 }; Want = 3600 },
+    @{ Name = '글자로 적힌 90'; Focus = @{ onlyWhenUserIdleSeconds = '90' }; Want = 90 }, @{ Name = '3601 (범위 밖)'; Focus = @{ onlyWhenUserIdleSeconds = 3601 }; Want = 60 }, @{ Name = '-1 (범위 밖)'; Focus = @{ onlyWhenUserIdleSeconds = -1 }; Want = 60 },
+    @{ Name = '글'; Focus = @{ onlyWhenUserIdleSeconds = '일 분' }; Want = 60 }, @{ Name = '키 없음'; Focus = @{ refocusEverySeconds = 8 }; Want = 60 }, @{ Name = '섹션 없음'; Focus = $null; Want = 60 })
+  foreach ($raiseIdleRow in $raiseIdleRows) {
+    $cfg = [pscustomobject]@{ repeat = [pscustomobject]@{} }
+    if ($null -ne $raiseIdleRow.Focus) { $cfg | Add-Member -NotePropertyName 'focus' -NotePropertyValue ([pscustomobject]$raiseIdleRow.Focus) }
+    $numRaiseIdle = [pscustomobject]@{ Value = -999 }; $raiseIdleParsed = 0
+    . $raiseIdleLoadBlock
+    Assert-Case "GUI: 게임 올리는 때 불러오기 - $($raiseIdleRow.Name)" $numRaiseIdle.Value $raiseIdleRow.Want
+  }
+}
+$raiseIdleSave = @($raiseIdleStatements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Extent.Text.Contains('$cfg.focus.onlyWhenUserIdleSeconds = [int]$numRaiseIdle.Value') })
+Assert-Case 'GUI: 게임 올리는 때 - 저장하는 문장 1곳 (섹션을 통째로 갈아 끼우는 문장 없음)' ('{0}/{1}' -f $raiseIdleSave.Count, [regex]::Matches($guiSource, '\$cfg\.focus = ').Count) '1/0'
+if ($raiseIdleSave.Count -eq 1) {
+  $raiseIdleSaveBlock = [scriptblock]::Create($raiseIdleSave[0].Extent.Text)
+  $numRaiseIdle = [pscustomobject]@{ Value = [decimal]25 }
+  $cfg = [pscustomobject]@{ focus = [pscustomobject]@{ '_설명' = '설명 글'; refocusEverySeconds = 8; '_onlyWhenUserIdleSeconds' = '이 키의 설명'; onlyWhenUserIdleSeconds = 60 } }
+  . $raiseIdleSaveBlock
+  Assert-Case 'GUI: 게임 올리는 때 저장 - 그 키만 바뀌고 설명 글과 다른 키는 그대로 (정수로)' (ConvertTo-Json $cfg.focus -Compress) '{"_설명":"설명 글","refocusEverySeconds":8,"_onlyWhenUserIdleSeconds":"이 키의 설명","onlyWhenUserIdleSeconds":25}'
+  $cfg = [pscustomobject]@{ focus = [pscustomobject]@{ refocusEverySeconds = 8 } }
+  . $raiseIdleSaveBlock
+  Assert-Case 'GUI: 게임 올리는 때 저장 - 키가 없던 설정이면 더함' (ConvertTo-Json $cfg.focus -Compress) '{"refocusEverySeconds":8,"onlyWhenUserIdleSeconds":25}'
+}
+# [적용된 설정]의 한 줄 - 생활은 '진행 없음 한도' 바로 뒤, 전투는 '게임 창이 가려지면 자동 복구' 가 있던 자리
+$raiseIdleNotice = @(Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_gui.ps1') -Names @('Get-RaiseIdleNotice'))
+foreach ($definition in $raiseIdleNotice) { Invoke-Expression $definition }
+Assert-Case '[적용된 설정]: 60초 · 3초 · 2초(2.5초에야 손을 뗀 것을 알아 바로와 같음) · 0초(바로)의 글' (((60, 3, 2, 0) | ForEach-Object { (Get-RaiseIdleNotice -Seconds $_) -replace '^ - 다른 창에 가려지면 기다렸다가, ', '' }) -join ' / ') `
+  '손을 뗀 지 60초 뒤 게임을 올림 / 손을 뗀 지 3초 뒤 게임을 올림 / 손을 떼면 바로 게임을 올림 / 손을 떼면 바로 게임을 올림'
+Assert-Case '[적용된 설정]: 생활 · 전투에 한 줄씩 - 생활은 진행 없음 한도 바로 뒤, 전투는 창 정렬과 캡처 실패 줄 사이 · 옛 줄 없음' ('{0}/{1}/{2}' -f
+    [regex]::Matches($guiSource, '(?m)^\s*\$lifeLines\.Add\(" - 진행 없음 한도: [^\r\n]*\r?\n\s*\$lifeLines\.Add\(\(Get-RaiseIdleNotice -Seconds \(\[int\]\$numRaiseIdle\.Value\)\)\)\s*$').Count,
+    [regex]::Matches($guiSource, "(?m)^\s*\`$lines\.Add\(' - 게임 창 자동 정렬 [^\r\n]*\r?\n\s*\`$lines\.Add\(\(Get-RaiseIdleNotice -Seconds \(\[int\]\`$numRaiseIdle\.Value\)\)\)\r?\n\s*\`$lines\.Add\(' - 화면 캡처 실패 시 일시정지").Count,
+    [regex]::Matches($guiSource, '게임 창이 가려지면 자동 복구').Count) '1/1/0'
 Assert-Case 'GUI: 워커가 두 원인 조각을 실제로 둔다 (거점 상한 leave / 부활 불가 대기 초과)' ('{0}/{1}' -f ([regex]::Matches($workerSource, "\`$script:abyssLeaveCause = '거점 부활 상한으로'").Count), ([regex]::Matches($workerSource, "\`$script:abyssLeaveCause = '부활 불가 화면 대기 초과로'").Count)) '1/1'
 # 2026-10-09 (구현 명세 ① 2.4): 코드 10·코드 4 갈래의 잔여 수집 사본을 종료 처리 첫머리의 공통 최종 수집(Invoke-ExitLogFinalCollect - 모든
 #   종료 코드에 한 번, 갈래 앞 한 줄)으로 합쳤습니다. 코드 10 의 퇴장 판별은 그 수집이 끝낸 사유를 읽습니다(행동 = test_abyss_handoff_gui
@@ -433,10 +478,18 @@ $auditConfigJson = Get-Content (Join-Path $projectRoot 'config.json') -Raw -Enco
 #   → 14 (12-13 어비스 '우연한 만남' 토글 라벨 자기앵커 - clickPoints.abyssChanceToggle 키 삭제)
 #   → 15 (12-20 어시스트 스위치 · 자동사냥 버튼을 모양으로 찾음 - clickPoints.autoHuntIcon · assistToggle 키 삭제)
 #   → 16 (12-23 어비스 카드를 이름으로 찾음 - dungeons.profiles · clickPoints.abyssCard 키 삭제)
-Assert-Case 'config: 스키마 16 + mainCategory 기본 battle + life/etc 섹션' `
-  (([int]$auditConfigJson.configSchemaVersion -eq 16) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
+#   → 17 (12-27 다른 창에 가려졌을 때 게임을 올리기까지의 초 - focus.onlyWhenUserIdleSeconds 의 처음 값 15 → 60)
+Assert-Case 'config: 스키마 17 + mainCategory 기본 battle + life/etc 섹션' `
+  (([int]$auditConfigJson.configSchemaVersion -eq 17) -and ([string]$auditConfigJson.mainCategory -eq 'battle') -and
    ($null -ne $auditConfigJson.life) -and ([string]$auditConfigJson.life.skill -eq 'daily') -and
    ($null -ne $auditConfigJson.etc) -and ([string]$auditConfigJson.etc.content -eq 'catMerchant')) $true
+# 다른 창에 가려졌을 때 게임을 올리기까지의 초: 설정 파일 · 워커의 기본값(키가 없을 때) · 패널 칸의 처음 값이 같아야, 파일을 지우거나 키가 없던 사람도 같은 60초입니다
+$raiseIdleDefault = [regex]::Matches($workerSource, "(?m)^\`$refocusIdleSeconds\s+= Get-ConfigInteger \`$config @\('focus', 'onlyWhenUserIdleSeconds'\) (\d+) 0 3600\s*$")
+Assert-Case "config: 게임을 올리기까지의 초 - 설정 파일 · 워커 기본값 · 패널 칸이 모두 60" ('{0}/{1}/{2}' -f [int]$auditConfigJson.focus.onlyWhenUserIdleSeconds,
+    $(if ($raiseIdleDefault.Count -eq 1) { $raiseIdleDefault[0].Groups[1].Value } else { "대입 $($raiseIdleDefault.Count)곳" }), [regex]::Matches($guiSource, '(?m)^\$numRaiseIdle\.Value = 60\s*$').Count) '60/60/1'
+Assert-Case "config: 다시 올리는 주기(refocusEverySeconds) 8 은 그대로 · 설명 글 셋이 새 동작을 말함 (0 = 손을 떼면 바로)" ('{0}/{1}/{2}/{3}' -f [int]$auditConfigJson.focus.refocusEverySeconds,
+    [int]([string]$auditConfigJson.focus.'_설명').Contains('기다린 시간은 제한 시간에 넣지 않습니다'), [int]([string]$auditConfigJson.focus.'_refocusEverySeconds').Contains('다른 창이 게임을 가려 기다리는 일에는 쓰지 않습니다'),
+    [int]([string]$auditConfigJson.focus.'_onlyWhenUserIdleSeconds').Contains('0 = 손을 떼면 바로')) '8/1/1/1'
 # 버전 번호를 고정값으로 박으면 올릴 때마다 이 테스트가 깨집니다 (2026-08-09 v2.0.1 에서 발생).
 # 여기서 지켜야 할 계약은 '어떤 번호인가'가 아니라 **$appVersion 이 GUI 에 단일 선언으로
 # 존재하고 형식이 유효한가**(빌드가 이 값을 exe 버전으로 삼음) 입니다.

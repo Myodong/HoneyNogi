@@ -311,25 +311,25 @@ if ($footerMissing.Count -eq 0) {
     ((@($gapRows)) -join ' ') '9/9/True 9/9/True 9/9/True 9/9/True'
   # (나) 한도 사례(설계 리뷰 반영): 가장 긴 화면 = 생활 커스텀 + 설정 · 로그 펼침. 소스의 높이 식(updateCategoryPanels)으로 상세 묶음은 Top 250 + 높이 402
   #      (커스텀 카드 높이 26 → 스킬 줄 38 · 위치점 66 · 대상 제목 84 · 대상 줄 102 · 위치점 130 → 입력 줄 150 → 리스트 180 → 리스트 반복 줄 366 → + 36) = Bottom 652,
-  #      생활의 설정 묶음 높이는 94 라 로그 Top = 652 + 8 + 32 + 8 + 94 + 8 = 802 입니다. 실기 그림에서 역산한 입력 '상세 Bottom 596 · 설정 150' 도 같은 로그 Top 입니다.
-  #      1080p · 작업 표시줄 48(작업 영역 1032)에서 옛 값 27 이면 바깥 1026 으로 한도 안이었고, 지금 값이면 명목 1035 가 한도를 3 넘어 로그 창이 150 → 147 로 줄고
-  #      바깥 높이가 1032 에 멈춥니다. 줄어든 147 은 그 실행 동안 기억됩니다(적용부가 로그 높이를 기억값으로 흡수) - 다음 배치에 147 을 넣어도 150 으로 돌아가지 않아야 합니다
-  $limitInputs = @{ DetailBottom = 652; SettingsOpen = $true; LogOpen = $true; SettingsHeight = 94; NonClientHeight = 39 }
+  #      생활의 설정 묶음 높이는 122(2026-12-27 '다른 창에 가려지면 …' 줄로 94 → 122)라 로그 Top = 652 + 8 + 32 + 8 + 122 + 8 = 830 입니다. 실기 그림에서 역산한 입력 '상세 Bottom 596 · 설정 150'(지금은 178)도 같은 로그 Top 입니다.
+  #      1080p · 작업 표시줄 48(작업 영역 1032)에서는 옛 값 27 이어도 명목 1054 가 한도를 22 넘어 로그 창이 150 → 128 로 줄고, 지금 값이면 명목 1063 이 31 넘어 150 → 119 로 줄어
+  #      바깥 높이가 1032 에 멈춥니다. 줄어든 119 는 그 실행 동안 기억됩니다(적용부가 로그 높이를 기억값으로 흡수) - 다음 배치에 119 를 넣어도 150 으로 돌아가지 않아야 합니다
+  $limitInputs = @{ DetailBottom = 652; SettingsOpen = $true; LogOpen = $true; SettingsHeight = 122; NonClientHeight = 39 }
   $limitOld = Get-TabToggleLayout @limitInputs -LogViewHeight 150 -FooterGap 27 -WorkAreaHeight 1032
-  Assert-Case '한도 사례: 옛 값 27 - 로그 150 · 바깥 1026 (한도 1032 안 - 설계가 적은 지금 창 높이)' `
-    ('{0}/{1}/{2}' -f $limitOld.LogTop, $limitOld.LogHeight, ($limitOld.ClientHeight + 39)) '802/150/1026'
+  Assert-Case '한도 사례: 옛 값 27 - 로그 150 → 128 · 바깥 1032 (작업 영역 1032 에 멈춤)' `
+    ('{0}/{1}/{2}' -f $limitOld.LogTop, $limitOld.LogHeight, ($limitOld.ClientHeight + 39)) '830/128/1032'
   $limitNew = Get-TabToggleLayout @limitInputs -LogViewHeight 150 -FooterGap $footerGapInitial -WorkAreaHeight 1032
-  Assert-Case '한도 사례: 소스 초기값 - 로그 150 → 147 · ClientHeight 993 · 바깥 1032 (작업 영역 1032 에 멈춤)' `
-    ('{0}/{1}/{2}/{3}' -f $limitNew.LogTop, $limitNew.LogHeight, $limitNew.ClientHeight, ($limitNew.ClientHeight + 39)) '802/147/993/1032'
+  Assert-Case '한도 사례: 소스 초기값 - 로그 150 → 119 · ClientHeight 993 · 바깥 1032 (작업 영역 1032 에 멈춤)' `
+    ('{0}/{1}/{2}/{3}' -f $limitNew.LogTop, $limitNew.LogHeight, $limitNew.ClientHeight, ($limitNew.ClientHeight + 39)) '830/119/993/1032'
   $limitAgain = Get-TabToggleLayout @limitInputs -LogViewHeight $limitNew.LogHeight -FooterGap $footerGapInitial -WorkAreaHeight 1032
-  Assert-Case '한도 사례: 줄어든 147 을 다음 배치의 기억값으로 - 147 그대로 · ClientHeight 993 (150 으로 되돌아가지 않음)' `
-    ('{0}/{1}' -f $limitAgain.LogHeight, $limitAgain.ClientHeight) '147/993'
-  $limitWide = Get-TabToggleLayout @limitInputs -LogViewHeight 150 -FooterGap $footerGapInitial -WorkAreaHeight 1040
-  Assert-Case '한도 사례: 작업 영역 1040 - 로그 150 그대로 · ClientHeight 996 · 바깥 1035 (한도 안)' `
-    ('{0}/{1}/{2}' -f $limitWide.LogHeight, $limitWide.ClientHeight, ($limitWide.ClientHeight + 39)) '150/996/1035'
-  $limitSurvey = Get-TabToggleLayout -DetailBottom 596 -SettingsOpen $true -LogOpen $true -SettingsHeight 150 -NonClientHeight 39 -LogViewHeight 150 -FooterGap $footerGapInitial -WorkAreaHeight 1032
-  Assert-Case '한도 사례: 실기 그림 역산 입력(상세 Bottom 596 · 설정 150)도 같은 결과' `
-    ('{0}/{1}/{2}' -f $limitSurvey.LogTop, $limitSurvey.LogHeight, $limitSurvey.ClientHeight) '802/147/993'
+  Assert-Case '한도 사례: 줄어든 119 를 다음 배치의 기억값으로 - 119 그대로 · ClientHeight 993 (150 으로 되돌아가지 않음)' `
+    ('{0}/{1}' -f $limitAgain.LogHeight, $limitAgain.ClientHeight) '119/993'
+  $limitWide = Get-TabToggleLayout @limitInputs -LogViewHeight 150 -FooterGap $footerGapInitial -WorkAreaHeight 1063
+  Assert-Case '한도 사례: 작업 영역 1063 - 로그 150 그대로 · ClientHeight 1024 · 바깥 1063 (딱 맞음)' `
+    ('{0}/{1}/{2}' -f $limitWide.LogHeight, $limitWide.ClientHeight, ($limitWide.ClientHeight + 39)) '150/1024/1063'
+  $limitSurvey = Get-TabToggleLayout -DetailBottom 596 -SettingsOpen $true -LogOpen $true -SettingsHeight 178 -NonClientHeight 39 -LogViewHeight 150 -FooterGap $footerGapInitial -WorkAreaHeight 1032
+  Assert-Case '한도 사례: 실기 그림 역산 입력(상세 Bottom 596 · 설정 178)도 같은 결과' `
+    ('{0}/{1}/{2}' -f $limitSurvey.LogTop, $limitSurvey.LogHeight, $limitSurvey.ClientHeight) '830/119/993'
 }
 
 exit $fails

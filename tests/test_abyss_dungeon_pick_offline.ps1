@@ -85,6 +85,7 @@ function Focus-Game { param($Game) throw '입력 금지' }
 function Test-UserRecentlyActive { return $false }
 function Write-RunLog { param([string]$Message) }
 function Start-Sleep { param([int]$Milliseconds, [double]$Seconds) }
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 function Copy-ReplayRegion {
   param($Graphics, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
   $Graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
@@ -93,7 +94,7 @@ function Copy-ReplayRegion {
   $Graphics.DrawImage($script:replayWindow, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
 }
 $game = [System.Diagnostics.Process]::GetCurrentProcess()
-$script:userYieldTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailSerial = 0; $script:screenCaptureFailing = $false; $script:captureFailingSince = $null
+$script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenCaptureFailing = $false; $script:captureFailingSince = $null
 function Use-Picture {
   param([string]$Path)
   if ($script:replayWindow) { $script:replayWindow.Dispose() }

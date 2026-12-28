@@ -217,7 +217,7 @@ Assert-Case '골드 상한: 판독 실패 분기가 구매 경로로 내려가�
 Assert-Case '속도: 냥 루프 안에 무조건 Focus-Game 호출 0건 (전부 전면 조건부)' `
   (([regex]::Matches($nyanCode, '(?m)^\s*Focus-Game -Game \$Game\s*$')).Count) 0
 Assert-Case '속도: 구매 확인 폴링 150ms 직후 가격표 판독 (4초 재클릭·8초 타임아웃 벽시계 불변)' `
-  ([bool]($nyanCode -match 'while \(\(Get-NyanWaitSeconds -Clock \$purchaseWaitClock -LostMs \$purchaseWaitLostMs\) -lt 8\) \{\s+\$pollStartMs = \$purchaseWaitClock\.ElapsedMilliseconds\s+Start-Sleep -Milliseconds 150\s+\$tagsNow = @\(Read-NyanPriceTags')) 'True'
+  ([bool]($nyanCode -match 'while \(\(Get-NyanWaitSeconds -Clock \$purchaseWaitClock -LostMs \$purchaseWaitLostMs\) -lt 8\) \{\s+\$pollStartMs = \$purchaseWaitClock\.ElapsedMilliseconds\s+Start-Sleep -Milliseconds 150\s+\$pollYieldMs = \[double\]\$script:userYieldTotalMs\s+\$tagsNow = @\(Read-NyanPriceTags')) 'True'   # 2026-12-27: 읽기 바로 앞에서 총 장부를 잡음('다른 창' 설계 나7)
 Assert-Case '다시 뽑기: 앵커 있으면 단축키 A 1회 (Press-KeyOnce 0x41) - 앵커 클릭 0건·Press-KeyVerified 미사용' `
   ((([regex]::Matches($nyanCode, 'Press-KeyOnce -VirtualKey 0x41')).Count -eq 1) -and
    (([regex]::Matches($nyanCode, 'Click-GamePoint -Game \$Game -ReferenceX \(\[int\]\$rerollAnchor')).Count -eq 0) -and
@@ -239,23 +239,43 @@ Assert-Case '다시 뽑기: 앵커 없으면 폴백 고정점 클릭(전면 조�
 #    호출자에 보이게 합니다 (규칙 3). 안전 중지 flag 는 없는 경로로 두어 exit 4 가 실행되지 않습니다. ──
 $nyanRerollSpan = [regex]::Match($nyanCode, 'if \(-not \(Test-GameForeground -Game \$Game\)\) \{ Focus-Game -Game \$Game \}\s+\$rerollWords = @\(Get-GameRegionOcrWords[\s\S]*?(?=\s+Write-RunLog \("\[기타\] 가격표 소진)').Value
 Assert-Case '모의: 다시 뽑기 분기 추출 (전면 복구 ~ A/폴백)' ($nyanRerollSpan.Length -gt 200) 'True'
-$nyanRerollBlock = [scriptblock]::Create("foreach (`$nyanOnce in 1) {`n" + $nyanRerollSpan + "`n`$script:nyanReachedEnd = `$true`n}")
+# 이 판을 비었다고 보기 시작할 때 판독 번호를 잡는 문장은 이 구간보다 앞(빈 판 확인 앞)에 있어 소스에서 찾아 앞에 붙입니다 (2026-12-27 '다른 창' 설계 나39)
+$nyanBoardSerialLine = [regex]::Match($nyanCode, '\$boardSerial = \$script:captureFailSerial').Value
+$nyanRerollBlock = [scriptblock]::Create("foreach (`$nyanOnce in 1) {`n" + $nyanBoardSerialLine + "`n" + $nyanRerollSpan + "`n`$script:nyanReachedEnd = `$true`n}")
+Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('Get-InputSkipText')))   # 못 누른 까닭의 글 (2026-12-27 '다른 창' 설계 나40)
 $rgNyanReroll = @(1090, 630, 170, 50); $ptNyanReroll = @(1163, 655); $ocrKoreanEngine = $null
 $safeStopFlagPath = Join-Path $env:TEMP ('honeynogi_no_such_flag_' + [guid]::NewGuid().ToString('N'))
 $Game = New-Object PSObject
 function Reset-NyanMock {
-  param($Words, [bool]$Foreground = $true, [bool]$UserActive = $false)
-  $script:mockWords = $Words; $script:mockForeground = $Foreground; $script:mockUserActive = $UserActive
+  param($Words, [bool]$Foreground = $true, [bool]$UserActive = $false, [bool]$KeyHeld = $false, [bool]$ReadWaits = $false, [string]$ClickHeld = '')
+  $script:mockWords = $Words; $script:mockForeground = $Foreground; $script:mockUserActive = $UserActive; $script:mockKeyHeld = $KeyHeld; $script:mockReadWaits = $ReadWaits
+  $script:mockClickHeld = $ClickHeld   # 폴백 클릭이 물러남: '까닭:자세한 값' (빈 값 = 눌림)
+  $script:captureFailSerial = 7; $script:captureLossSerial = 3; $script:userYieldTotalMs = [double]9000   # 앞에서 이미 기다린 적이 있어도 이번 것만 봄
   $script:nyanKeyCount = 0; $script:nyanClickCount = 0; $script:nyanFocusCount = 0; $script:nyanYieldCount = 0
   $script:nyanLogs = @(); $script:nyanReachedEnd = $false; $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
 }
-function Get-GameRegionOcrWords { return $script:mockWords }
+function Get-GameRegionOcrWords {
+  if ($script:mockReadWaits) { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 30000 }   # 다른 창이 걷히기를 30초 기다린 뒤 읽음 (2026-12-27)
+  return $script:mockWords
+}
 function Test-GameForeground { param($Game) return $script:mockForeground }
 function Focus-Game { param($Game) $script:nyanFocusCount++ }
 function Test-UserRecentlyActive { return $script:mockUserActive }
 function Wait-UserYieldEnd { param($Game, $Context) $script:nyanYieldCount++ }
-function Press-KeyOnce { param([byte]$VirtualKey) if ($VirtualKey -eq 0x41) { $script:nyanKeyCount++ } }
-function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) $script:nyanClickCount++; $script:lastClickPerformed = $true }
+function Press-KeyOnce {
+  # 원문처럼 보냈는지와 까닭을 적습니다. 물러난 키는 안 셈 (2026-12-27 '다른 창' 설계 가8)
+  param([byte]$VirtualKey)
+  $script:lastKeyPerformed = -not $script:mockKeyHeld
+  $script:lastKeySkipReason = $(if ($script:mockKeyHeld) { 'user-active' } else { '' })
+  if ($script:lastKeyPerformed -and $VirtualKey -eq 0x41) { $script:nyanKeyCount++ }
+}
+function Click-GamePoint {
+  # 물러난 클릭은 안 셈 - 원문처럼 까닭만 적습니다
+  param($Game, $ReferenceX, $ReferenceY)
+  $script:lastClickPerformed = -not $script:mockClickHeld
+  $script:lastClickSkipReason, $script:lastClickSkipDetail = $(if ($script:mockClickHeld) { $script:mockClickHeld -split ':' } else { '', '' })
+  if ($script:lastClickPerformed) { $script:nyanClickCount++ }
+}
 function Write-RunLog { param([string]$Message) $script:nyanLogs += $Message }
 # ① 앵커 '뽑기' + 전면: A 1회, 클릭 0회, 끝까지 진행
 Reset-NyanMock -Words @(@{ Text = '뽑기'; X = 1163; Y = 649 })
@@ -269,6 +289,13 @@ Assert-Case "모의: 앵커가 '닫기' → A 0회·폴백 클릭 1회·끝까�
 Reset-NyanMock -Words @()
 . $nyanRerollBlock
 Assert-Case '모의: 빈 판독 → A 0회·폴백 클릭 1회' ('{0},{1}' -f $script:nyanKeyCount, $script:nyanClickCount) '0,1'
+# ③b 폴백 클릭이 물러남: 뽑은 것으로 치지 않고 판 판독부터. 줄의 까닭은 물러난 그대로이고, 사용자 시간일 때만 기다림 (2026-12-27 '다른 창' 설계 나40)
+foreach ($nyanHeld in @(@{ Held = 'user-active:covered'; Word = '다른 창에 가려짐'; Waits = 1 }, @{ Held = 'user-active:touching'; Word = '사용자 조작'; Waits = 1 }, @{ Held = 'cursor-not-ready:'; Word = '커서 미확인'; Waits = 0 })) {
+  Reset-NyanMock -Words @() -ClickHeld $nyanHeld.Held
+  . $nyanRerollBlock
+  Assert-Case "모의: 폴백 클릭이 물러남 '$($nyanHeld.Held)' → 클릭 0 · 끝에 안 닿음 · 기다림 · 까닭 한 줄" ('{0},{1},{2},{3}' -f $script:nyanClickCount, $script:nyanReachedEnd, $script:nyanYieldCount, ($script:nyanLogs -join ' / ')) `
+    "0,False,$($nyanHeld.Waits),[기타] 다시 뽑기 클릭이 전송되지 않았습니다 ($($nyanHeld.Word)) - 판 판독부터 다시 시도합니다"
+}
 # ④ 앵커 있음 + 전면 아님: 포커스 복구 1회(판독 전) 후 최종 확인 실패 → A 0회·클릭 0회·continue(끝 미도달)·전면 미확인 로그
 Reset-NyanMock -Words @(@{ Text = '뽑기'; X = 1163; Y = 649 }) -Foreground $false
 . $nyanRerollBlock
@@ -277,6 +304,18 @@ Assert-Case '모의: 전면 아님 → 판독 전 복구 1회, A 0회, 클릭 0�
 Reset-NyanMock -Words @(@{ Text = '뽑기'; X = 1163; Y = 649 }) -UserActive $true
 . $nyanRerollBlock
 Assert-Case '모의: 사용자 조작 중 → Wait-UserYieldEnd 1회, A 0회, 클릭 0회, continue' ('{0},{1},{2},{3}' -f $script:nyanYieldCount, $script:nyanKeyCount, $script:nyanClickCount, $script:nyanReachedEnd) '1,0,0,False'
+# ⑥ 키가 물러남(마지막 확인과 키 사이에 손을 대거나 가려짐): 뽑은 것으로 치지 않고 기다린 뒤 판 판독부터. 예전에는 안 나간 키를 '다시 뽑기' 로 적고 12초를 세다 코드 4
+#    (2026-12-27 '다른 창' 설계 나32)
+Reset-NyanMock -Words @(@{ Text = '뽑기'; X = 1163; Y = 649 }) -KeyHeld $true
+. $nyanRerollBlock
+Assert-Case '모의: 키가 물러남 → 기다림 1회, 보낸 키 0, 클릭 0, 끝(다시 뽑기 기록)에 안 닿음' ('{0},{1},{2},{3}' -f $script:nyanYieldCount, $script:nyanKeyCount, $script:nyanClickCount, $script:nyanReachedEnd) '1,0,0,False'
+# ⑦ '뽑기' 글자를 읽는 사이 다른 창이 걷히기를 기다림: '카드 없음' 은 기다리기 앞의 화면으로 정한 것이라 누르지 않고 판 판독부터 (2026-12-27 '다른 창' 설계 나39)
+Reset-NyanMock -Words @(@{ Text = '뽑기'; X = 1163; Y = 649 }) -ReadWaits $true
+. $nyanRerollBlock
+Assert-Case "모의: '뽑기' 를 읽는 사이 기다림 → 키 0, 클릭 0, 끝에 안 닿음 (판 판독부터)" ('{0},{1},{2}' -f $script:nyanKeyCount, $script:nyanClickCount, $script:nyanReachedEnd) '0,0,False'
+Reset-NyanMock -Words @() -ReadWaits $true
+. $nyanRerollBlock
+Assert-Case "모의: 기다린 뒤 '뽑기' 가 안 읽힘 → 고정점도 안 누름 (판 판독부터)" ('{0},{1},{2}' -f $script:nyanKeyCount, $script:nyanClickCount, $script:nyanReachedEnd) '0,0,False'
 
 # ── 공통 카드 규칙 (2026-09-13 실기 정체: 카드 존 OCR 간헐 검출·줄 순서 변동으로 '첫 가격표 2연속 일치' 26% 통과) ──
 $tagA = @{ X = 480; Y = 414 }; $tagB = @{ X = 636; Y = 632 }; $tagC = @{ X = 793; Y = 414 }
@@ -332,7 +371,7 @@ Assert-Case '배선: 냥코인·골드 판독 직후 캡처 실패 가드 (실�
 Assert-Case '배선: PURCHASE_WAIT 판독 직후 동결 = 버린 시간 보정 → 시계 정지 → 복구까지 안전 검사·2초·탐침 반복 → 재개 → continue' `
   ([bool]($nyanCode -match '\$tagsNow = @\(Read-NyanPriceTags -Game \$Game\)\s+if \(\$script:screenCaptureFailing\) \{\s+\$purchaseWaitLostMs \+= \(\$purchaseWaitClock\.ElapsedMilliseconds - \$pollStartMs\)\s+\$purchaseWaitClock\.Stop\(\)\s+while \(\$script:screenCaptureFailing\) \{\s+Test-SafeStopDuringCaptureFail\s+Start-Sleep -Seconds 2\s+\[void\]\(Test-CaptureRecovered -Game \$Game\)\s+\}\s+\$purchaseWaitClock\.Start\(\)\s+continue\s+\}\s+if \(-not \(Test-NyanSameTag')) 'True'
 Assert-Case '배선: REROLL_WAIT 판독 직후 캡처 실패 가드 (안전 검사 + 버린 시간 보정 + continue, cleared/카운터 손대지 않음)' `
-  ([bool]($nyanCode -match '\$tagsNow = @\(Read-NyanPriceTags -Game \$Game\)\s+if \(\$script:screenCaptureFailing\) \{\s+Test-SafeStopDuringCaptureFail\s+\$rerollWaitLostMs \+= \(\$rerollWaitClock\.ElapsedMilliseconds - \$rerollPollStartMs\)\s+continue\s+\}\s+if \(@\(\$tagsNow\)\.Count -gt 0\) \{')) 'True'
+  ([bool]($nyanCode -match '\$tagsNow = @\(Read-NyanPriceTags -Game \$Game\)\s+if \(\$script:screenCaptureFailing\) \{\s+Test-SafeStopDuringCaptureFail\s+\$rerollWaitLostMs \+= \(\$rerollWaitClock\.ElapsedMilliseconds - \$rerollPollStartMs\)\s+continue\s+\}\s+\$rerollWaitLostMs \+= [^\r\n]+\s+if \(\(\[double\]\$script:userYieldTotalMs -ne \$rerollYieldMs\)[^\r\n]+\s+if \(@\(\$tagsNow\)\.Count -gt 0\) \{')) 'True'   # 2026-12-27: 그 뒤에 기다린 시간 두 줄('다른 창' 설계 나8 - 화면이 끊긴 회전에서는 안 더함)
 # PURCHASE_WAIT 를 실제 소스에서 잘라 모의 시계로 실행 (시간 경계 - 설계 합의 조건)
 $nyanPwSpan = [regex]::Match($nyanCode, '\$purchaseWaitLostMs = 0[\s\S]*?(?=\s+if \(-not \$purchaseGone\) \{)').Value
 Assert-Case '모의: PURCHASE_WAIT 구간 추출' ($nyanPwSpan.Length -gt 300 -and $nyanPwSpan.Contains('while (')) 'True'
@@ -344,12 +383,20 @@ function Reset-PwMock {
   $script:screenCaptureFailing = $false; $script:pwProbes = 0; $script:pwSafeStops = 0; $script:pwClicks = 0
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:nyanLogs = @()
   $script:mockUserActive = $false; $script:mockForeground = $true   # 앞 블록의 모의 상태 초기화 (조작 중 아님·전면)
+  $script:userYieldTotalMs = [double]9000; $script:pwReadCount = 0   # 총 장부는 0 이 아닌 값에서 시작 (이 판 앞에서 이미 기다린 적이 있음)
+  $script:captureFailSerial = 7; $script:captureLossSerial = 3; $script:nyanReachedEnd = $false
 }
 function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) $script:pwClicks++; $script:lastClickPerformed = $true }
 function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) if ($script:fakeRunning) { $script:fakeElapsed += ($Milliseconds + 1000 * $Seconds) } }
 function Read-NyanPriceTags { param($Game)
   $kind = if ($script:pwReads.Count -gt 1) { $k = $script:pwReads[0]; $script:pwReads.RemoveAt(0); $k } else { $script:pwReads[0] }
-  if ($kind -eq 'fail') { $script:screenCaptureFailing = $true; return @() }
+  $script:pwReadCount++
+  # 'waitN:값' = 그 판독 안에서 N초를 기다린 뒤(시계와 총 장부가 함께 흐르고 판독 번호가 오름) 그 값을 읽음 (2026-12-27 '다른 창' 설계 나7 · 나8 · 나39)
+  if ($kind -match '^wait(\d+):(.+)$') {
+    $script:fakeElapsed += 1000 * [int]$Matches[1]; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 * [int]$Matches[1]; $script:captureFailSerial++
+    $kind = $Matches[2]
+  }
+  if ($kind -eq 'fail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; return @() }
   if ($kind -eq 'present') { return @(@{ X = 480; Y = 414 }) }
   return @()
 }
@@ -372,6 +419,29 @@ Assert-Case '모의 PW: 탐침 5회째 복구 - 그동안 안전 검사 5회, �
 Reset-PwMock -ElapsedMs 3900 -Reads @('fail', 'present', 'gone') -RecoverAt 1; $purchaseGone = $false; $reclicked = $false
 . $nyanPwBlock
 Assert-Case '모의 PW: 복구 후 잔존이면 4초 재클릭 1회 뒤 소멸 확인' ('{0},{1},{2}' -f $purchaseGone, $reclicked, $script:pwClicks) 'True,True,1'
+# ④-2 판독 안에서 기다린 시간은 8초에서 뺌 (2026-12-27 '다른 창' 설계 나7). 안 빼면 산 카드를 4초가 지난 것으로 보고 한 번 더 누르거나 '구매가 확인되지 않습니다'로 멈춤
+Reset-PwMock -ElapsedMs 0 -Reads @('wait10:present', 'gone'); $purchaseGone = $false; $reclicked = $false
+. $nyanPwBlock
+Assert-Case '모의 PW: 첫 읽기에서 10초 기다린 뒤 잔존 → 다음에 소멸 = 산 것 · 다시 누르기 0 · 버린 시간 10,000ms' ('{0},{1},{2},{3}' -f $purchaseGone, $reclicked, $purchaseWaitLostMs, $script:pwClicks) 'True,False,10000,0'
+Reset-PwMock -ElapsedMs 0 -Reads @('wait5:fail', 'gone'); $purchaseGone = $false; $reclicked = $false
+. $nyanPwBlock
+Assert-Case '모의 PW: 5초 기다린 그 읽기에서 화면이 끊김 → 버린 시간은 그 회전 통째로 5,150ms 한 번 (두 번 빼지 않음)' ('{0},{1},{2}' -f $purchaseGone, $purchaseWaitLostMs, $script:pwReadCount) 'True,5150,2'
+# ④-3 빈 판 확인을 소스에서 잘라 모의 시계로 실행 (2026-12-27 '다른 창' 설계 나39): 확인하는 사이 기다렸으면 앞에서 본 '없음' 은 기다리기 앞의 화면이라, 카드가 남았는데 다시 뽑지 않게 판 판독부터 다시
+$nyanEmptySpan = [regex]::Match($nyanCode, '\$stableTags = @\(\)\s+(?:\$boardSerial = [^\r\n]+\s+)?\$boardLimitReached = [\s\S]*?if \(-not \$emptyConfirmed\) \{ continue \}\s*\}').Value
+Assert-Case '모의: 빈 판 확인 구간 추출 (시계 1곳)' ('{0}/{1}' -f ($nyanEmptySpan.Length -gt 300), [regex]::Matches($nyanEmptySpan, [regex]::Escape('[System.Diagnostics.Stopwatch]::StartNew()')).Count) 'True/1'
+$fakeStopwatch = New-Object PSObject
+$fakeStopwatch | Add-Member -MemberType ScriptProperty -Name Elapsed -Value { [TimeSpan]::FromMilliseconds($script:fakeElapsed) }
+$nyanEmptyBlock = [scriptblock]::Create("foreach (`$nyanOnce in 1) {`n" + $nyanEmptySpan.Replace('[System.Diagnostics.Stopwatch]::StartNew()', '$fakeStopwatch') + "`n`$script:nyanReachedEnd = `$true`n}")
+foreach ($emptyCase in @(
+    @{ D = '계속 비어 있음 → 2초를 채운 여섯째 읽기에서 빈 판'; Reads = @('gone'); Bought = 0; E = 'True,6,2100' },
+    @{ D = '첫 읽기에서 3초 기다린 뒤 비어 있음 → 빈 판으로 안 정하고 판 판독부터'; Reads = @('wait3:gone', 'gone'); Bought = 0; E = 'False,1,3350' },
+    @{ D = '셋째 읽기에서 3초 기다린 뒤 비어 있음 → 빈 판으로 안 정하고 판 판독부터'; Reads = @('gone', 'gone', 'wait3:gone', 'gone'); Bought = 0; E = 'False,3,4050' },
+    @{ D = '읽는 중 화면이 안 찍힘 → 지금처럼 판 판독부터'; Reads = @('gone', 'fail'); Bought = 0; E = 'False,2,700' },
+    @{ D = '다섯 번을 다 삼 → 빈 판을 확인하지 않고 지나감'; Reads = @('present'); Bought = 5; E = 'True,0,0' })) {
+  Reset-PwMock -ElapsedMs 0 -Reads $emptyCase.Reads; $boardPurchases = $emptyCase.Bought
+  . $nyanEmptyBlock
+  Assert-Case "모의 빈 판: $($emptyCase.D)" ('{0},{1},{2}' -f $script:nyanReachedEnd, $script:pwReadCount, $script:fakeElapsed) $emptyCase.E
+}
 # ⑤ 냥코인 판독 직후 캡처 실패: 실패 카운터 7 유지 + 안전 검사 + continue
 $nyanCoinSpan = [regex]::Match($nyanCode, '\$coinNow = Read-NyanAmount -Game \$Game -Region \$rgNyanCoin\s+if \(\$script:screenCaptureFailing\) \{[\s\S]*?continue\s+\}').Value
 $nyanCoinBlock = [scriptblock]::Create("foreach (`$nyanOnce in 1) {`n" + $nyanCoinSpan + "`n`$script:nyanReachedEnd = `$true`n}")
@@ -424,6 +494,18 @@ Reset-RwMock -ElapsedMs 0 -Reads @('present', 'gone', 'present', 'present')
 $rerollSeen = 0; $rerollPrevTags = @(); $rerollCleared = $false; $boardLimitReached = $true; $stableTags = @(); $pendingBoardTags = $null
 . $nyanRwBlock
 Assert-Case '모의 RW: 한도 경로 - 구판 잔존(present) 무시 → 0개 1회 → 재등장 2연속 → 완료, pending 은 공통 카드' ('{0},{1},{2}' -f $rerollSeen, $rerollCleared, @($pendingBoardTags).Count) '2,True,1'
+# ③ 판독 안에서 기다린 시간은 12초에서 빼고, 다시 뽑은 뒤 기다린 적이 있고 3초가 지났으면 빈 판을 본 것으로 침 (2026-12-27 '다른 창' 설계 나8). 다섯 장을 다 산 판은 가격표가 없는
+#   순간을 한 번 봐야 새 판으로 치는데, 그 순간이 가려진 사이에 지나가면 새 판을 끝내 못 알아보고 코드 4 로 멈춤. 옛 판의 가격표는 1 ~ 2초만 남으므로 3초가 차기 전에는 안 침
+function Invoke-RwLimitCase { param([string[]]$Reads)
+  Reset-RwMock -ElapsedMs 0 -Reads $Reads
+  $rerollSeen = 0; $rerollPrevTags = @(); $rerollCleared = $false; $boardLimitReached = $true; $stableTags = @(); $pendingBoardTags = $null
+  . $nyanRwBlock
+  return ('{0},{1},{2},{3},{4}' -f $rerollSeen, $rerollCleared, $rerollWaitLostMs, $script:pwReadCount, $script:fakeElapsed)
+}
+Assert-Case '모의 RW: 첫 읽기에서 13초 기다린 뒤 가격표가 계속 보임 → 새 판 (13.65초에 완료 · 버린 13,000ms · 읽기 2)' (Invoke-RwLimitCase @('wait13:present', 'present')) '2,True,13000,2,13650'
+Assert-Case '모의 RW: 1초만 기다린 뒤 계속 보임 → 옛 판일 수 있어 3초가 찰 때까지 기다림 (3.25초에 완료 · 읽기 6)' (Invoke-RwLimitCase @('wait1:present', 'present')) '2,True,1000,6,3250'
+Assert-Case '모의 RW: 기다린 적이 없으면 3초가 지나도 옛 판 그대로 (12초를 채우고 끝 - 들어오기 앞의 장부는 안 셈)' (Invoke-RwLimitCase @('present')) '0,False,0,30,12000'
+Assert-Case '모의 RW: 13초 기다린 그 읽기에서 화면이 끊김 → 버린 시간은 그 회전 통째로 한 번(13,400ms + 안전 검사 20ms) · 그 뒤 새 판' (Invoke-RwLimitCase @('wait13:fail', 'present', 'present')) '2,True,13420,3,14070'
 
 # ── 배선 가드 (GUI) ──
 Assert-Case 'GUI: 기타 시작 시 커스텀 경로 배제' `

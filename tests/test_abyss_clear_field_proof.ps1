@@ -457,6 +457,100 @@ Check-Equal '§3 클리어 감시 안 추적기 직접 재판독 0 (분류 입�
 $diagnosticWrites = @(Find-Commands $watchAst 'Write-LifeDiagnostics' | ForEach-Object { Format-CommandArguments $_ } | Where-Object { $_ -match '필드 판정' })
 Check-Equal '§3 필드 판정 진단 그림을 부르는 자리는 첫 확정 블록 하나' $diagnosticWrites.Count 1
 
+# ── §4 판독이 여럿인 세 판정(결과 단추 · 보상 화면 · 고르는 화면 오버레이)은 한 번에 읽은 것으로만 정함 (2026-12-27 '다른 창' 설계 나18) ──
+# 앞 판독은 기다리기 앞의 화면이고 HUD 판독은 기다린 뒤의 화면일 수 있음. 화면이 안 찍힌 HUD 판독은 'HUD 없음' 으로 읽힘. 판독 번호가 바뀐 바퀴는 정하지 않고 다음 바퀴가 새로 읽음.
+# 워커 문장을 문법 나무에서 그대로 잘라 두 바퀴 돌림 - 끼어드는 일은 첫 바퀴에만 있어 둘째 바퀴는 정해야 함
+$dungeonResultIfs = @($whileAst.Body.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and $_.Clauses[0].Item1.Extent.Text.StartsWith('$FindResultButton -and') })
+$abyssPanelIfs = @($whileAst.Body.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq $ABYSS_BLOCK) -and $_.Extent.Text.Contains('$panelSerial = $script:captureFailSerial') })
+$abyssCutText = ''
+if ($abyssPanelIfs.Count -eq 1) {
+  $abyssPanelStatements = @($abyssPanelIfs[0].Clauses[0].Item2.Statements)
+  $abyssCutFirst = @($abyssPanelStatements | Where-Object { $_.Extent.Text -eq '$panelSerial = $script:captureFailSerial' })
+  $abyssCutLast = @($abyssPanelStatements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq 'Test-AbyssSelectionScreen -Game $Game') })
+  if (($abyssCutFirst.Count -eq 1) -and ($abyssCutLast.Count -eq 1)) {
+    $workerText = [IO.File]::ReadAllText($workerPath)
+    $abyssCutText = $workerText.Substring($abyssCutFirst[0].Extent.StartOffset, $abyssCutLast[0].Extent.EndOffset - $abyssCutFirst[0].Extent.StartOffset)
+  }
+}
+# 파티원의 두 판정(접힌 준비 패널 · 파티원 보상)은 바퀴 머리에서 읽은 하단 글과 뒤에 읽은 HUD 를 함께 씀 → 하단 판독부터 자름 (2026-12-27 구현 리뷰)
+$bottomReads = @($whileAst.Body.Statements | Where-Object { $_.Extent.Text -ceq '$clearPromptDetected = Test-DungeonClearPrompt -Game $Game' })
+$memberCutText = ''
+if (($bottomReads.Count -eq 1) -and ($abyssCutText.Length -gt 1000)) {
+  $memberCutText = $workerText.Substring($bottomReads[0].Extent.StartOffset, $abyssPanelIfs[0].Extent.StartOffset - $bottomReads[0].Extent.StartOffset) + $abyssCutText
+}
+Check-Equal '§4 잘라 낸 조각: 결과 단추 if 1곳 · 어비스 조각(패널 번호 ~ 고르는 화면 if) 있음 · 하단 판독부터의 조각 있음' ('{0}/{1}/{2}' -f $dungeonResultIfs.Count, ($abyssCutText.Length -gt 1000), ($memberCutText.Length -gt $abyssCutText.Length)) '1/True/True'
+if (($dungeonResultIfs.Count -eq 1) -and ($abyssCutText.Length -gt 1000) -and ($memberCutText.Length -gt 0)) {
+  & {
+    # 'next' 까지 가면 아무것도 안 정한 것. 'reward' 는 돌려준 값, 'continue' 는 그 바퀴를 거기서 끝낸 것(오버레이로 봄)
+    $dungeonTurn = [scriptblock]::Create("do {`n" + $dungeonResultIfs[0].Extent.Text + "`n'next'`n} while (`$false)")
+    $abyssTurn = [scriptblock]::Create("do {`n" + $abyssCutText + "`n'next'`n} while (`$false)")
+    $memberTurn = [scriptblock]::Create("do {`n" + $memberCutText + "`n'next'`n} while (`$false)")
+    function Read-ClearCaseItem {
+      # 판독 하나. 첫 바퀴의 그 판독에 끼어드는 일: wait = 다른 창이 걷히기를 기다린 뒤 읽음(판독 번호만 오름) / lost = 화면이 안 찍힘(두 번호 · 표시 · 없음으로 읽힘) / healed = 안 찍혔다가 그 판독 안에서 돌아옴(두 번호)
+      param([string]$Kind, $Value, $WhenLost)
+      $script:clearReads += $Kind
+      $fault = $(if (($script:clearTurn -eq 1) -and ($script:clearFaultAt -eq $Kind)) { $script:clearFault } else { '' })
+      $script:screenCaptureFailing = $false
+      if ($fault -eq 'wait') { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 20000 }
+      if (($fault -eq 'lost') -or ($fault -eq 'healed')) { $script:captureFailSerial++; $script:captureLossSerial++ }
+      if ($fault -eq 'lost') { $script:screenCaptureFailing = $true; return $WhenLost }
+      return $Value
+    }
+    function Get-AbyssPanelKind { param($Game) return (Read-ClearCaseItem 'panel' 'none' 'none') }
+    function Test-ExitButton { param($Game) return (Read-ClearCaseItem 'exit' ($script:clearScreen -eq 'reward') $false) }
+    function Test-AbyssSelectionScreen { param($Game) return (Read-ClearCaseItem 'selection' ($script:clearScreen -eq 'overlay') $false) }
+    function Test-HomeEndEscHud { param($Game) return (Read-ClearCaseItem 'hud' $false $false) }
+    foreach ($textJudge in 'Test-AbyssEntryWaitingText', 'Test-AbyssMemberRewardText', 'Resolve-AbyssMemberClearWaitExit') { . ([scriptblock]::Create($functionAsts[$textJudge].Extent.Text)) }   # 글 판정은 원문 (하단 글이 빈 행에서는 늘 거짓)
+    function Test-DungeonClearPrompt {
+      # 원문처럼 하단 글과 그때의 판독 번호를 함께 적은 뒤, 클리어 문구가 아니면 점수표를 한 번 더 읽음
+      param($Game)
+      $script:lastClearPromptText = [string](Read-ClearCaseItem 'bottom' $script:clearBottom '')
+      $script:lastClearPromptSerial = [int]$script:captureFailSerial
+      [void](Read-ClearCaseItem 'score' '' '')
+      return $false
+    }
+    function Close-QuestRewardScreen { param($Game, $LogPrefix, $BottomText) return $false }
+    function Close-NetworkUnstablePopup { param($Game, $LogPrefix) return [bool](Read-ClearCaseItem 'network' $false $false) }
+    function Write-AbyssClearFieldMetrics { param($Metrics) }
+    function Write-RunLog { param([string]$Message) }
+    function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) }
+    function Invoke-ClearTurns {
+      # Bottom 이 있으면 파티원의 바퀴 (하단 판독부터)
+      param([string]$Screen, [string]$FaultAt = '', [string]$Fault = '', [string]$Bottom = '')
+      $Game = $null; $MemberMode = [bool]$Bottom; $script:clearBottom = $Bottom; $DungeonMode = $false; $pollCounter = 2; $clearFieldMetrics = $null; $panelLoggedKinds = @{}; $ambiguousOverlaySeen = $false; $ambiguousLogged = $false
+      $script:contentTag = '[던전]'; $script:lastClearPromptText = ''; $script:lastClearPromptSerial = -1; $script:clearScreen = $Screen; $script:clearFaultAt = $FaultAt; $script:clearFault = $Fault
+      $script:screenCaptureFailing = $false; $script:captureFailSerial = 7; $script:captureLossSerial = 3; $script:userYieldTotalMs = [double]5000; $script:clearReads = @()
+      $FindResultButton = $(if ($Bottom) { $null } else { { Read-ClearCaseItem 'button' $true $false } })
+      $turnResults = foreach ($turnNumber in 1, 2) {
+        $script:clearTurn = $turnNumber
+        $script:screenCaptureFailing = $false   # 화면이 끊긴 채면 다음 바퀴 앞의 판독이 되살림
+        $turnOutput = $(if ($Screen -eq 'result') { . $dungeonTurn } elseif ($Bottom) { . $memberTurn } else { . $abyssTurn })
+        '{0}{1}' -f $(if ($null -eq $turnOutput) { 'continue' } else { $turnOutput }), $(if ($ambiguousOverlaySeen) { '(오버레이)' } else { '' })
+      }
+      return ($turnResults -join ' → ')
+    }
+    Check-Equal '§4 던전 결과 단추: 그냥 보이면 첫 바퀴에 정함' (Invoke-ClearTurns 'result') 'reward → reward'
+    foreach ($clearCase in @(@('button', 'wait', '단추를 읽는 사이 기다림'), @('hud', 'wait', 'HUD 를 읽는 사이 기다림'), @('hud', 'lost', 'HUD 판독에서 화면이 안 찍힘'), @('hud', 'healed', 'HUD 판독 안에서 끊겼다 돌아옴'))) {
+      Check-Equal "§4 던전 결과 단추: $($clearCase[2]) → 그 바퀴는 안 정하고 다음 바퀴에 정함" (Invoke-ClearTurns 'result' $clearCase[0] $clearCase[1]) 'next → reward'
+    }
+    Check-Equal '§4 보상 화면: 그냥 보이면 첫 바퀴에 정함' (Invoke-ClearTurns 'reward') 'reward → reward'
+    foreach ($clearCase in @(@('panel', 'wait', '패널을 읽는 사이 기다림'), @('exit', 'wait', "'나가기' 를 읽는 사이 기다림"), @('hud', 'wait', 'HUD 를 읽는 사이 기다림'), @('hud', 'lost', 'HUD 판독에서 화면이 안 찍힘'), @('hud', 'healed', 'HUD 판독 안에서 끊겼다 돌아옴'))) {
+      Check-Equal "§4 보상 화면: $($clearCase[2]) → 그 바퀴는 안 정하고 다음 바퀴에 정함" (Invoke-ClearTurns 'reward' $clearCase[0] $clearCase[1]) 'next → reward'
+    }
+    Check-Equal '§4 고르는 화면 오버레이: 그냥 보이면 첫 바퀴에 표시를 세우고 바퀴를 끝냄' (Invoke-ClearTurns 'overlay') 'continue(오버레이) → continue(오버레이)'
+    foreach ($clearCase in @(@('panel', 'wait', '패널을 읽는 사이 기다림'), @('selection', 'wait', '고르는 화면을 읽는 사이 기다림'), @('hud', 'wait', 'HUD 를 읽는 사이 기다림'), @('hud', 'lost', 'HUD 판독에서 화면이 안 찍힘'), @('hud', 'healed', 'HUD 판독 안에서 끊겼다 돌아옴'))) {
+      Check-Equal "§4 고르는 화면 오버레이: $($clearCase[2]) → 그 바퀴에는 표시를 안 세우고 다음 바퀴에 세움" (Invoke-ClearTurns 'overlay' $clearCase[0] $clearCase[1]) 'next → continue(오버레이)'
+    }
+    foreach ($memberCase in @(@{ Name = '접힌 준비 패널'; Bottom = '아이템을누르면상세정보를수있습니다나가기입장대기중'; Want = 'entry-waiting' }, @{ Name = '파티원 보상 화면'; Bottom = '아이템을누르면상세정보를수있습니다나가기파티장선택대기'; Want = 'member-reward' })) {
+      Check-Equal "§4 파티원 $($memberCase.Name): 그냥 보이면 첫 바퀴에 정함" (Invoke-ClearTurns 'member' -Bottom $memberCase.Bottom) "$($memberCase.Want) → $($memberCase.Want)"
+      Check-Equal "§4 파티원 $($memberCase.Name): 하단을 읽는 사이 기다린 것은 걷힌 뒤에 읽은 글이라 그대로 정함" (Invoke-ClearTurns 'member' 'bottom' 'wait' -Bottom $memberCase.Bottom) "$($memberCase.Want) → $($memberCase.Want)"
+      foreach ($clearCase in @(@('score', 'wait', '하단에 이어 점수표를 읽는 사이 기다림'), @('network', 'wait', '네트워크 창을 찾는 사이 기다림'), @('panel', 'wait', '패널을 읽는 사이 기다림'), @('hud', 'wait', 'HUD 를 읽는 사이 기다림'), @('hud', 'lost', 'HUD 판독에서 화면이 안 찍힘'), @('hud', 'healed', 'HUD 판독 안에서 끊겼다 돌아옴'))) {
+        Check-Equal "§4 파티원 $($memberCase.Name): $($clearCase[2]) → 그 바퀴는 안 정하고 다음 바퀴에 정함" (Invoke-ClearTurns 'member' $clearCase[0] $clearCase[1] -Bottom $memberCase.Bottom) "next → $($memberCase.Want)"
+      }
+    }
+  }
+}
+
 # 끝 행 - 같은 프로세스에서 부른 워커 함수가 exit 로 시험을 끝내면 이 줄이 없습니다
-Check-Equal '끝: 이 줄 앞까지 돈 행 수' $script:rowCount 82
+Check-Equal '끝: 이 줄 앞까지 돈 행 수' $script:rowCount 116
 exit $fails

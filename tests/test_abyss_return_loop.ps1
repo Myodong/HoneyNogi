@@ -64,7 +64,7 @@ function Check-True {
 # ESC 글자 탐색 · 고정점 고르기(구현 명세 ESC탐색 3.2)도 운영 함수 그대로입니다 - 창 너비를 읽는 Get-AbyssEscFallbackPoint 만 아래 모의가 맡습니다
 # 복귀 마감 연장의 판정 · 마감 갱신(구현 명세 복귀연장 2.2)도 운영 함수 그대로입니다
 # 접힌 준비 패널 · 3버튼 보상 화면의 글자 판정 둘(⑥d LN10)도 운영 함수 그대로입니다 - 아래 $RL_BOTTOM_TEXTS 에 적힌 화면의 하단 판정을 이 둘이 합니다
-foreach ($name in @('Get-YieldAdjustedDeadline', 'Invoke-UserYieldWithDeadline', 'Get-FreezeAdjustedDeadline', 'Test-AbyssSelectionProvenance', 'Find-AbyssEscButtonPoint', 'Select-AbyssEscFallbackPoint', 'Get-AbyssReturnGrantMs', 'Update-AbyssReturnDeadlineOnSend', 'Get-NoticeCloseReferenceFromClient', 'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText')) {
+foreach ($name in @('Get-InputSkipText', 'Get-YieldAdjustedDeadline', 'Invoke-UserYieldWithDeadline', 'Get-FreezeAdjustedDeadline', 'Test-AbyssSelectionProvenance', 'Find-AbyssEscButtonPoint', 'Select-AbyssEscFallbackPoint', 'Get-AbyssReturnGrantMs', 'Update-AbyssReturnDeadlineOnSend', 'Get-NoticeCloseReferenceFromClient', 'Test-AbyssEntryWaitingText', 'Test-AbyssRewardText')) {
   Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
 }
 $loopDef = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection'))
@@ -212,7 +212,7 @@ function Close-AbyssKeyEntryOnLeave { param($Reason, $Screen) $script:keyCloseCa
 # ── 모의: 캡처 계층 (운영 Register-CaptureFailure / Register-CaptureSuccess / Get-CaptureFailTotalMs 계약) ──
 # 실패 등록 = 일련번호 +1, 플래그가 거짓이었으면 실패 시작 시각. 성공 등록 = 플래그 해제 + 실패 구간 누적. 판독 모의가 모두 이 둘로 등록합니다
 function Register-Fail {
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
   if (-not $script:screenCaptureFailing) { $script:screenCaptureFailing = $true; $script:failSince = $script:vclock }
 }
 function Register-Success {
@@ -220,6 +220,13 @@ function Register-Success {
     $script:failTotalMs += ($script:vclock - $script:failSince).TotalMilliseconds
     $script:screenCaptureFailing = $false; $script:failSince = $null
   }
+}
+# 읽는 입구의 기다림 (다른 창이 걷히기를 기다림 - 2026-12-27 '다른 창' 설계 4.1): 시계 · 총 장부 · 판독 번호만 오르고 끊김 번호와 손댐 장부는 그대로입니다. 판독 값은 기다린 뒤 새로 찍은 그림의 것이라
+# 부르는 쪽 모의가 이어서 정상으로 줍니다. 그 회전의 표본은 버리지만(판독 번호) 증거는 버리지 않습니다(끊김 번호 · 손댐 장부)
+function Register-CoverWait { param([double]$Ms)
+  Advance $Ms
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $Ms
+  $script:captureFailSerial++
 }
 function Get-CaptureFailTotalMs {
   $total = [double]$script:failTotalMs
@@ -258,6 +265,11 @@ function Read-Mock { param([string]$Name, $Value)
     return $false
   }
   Register-Success
+  # 그 이름의 N번째 판독이 다른 창이 걷히기를 5초 기다림 (waitOnceAt - 값은 걷힌 뒤 새로 읽은 것이라 그대로)
+  if ($script:waitOnceAt.ContainsKey($Name)) {
+    $script:waitOnceCount[$Name] = [int]$script:waitOnceCount[$Name] + 1
+    if ($script:waitOnceCount[$Name] -eq $script:waitOnceAt[$Name]) { Register-CoverWait 5000 }
+  }
   return $Value
 }
 
@@ -282,7 +294,7 @@ function Wait-UserYieldEnd { param($Game, $Context)
   [void]$script:yieldTimes.Add((Elapsed))
   if ($script:screenCaptureFailing) { $script:yieldsWhileFailing++ }
   Advance $ms
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $ms
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $ms; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $ms
   if ($script:screenAfterYield) { $script:screen = $script:screenAfterYield; $script:screenAfterYield = '' }
 }
 # 공통 진입점 모의: 동결 회전 수(capfailRounds)를 여기서 셉니다(서두 동결 블록이 회전마다 한 번 부름). f9After > 0 이면 연속 실패가 그 초에
@@ -333,6 +345,7 @@ function Test-AbyssEntryWaiting { param($Game)
 }
 function Test-AbyssSelectionScreen { param($Game)
   $script:selectionReads++
+  if ($script:selectionReadHook) { & $script:selectionReadHook }
   if ($script:selSameCallFail -and $script:screen -eq 'selection') {
     # 같은 호출 안 실패 뒤 참 (카드 판독 실패 → 제목·배제 성공의 모양 - RL4(b) 순서): 실패 등록(가상 1초) → 성공 등록 → 참
     $script:readCalls++; Register-Fail; Advance 1000
@@ -422,7 +435,8 @@ function Invoke-EventSkipOrConfirm { param($Game, $LogPrefix, $Outcome = $null)
   if ($script:eventEvery) { $eventStep = @{ Kind = $script:eventEvery } }
   elseif ($script:eventPlan.Count -gt 0 -and (Elapsed) -ge $script:eventPlan[0].At) { $eventStep = $script:eventPlan[0]; $script:eventPlan = @($script:eventPlan | Select-Object -Skip 1) }
   if ($null -eq $eventStep) { return $false }
-  if ($eventStep.YieldMs) { Advance $eventStep.YieldMs; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $eventStep.YieldMs }   # 헬퍼 안 양보 - 시계와 누적만 올립니다 (RLX1i)
+  if ($eventStep.SlowFailMs) { Register-Fail; Advance $eventStep.SlowFailMs; Register-Success }   # 헬퍼 안의 앞 판독 하나가 늦게 실패하고 다음 판독이 되살아남 (RLX5e)
+  if ($eventStep.YieldMs) { Advance $eventStep.YieldMs; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $eventStep.YieldMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $eventStep.YieldMs }   # 헬퍼 안 양보 - 시계와 누적만 올립니다 (RLX1i)
   $eventKind = [string]$eventStep.Kind; $eventWaitMs = 2000; $eventReturn = $true
   switch ($eventKind) {
     'click'         { Send-Mock -X 1187 -Y 67 }
@@ -508,7 +522,7 @@ function Move-CursorOutsideGame { param($Game)
   if ($script:parkYieldMs -gt 0) {
     $parkYield = $script:parkYieldMs; $script:parkYieldMs = 0
     Advance $parkYield
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $parkYield
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $parkYield; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $parkYield
   }
   if ($script:screenAfterPark) { $script:screen = $script:screenAfterPark; $script:screenAfterPark = '' }
   $script:cursorOverGame = $false
@@ -570,7 +584,7 @@ function Invoke-EscButtonTransition {
 }
 function Send-Mock { param([int]$X, [int]$Y, [string]$Force = '')
   $r = $(if ($Force) { $Force } else { Next-Seq 'send' 'sent' })   # -Force = 이벤트 헬퍼 모의의 클릭 생략 갈래 (구현 단위 복귀 연장 3.1)
-  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r })
+  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r }); $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   # ESC 판별은 좌표 쌍입니다 (구현 명세 ESC탐색 3.2): 큰 창 고정점의 X 가 글자 점의 X 와 같아 X 하나로는 글자 클릭과 고정점 클릭이 갈리지 않습니다
   $isEscText = (($X -eq $escTextPoint.X -and $Y -eq $escTextPoint.Y) -or ($X -eq $escBinPoint.X -and $Y -eq $escBinPoint.Y))
   $isEscFixed = (($X -eq $ptEscButtonLarge[0] -and $Y -eq $ptEscButtonLarge[1]) -or ($X -eq $ptEscButton[0] -and $Y -eq $ptEscButton[1]))
@@ -616,24 +630,30 @@ function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) Send-Mock -X (
 # 공지 X 입구는 모의입니다 - 자리 계산과 환산은 test_notice_close_point 가 운영 본문으로 끝까지 봅니다. 여기서는 자리 값(계산 자리 / 빗나감 행의 옛 고정점)만 클릭 모의로 보냅니다
 function Click-NoticeBoardClose { param($Game) Click-GamePoint -Game $Game -ReferenceX $script:noticeClosePoint[0] -ReferenceY $script:noticeClosePoint[1] }
 function Press-KeyVerified { param($Game, $VirtualKey, $Label)
-  # 메뉴 닫기 ESC - 메뉴가 열려 있던 화면으로 돌아감
-  $script:keyVerified++; [void]$script:clickTimes.Add((Elapsed))
+  # 메뉴 닫기 ESC - 메뉴가 열려 있던 화면으로 돌아감. 물러나는 행(keyHolds)은 원문처럼 까닭만 적고 못 보냈다고 돌려줌 (2026-12-27 '다른 창' 설계 가8)
+  if ($script:keyHolds.Count -gt 0) {
+    $script:lastKeyPerformed = $false; $script:lastKeySkipReason, $script:lastKeySkipDetail = $script:keyHolds[0] -split ':'
+    $script:keyHolds = @($script:keyHolds | Select-Object -Skip 1)
+    return $false
+  }
+  $script:keyVerified++; [void]$script:clickTimes.Add((Elapsed)); $script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''; $script:lastKeySkipDetail = ''
   if ($script:screen -eq 'menu') { $script:screen = 'field' } elseif ($script:screen -eq 'menuInside') { $script:screen = 'inside' }
   return $true
 }
 function Press-KeyOnce { param($VirtualKey)
   # 오클릭 복구 ESC (09-15: '어비스' 가 상세를 열면 ESC 로 선택 화면 - escDetailLeadsTo) · 출석 완료 화면의 Space (운영 Invoke-EventSkipOrConfirm 본문 - RLX1g)
-  $script:keyOnce++; [void]$script:clickTimes.Add((Elapsed))
+  $script:keyOnce++; [void]$script:clickTimes.Add((Elapsed)); $script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''; $script:lastKeySkipDetail = ''   # 원문처럼 이번 결과를 적음 - 앞 행의 못 보낸 값이 안 남게
   if ($script:screen -eq 'detail') { $script:screen = $script:escDetailLeadsTo }
   elseif ($VirtualKey -eq 32 -and $script:screen -eq 'attendDone') { $script:spaceSent++; $script:screen = $script:windowLeadsTo }
 }
-# RL4(b) 판독 순서 진리표용 호출별 결과 큐 ('FAIL' = 캡처 실패 등록 후 음성, 그 밖 = 성공 등록 후 그 값)
+# RL4(b) 판독 순서 진리표용 호출별 결과 큐 ('FAIL' = 캡처 실패 등록 후 음성, 'WAIT:값' = 다른 창이 걷히기를 기다린 뒤 그 값(판독 번호와 총 장부만 오름), 그 밖 = 성공 등록 후 그 값)
 function Pop-Rl4 { param([string]$Queue)
   $q = $script:rl4Queues[$Queue]
   if ($null -eq $q -or $q.Count -eq 0) { throw "__RL4_QUEUE_EMPTY_${Queue}__" }
   $item = $q[0]; $script:rl4Queues[$Queue] = @($q | Select-Object -Skip 1)
   $script:readCalls++
   if ("$item" -eq 'FAIL') { Register-Fail; [void]$script:rl4Trace.Add('fail'); return @{ Fail = $true; Value = $null } }
+  if ("$item".StartsWith('WAIT:')) { Register-CoverWait 20000; $item = "$item".Substring(5) }   # 기다린 뒤 새로 읽은 값
   Register-Success; [void]$script:rl4Trace.Add('ok'); return @{ Fail = $false; Value = $item }
 }
 
@@ -644,7 +664,8 @@ function Reset-Case {
   $script:activeFrom = $null; $script:activeUntil = $null
   $script:vclock = [datetime]'2026-10-01 12:00:00'; $script:startClock = $script:vclock
   $script:logs = New-Object 'System.Collections.Generic.List[string]'
-  $script:yieldWaits = 0; $script:yieldSeconds = 5; $script:userYieldTotalMs = [double]0; $script:yieldsWhileFailing = 0
+  # 손댐 장부 · 끊김 번호의 처음 값은 총 장부 · 판독 번호와 일부러 다르게 둡니다 - 증거의 기준은 한쪽에서 떠 두고 견줄 때는 다른 쪽을 보는 잘못(둘을 섞음)이 늘 드러나게 (2026-12-27)
+  $script:yieldWaits = 0; $script:yieldSeconds = 5; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]7000; $script:yieldsWhileFailing = 0
   $script:yieldTimes = New-Object 'System.Collections.Generic.List[double]'
   $script:readCalls = 0; $script:readNames = New-Object 'System.Collections.Generic.List[string]'; $script:captureTimes = New-Object 'System.Collections.Generic.List[double]'
   $script:panelReads = 0; $script:selectionReads = 0; $script:menuChecks = 0; $script:panelReadsAtAbyss = -1
@@ -655,14 +676,15 @@ function Reset-Case {
   $script:clickTimes = New-Object 'System.Collections.Generic.List[double]'; $script:keyVerified = 0; $script:keyOnce = 0; $script:flagRemoved = 0; $script:safeStopFlag = $false
   $script:exitCode = $null; $script:exitAt = $null; $script:threw = ''; $script:endAt = 0
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 잔존 메타 - 오발동 없어야 함
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:failSince = $null; $script:failTotalMs = [double]0
+  $script:skipDetail = 'touching'; $script:keyHolds = @()   # 물러난 까닭의 자세한 값 · 물러날 메뉴 닫기 키 ('까닭:자세한 값')
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 1; $script:failSince = $null; $script:failTotalMs = [double]0
   $script:capfailFrom = $null; $script:capfailUntil = $null; $script:capfailActive = $false; $script:capfailRounds = 0
   $script:persistFail = $false; $script:plan = @{}; $script:planActive = $false; $script:planSlowMs = 0; $script:reservedFail = ''
   $script:failOnceAt = @{}; $script:failOnceCount = @{}; $script:screenOnFailOnce = ''; $script:failOnceSlowMs = 0
   $script:panelFailAfterEsc = $false; $script:panelFailAfterEscDone = $false; $script:screenAtPanelFail = ''
   $script:noticeCalls = 0; $script:noticeFailAtCall = -1; $script:screenAtNoticeFail = ''; $script:noticeFailFrom = $null; $script:noticeScreens = @('notice', 'notice-covered'); $script:noticeClosePoint = $rlxNoticePoint; $script:noticeSecondXCloses = $false
   $script:noticeReadTimes = New-Object 'System.Collections.Generic.List[double]'; $script:noticeTrueTimes = New-Object 'System.Collections.Generic.List[double]'; $script:noticeFailTimes = New-Object 'System.Collections.Generic.List[double]'
-  $script:eventCalls = 0; $script:eventHook = $null; $script:eventYieldToScreen = ''; $script:panelReadHook = $null
+  $script:eventCalls = 0; $script:eventHook = $null; $script:eventYieldToScreen = ''; $script:panelReadHook = $null; $script:selectionReadHook = $null
   $script:screenAtPanelRead = @{}; $script:schedule = @(); $script:schedIdx = 0
   $script:escLeadsTo = ''; $script:escIgnoreUntil = $null; $script:abyssLeadsTo = 'selection'; $script:escDetailLeadsTo = 'selection'
   $script:onFirstEsc = $null; $script:onAbyssClick = $null; $script:selSameCallFail = $false
@@ -686,7 +708,7 @@ function Reset-Case {
   $script:cursorOverGame = $true; $script:parkCalls = 0; $script:parkTimes = New-Object 'System.Collections.Generic.List[double]'; $script:parkYieldMs = 0; $script:screenAfterPark = ''
   $script:diagLog = New-Object 'System.Collections.Generic.List[string]'
   # 복귀 마감 연장 (구현 명세 복귀연장 3.1): 이벤트 헬퍼 시각표 · 운영 본문 스위치 · 아는 창 전이 · 안전 중지 신호 시각표 · 진단 스위치 · 출구 순서 기록
-  $script:eventPlan = @(); $script:eventEvery = ''; $script:eventReal = $false; $script:eventRealHelpers = $false
+  $script:eventPlan = @(); $script:eventEvery = ''; $script:eventReal = $false; $script:eventRealHelpers = $false; $script:waitOnceAt = @{}; $script:waitOnceCount = @{}
   $script:eventResults = New-Object 'System.Collections.Generic.List[string]'; $script:eventOutcomeRefs = 0; $script:confirmClicks = 0; $script:spaceSent = 0
   $script:ghostResults = New-Object 'System.Collections.Generic.List[string]'; $script:ghostReal = $false; $script:stellaTitleReads = 0
   $script:stellaCardLeadsTo = 'stella2'; $script:noticeLeadsTo = 'field'; $script:windowLeadsTo = 'unknown'
@@ -736,6 +758,11 @@ Check-True '기준: 첫 ESC 시각 ≥ W (필드 확정 - 1표본으로 ESC 금�
 Reset-Case -Screen 'field' -ActiveSeq @($true)
 Run-Loop
 Check-Equal '발급 전 양보: 양보 1 → ESC 1 → 어비스 1 → 복귀 확인 1, 메뉴 닫기 0, 출처 재확인 로그 0' ("$($script:yieldWaits)/$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$($script:keyVerified)/$((Count-Log '메뉴 출처를 다시 확인'))") '1/1/1/1/0/0'
+#    1c. 앞서 화면이 한 번 끊겼고(끊김 번호 1) 다른 창을 세 번 기다린(판독 번호 4) 워커도 같습니다 - 증거는 끊김 번호끼리만 견줍니다 (2026-12-27 '다른 창' 설계 4.2)
+Reset-Case -Screen 'field'
+$script:captureFailSerial = 4; $script:captureLossSerial = 1
+Run-Loop
+Check-Equal '전에 끊김 1 · 기다림 3 이 있던 워커가 연 선택 화면: ESC 1 → 어비스 1 → 복귀 확인 1, 메뉴 닫기 0, 코드 없음, 출처 재확인 로그 0, 출처 없음 0' ("$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$($script:keyVerified)/$($script:exitCode)/$((Count-Log '메뉴 출처를 다시 확인'))/$(Unprov)") '1/1/1/0//0/0'
 
 # ── 2. ★ P1: 어비스 클릭 생략(조작) → 양보 중 재입장 + 던전 안 ESC 메뉴 → 옛 토큰으로 누르면 안 됨 ──
 #    필드 → ESC 전송(토큰) → 메뉴 → 어비스 클릭이 user-active 로 생략 → 양보(화면: 던전 안 메뉴) → 메뉴 재감지 → 토큰 폐기 →
@@ -774,6 +801,31 @@ Reset-Case -Screen 'field'
 $script:panelFailAfterEsc = $true; $script:screenAtPanelFail = 'menuInside'
 Run-Loop
 Check-Equal '캡처 공백 중 재입장 + 던전 안 메뉴: 어비스 전송 0, 던전 안 클릭 0, 메뉴 닫기 1, 코드 4' ("$($script:abyssClicksSent)/$($script:abyssClickedFromInside)/$($script:keyVerified)/$($script:exitCode)") '0/0/1/4'
+#    3c. ESC 뒤 첫 패널 판독이 다른 창을 기다리기만 함(판독 번호 · 총 장부만 오름): 그 회전은 버리지만 토큰은 살아 있습니다 - 메뉴를 닫지 않고 다음 회전에 '어비스' (2026-12-27 '다른 창' 설계 4.2)
+#        (끝낸 시각은 기다린 5초만큼 늦습니다 - 그 회전에서 바로 눌렀으면 0.7초가 빠져 아래 대조가 알립니다)
+Reset-Case -Screen 'field'
+$script:onFirstEsc = { $script:armYieldRead = $true }
+$script:panelReadHook = { if ($script:armYieldRead) { $script:armYieldRead = $false; Register-CoverWait 5000 } }
+Run-Loop
+Check-Equal 'ESC 뒤 기다리기만 한 판독: 토큰 유지 → 메뉴 닫기 0 → ESC 1 → 어비스 1 → 복귀 확인 1, 출처 재확인 로그 0, 판독 번호 1, 끊김 번호 그대로 1' ("$($script:keyVerified)/$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$((Count-Log '메뉴 출처를 다시 확인'))/$($script:captureFailSerial)/$($script:captureLossSerial)") '0/1/1/1/0/1/1'
+$coverClickGap = $(if ($script:escTimes.Count -ge 1 -and $script:abyssTimes.Count -ge 1) { [math]::Round($script:abyssTimes[0] - $script:escTimes[0], 1) } else { -1 })
+Check-Equal "ESC 뒤 기다리기만 한 판독: 그 회전의 표본은 버림 - '어비스' 는 ESC 뒤 2초 + 기다린 5초 + 버린 회전 0.7초" $coverClickGap 7.7
+#    3d. 메뉴에서 '어비스' 글자를 읽는 사이 기다림: 찾은 자리가 옛 화면의 것일 수 있어 그 회전은 누르지 않습니다 (누르려다 물러나면 출처까지 버림 - 나9 ③ 첫째 자리)
+Reset-Case -Screen 'field'
+$script:waitOnceAt = @{ 'Find-GameTextPoint:어비스' = 1 }
+Run-Loop
+$menuClickGap = $(if ($script:escTimes.Count -ge 1 -and $script:abyssTimes.Count -ge 1) { [math]::Round($script:abyssTimes[0] - $script:escTimes[0], 1) } else { -1 })
+Check-Equal "메뉴에서 '어비스' 글자를 읽는 사이 기다림: 그 회전은 안 누르고 다시 읽어 누름(ESC 뒤 2초 + 5초 + 0.7초) - 메뉴 닫기 0 · ESC 1 · 어비스 1 · 복귀 확인 1 · 출처 재확인 로그 0" (
+  "$($script:keyVerified)/$($script:escClicksSent)/$($script:abyssClicksSent)/$(Done)/$((Count-Log '메뉴 출처를 다시 확인'))/$menuClickGap") '0/1/1/1/0/7.7'
+#    3e. 어느 화면도 아닌 것으로 정하기 앞에서 읽는 사이 기다렸거나 화면이 끊김: 서로 다른 때의 화면을 섞은 '어느 상태도 아님' 이라 이벤트 화면 닫기로 가지 않고 새로 읽습니다 (나9 ③ 둘째 자리)
+foreach ($mixedRow in @(@('기다림', 5.7), @('화면 끊김', 0.7))) {
+  Reset-Case -Screen 'unknown'
+  if ($mixedRow[0] -eq '기다림') { $script:waitOnceAt = @{ 'Test-HomeEndEscHud' = 1 } } else { $script:failOnceAt = @{ 'Test-HomeEndEscHud' = 1 }; $script:failOnceSlowMs = 0 }
+  $script:firstEventAt = [double]-1
+  $script:eventHook = { if ($script:firstEventAt -lt 0) { $script:firstEventAt = [math]::Round((Elapsed), 1) } }
+  Run-Loop
+  Check-Equal "알 수 없는 화면 · HUD 를 읽는 사이 $($mixedRow[0]): 이벤트 화면 닫기는 다음 회전에서 처음 부름 (초)" $script:firstEventAt $mixedRow[1]
+}
 
 # ── 4. P2: 던전 안 첫 확인 뒤 캡처 실패 동결은 20초 창에서 제외 ─────────────────────
 #    던전 안(1, t=0) → 회전 2 부터 캡처 실패 30회전(continue 형 동결 - 회전 0.7초, 탐침 포함) → 복구 뒤 20초 창을 다시 채워 코드 4.
@@ -950,7 +1002,12 @@ $rl4Rows = @(
   @{ Name = '카드 실패 → 제목 실패'; Ocr = @('FAIL', 'FAIL'); Panel = @(); Entry = @(); Expect = $false },
   @{ Name = '이름 둘 → 패널 판독 실패'; Ocr = @('허상의정박지광기의동굴'); Panel = @('FAIL'); Entry = @(); Expect = $false },
   @{ Name = '이름 둘 → 패널 none → 접힌 패널 판독 실패'; Ocr = @('허상의정박지광기의동굴'); Panel = @('none'); Entry = @('FAIL'); Expect = $false },
-  @{ Name = "이름 둘 → 패널 'ready'"; Ocr = @('허상의정박지광기의동굴'); Panel = @('ready'); Entry = @(); Expect = $false })
+  @{ Name = "이름 둘 → 패널 'ready'"; Ocr = @('허상의정박지광기의동굴'); Panel = @('ready'); Entry = @(); Expect = $false },
+  # 카드를 본 뒤 배제 판독에서 기다리면 카드는 기다리기 앞의 화면임 → 처음부터 다시 읽음 (2026-12-27 '다른 창' 설계 나46. 기다리는 사이 사용자가 고르는 화면을 닫고 던전에 들어갔을 수 있음)
+  @{ Name = '이름 둘 → 패널에서 기다림 → 다시 읽으니 전투 화면'; Ocr = @('허상의정박지광기의동굴', '전투', '모험가'); Panel = @('WAIT:none'); Entry = @($false); Expect = $false; Reads = 5 },
+  @{ Name = '이름 둘 → 접힌 패널에서 기다림 → 다시 읽으니 전투 화면'; Ocr = @('허상의정박지광기의동굴', '전투', '모험가'); Panel = @('none'); Entry = @('WAIT:'); Expect = $false; Reads = 5 },
+  @{ Name = '이름 둘 → 패널에서 기다림 → 다시 읽어도 고르는 화면'; Ocr = @('허상의정박지광기의동굴', '허상의정박지광기의동굴'); Panel = @('WAIT:none', 'none'); Entry = @($false, $false); Expect = $true; Reads = 6 },
+  @{ Name = '카드를 읽는 사이 기다림 → 그 값이 이미 기다린 뒤의 화면이라 다시 읽지 않음'; Ocr = @('WAIT:허상의정박지광기의동굴'); Panel = @('none'); Entry = @($false); Expect = $true; Reads = 3 })
 foreach ($row in $rl4Rows) {
   Reset-Case -Screen 'unknown'
   $script:rl4Mode = $true; $script:rl4Queues = @{ ocr = @($row.Ocr); panel = @($row.Panel); entry = @($row.Entry) }
@@ -958,6 +1015,7 @@ foreach ($row in $rl4Rows) {
   try { $rl4Result = Test-AbyssSelectionScreenReal -Game $null } catch { $rl4Error = $_.Exception.Message }
   $rl4Tail = @($script:rl4Trace | Select-Object -Last 3) -join ','
   $rl4Detail = "(결과 $rl4Result, 판독 $($script:rl4Trace -join ','), 오류 '$rl4Error')"
+  if ($row.ContainsKey('Reads')) { Check-Equal "RL4(b) $($row.Name) → 판독 수" $script:rl4Trace.Count $row.Reads }
   if ($row.Expect) {
     Check-True "RL4(b) $($row.Name) → 참, 마지막 세 판독 성공, 반환 때 플래그 거짓" ($rl4Result -eq $true -and $rl4Tail -eq 'ok,ok,ok' -and -not $script:screenCaptureFailing -and $rl4Error -eq '') $rl4Detail
   } else {
@@ -1081,14 +1139,27 @@ Check-True 'RLP2(b0) 느린 전이 + 0ms 양보 → 완료 0, 코드 4 (게이�
 Reset-Case -Screen 'field'
 $script:abyssLeadsTo = 'detail'; $script:escDetailLeadsTo = 'unknown'
 $script:onAbyssClick = { $script:armYieldRead = $true }
-$script:panelReadHook = { if ($script:armYieldRead -and $script:keyOnce -ge 1) { $script:armYieldRead = $false; $script:userYieldTotalMs += 100; $script:screen = 'selection' } }
+$script:panelReadHook = { if ($script:armYieldRead -and $script:keyOnce -ge 1) { $script:armYieldRead = $false; $script:userYieldTotalMs += 100; $script:userTouchTotalMs += 100; $script:screen = 'selection' } }
 Run-Loop
 Check-True 'RLP2(c) 판독 안 양보(게이트 밖) → 완료 0, 코드 4' ((Done) -eq 0 -and $script:exitCode -eq 4) "(코드 $($script:exitCode), ESC 키 $($script:keyOnce))"
+#   (c′) (c) 와 같은 자리에서 다른 창을 기다리기만 함(판독 번호 · 총 장부만 오름): 손을 댄 것도 화면이 끊긴 것도 아니라 출처가 살아 있음 → 완료 1 (2026-12-27 '다른 창' 설계 4.2)
+Reset-Case -Screen 'field'
+$script:abyssLeadsTo = 'detail'; $script:escDetailLeadsTo = 'unknown'
+$script:onAbyssClick = { $script:armYieldRead = $true }
+$script:panelReadHook = { if ($script:armYieldRead -and $script:keyOnce -ge 1) { $script:armYieldRead = $false; Register-CoverWait 5000; $script:screen = 'selection' } }
+Run-Loop
+Check-Equal 'RLP2(c′) 회전 첫 판독이 기다리기만 함 → 완료 1, 코드 없음, ESC 키 1, 출처 없음 0, 기다림 1' ("$(Done)/$($script:exitCode)/$($script:keyOnce)/$(Unprov)/$($script:captureFailSerial)") '1//1/0/1'
 # RLP3. 정상(1절 기준 + ③)과 (b) 클릭 직후 조작: 조작이 클릭 다음 회전부터 참 → 완료 1·양보 0 (완료 예약이 게이트보다 먼저 - 확인 창)
 Reset-Case -Screen 'field'
 $script:onAbyssClick = { $script:activeSeq = @($true, $true, $true); $script:activeIdx = 0 }
 Run-Loop
 Check-True 'RLP3(b) 클릭 직후 조작 → 완료 1, 양보 0, 코드 없음' ((Done) -eq 1 -and $script:yieldWaits -eq 0 -and $null -eq $script:exitCode) "(양보 $($script:yieldWaits))"
+#   (c) 확인 루프의 첫 선택 화면 판독이 다른 창을 기다리기만 함 → 그 자리에서 완료 예약 (총 장부는 5초 늘었지만 손댐 장부는 그대로 - 2026-12-27 '다른 창' 설계 4.2)
+Reset-Case -Screen 'field'
+$script:onAbyssClick = { $script:armYieldRead = $true }
+$script:selectionReadHook = { if ($script:armYieldRead) { $script:armYieldRead = $false; Register-CoverWait 5000 } }
+Run-Loop
+Check-Equal 'RLP3(c) 확인 루프 판독이 기다리기만 함 → 완료 1, 코드 없음, 출처 없음 0, 기다림 1, 완료 회전의 판독 0' ("$(Done)/$($script:exitCode)/$(Unprov)/$($script:captureFailSerial)/$($script:panelReads - $script:panelReadsAtAbyss)") '1//0/1/0'
 # RLP4. (a) 확인 루프의 선택 화면 판독이 '같은 호출 안 실패 뒤 참' → 완료 1 (같은 단계 실패 허용 - 기준은 그 시도의 판독 직전 일련번호)
 Reset-Case -Screen 'field'
 $script:selSameCallFail = $true
@@ -1146,6 +1217,17 @@ $script:schedule = @(@(10, 'loading'), @(14, 'fieldMisread'), @(17.5, 'inside'))
 $script:safeStopFlag = $true
 Run-Loop
 Check-True 'RLP8(d) 안전 중지 예약 + 입장 과도: 소비 0, 던전 안 코드 4' ($script:flagRemoved -eq 0 -and $script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 던전 안 확인') "(소비 $($script:flagRemoved), 코드 $($script:exitCode))"
+# RLW1. 던전 안을 한 번 본 뒤 다른 창이 25초 가림 (2026-12-27 '다른 창' 설계 나19): 가려진 시간은 던전 안에 있었다는 증거가 아니라, 걷힌 뒤 20초를 새로 셈. 예전 꼴은 걷힌 뒤 첫 표본(27.7초)에서
+#   '20초 이상 던전 안' 으로 보고 멈춤. 기다림은 둘째 바퀴의 첫 판독에서 일어나고, 그 바퀴의 표본은 판독 번호가 바뀌어 버려짐 (0초 표본 → 2초 쉼 → 25초 가림 → 0.7초 쉼 = 27.7초가 걷힌 뒤 첫 표본)
+Reset-Case -Screen 'inside'
+$script:panelReadHook = { if ($script:panelReads -eq 2) { Register-CoverWait 25000 } }
+Run-Loop
+Check-True 'RLW1(a) 던전 안 1번 → 25초 가림 → 걷힌 뒤에도 던전 안: 걷힌 뒤 20초를 새로 세어 47.7초에 던전 안 코드 4 (27.7초가 아님), 클릭·키 0' ($script:exitCode -eq 4 -and $script:diagContext -eq '어비스 복귀 중 던전 안 확인' -and [math]::Abs($script:exitAt - 47.7) -le 0.01 -and (Count-Log '(11회, 20초 이상)') -eq 1 -and (AllInput) -eq 0) "(코드 $($script:exitCode), 정지 $($script:exitAt), 11회 줄 $(Count-Log '(11회, 20초 이상)'))"
+Reset-Case -Screen 'inside'
+$script:panelReadHook = { if ($script:panelReads -eq 2) { Register-CoverWait 25000 } }
+$script:schedule = @(, @(31, 'field'))
+Run-Loop
+Check-True 'RLW1(b) 걷힌 뒤 던전 안이 두 번 보이고 필드로 나옴: 멈추지 않고 고르는 화면까지 돌아감 (완료 1, 코드 없음)' ((Done) -eq 1 -and $null -eq $script:exitCode -and $script:threw -eq '') "(코드 '$($script:exitCode)', 완료 $(Done), 정지 $($script:endAt), throw '$($script:threw)')"
 #   안전 중지 예약은 필드 확정(W) 뒤에만 소비 → 호출부 코드(준비 실행 10)
 Reset-Case -Screen 'field'
 $script:safeStopFlag = $true
@@ -1362,6 +1444,18 @@ Run-Loop
 $rle8SkipLogs = Count-Log 'ESC 클릭 건너뜀 \(사용자 조작\)'
 Check-Equal "RLE8 user-active 생략: 사건 '대피, 고정점 생략(user-active) $escLargeXY, 고정점 $escLargeXY, 대피, 진단, 고정점 $escSmallXY'" (FirstEvents 6) "대피, 고정점 생략(user-active) $escLargeXY, 고정점 $escLargeXY, 대피, 진단, 고정점 $escSmallXY"
 Check-Equal 'RLE8 양보 1, 건너뜀 줄 1, 생략과 재시도 사이 E5 줄 없음 (1회 다음이 3회)' ("$($script:yieldWaits)/$rle8SkipLogs/$(FirstE5Tails 2)") '1/1/1회, 커서 게임 위 | 3회, 커서 게임 위'
+# RLE8c 같은 자리에서 다른 창에 가려져 물러남: 가는 길은 같고 적는 까닭만 다름 (2026-12-27 '다른 창' 설계 나40)
+Reset-Case -Screen 'field' -SendSeq @('user-active')
+$script:escNormalDefault = 'miss'; $script:windowWidth = 1908; $script:skipDetail = 'covered'
+Run-Loop
+Check-Equal "RLE8c 가려져 물러남: 건너뜀 줄의 까닭 '다른 창에 가려짐' 1 · '사용자 조작' 0 · 양보 1" "$(Count-Log 'ESC 클릭 건너뜀 \(다른 창에 가려짐\)')/$(Count-Log '사용자 조작')/$($script:yieldWaits)" '1/0/1'
+# RLE8d 메뉴 닫기 ESC(출처를 모르는 메뉴)가 물러남: 까닭은 키 함수가 적은 것 (예전에는 늘 '게임 전면 확인 실패'). 화면이 그대로라 다음 회전에 다시 보냄
+foreach ($rle8Key in @(@{ Hold = 'user-active:covered'; Word = '다른 창에 가려짐' }, @{ Hold = 'user-active:touching'; Word = '사용자 조작' }, @{ Hold = 'not-foreground:'; Word = '게임 창을 앞으로 못 올림' })) {
+  Reset-Case -Screen 'menu'
+  $script:keyHolds = @($rle8Key.Hold)
+  Run-Loop
+  Check-Equal "RLE8d 메뉴 닫기 키가 물러남 '$($rle8Key.Hold)': 그 까닭의 줄 1 · 다음 회전에 보냄 1" "$(Count-Log ([regex]::Escape("복귀 중 메뉴 닫기 ESC 를 보내지 못했습니다 ($($rle8Key.Word)) - 다음 회전에서 재시도")))/$($script:keyVerified)" '1/1'
+}
 #      토큰 폐기: 옛 토큰 보유 → E5 → 고정점 생략 + 0ms 양보(누적 차분 0 - 2c 와 같은 경계) 중 던전 안 메뉴 → 생략 자리의 명시 폐기가 막아 어비스를 누르지 않고 닫습니다
 Reset-Case -Screen 'field' -SendSeq @('sent', 'user-active')
 $script:escNormalSeq = @('found', 'miss', 'miss'); $script:escNormalDefault = 'miss'; $script:windowWidth = 1908; $script:escIgnoreUntil = 20000
@@ -1897,7 +1991,7 @@ foreach ($rlxSkip in @(@{ Kind = 'click-user'; Reason = 'user-active' }, @{ Kind
 }
 # RLX4c 고스트 생략 둘 (X7): 참은 전송이 아닙니다 - 화면이 남아 매 회전 시도합니다. 운영 Close-GhostRegisterPrompt 본문을 돕니다 (참 · 메타 거짓을 모의가 정해 두면 이 행이 볼 것이 없습니다)
 #       RLX4c′ 생략 1번 뒤 다음 회전이 전송하면 연장은 그 회전 한 번이고, 헬퍼 안 2초 뒤입니다
-$rlxGhostSkipLine = @{ 'user-active' = '고스트 등록 안내 감지 - 사용자 조작으로 클릭을 건너뜀'; 'cursor-not-ready' = '고스트 등록 안내 감지 - 커서 확인이 안 돼 클릭을 건너뜀' }
+$rlxGhostSkipLine = @{ 'user-active' = '고스트 등록 안내 감지 - 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 재시도'; 'cursor-not-ready' = '고스트 등록 안내 감지 - 커서 확인이 안 돼 클릭을 건너뜀' }
 foreach ($rlxSkip in @('user-active', 'cursor-not-ready')) {
   Reset-Case -Screen 'unknown' -SendSeq (@($rlxSkip) * 60)
   $script:ghostReal = $true; $script:schedule = @(, @(10, 'ghost'))
@@ -1959,6 +2053,23 @@ $rlxFirstRead = @($script:captureTimes | Where-Object { $_ -ge $rlxYieldUntil } 
 $rlxFirstClick = @($script:clickTimes | Where-Object { $_ -ge $rlxYieldUntil } | Select-Object -First 1)[0]
 Check-Throw 'RLX4g yield-false + 실제 조작: throw · 연장 줄 0 · end ≈ B + 양보' ($rlxBase + $script:userYieldTotalMs / 1000.0) 0
 Check-True "RLX4g 분기: yield-false 1번(Outcome 'user-active'), 양보 1, 그 회전 · 양보 중 클릭 0, 양보 뒤 첫 클릭은 새 판독 뒤, Adj ≈ B" (($script:eventResults -join ';') -eq 'yield-false|False||user-active' -and $script:yieldWaits -eq 1 -and (ClicksIn $rlxYieldFrom $rlxYieldUntil) -eq 0 -and $null -ne $rlxFirstRead -and $null -ne $rlxFirstClick -and $rlxFirstRead -lt $rlxFirstClick -and (Near (Adj) $rlxBase)) "(분기 '$($script:eventResults -join ';')', 양보 $($script:yieldWaits), 창 안 $(ClicksIn $rlxYieldFrom $rlxYieldUntil), 판독 $rlxFirstRead, 클릭 $rlxFirstClick, Adj $(Adj))"
+# RLX4g′ 헬퍼가 기다렸다 돌아온 회전은 거기서 끝납니다 (2026-12-27 단위 1 · 2 구현 리뷰): 알 수 없는 화면이 문턱에 닿는 회전에서 출석 창 헬퍼가 손댐을 기다렸다 거짓으로 돌아옴.
+#      기다리는 사이 화면이 필드로 바뀌었으면 '알 수 없음' 은 기다리기 전의 판독입니다 - 그 회전에서 X 후보를 누르지 않고 새로 읽습니다 (규칙 4). 기다린 시간이 0 인 경계도 같습니다.
+#      먼저 그냥 돌려 X 후보를 누르는 회전에서 헬퍼를 부른 때를 재고, 같은 때에 기다림을 넣습니다
+$rlx4g2Times = New-Object 'System.Collections.Generic.List[double]'
+Reset-Case -Screen 'unknown'
+$script:eventHook = { $rlx4g2Times.Add((Elapsed)) }
+Run-Loop
+$rlx4g2FirstX = FirstXAfter 0
+$rlx4g2At = [double](@($rlx4g2Times | Where-Object { $_ -le $rlx4g2FirstX })[-1])
+Check-True 'RLX4g′ 준비: 그냥 돌리면 그 회전에서 X 후보를 누름' (($rlx4g2FirstX -gt $rlxUnknownSeconds) -and (($rlx4g2FirstX - $rlx4g2At) -lt 3)) "(헬퍼 $rlx4g2At, X $rlx4g2FirstX)"
+foreach ($rlx4g2YieldMs in 5000, 0) {
+  Reset-Case -Screen 'unknown'
+  $script:eventPlan = @(@{ At = $rlx4g2At; Kind = 'yield-false'; YieldMs = $rlx4g2YieldMs })
+  $script:eventHook = { if ((Elapsed) -ge $rlx4g2At) { $script:screen = 'field'; $script:eventHook = $null } }
+  Run-Loop
+  Check-Equal "RLX4g′ 헬퍼 안에서 ${rlx4g2YieldMs}ms 기다리는 사이 필드로 바뀜: X 후보 0, 새로 읽어 복귀 확인 1, throw 없음" "$($script:eventResults -join ';')/$(@(XPoints).Count)/$(Done)/$($script:threw)" 'yield-false|False||user-active/0/1/'
+}
 # RLX4h (X3) 운영 본문의 클릭 생략: 위 RLX4a·b 의 모의는 운영 본문을 지나지 않습니다 - 생략 회전이 운영 본문에서도 전송으로 읽히지 않는지 실제 본문으로 봅니다 (모의만이면 코드와 테스트가 같은 가정으로 함께 틀림 - 규칙 9).
 #       생략 1번 뒤 다음 회전이 전송합니다 - 연장은 그 회전 한 번입니다. X 후보가 생략 차례를 먼저 쓰지 않게 창은 문턱 전에 띄웁니다. 세 헬퍼는 Outcome 을 받지 않아 메타만 봅니다
 foreach ($rlxWin in @(@{ Id = '건너뛰기'; Screen = 'skipBook' }, @{ Id = '협동 X'; Screen = 'coopBoard' }, @{ Id = '네트워크'; Screen = 'network' }, @{ Id = "주간 '닫기'"; Screen = 'weekly' })) {
@@ -2000,8 +2111,9 @@ Run-Loop
 Check-M1 'RLX5d 마감 넘는 실패 창 + 안전 중지: M1 결말'
 Check-True 'RLX5d 복구 뒤 조정 마감에서만 판정: exit 시각 ≥ 200 · ≈ B + 150, Adj ≈ B' ($script:exitAt -ge 200 -and (Near $script:exitAt ($rlxBase + 150)) -and (Near (Adj) $rlxBase)) "(exit $($script:exitAt), Adj $(Adj))"
 # RLX5e 같은 회전 느린 실패 10초 + 전송: 연장 앞 조정이 캡처 실패까지 봐야 합니다 (양보 조정만이면 그 10초가 남은 시간에서 빠져 end 가 +10)
+#   2026-12-27: 헬퍼 앞의 판독에서 실패한 회전은 이제 그 회전에 누르지 않으므로(3e), 같은 회전에서 실패 뒤 보내는 모양은 헬퍼 안에서만 납니다 - 실패를 그리로 옮겼습니다
 Reset-Case -Screen 'unknown'
-$script:eventPlan = @(@{ At = 0; Kind = 'click' }); $script:failOnceAt = @{ 'Test-HomeEndEscHud' = 1 }; $script:failOnceSlowMs = 10000
+$script:eventPlan = @(@{ At = 0; Kind = 'click'; SlowFailMs = 10000 })
 Run-Loop
 $rlxT = LastExt
 Check-Throw 'RLX5e 같은 회전 느린 실패 10초 + click: throw · end ≈ T + B · 연장 줄 1' ($rlxT + $rlxBase) 1

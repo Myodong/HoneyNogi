@@ -131,10 +131,10 @@ Assert-Case '게이트: 전면 여부로 판단하지 않는다(전면X 에서�
   ((($parkBodyEarly -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n") -match 'Test-GameForeground') 'False'
 # ※ 유휴 검사는 쓰면 안 됩니다 - 우리 클릭(mouse_event)이 유휴를 0으로 리셋해서, 정작
 #   클릭 직후 대피(제보 시나리오 그 자체)를 항상 막습니다(3차 점검 실측).
-# 주석에는 '왜 쓰면 안 되는지'가 적혀 있으므로 주석을 뺀 코드로 검사합니다
+# 주석에는 '왜 쓰면 안 되는지'가 적혀 있으므로 주석을 뺀 코드로 검사합니다. 2026-12-27 에 옛 유휴 함수(Get-UserIdleSeconds)가 없어지고 손을 뗀 시계 둘이 생겨 그 이름도 봅니다
 $parkCodeOnly = (($parkBodyEarly -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
 Assert-Case '게이트: 유휴 검사는 쓰지 않는다(클릭 직후 대피를 스스로 막음)' `
-  ($parkCodeOnly -match 'Get-UserIdleSeconds') 'False'
+  ($parkCodeOnly -match 'Get-(UserIdle|UserHandsOff|CoverHandsOff)Seconds') 'False'
 Assert-Case '배선: 커서 현재 위치를 읽어 넘김(이미 밖이면 무동작)' `
   ($workerRaw -match 'GetCursorPos\(\[ref\]\$cursor\)') 'True'
 # ★ 6차: GetCursorPos 실패 3곳이 **전부 실패로 기록**돼야 합니다. 하나라도 조용히 return/false
@@ -156,7 +156,7 @@ Assert-Case '실패기록: 확인을 -and 사슬에 묶지 않는다' `
 #   짝을 잘못 맺기 때문에, 실제로 탐색 전 대피 한 곳을 지워도 통과했습니다(2026-08-09 변이
 #   실험으로 확인). 개수도 `-ge` 가 아니라 **정확한 값**으로 고정합니다 - 늘리거나 줄일 때
 #   이 숫자를 함께 고쳐야 리뷰에 걸립니다.
-foreach ($popupFn in @('Invoke-PurchasePopupSweep', 'Invoke-AfterEntryKeys')) {
+foreach ($popupFn in @('Invoke-PurchasePopupSweep', 'Close-AfterEntryPurchasePopup')) {
   $fnBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($popupFn))
   Assert-Case "배선: $popupFn 은 탐색 **바로 앞**에서 대피" `
     ($fnBody -match 'Move-CursorOutsideGame -Game \$Game\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*\$\w+ = Find-GameTextPoint') 'True'
@@ -209,8 +209,11 @@ Assert-Case '배선: 대피(줄 끝 주석 없는 형태)는 판독 직전에만
 # 2026-12-24 +1: 던전 '파티 찾기'를 누르기 직전의 글자 확인 앞 - 커서가 그 글자를 덮으면 버튼이 없는 것으로 보고 멈춥니다 (줄 끝 주석). 차례는 test_party_find_yield 가 고정합니다
 # 2026-12-25 +2: 결과 화면의 잔량을 두 번 읽기 직전마다(Get-DgResultCoinBalance) - 장면 넘기기를 누른 커서가 재화 줄을 덮어 '5/150' 이 '50' 으로 읽혔습니다. 둘째 앞에서도
 #   부르는 까닭은 0.7초 사이에 사용자가 커서를 도로 넣을 수 있어서입니다 (줄 끝 주석). 차례는 test_ht_coin_stop 이 고정합니다
-Assert-Case '배선: 대피 호출 총량 (양보 재판독 18곳 + ESC 탐색 실패 갈래 1곳 포함 - 늘리면 이 숫자도 함께)' `
-  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 40   # 2026-12-25 결과 화면 잔량 판독 38 → 40 (위 주석) · 2026-12-24 던전 '자동 재도전' 스위치 끄기 · '파티 찾기' 글자 확인 36 → 38 (위 주석) · 2026-12-13 어비스 토글 읽기 함수(Read-AbyssChanceToggle) 서두 양보 뒤 +1 (줄 끝 주석 - 위 13곳 계수와 분리) · 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
+# 2026-12-27 +3: 누르기가 물러난 뒤 다시 읽기 직전 - 입장 확인 창 '일주일 동안 보지 않기' 와 '입장하기'(Resolve-DgEnterConfirmPopup) · 어비스 혼자하기 탭의 상세 화면 확인 앞
+#   (줄 끝 주석. 기다리는 동안 사용자가 커서를 그 글자 위에 두었을 수 있음). 차례는 test_cover_read_entry R17 이 고정합니다
+# 2026-12-27 +1: 읽는 입구가 걷히기를 기다린 뒤 다시 찍기 직전(Wait-GameUncoveredForRead) - 게임을 눌러 걷은 커서가 글자 위에 있습니다 (줄 끝 주석). 차례는 test_cover_read_entry R2 · R6 이 고정합니다
+Assert-Case '배선: 대피 호출 총량 (양보 재판독 21곳 + ESC 탐색 실패 갈래 1곳 포함 - 늘리면 이 숫자도 함께)' `
+  ([regex]::Matches($workerRaw, '(?m)^\s*Move-CursorOutsideGame -Game \$[Gg]ame').Count) 44   # 2026-12-27 읽는 입구 43 → 44 · 물러난 누르기 뒤 다시 읽기 앞 40 → 43 (위 주석) · 2026-12-25 결과 화면 잔량 판독 38 → 40 (위 주석) · 2026-12-24 던전 '자동 재도전' 스위치 끄기 · '파티 찾기' 글자 확인 36 → 38 (위 주석) · 2026-12-13 어비스 토글 읽기 함수(Read-AbyssChanceToggle) 서두 양보 뒤 +1 (줄 끝 주석 - 위 13곳 계수와 분리) · 2026-09-16 어비스 '우연한 만남' 켜기 루프 +2 (양보 후·커서 미확인 후 재판독 직전 대피) · 2026-11-04 ESC 탐색 실패 갈래 +1 · 2026-12-07 진행 불가 화면 판정 +1
 # 그 1곳의 자리 (개수만 맞추고 엉뚱한 데 넣는 것을 막음 - 주석 뺀 사본): 복귀 루프 안 대피는 정확히 1곳이고 E5 갈래 안입니다 - 커서 자리를 줄에 남긴 뒤, 3회째 진단 앞(다음 판독이 볼 화면을 찍음), 그 갈래의 continue 앞
 $returnLoopBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Return-ToAbyssSelection')))
 Assert-Case '배선: 복귀 루프 안 대피 호출은 1곳' `

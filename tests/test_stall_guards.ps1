@@ -1039,83 +1039,31 @@ Assert-Case '진리표: 핸들 0 + 60초 → 조건 정지' (Test-ShouldStopForD
 Assert-Case '진리표: 정상 생존 → 계속 대기' (Test-ShouldStopForDeadGame $true $false $false 300) 'continue'
 Assert-Case '진리표: 프로세스 참조 없음 → 계속(초기화 전)' (Test-ShouldStopForDeadGame $false $false $false 300) 'continue'
 
-# ── ③ 최소화는 복원을 기다린 뒤에만 던진다 ──────────────────────────────────
+# ── ③ 최소화 · 가려짐은 읽는 입구와 부르는 고리가 기다리고, 자리 계산은 기다리지 않는다 ──
+# 2026-12-27: 최소화도 '다른 창이 가림' 과 같은 길로 기다립니다. 25초 뒤 던져 회차가 끝나던 옛 복원 대기는 없앴습니다 (기다림의 내용은 test_cover_wait · test_cover_read_entry 가 돌려서 봄)
 $scaledBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-ScaledScreenPoint')))
-$waitBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-GameRestoredIfMinimized')))
-$clickBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-GamePoint')))
-# ★ 대기는 **클릭 진입점에만** 둡니다. 공용 입구(Get-ScaledScreenPoint)에 두면 픽셀 판정의
-#   표본 수(한 판정에 27회) × 재시도 횟수만큼 곱해져 수십 분을 무음으로 태웁니다
-#   (4차 점검 실측: 27표본 × 25초 × 5회전 ≈ 56분, catch { continue } 가 예외를 삼킴).
-Assert-Case '최소화: 공용 입구는 기다리지 않고 즉시 던진다(곱셈 방지)' `
+# ★ 기다림을 자리 계산(Get-ScaledScreenPoint)에 두면 픽셀 판정의 표본 수(한 판정에 수십 번) × 재시도 횟수만큼 곱해져 수십 분을 무음으로 태웁니다
+#   (4차 점검 실측: 27표본 × 25초 × 5회전 ≈ 56분, catch { continue } 가 예외를 삼킴). 읽는 입구의 기다림이 표본마다 곱해지지 않는 것은 test_cover_read_entry R7 이 돌려서 봅니다
+Assert-Case '최소화: 자리 계산은 기다리지 않고 즉시 던진다(곱셈 방지)' `
   ([bool]($scaledBody -match 'IsIconic[\s\S]{0,120}throw')) 'True'
-$scaledCode = Remove-SourceComments -Text $scaledBody
-Assert-Case '최소화: 공용 입구에 대기 루프가 없다' `
-  ([bool]($scaledCode -match 'Invoke-AutoRefocus|Start-Sleep')) 'False'
-Assert-Case '최소화: 클릭 진입점에서만 복원을 기다린다' `
-  ([bool]($clickBody -match 'Wait-GameRestoredIfMinimized -Game \$Game')) 'True'
-Assert-Case '최소화: 대기 함수가 복원을 시도한다' `
-  ([bool]($waitBody -match 'Invoke-AutoRefocus -Game \$Game')) 'True'
-# ★ 7차 변이 실측: 루프 안 **복원 감지 4줄**을 통째로 지워도 이 파일의 단언이 전부 통과했습니다
-#   (test_guard_constants 만 잡았음). 그러면 창이 곧 돌아와도 예산 25초를 끝까지 태우고
-#   거짓 경고를 남기며, Click-GamePoint 는 호출부가 80여 곳이라 클릭 1회마다 25초가 붙습니다.
-#   이 계약의 주인은 이 파일이므로 여기에도 앵커를 답니다 (아래 $waitCodeOnly 정의보다
-#   앞이라 여기서 따로 만듭니다 - 주석에 걸리는 거짓 안심을 피하려면 코드 사본이어야 합니다).
-$waitCodeEarly = Remove-SourceComments -Text $waitBody
-Assert-Case '최소화: 복원되면 즉시 탈출한다(예산을 끝까지 태우지 않음)' `
-  ([bool]($waitCodeEarly -match "IsIconic\(\`$Game\.MainWindowHandle\)\) \{\s*\r?\n\s*Write-RunLog '\[안내\] 최소화된 게임 창을 복원해 진행합니다\.'\s*\r?\n\s*return")) 'True'
-Assert-Case '최소화: IsIconic 검사는 진입 1 + 루프 1 = 정확히 2곳' `
-  ([regex]::Matches($waitCodeEarly, 'IsIconic\(\$Game\.MainWindowHandle\)').Count) 2
-# ★ 캡처 경로의 스로틀($script:lastMinimizedRestoreAt)을 **공유하면 안 됩니다.** 캡처가 방금
-#   복원을 시도해 시각을 찍어 둔 상태로 들어오면 '이미 기다린 실패'로 오해해 17ms 만에
-#   복원 0회로 반환하고, 바로 뒤 Get-ScaledScreenPoint 가 throw 해 회차가 죽습니다
-#   (5차 점검 실행 확인). 끝내 복원 안 되면 어차피 예외로 끝나므로 스로틀 자체가 불필요합니다.
-$waitCodeOnly = Remove-SourceComments -Text $waitBody
-Assert-Case '최소화: 캡처 경로 스로틀을 공유하지 않는다' `
-  ([bool]($waitCodeOnly -match 'lastMinimizedRestoreAt')) 'False'
-# 직접 좌표 변환을 쓰는 곳도 같은 복원 계약에 넣어야 합니다 (난이도 알약 탐색 / 생활 목록 드래그 / 공지 X - 창 크기로 자리를 재므로 복원 뒤에 재야 합니다)
-Assert-Case '최소화: 복원 대기를 부르는 곳 5곳 (클릭 + 난이도 + 생활 스크롤 + 공지 X + 어비스 목록 끌기)' `
-  ([regex]::Matches($workerCode, 'Wait-GameRestoredIfMinimized -Game \$Game').Count) 5
-foreach ($direct in @('Find-DgDifficultyPoint', 'Invoke-LifeListScroll', 'Invoke-AbyssListDrag')) {
-  $b = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($direct)))
-  Assert-Case "최소화: $direct 도 복원 계약에 포함" `
-    ([bool]($b -match 'Wait-GameRestoredIfMinimized -Game \$Game')) 'True'
-}
-# ★ 이 두 단언은 7차 점검 전까지 **주석에만 걸려 있었습니다.** $waitBody 는 AST 의
-#   Extent.Text 라 주석을 포함하는데, 6차에서 로그 문구를 바꾼 뒤에도 설명 주석에 옛 문구가
-#   남아 계속 초록이었습니다. 즉 '문구 계약을 검증한다'는 착각만 준 거짓 안심이었고,
-#   누군가 주석을 정리하면 동작은 그대로인데 2건이 FAIL 로 터지는 상태이기도 했습니다.
-#   → 위에서 만들어 둔 주석 제거본($waitCodeOnly)으로 **실제 로그 문구**를 못 박습니다.
-Assert-Case '최소화: 대기 종료를 실제 결과 표현으로 남긴다' `
-  ([bool](($waitCodeOnly -match '복원 대기를 끝냅니다') -and
-          ($waitCodeOnly -match '클릭 경로면 이어서 회차가 오류로 끝납니다'))) 'True'
-Assert-Case '최소화: 대기 진입/종료를 로그로 남긴다(무음 금지)' `
-  ([bool](($waitCodeOnly -match '복원을 기다립니다') -and ($waitCodeOnly -match '복원 대기를 끝냅니다'))) 'True'
-# 호출부마다 뒷일이 다르므로(생활 스크롤은 Focus-Game 이 살려 진행) 결과를 단정하면 안 됩니다
-Assert-Case '최소화: 옛 단정 문구를 코드에 되살리지 않는다' `
-  ([bool]($waitCodeOnly -match '회차를 오류로 마칩니다')) 'False'
-# ★ 대기 예산은 **횟수가 아니라 시간**이고, 유휴 기준(기본 15초)을 넘길 수 있어야 합니다.
-#   '12회 x 1초'로 썼더니 우리 입력이 유휴를 0으로 리셋해 Invoke-AutoRefocus 가 12초 내내
-#   막히고 **실제 복원 시도 0회**로 같은 예외를 던졌습니다 (4차 점검 실측).
-Assert-Case '최소화: 대기 예산이 유휴 기준을 넘긴다(횟수 아닌 시간)' `
-  ([bool]($waitBody -match '\$restoreBudget = \[Math\]::Max\(25, \[int\]\$refocusIdleSeconds \+ 10\)')) 'True'
-Assert-Case '최소화: 고정 횟수 루프가 아니다' `
-  ([bool]($waitBody -match 'for \(\$restoreTry = 1; \$restoreTry -le \d+;')) 'False'
-Assert-Case '최소화: 복원 시도는 간격 제한(Focus-Game 이 ~2초라 매초 연타 금지)' `
-  ([bool]($waitBody -match '\$lastRestoreTry[\s\S]{0,120}-ge 3')) 'True'
-
-# 예산 계산 진리표: 유휴 설정이 커져도 최소 한 번은 시도할 수 있어야 합니다
-function Get-RestoreBudget { param([int]$IdleSeconds) return [Math]::Max(25, $IdleSeconds + 10) }
-Assert-Case '예산: 기본 유휴 15초 → 25초' (Get-RestoreBudget 15) 25
-Assert-Case '예산: 유휴 0(검사 없음) → 최소 25초' (Get-RestoreBudget 0) 25
-Assert-Case '예산: 유휴 60초 → 70초 (항상 유휴보다 큼)' (Get-RestoreBudget 60) 70
-Assert-Case '예산: 어떤 유휴 설정에서도 예산 > 유휴' `
-  ([bool](@(0, 5, 15, 30, 60, 120, 300) | ForEach-Object { (Get-RestoreBudget $_) -gt $_ } | Where-Object { -not $_ } | Measure-Object).Count -eq 0) 'True'
-Assert-Case '최소화: 끝내 안 되면 대기한 시간을 밝히고 클릭을 건너뛴다' `
-  ([bool]($waitBody -match '\$\{restoreBudget\}초를 기다렸지만')) 'True'
-Assert-Case '최소화: 복원 시도는 유휴 계약을 지키는 경로(Focus-Game 직접 호출 아님)' `
-  ([bool]($waitBody -notmatch 'Focus-Game -Game \$Game')) 'True'
+Assert-Case '최소화: 자리 계산에 대기도 올리기도 없다' `
+  ([bool]($scaledBody -match 'Start-Sleep|Focus-Game|Invoke-AutoRefocus|Wait-(GameUsable|GameUncoveredForRead|UserYieldEnd)')) 'False'
 Assert-Case '최소화: 기존 과소 창 throw 는 유지' `
   ([bool]($scaledBody -match '게임 창 크기가 너무 작습니다')) 'True'
+function Get-CallOwnerText {
+  # 그 명령을 부르는 자리를 가진 함수와 수 ('함수 2 · 함수 1', 함수 밖은 '맨 바깥')
+  param([string]$Command)
+  $callAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
+  $owners = @($callAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq $Command }, $true) | ForEach-Object {
+      $parent = $_.Parent
+      while ($parent -and $parent -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $parent = $parent.Parent }
+      if ($parent) { $parent.Name } else { '맨 바깥' }
+    })
+  return (@($owners | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ' · ')
+}
+Assert-Case '가려짐: 읽는 입구의 기다림을 부르는 곳 5곳 (글자 2 · 색 2 · 난이도 자리 1)' (Get-CallOwnerText 'Wait-GameUncoveredForRead') 'Find-DgDifficultyPoint 1 · Get-GamePixel 2 · Get-GameRegionCapture 2'
+Assert-Case '가려짐: 기다리는 함수를 부르는 곳 5곳 (읽는 입구 2 · 조작 양보 1 · 판 시작 2)' (Get-CallOwnerText 'Wait-GameUsable') 'Wait-GameUncoveredForRead 2 · Wait-UserYieldEnd 1 · 맨 바깥 2'
+Assert-Case '가려짐: 없앤 옛 복원 대기가 되살아나지 않는다' ([bool]($workerCode -match 'Wait-GameRestoredIfMinimized|lastMinimizedRestoreAt')) 'False'
 
 
 # ── 주석 제거 사본 확인 (2026-11-25) ─────────────────────────────────────────
@@ -1128,8 +1076,7 @@ function Get-CommentTokenCount {
   return @($commentTokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Comment }).Count
 }
 $strippedCopies = [ordered]@{ '$workerCode' = $workerCode; '$safeStopBody' = $safeStopBody; '$successBody' = $successBody
-  '$scaledBody' = $scaledBody; '$waitBody' = $waitBody; '$clickBody' = $clickBody
-  '$scaledCode' = $scaledCode; '$waitCodeEarly' = $waitCodeEarly; '$waitCodeOnly' = $waitCodeOnly }
+  '$scaledBody' = $scaledBody }
 $commentLeft = @($strippedCopies.Keys | Where-Object { (Get-CommentTokenCount -Text $strippedCopies[$_]) -gt 0 })
 if ($commentLeft.Count -gt 0) { "     └ 주석이 남은 사본: $($commentLeft -join ', ')" }
 Assert-Case "주석 제거 사본 $($strippedCopies.Count)개 모두 주석 토큰 0" $commentLeft.Count 0

@@ -87,7 +87,7 @@ $HALT_MESSAGE = 'ROW-HALT'      # 클리어 대기 모의가 '이 행의 관심 
 # 워커에서 꺼내 실제로 돌리는 함수. 이 함수들과 본류 두 조각·최상위 catch 본문이 부르는 워커 최상위 함수는 아래 의존 추출이 따라 붙입니다
 $WORKER_FUNCTION_NAMES = @(
     'ConvertTo-AbyssJournalOwner', 'Add-AbyssJournalClearedEntry', 'Consume-Handoff', 'Add-AbyssJournalEnteredEntry', 'Set-AbyssAfterEntryIndex',
-    'Close-AbyssKeyEntryOnLeave', 'Invoke-AfterEntryKeys', 'Get-KeyDisplayName', 'Return-ToAbyssSelection', 'Write-CustomClearMarker',
+    'Close-AbyssKeyEntryOnLeave', 'Invoke-AfterEntryKeys', 'Close-AfterEntryPurchasePopup', 'Get-InputSkipText', 'Get-KeyDisplayName', 'Return-ToAbyssSelection', 'Write-CustomClearMarker',
     'Test-CustomCleanupOnly', 'Format-AbyssCustomItemLabel', 'ConvertFrom-AbyssCustomItemSpec', 'Get-ConfigInteger', 'Get-ConfigValue',
     'Resolve-ConfigInteger', 'Resolve-ConfigBoolean', 'Get-CaptureFailTotalMs', 'Test-SafeStopDuringCaptureFail',
     # 단계 2.4·2.5 (명세 2.4·2.5 - 선분기 루프 · 정지 함수 · own 닫기 · 순수 함수 둘). 2.1 블록이 Role≠none 에서 선분기를 부르므로 의존 추출도 따라가지만,
@@ -108,6 +108,7 @@ $BUNDLE_SPY_NAMES = @('Read-AbyssJournal', 'Update-AbyssJournal', 'Write-AbyssJo
 $WORKER_MOCK_NAMES = @(
     'Write-RunLog', 'Press-KeyVerified', 'Move-CursorOutsideGame', 'Find-GameTextPoint', 'Focus-Game', 'Click-ScreenPoint', 'Click-GamePoint',
     'Press-KeyOnce', 'Wait-UserYieldEnd', 'Test-UserRecentlyActive', 'Test-CaptureRecovered', 'Write-LifeDiagnostics', 'Get-AbyssPanelKind',
+    'Test-GameCovered', 'Test-GameForeground', 'Get-UserHandsOffSeconds',   # 2026-12-27 '다른 창' 설계 나30 - 키 앞에서 가려졌는지 · 앞 창인지 · 손을 뗐는지 봄
     'Test-AbyssEntryWaiting', 'Test-AbyssSelectionScreen', 'Test-AbyssMenu', 'Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Test-ExitButton',
     'Test-NoticeBoardPopup', 'Invoke-EventSkipOrConfirm', 'Get-GameRegionOcrText', 'Close-GhostRegisterPrompt', 'Find-AbyssMenuIconPoint',
     'Invoke-AutoRefocus', 'Invoke-AbyssExitClick', 'Wait-ForDungeonClearScreen', 'Invoke-ClickUntil', 'Test-DungeonClearPrompt',
@@ -147,7 +148,7 @@ $LINE_KEYS_MISMATCH = '[경고] 입장 직후 키 목록이 기록과 달라 키
 $FORMAT_KEY_RECORD_FAILED = '[완료] 입장 직후 키 입력 기록 실패 - 재화 중복 소모를 막기 위해 남은 키를 보내지 않고 정지합니다 ({0}/{1}, 캐릭터는 던전 안)'   # 2.2 ⓑ (dev:879)
 $FORMAT_KEY_ALREADY_SENT = '{0} {1} - 이전 실행이 이미 보낸 키라 다시 보내지 않습니다 ({2})'                                            # 2.2 ⓑ (제안 - 창에 보임)
 $FORMAT_KEY_SENT = '{0} {1} ({2} 키 입력완료)'                                                # 2.2 ⓑ '로그 run:7699/7701 그대로' - HEAD 형식
-$FORMAT_KEY_SKIPPED = '{0} {1} - 게임 전면을 확인하지 못해 키 입력을 건너뜀 ({2})'             # 같은 이유(HEAD run:7701)
+$FORMAT_KEY_SKIPPED = '{0} {1} - 게임 창을 앞으로 못 올림: 키 입력을 건너뜀 ({2})'             # 까닭을 적음 (2026-12-27 '다른 창' 설계 가12 - 가려졌거나 손을 대고 있으면 이 줄 없이 기다렸다 보냄)
 $FORMAT_CLOSE_DONE = '[어비스] 던전을 나온 판의 기록을 닫았습니다 - 다음 시작은 새 판으로 들어갑니다 ({0})'                              # 2.3 표 (설계 R2 3.6 - GUI 숨김 H6)
 $FORMAT_CLOSE_FAILED = '[경고] 던전을 나온 판의 기록을 닫지 못했습니다 ({0}) - 다음 시작이 선택 화면에서 멈추면 필드에서 다시 시작해 주세요'  # 2.3 표 locked·io-failed
 $LINE_CLOSE_CORRUPT = '[경고] 던전을 나온 판의 기록을 닫지 못했습니다 (파일 손상)'   # 2.3 표 corrupt - 안내 꼬리 없음(설계 R2 3.6)
@@ -812,11 +813,12 @@ $config = ([pscustomobject]@{ afterEntry = [pscustomobject]@{ keyDelayMs = 500 }
 # 틀린 분류로 돌 수 있습니다 - 토큰 목록($abyssLocationClearTokens - 11-29)이 비면 고리가 0회 돌아 '클리' · '들리어' 조각이 예외 없이 조용히 꺼지므로, 캡처가 대입을 못 찾을 때 FAIL 로 멈추는 것이 안전망입니다(옛 단일 토큰은 IndexOf 예외로 드러났음)
 # 파티장 '다시 하기' 관문($script:abyssPartyLeaderRetryEnabled - 구현 명세 ⑥d 3절)이 빠지면 본류의 경로 술어 호출이 $null → [bool] 변환 예외로 죽습니다. 파티장 첫 입장 · 준비 취소 ·
 # 권장 인원 '도전하기' 의 숫자 상수 다섯도 같이 올립니다('준비 취소' 뒤 확인 창은 $memberFieldSettleSeconds 로 만든 값이라 그 뒤에 둠)
+# 한 판이 끝날 만한 길이($minRunDurationMs - 2026-12-27)가 빠지면 재입장 대기가 잠깐 가려진 것도 '오래 못 봄' 으로 봅니다
 foreach ($settingLeft in @('$timeoutClear', '$timeoutExit', '$timeoutHud', '$timeoutAbyssMenu', '$timeoutAbyssSelect', '$timeoutPartyMatch',
         '$memberFieldSettleSeconds', '$memberUnknownOverlaySeconds', '$memberSweepStreakLimit', '$ptClearCenter', '$afterEntryDelayMs', '$abyssReclickQuietSeconds',
         '$script:abyssPartyLeaderRetryEnabled', '$abyssPartyEnterLimitSeconds', '$abyssPartyEnterReclickSeconds', '$abyssChallengeResendSeconds',
         '$abyssReadyCancelLimitSeconds', '$abyssReadyCancelConfirmSeconds',
-        '$abyssReentryDiagSeconds', '$abyssReturnTotalLimitSeconds', '$timeoutEntry',
+        '$abyssReentryDiagSeconds', '$abyssReturnTotalLimitSeconds', '$timeoutEntry', '$minRunDurationMs',
         '$abyssLocationMarkers', '$abyssLocationNameFragments', '$abyssLocationClearTokens', '$abyssLocationClearSkipPrefixes', '$abyssLocationClearProgressPattern',
         '$abyssLocationTimerPattern', '$abyssDungeonTable')) {   # 던전 표 = 커스텀 항목 해석이 받는 던전 이름의 원본 (시즌3 - 2026-12-23)
     $settingAssign = @($workerAst.EndBlock.Statements | Where-Object { ($_ -is [AssignmentStatementAst]) -and ($_.Left.Extent.Text -eq $settingLeft) }) | Select-Object -First 1
@@ -973,7 +975,7 @@ function Stop-WorkerTailExit {
 }
 function Register-MockCaptureFail {
     # 캡처 실패 등록 - 일련번호 +1, 플래그가 거짓이었으면 실패 시작 시각(운영 Register-CaptureFailure 계약 - 실제 Get-CaptureFailTotalMs 가 이 값을 읽음)
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     if (-not $script:screenCaptureFailing) {
         $script:screenCaptureFailing = $true
         $script:captureFailingSince = $script:vclock
@@ -987,11 +989,22 @@ function Register-MockCaptureSuccess {
         $script:captureFailingSince = $null
     }
 }
+function Invoke-CoverScene {
+    # 행이 정한 자리($script:coverScene.At)에서 한 번 - 게임이 1분 가려져 있었고(총 장부만 늘고 손은 안 댐) 그사이 화면이 바뀜. 운영의 읽는 입구는 걷힌 뒤 다시 찍은 값을 주지만,
+    #   여기 쓰는 자리(이벤트 정리 · ESC 메뉴 판독)는 앞뒤 값이 같아 그 차이가 드러나지 않습니다
+    param([string]$Name)
+    if (($null -eq $script:coverScene) -or ([string]$script:coverScene.At -ne $Name)) { return }
+    $script:screen = [string]$script:coverScene.Screen
+    $script:coverScene = $null
+    $script:vclock = $script:vclock.AddSeconds(60)
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 60000
+}
 function Read-MockScreen {
     # 판독 모의 = 캡처 한 번 - 끊김 없는 캡처 실패(capfailPersist)면 실패 등록 뒤 실패 값, 아니면 성공 등록 뒤 값
     param([string]$Name, $Value, $FailValue = $false)
     $script:screenReads++
     if ($script:screenReads -gt 200000) { throw '__VTIMEOUT__' }
+    Invoke-CoverScene -Name $Name
     if ($script:capfailPersist) {
         Register-MockCaptureFail
         return $FailValue
@@ -1026,6 +1039,7 @@ function Test-DungeonClearPrompt {
     $bottomText = Get-MockBottomText
     $promptNow = [bool](Read-MockScreen 'Test-DungeonClearPrompt' ($script:screen -eq 'prompt'))
     $script:lastClearPromptText = $(if ($script:capfailPersist) { '' } else { $bottomText })
+    $script:lastClearPromptSerial = [int]$script:captureFailSerial
     return $promptNow
 }
 function Test-ExitButton {
@@ -1091,6 +1105,7 @@ function Clear-EventOverlay {
     # 이벤트 화면 정리 - 정리할 것 없음(부른 수만). 시작 시도 수 -StartAttempt(2026-11-22 - 사망 퇴장만 넘김)는 서명 대조를 맞추려고 받기만 함
     param([System.Diagnostics.Process]$Game, [int]$StartAttempt = 0)
     $script:eventOverlayCalls++
+    Invoke-CoverScene -Name 'Clear-EventOverlay'
     return $false
 }
 function Invoke-PurchasePopupSweep {
@@ -1127,8 +1142,18 @@ function Write-LifeDiagnostics {
     $script:diagRecords.Add(('{0}|{1}|{2}' -f $Context, [bool]$CaptureOnly, [bool]$WithLogCopy))   # 문맥 · 두 스위치 (구현 단위 복귀 연장 R2-F3)
 }
 function Focus-Game {
-    param([System.Diagnostics.Process]$Game)
+    param([System.Diagnostics.Process]$Game, [switch]$Force)
 }
+function Test-GameCovered {
+    # 늘 안 가려짐 · 앞 창 · 손 뗌 - 가려지거나 다른 창을 쓰는 중의 입장 직후 키(번호는 한 번만 적음)는 test_cover_read_entry 의 R18 이 봄
+    param([System.Diagnostics.Process]$Game)
+    return $false
+}
+function Test-GameForeground {
+    param([System.Diagnostics.Process]$Game)
+    return $true
+}
+function Get-UserHandsOffSeconds { return 99.0 }
 function Move-CursorOutsideGame {
     param([System.Diagnostics.Process]$Game)
 }
@@ -1194,7 +1219,7 @@ function Wait-UserYieldEnd {
     param([System.Diagnostics.Process]$Game, [string]$Context = '')
     $script:yieldWaits++
     $script:vclock = $script:vclock.AddMilliseconds(3000)
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 3000
     Update-MockScreenTimeline
 }
 function Press-KeyVerified {
@@ -1213,6 +1238,7 @@ function Press-KeyVerified {
     $script:events.Add('press:' + $pressedKey)
     $pressResult = $true
     if ($script:pressResults.ContainsKey($pressedKey)) { $pressResult = [bool]$script:pressResults[$pressedKey] }
+    $script:lastKeyPerformed = $pressResult; $script:lastKeySkipReason = $(if ($pressResult) { '' } else { 'not-foreground' }); $script:lastKeySkipDetail = ''   # 거짓 = 올려 봐도 앞 창이 안 됨
     if ($script:crashAfterPress -eq $pressedKey) {
         $script:crashAfterPress = -1
         throw ('CRASH-AFTER-SEND-' + $pressedKey)
@@ -1276,12 +1302,13 @@ function Invoke-AbyssExitClick {
 function Complete-AbyssOtherSelection {
     # '다른 던전 가기' 끝(구현 명세 ⑤b5 - 본류 보상 화면 꼬리의 'other' 갈래가 부름). 이 하니스는 그 안(대기 · 확인 · 폴백)을 모형하지 않습니다 - 행이
     # $script:otherEndCrash 를 세우면 'confirmed' 뒤 exit 전 끊김을 흉내 내는 예외(R6-RC1 의 워커 1), 아니면 닿으면 안 됨(다른 행은 모드 입력이 없어 경로 거짓 - 옛 나가기).
-    # 서명은 ⑤c 2.9 -ExitOnly 까지(서명 대조)
+    # 서명은 ⑤c 2.9 -ExitOnly · 2026-12-27 -LongUnseen 까지(서명 대조)
     param(
         [System.Diagnostics.Process]$Game,
         [ValidateSet('ready', 'rematch-cancelled')][string]$Ending = 'ready',
         [string]$Nonce = '',
-        [switch]$ExitOnly
+        [switch]$ExitOnly,
+        [switch]$LongUnseen
     )
     $script:events.Add('other-end:' + $Ending)
     if ($script:otherEndCrash) { throw $OTHER_END_CRASH_MESSAGE }
@@ -1845,12 +1872,13 @@ function Reset-WorkerRunState {
     param([string]$StartScreen = 'selection')
     $script:screen = $StartScreen
     $script:screenCaptureFailing = $false
-    $script:captureFailSerial = 0
+    $script:captureFailSerial = 0; $script:captureLossSerial = 0
     $script:captureFailingSince = $null
     $script:captureFailTotalMs = [double]0
     $script:capfailPersist = $false
     $script:screenReads = 0
-    $script:userYieldTotalMs = [double]0
+    $script:coverScene = $null
+    $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
     $script:lastClickPerformed = $false
     $script:lastClickSkipReason = ''
     $script:lastAbyssMenuSignal = ''
@@ -3332,6 +3360,34 @@ function Test-RowOK12 {
                 'entered/launched/1/2/[32,66]/False//', 'True', 'own', 'W1', 'own', 'W1', '1', '66', 1, 'Space 1 · B 1'))
 }
 
+function Test-RowCoverBeforeKeys {
+    # CK (2026-12-27 점검) - '던전 안' 으로 정한 뒤 키를 보내기 앞에서 게임이 1분 가려졌고 그사이 판이 끝남. 그대로 보내면 보상 화면에서 Space 가 '다시 하기' 를 누릅니다.
+    #   ① 끊긴 판을 이어받음(own · 시작값 0 - OK12 와 같은 준비): 선분기가 던전 안으로 정한 뒤 이벤트 정리에서 가려짐 → 키 0 · 적은 번호 그대로 · 클리어 대기로
+    #   ② 같은 자리에서 가려졌지만 판이 그대로 → 지금처럼 Space · B 한 번씩
+    #   ③ 던전 안에서 손으로 시작(Role none): 시작 판독이 던전 안으로 정한 뒤 ESC 메뉴 판독에서 가려짐 → 입장 기록만 남기고 키 0 → 클리어부터 끝까지
+    $ownTexts = foreach ($screenAfter in @('prompt', 'inside')) {
+        Initialize-Row -Custom $true
+        Set-AfterEntryConfig
+        $first = Invoke-Worker -WorkerStart 'selection' -WorkerClear 'halt' -Configure {
+            $script:spyPre['Set-AbyssAfterEntryIndex'] = { param($Bound) if ([int]$Bound['Index'] -eq 0) { throw 'CRASH-BEFORE-FIRST-KEY' } }
+        }
+        [void](Invoke-GuiLaunch -LaunchRestart $false)
+        $second = Invoke-Worker -WorkerStart 'inside' -WorkerClear 'halt' -KeepHandoffEnv -Configure { $script:coverScene = @{ At = 'Clear-EventOverlay'; Screen = $screenAfter } }
+        '{0}: {1}' -f $screenAfter, (J @($first.Thrown, $second.Role, $second.StartScreen, $second.AfterEntryIndex, ($null -eq $script:coverScene), (Format-KeyCounts -Keys $second.PressList),
+                $second.KeyOutcomes, $second.Halted, (Format-DiskEntry (Get-DiskEntry -Nonce $first.NonceRaw))))
+    }
+    Assert-Case "CK ① · ② [본류 층] 이어받은 판: 던전 안으로 정한 뒤 이벤트 정리에서 1분 가려짐 → 그사이 클리어 화면이면 키 0 · 'skipped' / 아직 던전 안이면 한 번씩 → 첫 기동 끊김 · Role · 결론 · 시작값 · 가려짐이 일어남 · 키 · 키 결과 · 클리어 대기 도달 · 항목" `
+        (@($ownTexts) -join ' || ') `
+        (@(('prompt: ' + (J @('CRASH-BEFORE-FIRST-KEY', 'own', 'inside', '0', 'True', 'Space 0 · B 0', 'skipped(1)', 'True', 'entered/launched/0/2/[32,66]/False//'))),
+                ('inside: ' + (J @('CRASH-BEFORE-FIRST-KEY', 'own', 'inside', '0', 'True', 'Space 1 · B 1', 'ok(1)', 'True', 'entered/launched/2/2/[32,66]/False//')))) -join ' || ')
+    Initialize-Row -Custom $false
+    Set-AfterEntryConfig
+    $manual = Invoke-Worker -WorkerStart 'inside' -WorkerClear 'clear' -Configure { $script:coverScene = @{ At = 'Test-AbyssMenu'; Screen = 'prompt' } }
+    Assert-Case 'CK ③ [본류+루프 층] 던전 안에서 손으로 시작: 시작 판독 뒤 ESC 메뉴 판독에서 1분 가려진 사이 판이 끝남 → 던전 안 판독 · 가려짐이 일어남 · 생성 · 키 · 키 결과 · 판 끝' `
+        (J @($manual.StartInside, ($null -eq $script:coverScene), $manual.EnteredTags, (Format-KeyCounts -Keys $manual.PressList), $manual.KeyOutcomes, (Get-RunEndText $manual))) `
+        (J @('True', 'True', 'changed', 'Space 0 · B 0', 'skipped(1)', '0(끝까지) · 마커 False · cleared 1'))
+}
+
 function Test-RowOK13 {
     # OK13 (명세 3.3 · J22 · 5절 A-2 R-6 (나) · 명세 리뷰 2 P1-2 · gui:11165~11166·11208) - own 이 이어받은 판(index 2)의 클리어 대기가 세 번 예외로 끝남(코드 1 흉내 -
     #   클리어 대기 모의 'error' 의 예외가 본류 조각 밖으로 전파. 최상위 catch 를 지나는 코드 1 · 오류 세트는 결합 층 몫 - 명세 3.3 예외 행의 층 규칙). 그 판은 마커·
@@ -3677,14 +3733,19 @@ function Test-StaticRows {
     if ($contractCalls.Count -eq 1) {
         $contractArgument = Get-CommandArgumentAst -CommandAst $contractCalls[0] -ParameterName 'KeyContract'
         $prefixArgument = Get-CommandArgumentAst -CommandAst $contractCalls[0] -ParameterName 'LogPrefix'
-        $contractText = ('-KeyContract {0} · -LogPrefix {1} · 키 지점 블록 안 {2}' -f $(if ($contractArgument) { $contractArgument.Extent.Text } else { '(없음)' }),
-            $(if ($prefixArgument) { $prefixArgument.Extent.Text } else { '(없음)' }), (Test-AstWithin -Node $contractCalls[0] -Ancestor $keyPointStatement))
+        $seenArgument = Get-CommandArgumentAst -CommandAst $contractCalls[0] -ParameterName 'SeenWaitMs'
+        $contractText = ('-KeyContract {0} · -LogPrefix {1} · -SeenWaitMs {2} · 키 지점 블록 안 {3}' -f $(if ($contractArgument) { $contractArgument.Extent.Text } else { '(없음)' }),
+            $(if ($prefixArgument) { $prefixArgument.Extent.Text } else { '(없음)' }), $(if ($seenArgument) { $seenArgument.Extent.Text } else { '(없음)' }), (Test-AstWithin -Node $contractCalls[0] -Ancestor $keyPointStatement))
     }
     $headPlainCalls = @('Invoke-AfterEntryKeys -Game $Game -LogPrefix $script:contentTag', 'Invoke-AfterEntryKeys -Game $Game -LogPrefix $script:contentTag',
         "Invoke-AfterEntryKeys -Game `$Game -LogPrefix '[사냥터]'", "Invoke-AfterEntryKeys -Game `$Game -LogPrefix '[파티원]'")
     Assert-Case 'S8 인덱스 계약 호출(인자 · 키 지점 블록 안) · 계약 없는 호출 원문(HEAD 4곳 - 정렬)' `
         (J @($contractText, (@($plainCalls | ForEach-Object { Get-NormalizedCode -Node $_ } | Sort-Object) -join ' || '))) `
-        (J @("-KeyContract `$script:handoff · -LogPrefix '[어비스]' · 키 지점 블록 안 True", (@($headPlainCalls | Sort-Object) -join ' || ')))
+        (J @("-KeyContract `$script:handoff · -LogPrefix '[어비스]' · -SeenWaitMs `$(if (`$startInsideDetected) { `$startSeenWaitMs } else { -1 }) · 키 지점 블록 안 True", (@($headPlainCalls | Sort-Object) -join ' || ')))
+    # 던전 안을 본 때의 총 장부 - 이어받기 블록 바로 다음 문장에서 한 번만 적습니다(그 뒤의 이벤트 정리 · 판독에서 기다린 것을 키 함수가 셈)
+    $seenAssigns = @(Find-WorkerAssignments -Left '$startSeenWaitMs')
+    Assert-Case 'S8 던전 안을 본 때의 총 장부 - 대입 수 · 이어받기 블록 바로 다음 문장' `
+        (J @($seenAssigns.Count, $(if ($segmentAStatements.Count -gt 1) { Get-NormalizedCode -Node $segmentAStatements[1] } else { '(시작 구간 A 없음)' }))) (J @(1, '$startSeenWaitMs = [double]$script:userYieldTotalMs'))
     # 본류 층 추출 - 시작 구간 A 첫 문장 = 2.1 블록 · run:18527 if 참 갈래 문장 1개(Write-RunLog)·else 있음 · 조각 B 첫 문장 = 키 지점(계약 호출 1)
     $insideShape = '(run:18527 if 없음)'
     if ($null -ne $insideIf) {
@@ -4305,7 +4366,7 @@ try {
         @{ Name = 'OK1'; Needs = $handoffReady }, @{ Name = 'OK2'; Needs = $handoffReady }, @{ Name = 'OK3'; Needs = $handoffReady }, @{ Name = 'OK4'; Needs = $handoffReady },
         @{ Name = 'OK5'; Needs = $handoffReady }, @{ Name = 'OK6'; Needs = $handoffReady }, @{ Name = 'OK7'; Needs = $handoffReady }, @{ Name = 'OK8'; Needs = $handoffReady },
         @{ Name = 'OK9'; Needs = $handoffReady }, @{ Name = 'OK10'; Needs = $handoffReady }, @{ Name = 'OK11'; Needs = $handoffReady }, @{ Name = 'OK12'; Needs = $handoffReady },
-        @{ Name = 'OK13'; Needs = $handoffReady },
+        @{ Name = 'OK13'; Needs = $handoffReady }, @{ Name = 'CoverBeforeKeys'; Needs = $handoffReady },
         @{ Name = 'R2C4'; Needs = $handoffReady }, @{ Name = 'R2C6'; Needs = $handoffReady }, @{ Name = 'R2C8'; Needs = $handoffReady },
         @{ Name = 'R2E3'; Needs = $handoffReady }, @{ Name = 'R2E4'; Needs = $handoffReady }, @{ Name = 'RK1'; Needs = $handoffReady },
         @{ Name = 'OKS'; Needs = $handoffReady }, @{ Name = 'OKSPrime'; Needs = $handoffReady }, @{ Name = 'OKSPlanSource'; Needs = $guiAvailable },

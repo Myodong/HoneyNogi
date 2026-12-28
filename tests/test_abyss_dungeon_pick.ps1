@@ -177,17 +177,23 @@ function Step-Clock {
 function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) Step-Clock ($Milliseconds + $Seconds * 1000) }
 function Register-Fail {
   param([string]$Cause = 'copyFailed')
-  $script:captureFailSerial++; $script:captureFailCause = $Cause
+  $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailCause = $Cause
   if (-not $script:screenCaptureFailing) { $script:screenCaptureFailing = $true; $script:captureFailingSince = $script:vclock }
 }
 function Register-Back {
   if ($script:screenCaptureFailing) { $script:captureFailTotalMs += ($script:vclock - $script:captureFailingSince).TotalMilliseconds; $script:screenCaptureFailing = $false; $script:captureFailingSince = $null }
 }
+function Register-CoverWait {
+  # 다른 창이 걷히기를 기다림 (2026-12-27 '다른 창' 설계 4.1): 시계 · 총 장부 · 판독 번호만 오르고 손댐 장부 · 끊김 번호는 그대로. 그 뒤의 첫 누르기는 한 번 물립니다(진짜 읽는 입구와 같음)
+  param([double]$Milliseconds)
+  Step-Clock $Milliseconds; $script:userYieldTotalMs += $Milliseconds; $script:captureFailSerial++; $script:clickHoldAfterWait = $true
+}
 function New-World {
   # 고르는 화면 하나. Offset = 목록이 내려간 거리 · Detail = 열린 상세 화면의 제목 글('' = 고르는 화면 · '?' = 이름이 안 읽히는 상세 화면) · Hidden = 안 읽히는 이름 ·
+  # WaitReads = 다음 판독 N번이 다른 창이 걷히기를 기다렸다 읽음 · WaitTouchMs = 그때 사람이 게임을 눌러 걷은 만큼(손댐 장부도 오름) · CoverUntil = 누르려다 가려져 물러난 뒤 걷히는 때 ·
   # ListOff = 고르는 화면도 상세 화면도 아님 · OnTurn = 그 회전의 판독 직전에 부르는 조각(회전 번호) · ShowFocus = 게임을 앞으로 가져온 일도 적음
   @{ Offset = 0; Detail = ''; OpenAt = $null; OpenName = ''; OpenDelayMs = 1200; OpenAs = $null; Hidden = @(); ListOff = $false; Popup = $false; LostClicks = 0
-    ClickResults = @(); DragResults = @(); UserUntil = $null; UserHoldSeconds = 4; ParkYieldMs = 0; FailReads = 0; FailUntil = $null; BlinkReads = 0; ThrowText = ''; OnTurn = $null; ShowFocus = $false }
+    ClickResults = @(); DragResults = @(); UserUntil = $null; UserHoldSeconds = 4; CoverUntil = $null; WaitReads = 0; WaitTouchMs = 0; ParkYieldMs = 0; FailReads = 0; FailUntil = $null; BlinkReads = 0; ThrowText = ''; OnTurn = $null; ShowFocus = $false }
 }
 function Read-World {
   # 판독 한 번: 시간이 흐르고, 화면이 끊겼으면 빈 글이 되게 $false 를 돌려줌
@@ -195,6 +201,7 @@ function Read-World {
   Step-Clock $Milliseconds
   $world = $script:world
   if ($world.ThrowText) { $throwText = $world.ThrowText; $world.ThrowText = ''; Register-Fail 'gameWindowGone'; throw $throwText }
+  if ($world.WaitReads -gt 0) { $world.WaitReads--; Register-CoverWait 5000; $script:userTouchTotalMs += $world.WaitTouchMs }   # 기다린 뒤 이어서 정상으로 읽음
   if ($world.BlinkReads -gt 0) { $world.BlinkReads--; Register-Fail; Step-Clock 300; Register-Back; return $false }   # 실패했다가 같은 회전에 되살아남
   if ($world.FailUntil -and $script:vclock -lt $world.FailUntil) { Register-Fail; return $false }
   if ($script:screenCaptureFailing) { Register-Back }
@@ -205,7 +212,7 @@ function Move-CursorOutsideGame {
   $script:turn++
   if ($script:backAt) { $script:readAfterBack += ($script:vclock - $script:backAt).TotalSeconds; $script:backAt = $null }
   if ($script:world.OnTurn) { & $script:world.OnTurn $script:turn }
-  if ($script:world.ParkYieldMs -gt 0) { Step-Clock $script:world.ParkYieldMs; $script:userYieldTotalMs += $script:world.ParkYieldMs; $script:world.ParkYieldMs = 0 }
+  if ($script:world.ParkYieldMs -gt 0) { Step-Clock $script:world.ParkYieldMs; $script:userYieldTotalMs += $script:world.ParkYieldMs; $script:userTouchTotalMs += $script:world.ParkYieldMs; $script:world.ParkYieldMs = 0 }
 }
 function Get-DetailTitleText {
   param($Game)
@@ -226,13 +233,23 @@ function Get-GameRegionOcrWords {
 function Focus-Game { param($Game) if ($script:world.ShowFocus) { $script:events.Add('앞으로 가져옴') } }
 function Click-GamePoint {
   param($Game, [int]$ReferenceX, [int]$ReferenceY)
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:lastClickSkipDetail = ''
+  if ($script:clickHoldAfterWait) {
+    # 읽다가 기다린 뒤의 첫 누르기 - 진짜 누르기처럼 한 번 건너뜀
+    $script:clickHoldAfterWait = $false; $script:lastClickSkipReason = 'user-active'; $script:lastClickSkipDetail = 'stale-read'; $script:events.Add('생략(새로 읽음)')
+    return
+  }
   $world = $script:world
   $clickResult = 'ok'
   if (@($world.ClickResults).Count -gt 0) { $clickResult = $world.ClickResults[0]; $world.ClickResults = @($world.ClickResults | Select-Object -Skip 1) }
+  if ($clickResult -eq 'covered') {
+    # 누르려는 순간 다른 창이 가려 물러남 - 까닭은 조작과 같은 'user-active' 이고 이어지는 양보가 걷힐 때까지 기다림 (손댐 장부는 그대로)
+    $script:lastClickSkipReason = 'user-active'; $script:lastClickSkipDetail = 'covered'; $world.CoverUntil = $script:vclock.AddSeconds(5); $script:events.Add('생략(가려짐)')
+    return
+  }
   if ($clickResult -ne 'ok') {
     $script:lastClickSkipReason = $clickResult
-    if ($clickResult -eq 'user-active') { $world.UserUntil = $script:vclock.AddSeconds($world.UserHoldSeconds) }
+    if ($clickResult -eq 'user-active') { $script:lastClickSkipDetail = 'touching'; $world.UserUntil = $script:vclock.AddSeconds($world.UserHoldSeconds) }
     $script:events.Add("생략($clickResult)")
     return
   }
@@ -257,11 +274,15 @@ function Invoke-AbyssListDrag {
 function Test-UserRecentlyActive { return ([bool]$script:world.UserUntil -and $script:vclock -lt $script:world.UserUntil) }
 function Wait-UserYieldEnd {
   param($Game, [string]$Context)
+  if ($script:world.CoverUntil -and $script:vclock -lt $script:world.CoverUntil) {
+    $script:events.Add('걷히기 기다림'); $script:userYieldTotalMs += ($script:world.CoverUntil - $script:vclock).TotalMilliseconds; $script:vclock = $script:world.CoverUntil; $script:world.CoverUntil = $null
+    return
+  }
   if (-not (Test-UserRecentlyActive)) { return }
   $yieldStart = $script:vclock
   $script:events.Add('양보')
   $script:vclock = $script:world.UserUntil
-  $script:userYieldTotalMs += ($script:vclock - $yieldStart).TotalMilliseconds
+  $script:userYieldTotalMs += ($script:vclock - $yieldStart).TotalMilliseconds; $script:userTouchTotalMs += ($script:vclock - $yieldStart).TotalMilliseconds
 }
 function Test-SafeStopDuringCaptureFail { $script:safeStops++ }
 function Test-CaptureRecovered {
@@ -277,9 +298,9 @@ function Reset-World {
   $script:world = $World; $script:vclock = $script:startTime; $script:turn = 0
   $script:events = New-Object System.Collections.Generic.List[string]; $script:logs = New-Object System.Collections.Generic.List[string]
   $script:clickTimes = @(); $script:clickTurns = @(); $script:backAt = $null; $script:readAfterBack = @(); $script:popupReads = 0; $script:safeStops = 0; $script:listRegions = @{}
-  $script:userYieldTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailSerial = 0; $script:captureFailCause = ''
+  $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]7000; $script:captureFailTotalMs = [double]0; $script:captureFailSerial = 0; $script:captureLossSerial = 1; $script:captureFailCause = ''   # 두 장부 · 두 번호를 다르게 시작 - 섞어 견주는 잘못이 드러나게
   $script:screenCaptureFailing = $false; $script:captureFailingSince = $null
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:lastClickSkipDetail = ''; $script:clickHoldAfterWait = $false
 }
 function Invoke-OpenRow {
   # 한 줄 = 던전 하나를 찾는 실행 하나 → '결과 · 이름 | 일어난 일' (던지면 '던짐 문구')
@@ -395,6 +416,26 @@ Check-Equal '③ 창 좌표를 못 읽은 판독 오류(캡처 실패 중)는 �
 Check-Equal '③ 그 밖의 오류는 그대로 던짐' (Invoke-OpenRow '허상의 정박지' { param($w) $w.OnTurn = { param($n) if ($n -eq 2) { $script:world.ThrowText = '다른 오류' } } }) '던짐 다른 오류 | '
 Check-Equal '③ 판독이 회전마다 끊겼다 돌아와도 한도에서 끝남' (Invoke-OpenRow '허상의 정박지' { param($w) $w.OnTurn = { param($n) $script:world.BlinkReads = 1 } }) "$($TIMEOUT_LINE -f '허상의 정박지') | "
 
+# 다른 창이 걷히기를 기다리기만 한 것 (2026-12-27 '다른 창' 설계 7.4 - 나44): 손을 댄 것도 화면이 끊긴 것도 아니라 '우리가 눌렀다' 는 남기고, 그 회전의 판독만 버림
+Check-Equal '③ 누른 뒤 읽다가 다른 창을 기다리기만 했으면 이름 없는 상세 화면을 우리가 연 것으로 침' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.OnTurn = { param($n) if ($n -eq 4) { $script:world.WaitReads = 1 }; if ($n -ge 4) { $script:world.Detail = '?' } } }) 'untitled ·  | 누름 956,292'
+Check-Equal '③ 기다린 회전의 판독은 세지 않음 (이름 없는 상세 화면을 그 뒤로 두 번 새로 봄 - 여섯째 회전에 알림)' $script:turn 6
+Check-Equal '③ 그때 누르기 물림은 풀림 (그 뒤로 두 번 새로 읽은 화면이라 다음 누르기를 물릴 까닭이 없음)' $script:clickHoldAfterWait 'False'
+Check-Equal '③ 기다린 그 읽기에서 고른 던전의 이름이 보이면 바로 통과 · 누르기 물림은 풀림' ("$(Invoke-OpenRow '환영의 닻' { param($w) $w.Detail = '환영의 닻'; $w.WaitReads = 1 }) / $($script:clickHoldAfterWait)") 'opened · 환영의 닻 |  / False'
+Check-Equal '③ 누른 뒤 읽다가 기다리는 사이 사람이 게임을 눌러 걷었으면 우리가 연 것으로 치지 않음' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.OnTurn = { param($n) if ($n -eq 4) { $script:world.WaitReads = 1; $script:world.WaitTouchMs = 900 }; if ($n -ge 4) { $script:world.Detail = '?' } } }) "$($TIMEOUT_LINE -f '환영의 닻') | 누름 956,292"
+Check-Equal '③ 누른 뒤 읽는 중 화면이 끊겼다 같은 회전에 돌아와도 우리가 연 것으로 치지 않음' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.OnTurn = { param($n) if ($n -eq 4) { $script:world.BlinkReads = 1 }; if ($n -ge 4) { $script:world.Detail = '?' } } }) "$($TIMEOUT_LINE -f '환영의 닻') | 누름 956,292"
+Check-Equal '③ 기다린 회전에 읽은 높이는 버림 (둘째 회전에 기다림 → 새로 두 번 읽고 넷째 회전에 누르려다 한 번 물림 → 또 두 번 읽고 여섯째 회전에 누름)' ("$(Invoke-OpenRow '허상의 정박지' { param($w)
+    $w.OnTurn = { param($n) if ($n -eq 2) { $script:world.WaitReads = 1 } } }) / $($script:clickTurns -join ',')") 'opened · 허상의 정박지 | 생략(새로 읽음) 누름 956,568 / 6'
+Check-Equal '③ 다시 누르려다 가려져 물러났으면 걷힌 뒤에도 우리가 연 것으로 침 (눌린 것은 첫 한 번)' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.ClickResults = @('ok', 'covered'); $w.OnTurn = { param($n) if ($script:events -contains '걷히기 기다림') { $script:world.Detail = '?' } } }) 'untitled ·  | 누름 956,292 생략(가려짐) 걷히기 기다림'
+Check-Equal '③ 다시 누르려다 손을 대서 물러났으면 우리가 연 것으로 치지 않음' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.ClickResults = @('ok', 'user-active'); $w.OnTurn = { param($n) if ($script:events -contains '양보') { $script:world.Detail = '?' } } }) "$($TIMEOUT_LINE -f '환영의 닻') | 누름 956,292 생략(user-active) 양보"
+Check-Equal '③ 다시 누르려다 손을 대서 물러났는데 곧바로 손을 떼 기다린 시간이 0 이어도 우리가 연 것으로 치지 않음' (Invoke-OpenRow '환영의 닻' { param($w)
+    $w.LostClicks = 9; $w.ClickResults = @('ok', 'user-active'); $w.UserHoldSeconds = 0; $w.OnTurn = { param($n) if ($script:events -contains '생략(user-active)') { $script:world.Detail = '?' } } }) "$($TIMEOUT_LINE -f '환영의 닻') | 누름 956,292 생략(user-active)"
+Check-Equal '③ 누른 적이 없으면 기다린 뒤 보인 이름 없는 상세 화면을 받지 않음' (Invoke-OpenRow '환영의 닻' { param($w) $w.Detail = '?'; $w.WaitReads = 1 }) "$($TIMEOUT_LINE -f '환영의 닻') | "
+
 # 월요일 '입장 불가' 팝업이 먼저 떠 있음: 정박지 이름을 가림
 Check-Equal '③ 월요일 팝업이 이름을 가리면 끌지 않고 없음 (부르는 쪽이 팝업 안내)' (Invoke-OpenRow '허상의 정박지' { param($w) $w.Popup = $true; $w.Hidden = @('허상의 정박지') }) 'missing ·  | '
 Check-Equal '③ 이름이 보이는 길에서는 팝업을 읽지 않음 (판독 수 그대로)' ("$(Invoke-OpenRow '허상의 정박지' { param($w) $w.Popup = $true }) / $($script:popupReads)") 'opened · 허상의 정박지 | 누름 956,568 / 0'
@@ -434,14 +475,21 @@ Invoke-Expression $workerFunctions['Invoke-AbyssListDrag'].Extent.Text   # 위 �
 Check-Equal '④ 끌기 함수 안 exit 0' (Get-ExitCount $workerFunctions['Invoke-AbyssListDrag']) 0
 Add-Type -AssemblyName System.Drawing
 function Get-ScaledScreenPoint { param($Game, [int]$ReferenceX, [int]$ReferenceY) return New-Object System.Drawing.Point ([int]($ReferenceX * 1.5) + 10), ([int]($ReferenceY * 1.5) + 20) }   # 1.5배 창 · 창 위치 (10,20)
-function Wait-GameRestoredIfMinimized { param($Game) return $true }
 function Test-GameForeground { param($Game) return $script:foreground }
-function Focus-Game { param($Game) $script:focusCalls++; if ($script:focusWorks) { $script:foreground = $true } }
+function Test-GameCovered { param($Game) return [bool]$script:dragCovered }
+function Focus-Game {
+  # 결과를 먼저 세우고, 그 바로 뒤에 일어날 일($script:focusMoment)을 부릅니다 - 앞 행의 결과가 남아 있으면 뒤 행이 잘못 물러납니다
+  param($Game)
+  $script:focusCalls++
+  if ($script:focusWorks) { $script:foreground = $true }
+  $script:lastFocusOutcome = $(if ($script:focusWorks) { 'ok' } else { 'failed' })
+  if ($script:focusMoment) { . $script:focusMoment }
+}
 function Register-SelfInput { $script:inputNotes += '자기' }
 function Update-UserInputObservation { $script:inputNotes += '관측' }
 function Invoke-DragRow {
   param([int]$FromY, [int]$ToY, [scriptblock]$Setup)
-  Reset-World (New-World); [HoneyNogiInput]::Reset(); $script:foreground = $true; $script:focusWorks = $true; $script:focusCalls = 0; $script:inputNotes = @()
+  Reset-World (New-World); [HoneyNogiInput]::Reset(); $script:foreground = $true; $script:focusWorks = $true; $script:focusCalls = 0; $script:inputNotes = @(); $script:dragCovered = $false; $script:focusMoment = $null
   if ($Setup) { & $Setup }
   try { $dragOutput = @(Invoke-AbyssListDrag -Game $null -FromY $FromY -ToY $ToY) -join ',' } catch { $dragOutput = '던짐 ' + $_.Exception.GetBaseException().Message }
   return "$dragOutput | $(@([HoneyNogiInput]::Events) -join ' · ')"
@@ -454,6 +502,13 @@ Check-Equal '④ 위로 끌기' (Invoke-DragRow 214 464 $null) 'done | 누름 14
 Check-Equal '④ 조작 중이면 아무 입력도 없음' (Invoke-DragRow 568 318 { $script:world.UserUntil = $script:vclock.AddSeconds(3) }) 'user-active | '
 Check-Equal '④ 게임이 앞에 없으면 앞으로 가져온 뒤 끔' ("$(Invoke-DragRow 568 318 { $script:foreground = $false }) / $($script:focusCalls)") 'done | 누름 1444,872 · 뗌 1444,497 / 1'
 Check-Equal '④ 앞으로 못 가져오면 누르지 않음' (Invoke-DragRow 568 318 { $script:foreground = $false; $script:focusWorks = $false }) 'failed | '
+# 가려졌거나(2026-12-27) 그사이 손을 댄 것은 끌기 실패가 아니라 사용자 시간입니다 - 부르는 쪽이 끌기 네 번에서 안 빼고, 기다린 뒤 목록을 새로 읽습니다
+Check-Equal '④ 게임이 가려져 있으면 아무 입력도 없음 (앞으로 가져오기도 안 함)' ("$(Invoke-DragRow 568 318 { $script:dragCovered = $true }) / $($script:focusCalls)") 'user-active |  / 0'
+Check-Equal '④ 가려져 있고 앞 창도 아니어도 앞으로 가져오지 않음' ("$(Invoke-DragRow 568 318 { $script:dragCovered = $true; $script:foreground = $false }) / $($script:focusCalls)") 'user-active |  / 0'
+Check-Equal '④ 앞으로 못 가져온 사이 가려짐' ("$(Invoke-DragRow 568 318 { $script:foreground = $false; $script:focusWorks = $false; $script:focusMoment = { $script:dragCovered = $true } }) / $($script:focusCalls)") 'user-active |  / 1'
+Check-Equal '④ 앞으로 못 가져온 사이 손을 댐' ("$(Invoke-DragRow 568 318 { $script:foreground = $false; $script:focusWorks = $false; $script:focusMoment = { $script:world.UserUntil = $script:vclock.AddSeconds(3) } }) / $($script:focusCalls)") 'user-active |  / 1'
+Check-Equal '④ 앞으로 가져오기가 물러난 바로 뒤 게임이 앞 창이 됨 (큰 창은 남아 있을 수 있음)' ("$(Invoke-DragRow 568 318 { $script:foreground = $false; $script:focusMoment = { $script:lastFocusOutcome = 'covered' } }) / $($script:focusCalls)") 'user-active |  / 1'
+Check-Equal '④ 앞으로 가져오기가 손을 대고 있어 물러남' ("$(Invoke-DragRow 568 318 { $script:foreground = $false; $script:focusMoment = { $script:lastFocusOutcome = 'user-active' } }) / $($script:focusCalls)") 'user-active |  / 1'
 Check-Equal '④ 커서가 시작 자리에 안 가면 누르지 않음' (Invoke-DragRow 568 318 { [HoneyNogiInput]::IgnoreAfter = 0 }) 'failed | '
 Check-Equal '④ 옮기다 커서가 멈추면 떼고 실패 (끌린 것으로 세지 않음)' (Invoke-DragRow 568 318 { [HoneyNogiInput]::IgnoreAfter = 9 }) 'failed | 누름 1444,872 · 뗌 1444,684'
 Check-Equal '④ 옮기다 오류가 나도 반드시 뗌' (Invoke-DragRow 568 318 { [HoneyNogiInput]::ThrowAt = 6 }) '던짐 옮기다 난 오류 | 누름 1444,872 · 뗌 1444,778'
@@ -491,6 +546,11 @@ Check-Equal '⑤ 없을 때 보인 난이도 (다른 난이도 자리를 대신 
 Check-Equal '⑤ 바로 찾은 회전은 던전을 다시 확인하지 않음' ("$(Invoke-FindRow '어려움' { $FOUR_PILLS }) / $($script:targetChecks.Count)") '150,179 | 3 / 0'
 Check-Equal '⑤ 찾는 사이 조작을 기다렸으면 고른 던전인지 확인한 뒤 돌려줌' ("$(Invoke-FindRow '어려움' { $FOUR_PILLS } { param($w) $w.ParkYieldMs = 3000 }) / $($script:targetChecks -join ',')") '150,179 | 3 / 1'
 Check-Equal '⑤ 그때 고른 던전이 아니면 자리를 주지 않고 확인 못 함' (Invoke-FindRow '어려움' { $FOUR_PILLS } { param($w) $w.ParkYieldMs = 3000; $script:targetOk = $false }) '없음 확인 못 함 | 3'
+Check-Equal '⑤ 찾는 사이 다른 창을 기다리기만 했으면 던전을 다시 확인하지 않고 그 자리를 줌 (그 뒤에 새로 읽은 자리라 누르기 물림도 풀림)' `
+  ("$(Invoke-FindRow '어려움' { $FOUR_PILLS } { param($w) $w.WaitReads = 1 }) / $($script:targetChecks.Count) / $($script:clickHoldAfterWait)") '150,179 | 3 / 0 / False'
+Check-Equal '⑤ 기다리는 사이 사람이 게임을 눌러 걷었으면 고른 던전인지 확인한 뒤 돌려주고 누르기는 한 번 물림' `
+  ("$(Invoke-FindRow '어려움' { $FOUR_PILLS } { param($w) $w.WaitReads = 1; $w.WaitTouchMs = 900 }) / $($script:targetChecks -join ',') / $($script:clickHoldAfterWait)") '150,179 | 3 / 1 / True'
+Check-Equal '⑤ 읽는 중 화면이 끊겼다 같은 회전에 돌아왔으면 고른 던전인지 확인한 뒤 돌려줌' ("$(Invoke-FindRow '입문' { param($turnNow, $scaleNow) if ($scaleNow -eq 2) { $FOUR_PILLS } else { '' } } { param($w) $w.BlinkReads = 1 }) / $($script:targetChecks -join ',')") '78,179 | 3 2 / 1'
 Check-Equal '⑤ 화면이 끊긴 회전은 세지 않음 (되살아난 뒤에도 다섯 회전)' (Invoke-FindRow '매우 어려움2' { $THREE_PILLS } { param($w) $w.OnTurn = { param($n) if ($n -eq 2) { $script:world.FailUntil = $script:vclock.AddSeconds(20) } } }) `
   '없음 | 3 2 4 3 3 2 4 3 2 4 3 2 4 3 2 4'
 Check-Equal '⑤ 끊긴 동안 안전 확인을 거침' ($script:safeStops -ge 8) 'True'

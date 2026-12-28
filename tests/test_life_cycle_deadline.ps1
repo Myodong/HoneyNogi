@@ -11,7 +11,7 @@ $fails = 0
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
-    -Names @('Get-YieldAdjustedDeadline', 'Get-LifeCycleDeadline')) {
+    -Names @('Get-YieldAdjustedDeadline', 'Get-LifeCycleDeadline', 'Wait-LifeCaptureAlive')) {
   Invoke-Expression $definition
 }
 $workerText = [IO.File]::ReadAllText((Join-Path $projectRoot 'mabinogi_run_once.ps1'))
@@ -27,7 +27,7 @@ function Assert-Case {
 $base = [datetime]'2026-09-09T10:00:00'
 $script:lifeCycleDeadline = $base
 $script:lifeSeenYieldMs   = [double]0
-$script:userYieldTotalMs  = [double]0
+$script:userYieldTotalMs  = [double]0; $script:userTouchTotalMs = [double]0
 
 Assert-Case '양보 0 → 마감 불변' (Get-LifeCycleDeadline) $base
 
@@ -52,6 +52,35 @@ Assert-Case '옛 지정 시각 변수에 이른 시각이 있어도 마감은 �
 $script:userYieldTotalMs = [double]900000
 Assert-Case '양보가 길면 그만큼 밀림 (지정 시각에 끊지 않음)' (Get-LifeCycleDeadline) $base.AddSeconds(900)
 $script:lifeUntilDeadline = $null
+
+# ── 화면이 돌아오기를 기다리는 동안 (Wait-LifeCaptureAlive - 2026-12-27 '다른 창' 설계 나5) ──
+# 부르는 쪽은 한도를 값으로 넘기므로, 그 안에서 기다린 시간(되살아났는지 보는 판독이 가려져 기다린 것 등)이 한도에 반영되지 않아 화면이 돌아왔는데도 한도 초과로 끊겼습니다.
+# 들어올 때의 총 장부를 잡아 두고 견줄 때마다 그 뒤로 늘어난 만큼만 늦춥니다. 되살아났는지 보는 줄마다 '흐른 초 · 그 가운데 기다린 초 · 돌아왔는지' 를 차례로 줍니다. 한도 = 600초
+& {
+  function Get-Date { return $script:aliveNow }
+  function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) $script:aliveNow = $script:aliveNow.AddMilliseconds(1000 * $Seconds + $Milliseconds) }
+  function Write-RunLog { param([string]$Message) $script:aliveLogs += $Message }
+  function Test-SafeStopDuringCaptureFail { }
+  function Test-CaptureRecovered {
+    param($Game)
+    $probe = $script:aliveProbes[[Math]::Min($script:aliveProbeCount, $script:aliveProbes.Count - 1)]; $script:aliveProbeCount++
+    $script:aliveNow = $script:aliveNow.AddSeconds($probe[0]); $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 * $probe[1]
+    if ($probe[2]) { $script:screenCaptureFailing = $false }
+    return [bool]$probe[2]
+  }
+  function Invoke-AliveCase {
+    param([object[]]$Probes)
+    $script:aliveNow = $base; $script:userYieldTotalMs = [double]7000; $script:screenCaptureFailing = $true
+    $script:aliveProbes = $Probes; $script:aliveProbeCount = 0; $script:aliveLogs = @()
+    $alive = Wait-LifeCaptureAlive -Game $null -Deadline $base.AddSeconds(600) -Context '시험'
+    return ('{0}/{1}/{2}' -f $alive, $script:aliveProbeCount, ($script:aliveNow - $base).TotalSeconds)
+  }
+  Assert-Case '화면 기다리기: 되살아났는지 보는 줄 안에서 700초를 기다렸고 돌아옴 → 이어 감' (Invoke-AliveCase @(, @(700, 700, $true))) 'True/1/702'
+  Assert-Case '화면 기다리기: 기다린 것이 아니라 그냥 700초가 흐름 → 한도 초과' (Invoke-AliveCase @(, @(700, 0, $true))) 'False/1/702'
+  Assert-Case '화면 기다리기: 700초를 기다린 줄에서는 아직 안 돌아오고 다음 줄에서 돌아옴 → 이어 감' (Invoke-AliveCase @(@(700, 700, $false), @(0, 0, $true))) 'True/2/704'
+  Assert-Case '화면 기다리기: 기다린 시간은 한 번만 뺌 - 100초를 기다린 뒤 끝내 안 돌아오면 700초를 넘긴 줄에서 한도 초과' (Invoke-AliveCase @(@(100, 100, $false), @(0, 0, $false))) 'False/301/702'
+  Assert-Case '화면 기다리기: 들어오기 앞의 장부는 안 셈 (602초에 돌아오면 한도 초과)' (Invoke-AliveCase @(, @(600, 0, $true))) 'False/1/602'
+}
 
 # ── 배선 가드: 생활의 만료 판정이 전부 이 한 곳을 거치는가 ──
 # (raw 스냅숏 비교가 하나라도 남으면 그 지점에서 P1 이 그대로 재발합니다)

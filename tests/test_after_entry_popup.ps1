@@ -1,5 +1,6 @@
 ﻿# 입장 직후 키 입력 전 구매 팝업 사전 처리 - 소스 계약 (2026-07-28 실기: 물약 부족 입장 시
-# 팝업이 먼저 떠 B(음식) 키가 먹히던 문제. 본체: mabinogi_run_once.ps1 Invoke-AfterEntryKeys)
+# 팝업이 먼저 떠 B(음식) 키가 먹히던 문제. 본체: mabinogi_run_once.ps1 Invoke-AfterEntryKeys 와, 거기서 빼낸 팝업 확인 Close-AfterEntryPurchasePopup.
+# 2026-12-27 '다른 창' 설계 나30 - 다른 창에 가려져 기다린 뒤에도 팝업부터 다시 보려고 뺌. 그 흐름은 test_cover_read_entry 의 R18 이 돌려 봄)
 # (2026-07-30 추가) 협동 미션 완료 전체 화면 자동 닫기 배선 가드는 파일 끝에 있습니다.
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -7,6 +8,8 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $functionText = @(Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
     -Names @('Invoke-AfterEntryKeys'))[0]
+$popupText = @(Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') `
+    -Names @('Close-AfterEntryPurchasePopup'))[0]
 
 function Assert-Case {
   param([string]$Name, $Actual, $Expect)
@@ -14,28 +17,28 @@ function Assert-Case {
   else { "FAIL {0}: 실제 [{1}] 기대 [{2}]" -f $Name, $Actual, $Expect; $script:fails++ }
 }
 
-# 팝업 사전 처리가 키 입력보다 먼저 있어야 함 (닫기 탐색 위치 < 첫 Press-KeyOnce 위치)
-$popupSearchIndex = $functionText.IndexOf("-SearchText '닫기'")
+# 팝업 사전 처리가 키 입력보다 먼저 있어야 함 (팝업 확인을 부르는 자리 < 키를 보내는 자리)
+$popupCallIndex = $functionText.IndexOf('Close-AfterEntryPurchasePopup -Game')
 $keyPressIndex = $functionText.IndexOf('Press-KeyVerified')   # 2026-08-11 ④: 검증 입력으로 격상
-Assert-Case '계약: 닫기 탐색이 존재' ($popupSearchIndex -ge 0) $true
+Assert-Case '계약: 닫기 탐색이 존재' ($popupText.IndexOf("-SearchText '닫기'") -ge 0) $true
 Assert-Case '계약: 키 입력이 존재' ($keyPressIndex -ge 0) $true
-Assert-Case '계약: 닫기 탐색이 키 입력보다 먼저' ($popupSearchIndex -lt $keyPressIndex) $true
+Assert-Case '계약: 팝업 확인이 키 입력보다 먼저' (($popupCallIndex -ge 0) -and ($popupCallIndex -lt $keyPressIndex)) $true
 
 # 확인 최대 4회 = 닫기 최대 3회 + 마지막 재확인 (무팝업이면 OCR 1회 - 설계 합의 계약)
-Assert-Case '계약: 확인 루프 상한 4회' ($functionText -match '\$popupTry -le 4') $true
-Assert-Case '계약: 4회째는 클릭 없이 잔존 판정만' ($functionText -match '\$popupTry -ge 4[\s\S]{0,80}break') $true
+Assert-Case '계약: 확인 루프 상한 4회' ($popupText -match '\$popupTry -le 4') $true
+Assert-Case '계약: 4회째는 클릭 없이 잔존 판정만' ($popupText -match '\$popupTry -ge 4[\s\S]{0,80}break') $true
 
 # 캡처 실패 중에는 사전 처리를 건너뛰고 키 입력 (실패를 팝업 잔존으로 오인 금지 - 리뷰 지적)
-Assert-Case '계약: 캡처 실패 가드' ($functionText -match 'if \(-not \$script:screenCaptureFailing\)') $true
+Assert-Case '계약: 캡처 실패 가드' ($popupText -match 'if \(-not \$script:screenCaptureFailing\)') $true
 
 # 키 입력 루프는 1개 그대로 (재입력 금지 - B 이중 입력은 음식 중복 소모 위험)
 Assert-Case '계약: 검증 키 입력 1곳 + 직접 Press-KeyOnce 0곳' ('{0}/{1}' -f [regex]::Matches($functionText, 'Press-KeyVerified').Count, [regex]::Matches($functionText, 'Press-KeyOnce').Count) '1/0'
 # 7차: 잔존 경고에 **실제 닫은 횟수**를 함께 적습니다. 3회 전부 성공했는데도 남았다면 그건
 # 클릭 불량이 아니라 연쇄가 길었던 것인데, 옛 문구는 둘을 구분하지 못해 진단이 헛돌았습니다.
-Assert-Case '계약: 잔존 시 경고 후 진행' ($functionText -match '\[경고\] 닫기 클릭 .*뒤에도 구매 팝업이 남아 있습니다') $true
-Assert-Case '계약: 잔존 경고에 실제 클릭 횟수를 적는다' ($functionText -match '\$\{entryPopupClicks\}회 뒤에도') $true
+Assert-Case '계약: 잔존 시 경고 후 진행' ($popupText -match '\[경고\] 닫기 클릭 .*뒤에도 구매 팝업이 남아 있습니다') $true
+Assert-Case '계약: 잔존 경고에 실제 클릭 횟수를 적는다' ($popupText -match '\$\{entryPopupClicks\}회 뒤에도') $true
 # 클릭을 한 번도 못 보낸 잔존은 사유를 구분해 남깁니다 (예전엔 그 경우가 통째로 침묵이었음)
-Assert-Case '계약: 클릭 0회 잔존도 알린다' ($functionText -match '닫기 클릭을 한 번도 보내지 못했습니다') $true
+Assert-Case '계약: 클릭 0회 잔존도 알린다' ($popupText -match '닫기 클릭을 한 번도 보내지 못했습니다') $true
 
 # ── 협동 미션 완료 전체 화면 자동 닫기 (2026-07-30 캡처 실측) ──────────────────
 # 제목('협동 미션 완료')은 OCR이 '협동1/四완로'로 깨져 사용 불가 → 이 화면 전용 부제 조각

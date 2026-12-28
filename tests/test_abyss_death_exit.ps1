@@ -779,7 +779,7 @@ if ($SkipReplay) {
     Invoke-Expression ($captureSource.Replace($screenCopyLine, 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight'))
     function Test-BlankCapture { param($Bitmap) return $false }
     function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
-    function Register-CaptureFailure { param($GameWindowIssue) $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+    function Register-CaptureFailure { param($GameWindowIssue) $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }
     $script:replayInputs = New-Object System.Collections.Generic.List[string]
     $script:replayStopAtFirst = $true
     function Write-RunLog { param([string]$Message) }
@@ -791,7 +791,7 @@ if ($SkipReplay) {
     function Focus-Game { param([System.Diagnostics.Process]$Game) }
     function Move-CursorOutsideGame { param($Game) }
     function Test-CursorOverGame { param($Game) return $false }
-    function Wait-GameRestoredIfMinimized { param($Game) }
+    function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
     function Click-ScreenPoint {
       param([int]$X, [int]$Y)
       $referenceX = [int][Math]::Round($X * $referenceWidth / [HoneyNogiInput]::WindowWidth)
@@ -1026,7 +1026,7 @@ function Register-StubFail {
   param([string]$Cause = 'minimized')
   if (-not $script:screenCaptureFailing) { $script:captureFailingSince = $script:vnow }
   $script:screenCaptureFailing = $true
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
   $script:captureFailCause = $Cause
 }
 function Register-StubSuccess {
@@ -1285,7 +1285,7 @@ Invoke-Expression ("function Wait-UserYieldEnd {`r`n" + (Get-WorkerParamBlock 'W
   foreach ($activeWindow in $script:activeWindows) { if (($nowSeconds -ge [double]$activeWindow.From) -and ($nowSeconds -lt [double]$activeWindow.Until)) { $yieldMs = ([double]$activeWindow.Until - $nowSeconds) * 1000 } }
   Add-Ev 'yield' ([string]$Context)
   Step-Clock -Milliseconds $yieldMs
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldMs
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $yieldMs
 }
 '@)
 function Test-SafeStopDuringCaptureFail {
@@ -1333,7 +1333,7 @@ Invoke-Expression ("function Clear-EventOverlay {`r`n" + (Get-WorkerParamBlock '
   $innerYield = [double]$overlayItem.Yin; $innerFail = [double]$overlayItem.Fin; $tailFail = [double]$overlayItem.Tail
   $plainSeconds = [double]$overlayItem.C - $innerYield - $innerFail - $tailFail
   if ($plainSeconds -gt 0) { Step-Clock -Milliseconds ($plainSeconds * 1000) }
-  if ($innerYield -gt 0) { Add-Ev 'overlay-yield'; Step-Clock -Milliseconds ($innerYield * 1000); $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $innerYield * 1000 }
+  if ($innerYield -gt 0) { Add-Ev 'overlay-yield'; Step-Clock -Milliseconds ($innerYield * 1000); $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $innerYield * 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $innerYield * 1000 }
   if ($innerFail -gt 0) { Register-StubFail -Cause 'minimized'; Add-Ev 'overlay-fail'; Step-Clock -Milliseconds ($innerFail * 1000); Register-StubSuccess }
   if ($overlayItem.Space) { Add-Ev 'key' 'space' }
   if ($tailFail -gt 0) { Register-StubFail -Cause 'minimized'; Add-Ev 'overlay-fail-tail'; Step-Clock -Milliseconds ($tailFail * 1000) }
@@ -1406,8 +1406,8 @@ function Invoke-DeathExitRow {
   $script:gameExitOnFreeze = [bool]$Spec.GameExitOnFreeze
   $script:virtualLimit = [double]$Spec.Limit
   $script:readCalls = 0; $script:sameTimeTurns = 0; $script:lastTurnHeadSeconds = -1
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
-  $script:captureFailTotalMs = $ROW_FAIL_BASE_MS; $script:userYieldTotalMs = $ROW_YIELD_BASE_MS
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
+  $script:captureFailTotalMs = $ROW_FAIL_BASE_MS; $script:userYieldTotalMs = $ROW_YIELD_BASE_MS; $script:userTouchTotalMs = [double]0
   $script:exitFindCount = 0; $script:lastFoundExitPoint = $null
   $script:expectedGame = $ROW_GAME
   $script:lastClickPerformed = $true; $script:lastClickSkipReason = 'user-active'

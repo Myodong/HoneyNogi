@@ -94,6 +94,7 @@ $fakeGame = [System.Diagnostics.Process]::GetCurrentProcess()   # 판독 함수�
 $script:screenCaptureFailing = $false
 function Test-BlankCapture { param($Bitmap) return $false }
 function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $script:windowImage = $null; $script:shiftPixels = 0; $script:copiedTops = @()
 function Copy-ReplayRegion {
   # 화면 취득 자리: 그림의 같은 칸을 1:1 로 옮깁니다. shiftPixels 만큼 위에서 뜨면 글자가 그만큼 아래로 내려온 것과 같습니다.

@@ -69,7 +69,7 @@ function Get-GameRegionOcrWords {
   $i = $script:findReads.Count - 1
   if ($i -ge $script:findQueue.Count) { return }
   $next = $script:findQueue[$i]
-  if ($next -is [string]) { $script:captureFailSerial++; return }   # 'fail' = 이 판독에서 캡처 실패
+  if ($next -is [string]) { $script:captureFailSerial++; $script:captureLossSerial++; return }   # 'fail' = 이 판독에서 캡처 실패
   return $next
 }
 foreach ($case in @(
@@ -95,11 +95,11 @@ function Test-UserRecentlyActive {
   if ($script:activeReadAt -gt 0 -and $script:readCalls -eq $script:activeReadAt -and $script:order[-1] -notlike 'sleep*') { return $true }   # 그 판독 도중에만 조작하고 쉬는 사이에 손을 뗌
   return [bool]($i -lt $script:activeQueue.Count -and $script:activeQueue[$i])
 }
-function Wait-UserYieldEnd { param($Game, [string]$Context) Note-Game $Game; $script:order += 'yield'; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 }
+function Wait-UserYieldEnd { param($Game, [string]$Context) Note-Game $Game; $script:order += 'yield'; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 1000 }
 function Move-CursorOutsideGame {
   param($Game)
   Note-Game $Game; $script:order += 'park'; $script:parkCalls++
-  if ($script:parkCalls -eq $script:parkYieldAt) { $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000 }   # 커서를 빼다 조작이 끝나길 기다린 회전
+  if ($script:parkCalls -eq $script:parkYieldAt) { $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 3000 }   # 커서를 빼다 조작이 끝나길 기다린 회전
 }
 function Test-SafeStopDuringCaptureFail {
   $script:order += 'safe'; $script:safeCalls++
@@ -108,12 +108,14 @@ function Test-SafeStopDuringCaptureFail {
 }
 function Test-CaptureRecovered {
   param($Game)
-  Note-Game $Game; $script:order += 'probe'
+  Note-Game $Game; $script:order += 'probe'; $script:probeCalls++
+  if ($script:probeCalls -eq $script:probeWaitAt) { Add-MockCoverWait }   # 화면이 돌아왔는지 보다가 다른 창이 걷히기를 기다림
   $script:failingRounds--
   if ($script:failingRounds -le 0) { $script:screenCaptureFailing = $false; return $true }
   return $false
 }
-function Register-MockFailure { $script:captureFailSerial++; $script:screenCaptureFailing = $true; $script:failingRounds = 1 }
+function Register-MockFailure { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; $script:failingRounds = 1 }
+function Add-MockCoverWait { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 60000 }   # 읽는 자리에서 다른 창이 걷히기를 1분 기다림 (2026-12-27 '다른 창' 설계 나45)
 function Get-AbyssChanceToggleState {
   param($Game, $Point)
   Note-Game $Game
@@ -136,7 +138,7 @@ function Write-RunLog { param([string]$Message) $script:logs += $Message }
 function Save-DgCardDiagnostics { param($Game, [string]$Tag, $Region, $AltRegion, [string]$Label) Note-Game $Game; $script:order += "diag:$Tag" }
 
 function Invoke-OffCase {
-  param([string[]]$Reads = @(), [bool[]]$Active = @(), [string[]]$Clicks = @(), [int]$FailingRounds = 0, [int]$SafeStopAt = 0, [string]$Tag = '[던전]', [int]$ParkYieldAt = 0, [int]$ActiveReadAt = 0)
+  param([string[]]$Reads = @(), [bool[]]$Active = @(), [string[]]$Clicks = @(), [int]$FailingRounds = 0, [int]$SafeStopAt = 0, [string]$Tag = '[던전]', [int]$ParkYieldAt = 0, [int]$ActiveReadAt = 0, [int]$ProbeWaitAt = 0)
   # 이 함수 안의 대역: 찾기는 위 B 에서 따로 보았으므로 여기서는 판독 차례만 돌려줍니다
   function Find-DgAutoRetryTogglePoint {
     param($Game)
@@ -147,6 +149,7 @@ function Invoke-OffCase {
     $script:order += 'find'
     if ($script:lastRead -eq 'EMPTY') { throw '판독 차례가 모자랍니다' }
     if ($script:lastRead -eq 'fail') { Register-MockFailure; return $null }
+    if ($script:lastRead -eq 'wait') { Add-MockCoverWait; return $null }
     if ($script:lastRead -eq 'none') { return $null }
     return $script:mockPoint
   }
@@ -155,8 +158,8 @@ function Invoke-OffCase {
   $script:clickQueue = $Clicks; $script:clickCalls = 0
   $script:order = @(); $script:logs = @(); $script:sleeps = 0
   $script:failingRounds = $FailingRounds; $script:screenCaptureFailing = ($FailingRounds -gt 0); $script:captureFailSerial = 7
-  $script:safeStopAt = $SafeStopAt; $script:safeCalls = 0
-  $script:parkYieldAt = $ParkYieldAt; $script:parkCalls = 0; $script:userYieldTotalMs = [double]4000   # 앞에서 기다린 시간이 이미 쌓여 있어도 이번 것만 봄
+  $script:safeStopAt = $SafeStopAt; $script:safeCalls = 0; $script:probeWaitAt = $ProbeWaitAt; $script:probeCalls = 0
+  $script:parkYieldAt = $ParkYieldAt; $script:parkCalls = 0; $script:userYieldTotalMs = [double]4000; $script:userTouchTotalMs = [double]0   # 앞에서 기다린 시간이 이미 쌓여 있어도 이번 것만 봄
   $script:contentTag = $Tag
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 앞 단계가 남긴 값 - 이 고리에 새어 들면 안 됨
   $result = $(try { [string](Invoke-DgAutoRetryToggleOff -Game $fakeGame) } catch { 'THROW ' + $_.Exception.Message })
@@ -242,6 +245,13 @@ $r = Invoke-OffCase -Reads 'on', 'on', 'on', 'on', 'on', 'on', 'off' -Clicks 'ok
 Assert-Case 'C 두 번째 누르기 직전에 조작을 봤어도 첫 누른 횟수는 그대로' "$($r.Result) / 누름 시도 $($r.Clicks) / 판독 $($r.Reads)" 'True / 누름 시도 2 / 판독 7'
 $r = Invoke-OffCase -Reads 'unknown', 'fail', 'none', 'none', 'none', 'none' -ActiveReadAt 2
 Assert-Case "C 판독 도중 조작과 캡처 실패가 겹치고 화면이 돌아올 때 이미 손을 뗐어도 앞에서 센 것과 '보였다'를 버림" "$($r.Result) / 판독 $($r.Reads) / $($r.Logs)" "True / 판독 6 / [던전] '자동 재도전' 스위치가 보이지 않습니다 - 그대로 진행합니다"
+# 다른 창이 걷히기를 기다린 뒤도 조작을 기다린 뒤와 같습니다 - 그사이 사용자가 소탕을 켰을 수 있습니다 (2026-12-27 '다른 창' 설계 나45). 기다린 일은 총 장부로만 보입니다(조작 확인은 이미 거짓)
+$r = Invoke-OffCase -Reads 'unknown', 'wait', 'none', 'none', 'none', 'none'
+Assert-Case "C 읽는 사이 다른 창이 걷히기를 기다린 뒤에도 앞에서 센 것과 '보였다'를 버림" "$($r.Result) / 판독 $($r.Reads) / $($r.Logs)" "True / 판독 6 / [던전] '자동 재도전' 스위치가 보이지 않습니다 - 그대로 진행합니다"
+$r = Invoke-OffCase -Reads 'unknown', 'fail', 'none', 'none', 'none', 'none' -ProbeWaitAt 1
+Assert-Case "C 화면이 돌아왔는지 보다가 기다린 뒤에도 앞에서 센 것과 '보였다'를 버림" "$($r.Result) / 판독 $($r.Reads) / $($r.Logs)" "True / 판독 6 / [던전] '자동 재도전' 스위치가 보이지 않습니다 - 그대로 진행합니다"
+$r = Invoke-OffCase -Reads 'on', 'wait', 'on', 'on', 'off'
+Assert-Case 'C 누른 뒤 기다림이 끼어도 누른 횟수는 그대로 (켜짐이 한 번 더 읽혔다고 곧바로 다시 누르지 않음)' "$($r.Result) / 누름 시도 $($r.Clicks) / 판독 $($r.Reads)" 'True / 누름 시도 1 / 판독 5'
 # 커서를 창 밖으로 빼는 함수도 조작이 끝날 때까지 스스로 기다립니다 (손을 잠깐 멈췄다 다시 움직이면 서두가 아니라 거기서 기다림) - 그 뒤도 처음부터 셉니다
 $r = Invoke-OffCase -Reads 'unknown', 'none', 'none', 'none', 'none' -ParkYieldAt 2
 Assert-Case "C 커서를 빼다 조작이 끝나길 기다린 뒤에도 앞에서 센 것과 '보였다'를 버림" "$($r.Result) / 판독 $($r.Reads) / $($r.Logs)" "True / 판독 5 / [던전] '자동 재도전' 스위치가 보이지 않습니다 - 그대로 진행합니다"
@@ -279,7 +289,7 @@ function ConvertTo-TestBlock {
 }
 $sweepOffBlock = $(if ($sweepOffIfs.Count -eq 1) { ConvertTo-TestBlock $sweepOffIfs[0].ElseClause.Extent.Text } else { $null })
 function Invoke-SweepOffCase {
-  param([bool[]]$Toggle, [object[]]$Costs = @(), [bool]$Custom = $false, [bool]$CardOk = $true, [bool]$CardClicked = $false, [bool]$SetOk = $true, [int[]]$Valid = @(10, 20), [switch]$Deep)
+  param([bool[]]$Toggle, [object[]]$Costs = @(), [bool]$Custom = $false, [bool]$CardOk = $true, [bool]$CardClicked = $false, [bool]$SetOk = $true, [int[]]$Valid = @(10, 20), [switch]$Deep, [string[]]$Clicks = @(), [object[]]$WordPoint = @($null))
   function Invoke-DgAutoRetryToggleOff { param($Game) $i = $script:toggleCalls; $script:toggleCalls++; $script:order += 'toggle'; return $script:toggleQueue[$i] }
   function Get-DgTributeCost {
     param($Game, $ValidCosts)
@@ -290,13 +300,15 @@ function Invoke-SweepOffCase {
   function Set-DgToggleCard {
     param($Game, $Region, $AltRegion, $ClickPoint, [bool]$WantSelected, [string]$Label, [switch]$AnchorClickToText)
     $script:order += "set($WantSelected)"
-    $script:dgToggleRechecked = $script:setOk; $script:dgToggleClicked = $script:setOk; $script:dgToggleUnknownWordPoint = $null
+    $script:dgToggleRechecked = $script:setOk; $script:dgToggleClicked = $script:setOk
+    $script:dgToggleUnknownWordPoint = $script:mockWordPoint[[Math]::Min($script:setCalls, $script:mockWordPoint.Count - 1)]; $script:setCalls++   # 카드를 볼 때마다 읽힌 낱말의 자리 (마지막 것을 되풀이 · 빈 값 = 못 읽음)
     return $script:setOk
   }
   function Start-Sleep { param([int]$Seconds, [int]$Milliseconds) }
   $script:toggleQueue = $Toggle; $script:toggleCalls = 0; $script:costQueue = $Costs; $script:costCalls = 0; $script:setOk = $SetOk
   $script:order = @(); $script:logs = @(); $script:activeQueue = @(); $script:activeCalls = 0; $script:activeReadAt = 0
   $script:customMode = $Custom; $script:dgCostImeBlocked = $false; $script:screenCaptureFailing = $false; $script:contentTag = $(if ($Deep) { '[심층]' } else { '[던전]' })
+  $script:clickQueue = $Clicks; $script:clickCalls = 0; $script:mockWordPoint = $WordPoint; $script:setCalls = 0
   # 워커가 이 구간에 들어올 때 이미 정해져 있는 값
   $Game = $fakeGame
   $coinToggleClicked = $CardClicked; $coinToggleOk = $CardOk; $coinToggleRechecked = $CardOk
@@ -335,6 +347,21 @@ Assert-Case 'D 새로 나온 스위치를 끄지 못하면 소탕이 꺼진 것�
 Assert-Case 'D 그때의 기록' ($r.Logs -like "*'자동 재도전' 스위치가 나타나 소탕이 꺼진 화면입니다 - 은동전 미사용 확인") $true
 $r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(10, 10, 10, 10, 10, 10, 10) -Custom $true -SetOk $false
 Assert-Case 'D 소탕이 끝내 안 꺼지면 커스텀은 원래대로 정지' "$($r.Result) / $($r.Logs -like '*미사용 항목인데 소탕 해제가 안 됩니다*')" 'EXIT4 / True'
+# 심층 해제 폴백(카드 글자를 못 읽어, 읽힌 낱말의 자리를 한 번 누름)이 물러나면 손이 쉬고 있어도 기다린 뒤 카드부터 다시 봅니다. 예전에는 쉬지 않고 옛 자리를 되풀이해
+# 눌렀습니다 (2026-12-27 '다른 창' 설계 나26). 다시 볼 때 낱말의 자리가 바뀌었으면 바뀐 자리를 누릅니다
+$fallbackHead = 'toggle cost set(False) cost diag:fallback-before cost focus click(70,80)'
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' } -Clicks 'ok'
+Assert-Case 'D 폴백: 그냥 눌리면 지금과 같음' "$($r.Result) / $($r.Order)" "진행 / $fallbackHead toggle cost cost"
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, 1, 1, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' } -Clicks 'user', 'ok'
+Assert-Case 'D 폴백: 물러나면 기다린 뒤 카드 · 소모량부터 다시 보고 누름' "$($r.Result) / $($r.Order)" "진행 / $fallbackHead yield set(False) cost cost focus click(70,80) toggle cost cost"
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, 1, 1, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' }, @{ X = 75; Y = 95; Text = '人에E' } -Clicks 'user', 'ok'
+Assert-Case 'D 폴백: 다시 볼 때 낱말의 자리가 바뀌었으면 바뀐 자리를 누름' "$($r.Result) / $($r.Order)" "진행 / $fallbackHead yield set(False) cost cost focus click(75,95) toggle cost cost"
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, 1, 1, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' }, $null -Clicks 'user', 'ok'
+Assert-Case 'D 폴백: 다시 볼 때 낱말을 못 찾으면 옛 자리를 누르지 않고 소모량만 지켜봄' "$($r.Result) / $($r.Order)" "진행 / $fallbackHead yield set(False) cost toggle cost cost"
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, $null, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' } -Clicks 'user'
+Assert-Case 'D 폴백: 기다린 뒤 소모량이 사라졌으면 더 누르지 않음' "$($r.Result) / $($r.Order)" "진행 / $fallbackHead yield set(False) cost toggle cost"
+$r = Invoke-SweepOffCase -Toggle $true, $true -Costs @(1, 1, 1, $null, $null) -Deep -CardOk $false -SetOk $false -WordPoint @{ X = 70; Y = 80; Text = '人에E' } -Clicks 'cursor'
+Assert-Case 'D 폴백: 커서 미확인은 지금처럼 한 번으로 끝' "$($r.Result) / $($r.Order) / $($r.Logs -like '*폴백 클릭을 건너뜀 (커서 확인 실패)*')" "진행 / $fallbackHead toggle cost / True"
 
 # ── E. 매칭: '파티 찾기'는 흐려져 눌리지 않으므로 정지, '우연한 만남'은 그대로 ──
 $matchIfs = @($cycleAst.FindAll({

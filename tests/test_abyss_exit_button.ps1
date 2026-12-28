@@ -128,7 +128,7 @@ function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) $script:vclock =
 # -SlowMs: 실패를 등록한 뒤 그만큼 가상 시계를 흘림(느린 실패) - 새 모드(2-11~2-15)는 1초, 기존 'capfail'·selectionFailOnce 주입은 0초
 # (2-2·2-7 의 FrozenMs 1400 이 그대로이려면 기존 주입은 시간을 흘리지 않아야 함 - 반영본 검증, 09-30 리뷰4)
 function Register-Fail { param([int]$SlowMs = 0)
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
   if (-not $script:screenCaptureFailing) { $script:screenCaptureFailing = $true; $script:failSince = $script:vclock }
   if ($SlowMs -gt 0) { $script:vclock = $script:vclock.AddMilliseconds($SlowMs) }
 }
@@ -162,7 +162,7 @@ function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $Region
   return $r
 }
 function Test-UserRecentlyActive { return [bool](Next-Seq 'active' $false) }
-function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:yieldContexts += $Context; $script:vclock = $script:vclock.AddSeconds($script:yieldSeconds); $script:userYieldTotalMs += $script:yieldSeconds * 1000   # 양보 N초(기본 5) - 실제처럼 $script:userYieldTotalMs 에 누적 (사후 리뷰 P3: 모의 충실도. FrozenMs 에 섞이면 안 됨)
+function Wait-UserYieldEnd { param($Game, $Context) $script:yieldWaits++; $script:yieldContexts += $Context; $script:vclock = $script:vclock.AddSeconds($script:yieldSeconds); $script:userYieldTotalMs += $script:yieldSeconds * 1000; $script:userTouchTotalMs += $script:yieldSeconds * 1000   # 양보 N초(기본 5) - 실제처럼 $script:userYieldTotalMs 에 누적 (사후 리뷰 P3: 모의 충실도. FrozenMs 에 섞이면 안 됨)
   if ($script:panelAfterYield -eq 'ready') { $script:readyVisible = $true } elseif ($script:panelAfterYield -eq 'matching') { $script:matchingVisible = $true }   # 양보 동안 바뀐 화면의 패널 (⑥d LN12 - 기본 '' = 그대로)
 }
 function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY)
@@ -235,9 +235,9 @@ function Reset-Case {
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 잔존 메타 - 오발동 없어야 함
   $script:screenCaptureFailing = $false
   $script:selectionVisible = $false; $script:hudVisible = $false; $script:menuVisible = $false; $script:selectionFailOnce = $false
-  $script:yieldSeconds = 5; $script:userYieldTotalMs = [double]0
+  $script:yieldSeconds = 5; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
   $script:matchingVisible = $false; $script:questVisible = $false; $script:readyVisible = $false; $script:panelAfterYield = ''
-  $script:captureFailSerial = 0; $script:failSince = $null; $script:failTotalMs = [double]0
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:failSince = $null; $script:failTotalMs = [double]0
   $script:mode = ''; $script:startClock = $script:vclock; $script:threw = ''
 }
 function Count-Log { param([string]$Pattern) @($script:logs | Where-Object { $_ -match $Pattern }).Count }
@@ -880,7 +880,7 @@ trap { [Console]::Out.WriteLine('TRAP ' + $_.Exception.Message); exit 1 }
 $script:vclock = [datetime]'2026-09-18 21:00:00'
 function Get-Date { return $script:vclock }
 function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) $script:vclock = $script:vclock.AddMilliseconds($Milliseconds + $Seconds * 1000) }
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
 $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:readCalls = 0
 $script:lastQuestTrackerText = ''
 $rgClearExit = @(430, 570, 420, 125); $ocrKoreanEngine = 'ko'

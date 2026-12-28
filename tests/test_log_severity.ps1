@@ -62,6 +62,10 @@ Assert-Case '대조: [안내] + 실패는 error 아님' `
 Assert-Case '대조: 도메인 태그 + 실패는 error 아님' `
   (Get-LineSeverity '12:00:00 [생활] 목록 스크롤: 게임 전면화 실패로 건너뜀') ''
 
+# 패널의 로그 칸은 처음에 접혀 있어, 사용자가 치워야만 풀리는 창은 배지에 나오는 [경고] 라야 합니다 (2026-12-27 '다른 창' 설계 3.4). 스스로 끝나는 기다림은 색 없이
+Assert-Case '다른 창: 올려도 남는 큰 창은 warn' (Get-LineSeverity '12:00:00 [경고] chrome 창이 게임을 가리고 있습니다 - 닫거나 옮겨 주세요') 'warn'
+Assert-Case '다른 창: 기다리기 시작은 색 없음' (Get-LineSeverity '12:00:00 [안내] 다른 창(chrome)이 게임을 가리고 있습니다 - 걷히거나 손을 뗀 지 60초가 지날 때까지 기다립니다') ''
+
 # ── ② 워커의 Write-RunLog 문자열 리터럴 전수 수집 ────────────────────────────
 $workerSource = [IO.File]::ReadAllText($workerPath)
 $parseErrors = $null

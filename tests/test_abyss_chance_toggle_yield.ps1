@@ -28,7 +28,7 @@ function Check-Equal {
   else { "FAIL $Name (actual=$Actual expected=$Expected)"; $script:fails++ }
 }
 # 순수 함수·복구 함수·하단 버튼 판정 함수는 소스에서 그대로 (판정 함수는 2026-12-18 - 그 아래 판독만 대역)
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssPartyNeededPopupText', 'Invoke-AbyssPartyNeededPopupEnter', 'Get-AbyssPartyButtonKind')) {
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssPartyNeededPopupText', 'Invoke-AbyssPartyNeededPopupEnter', 'Get-AbyssPartyButtonKind', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 # 읽기 함수도 소스에서 그대로 - exit 4 는 테스트 프로세스를 죽이므로 'EXIT4' 예외로 바꿔 Run-Clause 가 종료 코드로 받습니다
@@ -88,7 +88,8 @@ function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) }
 function Move-CursorOutsideGame { param($Game)
   Note-Game 'park' $Game
   $script:parkCalls++
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + [double](Next-Seq 'parkYield' 0)
+  $parkYieldMs = [double](Next-Seq 'parkYield' 0)
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $parkYieldMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $parkYieldMs
 }
 function Test-SafeStopDuringCaptureFail { $script:safeStopCalls++ }
 function Test-CaptureRecovered { param($Game) Note-Game 'probe' $Game; $script:probeCalls++; $script:screenCaptureFailing = $false; return $true }   # 복구 탐침 - 실제 계약대로 캡처 성공이 플래그를 풂
@@ -105,7 +106,7 @@ function Find-AbyssChanceTogglePoint { param($Game)
   $script:findCalls++
   $p = Next-Seq 'point' 'P1'
   if ("$p" -eq 'none') { return $null }
-  if ("$p" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; return $null }
+  if ("$p" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; return $null }
   if ("$p" -eq 'P2') { return @{ X = 1212; Y = 378 } }
   return @{ X = 1201; Y = 342 }
 }
@@ -115,26 +116,26 @@ function Get-AbyssChanceToggleState { param($Game, $Point)
   $script:toggleReads++
   $script:statePoints += "$($Point.X),$($Point.Y)"
   $s = Next-Seq 'toggle' 'off'
-  if ("$s" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; return 'unknown' }
+  if ("$s" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; return 'unknown' }
   return $s
 }
 function Test-UserRecentlyActive { return [bool](Next-Seq 'active' $false) }
-function Wait-UserYieldEnd { param($Game, $Context) Note-Game 'yield' $Game; $script:yieldWaits++; $script:yieldContexts += $Context; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 }   # 실제 함수처럼 누적
+function Wait-UserYieldEnd { param($Game, $Context) Note-Game 'yield' $Game; $script:yieldWaits++; $script:yieldContexts += $Context; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 1000 }   # 실제 함수처럼 누적
 function Test-AbyssDetailTargetConfirmed { param($Game, [switch]$StopOnCaptureFailure)
   Note-Game 'title' $Game
   $script:titleCalls++
   if ($StopOnCaptureFailure) { $script:titleSwitchCalls++ }
   $r = Next-Seq 'title' $true
   # 주의: `$true -eq 'capfail'` 은 PS 형 변환으로 참이 되므로 문자열로 비교 (모의 결함으로 무한 대기했던 자리)
-  if ("$r" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailOnce++; return $false }
+  if ("$r" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailOnce++; return $false }
   if ("$r" -eq 'throwfail') {
     # 창 좌표 실패: 공용 판독이 실패를 등록(원인 gameWindowGone)한 뒤 그 문구로 던짐
-    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailCause = 'gameWindowGone'; $script:captureFailOnce++
+    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailCause = 'gameWindowGone'; $script:captureFailOnce++
     throw 'OCR용 게임 창 좌표를 읽지 못했습니다.'
   }
   if ("$r" -eq 'throwother') {
     # 플래그는 섰지만 문구가 다른 예외 - 동결로 받지 않고 다시 던져야 함 (설계 리뷰 3차 P2)
-    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailCause = 'gameWindowGone'
+    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailCause = 'gameWindowGone'
     throw '다른 오류 (모의 - 플래그가 선 채)'
   }
   return [bool]$r
@@ -144,23 +145,23 @@ function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY)
   $script:clickXY += "$ReferenceX,$ReferenceY"
   if ($script:clickXY.Count -gt 20) { throw '모의 토글 클릭 20회 초과 (끝나지 않는 고리)' }   # 시험이 멈춰 서지 않고 실패로 드러나게
   $r = Next-Seq 'send' 'sent'
-  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r })
+  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r }); $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   if ($r -eq 'sent') { $script:clicksSent++ }
 }
 function Click-ScreenPoint { param($X, $Y)
   $r = Next-Seq 'send' 'sent'
-  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r })
+  $script:lastClickPerformed = ($r -eq 'sent'); $script:lastClickSkipReason = $(if ($r -eq 'sent') { '' } else { $r }); $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   if ($r -eq 'sent') { $script:clicksSent++ }
 }
 # 파티 영역 판독(하단 버튼 판정 함수의 첫 판독 -First party) - 부른 수 · 사건 차례를 셈 (2026-12-18)
 # 다른 던전이 열렸는지(시즌3 - 2026-12-23): 여기서는 고른 던전 화면이라 빈 글입니다(이름 판정은 test_abyss_dungeon_pick). otherFail = 이름을 찍다 캡처가 끊겼다가 뒤 판독이 되살린 회전 -
 #   일련번호만 오르고 플래그는 풀려 있음
-function Get-AbyssOtherDetailName { param($Game) Note-Game 'other' $Game; if ($script:otherFail) { $script:captureFailSerial++ }; return '' }
+function Get-AbyssOtherDetailName { param($Game) Note-Game 'other' $Game; if ($script:otherFail) { $script:captureFailSerial++; $script:captureLossSerial++ }; return '' }
 function Test-PartyDetailScreen { param($Game) $script:partyReads++; $script:events += 'party'; return $script:detailVisible }
 function Test-AbyssPartyNeededPopup { param($Game)
   $script:events += 'popup'
   # popupFail = 하단 판독이 캡처 실패를 등록(일련번호 +1 · 플래그 참)하고 거짓 - 공용 판독 계약 (2026-12-18)
-  if ($script:popupFail) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $false }
+  if ($script:popupFail) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $false }
   return $script:popupVisible
 }
 # 하단 버튼 판정 함수의 나머지 판독 대역 (2026-12-18): 기존 영역은 입장하기 클릭 확인이 -First party 라 불리면 안 됨(부른 수 셈),
@@ -173,6 +174,7 @@ function Get-GameRegionOcrText { param($Game, [int]$ReferenceX, [int]$ReferenceY
 }
 function Test-InDungeonQuest { param($Game) return $script:inDungeon }
 function Invoke-PurchasePopupSweep { param($Game) return $false }
+function Test-RunEndedMeanwhile { param($Game, [string]$Kind) return $false }   # 가려진 사이 판이 끝난 때는 test_run_ended_meanwhile 이 봅니다
 function Find-GameTextPoint { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $SearchText, $ExactText, $Scale, $Engine, [switch]$BinaryWhiteText)
   $script:findRegion = "$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight"
   $script:findWords += $SearchText
@@ -194,12 +196,12 @@ function Reset-Case {
   $script:titleSeq = @($TitleSeq); $script:titleIdx = 0
   $script:pointSeq = @($PointSeq); $script:pointIdx = 0
   $script:parkYieldSeq = @($ParkYieldSeq); $script:parkYieldIdx = 0
-  $script:userYieldTotalMs = [double]12000   # 이 회차에서 앞서 쌓인 양보 - 0 에서 시작하면 '누적이 0 이 아님' 만 보는 꼴이 통과함
+  $script:userYieldTotalMs = [double]12000; $script:userTouchTotalMs = [double]7000   # 이 회차에서 앞서 쌓인 양보 - 0 에서 시작하면 '누적이 0 이 아님' 만 보는 꼴이 통과함
   $script:logs = @(); $script:yieldWaits = 0; $script:yieldContexts = @(); $script:clicksSent = 0; $script:toggleReads = 0
   $script:parkCalls = 0; $script:safeStopCalls = 0; $script:captureFailOnce = 0; $script:probeCalls = 0; $script:exitCode = $null
   $script:findCalls = 0; $script:statePoints = @(); $script:clickXY = @(); $script:titleCalls = 0; $script:titleSwitchCalls = 0; $script:focusCalls = 0
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 잔존 메타 - 오발동 없어야 함
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = $null
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'; $script:skipDetail = 'touching'   # 잔존 메타 - 오발동 없어야 함 · 물러난 까닭의 자세한 값
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = $null
   $script:detailVisible = $true; $script:popupVisible = $false; $script:inDungeon = $false; $script:anchorWords = @('만남', '우연한'); $script:findWords = @()
   $script:abyssPartyPopupAnchorMissLogged = $false
   $script:clickUntilCalls = 0; $script:clickUntilCondition = $null; $script:clickUntilSource = $null
@@ -268,13 +270,13 @@ function Test-AbyssDetailTargetConfirmed { param($Game, [switch]$StopOnCaptureFa
   $script:titleCalls++
   if ($StopOnCaptureFailure) { $script:titleSwitchCalls++ }
   $r = Next-Seq 'title' $true
-  if ("$r" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailOnce++; return $false }
+  if ("$r" -eq 'capfail') { $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailOnce++; return $false }
   if ("$r" -eq 'throwfail') {
-    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailCause = 'gameWindowGone'; $script:captureFailOnce++
+    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailCause = 'gameWindowGone'; $script:captureFailOnce++
     throw 'OCR용 게임 창 좌표를 읽지 못했습니다.'
   }
   if ("$r" -eq 'throwother') {
-    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureFailCause = 'gameWindowGone'
+    $script:screenCaptureFailing = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:captureFailCause = 'gameWindowGone'
     throw '다른 오류 (모의 - 플래그가 선 채)'
   }
   return [bool]$r
@@ -432,8 +434,17 @@ Check-Equal "팝업 판정: 결과 화면 하단 '나가기 다시 하기' → �
 Reset-Case
 Check-Equal '복구: 앵커 있음 + 전송 → 처리 참, 클릭 1, 로그' ("$((Invoke-AbyssPartyNeededPopupEnter -Game $null))/$($script:clicksSent)/$((Count-Log "우연한 만남으로 입장' 클릭 \(설정이 우연한 만남\)"))") 'True/1/1'
 Check-Equal '복구: 앵커 탐색은 하단 문구 영역으로 한정' $script:findRegion '430,570,420,125'
+# 이 단추만 누른 판도, 그 뒤 가려진 사이 끝났으면 알아보게 누른 때의 총 장부를 적습니다 (2026-12-27 '다른 창' 단위 5-2 구현 리뷰). 안 눌렀으면 안 적습니다
+foreach ($pressRow in @(@('누름', @(), '12000'), @('물러남', @('user-active'), '-1'), @('커서 미확인', @('cursor-not-ready'), '-1'))) {
+  Reset-Case -SendSeq $pressRow[1]; $script:entryWaitBaseMs = [double]-1
+  [void](Invoke-AbyssPartyNeededPopupEnter -Game $null)
+  Check-Equal "복구: 누른 때를 적음 - $($pressRow[0])" $script:entryWaitBaseMs $pressRow[2]
+}
 Reset-Case -SendSeq @('user-active')
 Check-Equal '복구: 취소 → 기다린 뒤 처리 참 (호출부 재판독)' ("$((Invoke-AbyssPartyNeededPopupEnter -Game $null))/$($script:yieldWaits)/$($script:clicksSent)") 'True/1/0'
+Check-Equal '복구: 취소의 까닭 = 사용자 조작' (Count-Log "'우연한 만남으로 입장' 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 재확인$") 1
+Reset-Case -SendSeq @('user-active'); $script:skipDetail = 'covered'
+Check-Equal "복구: 가려져 물러남 → 까닭은 다른 창에 가려짐 · 기다린 뒤 처리 참 (2026-12-27 '다른 창' 설계 나40)" ("$((Invoke-AbyssPartyNeededPopupEnter -Game $null))/$((Count-Log "'우연한 만남으로 입장' 클릭을 건너뜀 \(다른 창에 가려짐\)"))/$($script:yieldWaits)") 'True/1/1'
 Reset-Case -SendSeq @('cursor-not-ready')
 Check-Equal '복구: 커서 미확인 → 처리 참, 양보 없음 (호출부 대기 예산 소모)' ("$((Invoke-AbyssPartyNeededPopupEnter -Game $null))/$($script:yieldWaits)/$((Count-Log '커서 확인 실패로 클릭을 건너뜀'))") 'True/0/1'
 Check-Equal "복구: 1차 앵커 '만남'(버튼 중앙) 사용" ($script:findWords[0]) '만남'

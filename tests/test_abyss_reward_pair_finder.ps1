@@ -111,7 +111,7 @@ foreach ($variableName in @('abyssRetryPairBandX', 'abyssOtherPairBandX', 'abyss
 $ocrKoreanEngine = 'ko-engine-marker'
 $ocrEnglishEngine = 'en-engine-marker'
 $script:screenCaptureFailing = $false
-$script:captureFailSerial = 0
+$script:captureFailSerial = 0; $script:captureLossSerial = 0
 
 # ── 단어 헬퍼 · 판정 헬퍼 ─────────────────────────────────────────────────────────
 function W {
@@ -354,7 +354,7 @@ function Get-GameRegionOcrWords {
     $script:stubScale = $Scale
     $script:stubEngine = $Engine
     if ($script:stubMode -eq 'capture-fail') {
-        $script:captureFailSerial++
+        $script:captureFailSerial++; $script:captureLossSerial++
         $script:screenCaptureFailing = $true
         return @()
     }
@@ -365,7 +365,7 @@ function Reset-StubCase {
     param([string]$Mode = 'words', [object[]]$Words = @())
     $script:stubMode = $Mode; $script:stubWords = @($Words)
     $script:stubCalls = 0; $script:stubGame = $null; $script:stubRegion = ''; $script:stubScale = $null; $script:stubEngine = $null
-    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:screenThrew = ''
+    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenThrew = ''
 }
 function Invoke-ScreenPair {
     # 화면 함수 한 번 - 예외는 $script:screenThrew 에 남기고 $null 을 돌려 그 행만 FAIL 로 남깁니다

@@ -33,11 +33,10 @@ function Get-Captured {
 
 $park = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Move-CursorOutsideGame'))
 $parkPoint = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-CursorParkPoint'))
-$wait = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-GameRestoredIfMinimized'))
 $safeStop = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-SafeStopDuringCaptureFail'))
 $settle = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-DgTributeCostSettles'))
 $click = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint'))
-$entry = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys'))
+$entry = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-AfterEntryPurchasePopup'))   # 입장 직후 키(Invoke-AfterEntryKeys)에서 빼낸 팝업 확인 (2026-12-27)
 
 # ── ① 상수 값 고정 (접두 매칭 불가) ─────────────────────────────────────────
 # 2026-08-16 개정: v2.1.1 사용자 양보 루프(500ms 폴링)가 함수 앞부분에 끼어 '첫 번째
@@ -54,10 +53,6 @@ Assert-Case '상수: 클릭 전 커서 확인 허용 오차 3px' `
   (Get-Captured $click 'Abs\(\$cursorNow\.X - \$X\) -le (\d+)(?!\d)') 3
 Assert-Case '상수: 클릭 커서 확인 시도 2회' `
   (Get-Captured $click 'cursorTry -le (\d+)(?!\d)') 2
-Assert-Case '상수: 최소화 복원 예산 = max(25, 유휴+10)' `
-  ("{0}/{1}" -f (Get-Captured $wait 'Max\((\d+)(?!\d)'), (Get-Captured $wait 'refocusIdleSeconds \+ (\d+)(?!\d)')) '25/10'
-Assert-Case '상수: 복원 시도 간격 3초' `
-  (Get-Captured $wait 'lastRestoreTry\)\.TotalSeconds -ge (\d+)(?!\d)') 3
 Assert-Case '상수: 창 핸들 소실 유예 60초' `
   (Get-Captured $safeStop 'gameWindowMissingSince\)\.TotalSeconds -ge (\d+)(?!\d)') 60
 Assert-Case '상수: 안전 중지 지속 요구 120초' `
@@ -85,10 +80,6 @@ Assert-Case '가드: 죽은 IsFaulted 검사를 되살리지 않는다' `
   ([bool]($awaitCodeOnly -match '\$task\.IsFaulted')) 'False'
 
 # 값들 사이의 **관계**도 고정합니다 (하나만 바뀌어도 계약이 깨지는 곳)
-$budgetFloor = Get-Captured $wait 'Max\((\d+)(?!\d)'
-$idleAdd = Get-Captured $wait 'refocusIdleSeconds \+ (\d+)(?!\d)'
-Assert-Case '관계: 복원 예산이 기본 유휴 15초를 넘는다' `
-  ([bool](([Math]::Max($budgetFloor, 15 + $idleAdd)) -gt 15)) 'True'
 $chainWait = Get-Captured $entry 'Start-Sleep -Milliseconds (\d+)(?!\d)'
 Assert-Case '관계: 1초(클릭 후) + 재확인 대기 > 실측 최대 연쇄 간격 1.75초' `
   ([bool](((1000 + $chainWait) / 1000.0) -gt 1.75)) 'True'
@@ -99,19 +90,6 @@ Assert-Case '가드: WindowFromPoint 널이면 대피 안 함 (-eq)' `
   ([bool]($park -match 'if \(\$hitWindow -eq \[IntPtr\]::Zero\) \{ return \}')) 'True'
 Assert-Case '가드: 루트 창이 게임과 **다르면** 대피 안 함 (-ne)' `
   ([bool]($park -match 'GetAncestor\(\$hitWindow, 2\) -ne \$Game\.MainWindowHandle\) \{ return \}')) 'True'
-Assert-Case '가드: 최소화가 **아니면** 즉시 반환 (-not IsIconic)' `
-  ([bool]($wait -match 'if \(-not \[HoneyNogiInput\]::IsIconic\(\$Game\.MainWindowHandle\)\) \{ return \}')) 'True'
-# ★ 7차 점검: 예전 이 단언은 바로 위 '즉시 반환' 패턴에서 뒤쪽 ` return }` 만 뺀
-#   **진부분집합**이라 위가 통과하면 무조건 통과했습니다. 실제로 while 루프 안의 복원 감지
-#   4줄을 통째로 지우고 변이 검증을 돌렸더니 52종이 전부 통과했습니다. 그 상태로 배포되면
-#   창이 곧 돌아와도 예산(25초)을 끝까지 태우고 거짓 경고를 남기며, Click-GamePoint 는
-#   호출부가 80여 곳이라 클릭 1회마다 25초가 붙습니다.
-#   → 루프 안 형태(복원 로그 + return)로 앵커하고, 검사 지점 개수까지 고정합니다.
-$waitCodeOnly = (($wait -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n")
-Assert-Case '가드: 복원되면 루프 안에서 로그를 남기고 탈출' `
-  ([bool]($waitCodeOnly -match "IsIconic\(\`$Game\.MainWindowHandle\)\) \{\s*\r?\n\s*Write-RunLog '\[안내\] 최소화된 게임 창을 복원해 진행합니다\.'\s*\r?\n\s*return")) 'True'
-Assert-Case '가드: IsIconic 검사는 진입 1 + 루프 1 = 정확히 2곳' `
-  ([regex]::Matches($waitCodeOnly, 'IsIconic\(\$Game\.MainWindowHandle\)').Count) 2
 Assert-Case '가드: 게임 사망 검사가 안전중지 검사보다 **앞**' `
   ([bool]($safeStop -match '(?s)HasExited.*safeStopFlagPath')) 'True'
 Assert-Case '가드: 프로세스 참조 없으면 검사 자체를 건너뜀' `

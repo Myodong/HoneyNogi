@@ -38,7 +38,7 @@ function Check-Equal {
 
 # ── 운영 코드 추출 ─────────────────────────────────────────────────────────────
 foreach ($name in @('New-ReviveState', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-RevivePurchasePopup',
-    'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip', 'Get-CaptureFailTotalMs', 'Register-CaptureSuccess', 'Test-AbyssExitPopupText', 'Get-ReviveEpisodeAgeMs')) {
+    'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath', 'Get-CaptureFailTotalMs', 'Register-CaptureSuccess', 'Test-AbyssExitPopupText', 'Get-ReviveEpisodeAgeMs')) {
   Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($name)))
 }
 $workerSource = [IO.File]::ReadAllText($workerPath)
@@ -46,11 +46,11 @@ $workerCode = Remove-SourceComments -Text $workerSource
 # 2026-11-27 사후 리뷰 뒤 내부 검토: 추출 헬퍼는 같은 이름의 정의가 여럿이면 첫 정의만 돌려주는데 PowerShell 은 나중 정의를 씁니다 - 뒤쪽에 같은 이름을 한 번 더 정의하면
 #   이 진리표 전체가 쓰이지 않는 정의를 재게 됩니다. 이 테스트가 뽑아 쓰는 함수들은 워커에 정의가 하나씩임을 먼저 단언합니다 (공용 헬퍼는 그대로)
 $workerAstAll = [System.Management.Automation.Language.Parser]::ParseFile($workerPath, [ref]$null, [ref]$null)
-$extractedNames = @('New-ReviveState', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-RevivePurchasePopup', 'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip',
+$extractedNames = @('New-ReviveState', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-RevivePurchasePopup', 'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath',
   'Get-CaptureFailTotalMs', 'Register-CaptureSuccess', 'Test-AbyssExitPopupText', 'Get-ReviveEpisodeAgeMs', 'Wait-ForDungeonClearScreen', 'Test-DeathScreenValid')
 $definitionCounts = @{}
 foreach ($functionAst in @($workerAstAll.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))) { $definitionCounts[$functionAst.Name] = 1 + [int]$definitionCounts[$functionAst.Name] }
-Check-Equal '추출: 이 테스트가 쓰는 워커 함수 12개는 정의가 하나씩 (같은 이름을 뒤에서 다시 정의하면 실행은 나중 정의 · 추출은 첫 정의)' ((@($extractedNames | ForEach-Object { [int]$definitionCounts[$_] })) -join ',') '1,1,1,1,1,1,1,1,1,1,1,1'
+Check-Equal '추출: 이 테스트가 쓰는 워커 함수 13개는 정의가 하나씩 (같은 이름을 뒤에서 다시 정의하면 실행은 나중 정의 · 추출은 첫 정의)' ((@($extractedNames | ForEach-Object { [int]$definitionCounts[$_] })) -join ',') '1,1,1,1,1,1,1,1,1,1,1,1,1'
 # 계약 상수는 소스에서 캡처하되, 설계 합의로 못 박은 값은 그 값 자체도 단언합니다 (바꾸려면 합의부터 - 구현 리뷰 지적)
 $budgetMatch = [regex]::Match($workerCode, '(?m)^\$reviveDispatchBudget = (\d+)\s*$')
 Check-Equal '상수: $reviveDispatchBudget 선언 1곳' $budgetMatch.Success $true
@@ -68,22 +68,26 @@ Check-Equal '상수: 거점 부활 상한 config 키 checkpointReviveLimit (기�
 #      'B'=유효 사망 ∧ 전멸 동시(호출부는 전멸 경로 - 2026-11-26) / 'X'=무효(캡처 실패·판독 도중 실패)
 # 이벤트 'ok:<종류>'=입력이 실제로 나감 / 'skip:<사유>'=입력 생략 / 'noattempt'=시도 없는 회전 / 'popup'=R키 뒤 구매 팝업 /
 #      'yield:<ms>'=간접 양보(구매 팝업 스윕의 커서 대피 등 - userYieldTotalMs 누적만 움직임) /
-#      'blocked'=호출부가 부활 불가 대기를 세움(BlockedSince = 그 시각 · 누적 기준값 - 2026-11-26)
+#      'blocked'=호출부가 부활 불가 대기를 세움(BlockedSince = 그 시각 · 누적 기준값 - 2026-11-26) /
+#      'cover:<ms>'=그동안 다른 창에 가려져 기다림(총 장부만 늘고 손댐 장부는 그대로 - 2026-12-27) / 'anchor'=호출부가 거점 버튼 · 안내를 봄(CheckpointSeen)
 # 시각: 각 단계에 '@<초>' 를 붙이면 그 절대 시각, 없으면 직전 시각 + 5초 (전송 뒤 3초 대기 + 판독 1회를 넘는 보통 회전 간격)
 function Run-Scenario {
   param([string[]]$Steps, [int]$Limit = 3, [bool]$Leave = $true)
   $s = New-ReviveState
   $actions = @(); $skips = @()
   $yieldTotal = [double]0
+  $coverTotal = [double]3000   # 가려져 있던 시간의 합(총 장부 - 손댐 장부). 0 이 아닌 값에서 시작 - 이 대기 앞에서 이미 가려진 적이 있는 판
   $base = [datetime]'2026-01-01 00:00:00'
   $clock = -5.0
   foreach ($raw in $Steps) {
     $step = $raw
     if ($raw -match '^(.*)@([0-9.]+)$') { $step = $Matches[1]; $clock = [double]$Matches[2] } else { $clock += 5 }
     $now = $base.AddSeconds($clock)
-    if ($step -like 'ok:*') { Register-ReviveDispatch -State $s -Kind $step.Substring(3) -Now $now -SettleSeconds $settle; $actions += 'sent'; continue }
+    if ($step -like 'ok:*') { Register-ReviveDispatch -State $s -Kind $step.Substring(3) -Now $now -SettleSeconds $settle -UnseenMs $coverTotal; $actions += 'sent'; continue }
     if ($step -like 'skip:*') { $skips += (Resolve-ReviveDispatchSkip -State $s -Reason $step.Substring(5) -Now $now -YieldTotalMs $yieldTotal); $actions += 'skip'; continue }
     if ($step -like 'yield:*') { $yieldTotal += [double]$step.Substring(6); $actions += 'yield'; continue }
+    if ($step -like 'cover:*') { $yieldTotal += [double]$step.Substring(6); $coverTotal += [double]$step.Substring(6); $actions += 'cover'; continue }
+    if ($step -eq 'anchor') { $s.CheckpointSeen = $true; $actions += 'anchor'; continue }
     if ($step -eq 'noattempt') { Register-ReviveNoAttempt -State $s; $actions += 'noattempt'; continue }
     if ($step -eq 'popup') { Register-RevivePurchasePopup -State $s; $actions += 'popup'; continue }
     # 'blocked' 기준값: 아래 판정 호출은 -YieldTotalMs · -CaptureFailTotalMs 를 넘기지 않아(기본 0) 기준값도 0 - 누적 양보를 넣으면 부활 불가 경과가 그만큼
@@ -92,6 +96,8 @@ function Run-Scenario {
     if ($step -eq 'blocked') { $s.BlockedSince = $now; $s.BlockedFailMs = [double]0; $s.BlockedYieldMs = [double]0; $s.CheckpointSeen = $true; $actions += 'blocked'; continue }
     $valid = ($step -ne 'X')
     $dead = ($step -eq 'D' -or $step -eq 'C' -or $step -eq 'B'); $wiped = ($step -eq 'W' -or $step -eq 'B')
+    # 못 본 사이 또 쓰러졌는지는 호출부처럼 거점 필요를 정하기 앞에서 봅니다 (2026-12-27) - 되돌렸으면 행동 열에 'again'
+    if ($valid -and ($dead -or $wiped) -and (Reset-ReviveUnseenDeath -State $s -Now $now -UnseenMs $coverTotal)) { $actions += 'again' }
     # 거점 필요 = 'C' · 'W' · 'B' 또는 이미 가루 부족 전환(StatueMode) 또는 이 에피소드의 거점 앵커 · 안내 관측(CheckpointSeen) - 호출부 $checkpointNeeded
     #   (전멸 ∨ StatueMode ∨ 남은 0, 판정 직전에 ∨ CheckpointSeen)와 같게 (2026-11-26: 전환 뒤 다음 사망의 leave 를 재현하려고 · 11-27: CheckpointSeen 합침)
     $needCheckpoint = ($step -eq 'C' -or $step -eq 'W' -or $step -eq 'B' -or [bool]$s.StatueMode -or [bool]$s.CheckpointSeen)
@@ -337,7 +343,7 @@ Check-Equal '⑧ 차분 누적의 합 = 총 실패 시간 (1800초 + 11초)' (($
 $clearBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-ForDungeonClearScreen'))
 $clearCode = Remove-SourceComments -Text $clearBody
 Check-Equal '⑨ 선언: 상태 머신 1개 + 누적 관측값 + 마감 안내 플래그' ('{0}/{1}/{2}' -f ([regex]::Matches($clearCode, '\$reviveState = New-ReviveState').Count), ([regex]::Matches($clearCode, '\$seenCaptureFailMs = Get-CaptureFailTotalMs').Count), ([regex]::Matches($clearCode, '\$deadlineDeathLogged = \$false').Count)) '1/1/2'
-Check-Equal '⑨ 회전 서두: 캡처 실패 누적 차분만큼 연장 절대 한도를 미룸 (마감 블록 앞)' ($clearCode -match '(?s)while \(\$true\) \{\s*\r?\n\s*\$captureFailDelta = \(Get-CaptureFailTotalMs\) - \$seenCaptureFailMs\s*\r?\n\s*if \(\$captureFailDelta -gt 0\) \{ \$extendLimit = \$extendLimit\.AddMilliseconds\(\$captureFailDelta\); \$seenCaptureFailMs \+= \$captureFailDelta \}\s*\r?\n\s*\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\)') $true
+Check-Equal '⑨ 회전 서두: 캡처 실패 누적 차분만큼 연장 절대 한도를 미룸 → 기다린 시간만큼 두 한도를 늦춤(기준값은 한도마다 하나씩 - 2026-12-27) → 마감 블록' ($clearCode -match '(?s)while \(\$true\) \{\s*\r?\n\s*\$captureFailDelta = \(Get-CaptureFailTotalMs\) - \$seenCaptureFailMs\s*\r?\n\s*if \(\$captureFailDelta -gt 0\) \{ \$extendLimit = \$extendLimit\.AddMilliseconds\(\$captureFailDelta\); \$seenCaptureFailMs \+= \$captureFailDelta \}\s*\r?\n\s*\$yieldTotalNow = \[double\]\$script:userYieldTotalMs\s*\r?\n\s*\$deadline = \$deadline\.AddMilliseconds\(\$yieldTotalNow - \$deadlineYieldMs\); \$deadlineYieldMs = \$yieldTotalNow\s*\r?\n\s*\$extendLimit = \$extendLimit\.AddMilliseconds\(\$yieldTotalNow - \$extendYieldMs\); \$extendYieldMs = \$yieldTotalNow\s*\r?\n\s*\$deadlineSerial = \$script:captureFailSerial\s*\r?\n\s*if \(\(Get-Date\) -ge \$deadline\)') $true
 Check-Equal '⑨ 마감 블록: 캡처 실패 → (팝업에 막히지 않은 pending 또는 유효 사망 화면이면 물러섬) → 전투 연장 순서' ($clearCode -match '(?s)if \(\(Get-Date\) -ge \$deadline\) \{\s*\r?\n\s*if \(\$script:screenCaptureFailing\) \{\s*\r?\n\s*\} elseif \(\$reviveEnabled -and \(\(\$reviveState\.Pending -and -not \$reviveState\.PowderPopupSeen\) -or \(Test-DeathScreenValid -Game \$Game\)\)\) \{[\s\S]{0,900}?\} elseif \(\(Get-Date\) -lt \$extendLimit -and \(Test-CombatStillRunning') $true   # 09-25: 사이에 일련번호 동결 분기 1개 (구현 리뷰 2차)
 Check-Equal '⑨ 마감 물러섬 조건 줄 뒤 600자 안에 다음 elseif (본문이 짧게 유지됨 - throw · exit 검사는 아래 행과 ⑭ AST 가 함, 검토 11-26 tests-7)' ($clearCode -match '(?s)elseif \(\$reviveEnabled -and \(\(\$reviveState\.Pending[^\r\n]*\r?\n[\s\S]{0,600}?\} elseif') $true
 # 2026-11-26: 창을 조건 줄 끝부터 셉니다 - 조건 줄 가운데서 세면 조건이 길어질 때 일치가 사라져 아래 행이 빈 참이 됐음(시제품 638 > 600). 본문을 잡았는지도 함께 단언
@@ -350,7 +356,7 @@ Check-Equal '⑨ 표본 유효성: 사망 판독 뒤 차단 플래그·실패 �
 Check-Equal '⑨ 표본 유효성: 옛 판독 직전 기준(deathSerial)은 클리어 대기에 남지 않음' ($clearCode -match '\$deathSerial\b') $false
 Check-Equal '⑨ 거점 필요 판정 = 전멸 ∨ 가루 부족 전환 ∨ 남은 횟수 0 (판독 실패 null 은 아님)' ($clearCode -match '\$checkpointNeeded = \[bool\]\(\$death\.Wiped -or \$reviveState\.StatueMode -or \(\(\$null -ne \$death\.Remaining\) -and \(\$death\.Remaining -le 0\)\)\)') $true
 Check-Equal '⑨ 판정 호출이 유효성·거점 필요·상한·퇴장 허용(어비스만)·시각·예산을 전부 넘김' ($clearCode -match 'Resolve-ReviveSample -State \$reviveState -Valid \$deathValid -Dead \(\[bool\]\$death\.Dead\) -Wiped \(\[bool\]\$death\.Wiped\)\s*`\s*\r?\n\s*-CheckpointNeeded \$checkpointNeeded -CheckpointLimit \$reviveCheckpointLimit -LeaveOnLimit \(-not \$DungeonMode\)\s*`\s*\r?\n\s*-Now \(Get-Date\) -DispatchBudget \$reviveDispatchBudget') $true
-Check-Equal '⑨ 전송 등록이 시각·정착 창 상수를 넘김 + 3초 대기 + continue' ($clearCode -match '(?s)if \(\$dispatchKind\) \{\s*\r?\n\s*Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds\s*\r?\n\s*Start-Sleep -Seconds 3\s*\r?\n\s*continue') $true
+Check-Equal '⑨ 전송 등록이 시각·정착 창 상수를 넘김 + 3초 대기 + continue' ($clearCode -match '(?s)if \(\$dispatchKind\) \{\s*\r?\n\s*Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds[^\r\n]*\r?\n\s*Start-Sleep -Seconds 3\s*\r?\n\s*continue') $true
 Check-Equal '⑨ 계상은 상태 머신 안 종류별 1곳씩 (가루/거점)' ('{0}/{1}' -f ([regex]::Matches($workerCode, 'PowderConfirmed\+\+').Count), ([regex]::Matches($workerCode, 'CheckpointConfirmed\+\+').Count)) '1/1'
 Check-Equal '⑨ 클리어 마감 초기화는 선언·성공 확인·캡처 동결 3곳만 (전송 시점 초기화 제거)' (@([regex]::Matches($clearCode, '\$deadline = \(Get-Date\)\.AddSeconds\(\$TimeoutSeconds\)')).Count) 3
 Check-Equal '⑨ 성공 확인 분기: 완료 로그 → 마감 초기화 → 마감 안내 플래그 초기화' ($clearCode -match "(?s)if \(\`$reviveAction -eq 'confirmed'\) \{[\s\S]{0,600}?부활 완료[\s\S]{0,300}?\`$deadline = \(Get-Date\)\.AddSeconds\(\`$TimeoutSeconds\)\s*\r?\n\s*\`$deadlineDeathLogged = \`$false\s*\r?\n\s*\} elseif") $true
@@ -420,7 +426,7 @@ Check-Equal '⑬ 배선: blocked-timeout 분기 - 어비스는 원인 조각 뒤
 Check-Equal '⑬ 배선: leave 분기도 원인 조각을 둔다 (퇴장 헬퍼 호출 앞)' ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'leave'\) \{[\s\S]{0,600}?\`$script:abyssLeaveCause = '거점 부활 상한으로'[\s\S]{0,400}?Invoke-AbyssDeathExit -Game \`$Game") $true
 Check-Equal '⑬ 배선: 어비스 본류 [완료] 문구가 원인 조각으로 조합 (기본 거점 부활 상한으로 · 마무리 실행 갈래 블록도 같은 조각)' ($workerCode -match "(?s)Return-ToAbyssSelection -Game \`$game -SafeStopExitCode \`$\(if \(\`$script:finishOnly\) \{ 4 \} else \{ 10 \}\) -LeaveEntryReason 'abandoned-death-exit'\s*\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*\`$leaveCause = \`$\(if \(\`$script:abyssLeaveCause\) \{ \`$script:abyssLeaveCause \} else \{ '거점 부활 상한으로' \}\)\s*\r?\n\s*if \(\`$script:finishOnly\) \{\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 마무리 실행이라 다시 입장하지 않고 멈춥니다`"\s*\r?\n\s*exit 4\s*\r?\n\s*\}\s*\r?\n\s*Write-RunLog `"\[완료\] \`$\{leaveCause\} 던전을 나왔습니다 - 선택 화면 복귀 완료[^\r\n]*`"\s*\r?\n\s*exit 10") $true
 Check-Equal "⑩ settling 은 사망 화면 - 아래 감시로 내려가지 않고 800ms 뒤 continue" ($clearCode -match "(?s)elseif \(\`$reviveAction -eq 'settling'\) \{\s*\r?\n\s*Start-Sleep -Milliseconds 800\s*\r?\n\s*continue") $true
-Check-Equal "⑩ R키 전면 미확인은 사용자 조작 중이면 user-active 사유 (규칙 4)" ($clearCode -match "\`$dispatchSkipReason = \`$\(if \(Test-UserRecentlyActive\) \{ 'user-active' \} else \{ 'foreground' \}\)") $true
+Check-Equal "⑩ R키가 못 나간 까닭은 키 함수가 적어 둔 것을 그대로 씀 (손댐이면 그 값이 user-active - 규칙 4)" ($clearCode -match "\`$dispatchKind = '가루 부활'[\s\S]{0,300}\} else \{ \`$dispatchSkipReason = \`$script:lastKeySkipReason; \`$dispatchSkipDetail = \`$script:lastKeySkipDetail \}") $true
 Check-Equal "⑩ 생략 헬퍼 호출이 양보 누적을 넘김" ($clearCode -match 'Resolve-ReviveDispatchSkip -State \$reviveState -Reason \$dispatchSkipReason -Now \(Get-Date\) -YieldTotalMs \(\[double\]\$script:userYieldTotalMs\)') $true
 # 2026-10-13 구현 명세 ② 2.3 (3.4 · 부록 B-16): 옛 단언은 주석 뺀 사본에서 `if ($clearOutcome -eq 'left') {` 부터 `.{0,600}?exit 10` 창을 잘라 마커를 찾았습니다.
 #   'left' 복귀 호출에 ` -LeaveEntryReason 'abandoned-death-exit'`(41자)가 붙으면 창 안이 566 → 607자라 일치가 없고, 빈 값('')이 기대 거짓과 늘 같아져
@@ -775,7 +781,7 @@ $deferThrow = $(if ($null -ne $deferClause) { $deferClause.Find({ param($n) ($n 
     ($n -is [System.Management.Automation.Language.ContinueStatementAst]) -or ($n -is [System.Management.Automation.Language.BreakStatementAst]) -or ($n -is [System.Management.Automation.Language.ReturnStatementAst]) }, $true) } else { $null })
 Check-Equal '⑭ 물러섬 절 본문(AST): 잡힘 · throw · exit · continue · break · return 없음 · 마감 대입 없음 (본문 끝 continue 는 상태 머신을 영영 건너뜀 - 검토 11-26 tests-2)' ('{0}/{1}/{2}' -f ($null -ne $deferClause), ($null -ne $deferThrow), ($null -ne $deferClause -and ((Remove-SourceComments -Text $deferClause.Extent.Text) -match '\$deadline\s*='))) 'True/False/False'
 # 2026-11-27 사후 리뷰 P2: 위 행의 '마감 대입 없음' 은 글자식(`$deadline =`)이라 복합 대입(`$deadline += …`)과 Set-Variable 을 못 봤습니다 - 물러섬 본문의 대입문 · 명령 · 증감을
-#   AST 로 통째 고정합니다(대입은 안내 플래그 하나 · 명령은 안내 로그 하나). 마감 사슬 전체의 대입문도 셋으로 고정 - 다른 절에서 마감 · 연장 한도를 옮기는 꼴까지
+#   AST 로 통째 고정합니다(대입은 안내 플래그 하나 · 명령은 안내 로그 하나). 마감 사슬 전체의 대입문도 넷으로 고정(2026-12-27 전까지 셋) - 다른 절에서 마감 · 연장 한도를 옮기는 꼴까지
 $deferAssigns = @(); $deferCommands = @(); $deferIncDec = @()
 if ($null -ne $deferClause) {
   $deferAssigns = @($deferClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))
@@ -792,19 +798,19 @@ Check-Equal '⑭ 물러섬 절 본문 꼴(AST): 문장 1개(if · 절 1 · else 
     $(if ($null -ne $deferInnerIf) { $deferInnerIf.Clauses.Count } else { -1 }), $(if ($null -ne $deferInnerIf) { ($null -eq $deferInnerIf.ElseClause) } else { '' }),
     $(if ($null -ne $deferInnerIf) { '{0}|{1}' -f ($deferInnerIf.Clauses[0].Item1.Extent.Text -replace '\s+', ' '), @($deferInnerIf.Clauses[0].Item2.Statements).Count } else { '' }), $deferLoops.Count) '1/True/1/True/-not $deadlineDeathLogged|2/0'
 $chainAssigns = @(); if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) { $chainAssigns = @($deadlineChain.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) }
-Check-Equal '⑭ 마감 사슬 전체(AST)의 대입문은 셋뿐: 안내 플래그 둘 + 전투 연장의 60초 (다른 절에서 마감 · 연장 한도를 바꾸면 FAIL - 바꾸면 이 행과 설계를 함께)' ((@($chainAssigns | ForEach-Object { $_.Extent.Text -replace '\s+', ' ' })) -join ' ; ') '$deadlineDeathLogged = $true ; $extendLogged = $true ; $deadline = (Get-Date).AddSeconds(60)'
+Check-Equal '⑭ 마감 사슬 전체(AST)의 대입문은 넷뿐: 안내 플래그 둘 + 전투 연장의 60초와 그 기준값(되돌린 뒤 지난 기다림을 또 더하지 않게 - 2026-12-27) (다른 절에서 마감 · 연장 한도를 바꾸면 FAIL - 바꾸면 이 행과 설계를 함께)' ((@($chainAssigns | ForEach-Object { $_.Extent.Text -replace '\s+', ' ' })) -join ' ; ') '$deadlineDeathLogged = $true ; $extendLogged = $true ; $deadline = (Get-Date).AddSeconds(60) ; $deadlineYieldMs = [double]$script:userYieldTotalMs'
 # 2026-11-27 사후 리뷰 뒤 내부 검토: 뒤쪽 아홉 절의 조건은 글자식이 앞머리만 봐서, 전투 연장 절 꼬리에 `-or (Test-CombatStillRunning …)` 을 붙여 절대 한도를 없애는 꼴을 못 봤습니다
 #   (-and · -or 는 같은 우선순위 · 왼쪽 결합이라 '한도 안 ∧ 전투 중 ∨ 전투 중' = '전투 중'). 4 ~ 12절 조건을 글자째, 사슬의 명령 목록도 통째 고정합니다
 $freezeCond = '$script:screenCaptureFailing -or ($script:captureFailSerial -ne $deadlineSerial)'
 $tailCondsExpected = @(
   '(Get-Date) -lt $extendLimit -and (Test-CombatStillRunning -Game $Game)', $freezeCond,
-  '(Test-DungeonClearPrompt -Game $Game) -or ($FindResultButton -and (& $FindResultButton) -and -not (Test-HomeEndEscHud -Game $Game)) -or ((-not $DungeonMode) -and (Test-ExitButton -Game $Game) -and -not (Test-HomeEndEscHud -Game $Game))', $freezeCond,
+  '(Test-DungeonClearPrompt -Game $Game) -or ($FindResultButton -and ((& $FindResultButton) -or (Test-LootRevealScreen -Game $Game)) -and -not (Test-HomeEndEscHud -Game $Game)) -or ((-not $DungeonMode) -and (Test-ExitButton -Game $Game) -and -not (Test-HomeEndEscHud -Game $Game))', $freezeCond,
   '$MemberMode -and (Test-AbyssMemberClearWaitProbe -Game $Game -BottomText $script:lastClearPromptText)', $freezeCond,
   'Close-QuestRewardScreen -Game $Game -LogPrefix "$($script:contentTag) "', $freezeCond,
   '$ambiguousOverlaySeen -or $clearFieldProof.Confirmed')   # 2026-11-28 분류기 C 호출부 단계 1 - 래치 → 필드 증명의 Confirmed
 Check-Equal '⑭ 마감 사슬 뒤 아홉 절(4 ~ 12)의 조건도 글자째 고정 - 연장 한도 · 탐침 · 동결 절에 조건을 덧붙이면 FAIL (바꾸면 이 행과 설계를 함께)' (($deadlineConds | Select-Object -Skip 3) -join ' || ') ($tailCondsExpected -join ' || ')
 $chainCommands = @(); if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) { $chainCommands = @($deadlineChain.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { "$($_.GetCommandName())" }) }
-Check-Equal '⑭ 마감 사슬 전체(AST · 조건 · 본문)의 명령 목록 고정 (빈 이름은 & $FindResultButton) - 사슬 안에서 명령으로 마감 · 연장 한도 · 상태를 바꾸면 FAIL' ($chainCommands -join ',') 'Test-DeathScreenValid,Write-RunLog,Get-Date,Test-CombatStillRunning,Write-RunLog,Get-Date,Test-DungeonClearPrompt,,Test-HomeEndEscHud,Test-ExitButton,Test-HomeEndEscHud,Test-AbyssMemberClearWaitProbe,Close-QuestRewardScreen,Write-LifeDiagnostics,Write-RunLog,Write-RunLog,Write-AbyssClearFieldMetrics,Write-AbyssClearFieldMetrics'
+Check-Equal '⑭ 마감 사슬 전체(AST · 조건 · 본문)의 명령 목록 고정 (빈 이름은 & $FindResultButton) - 사슬 안에서 명령으로 마감 · 연장 한도 · 상태를 바꾸면 FAIL' ($chainCommands -join ',') 'Test-DeathScreenValid,Write-RunLog,Get-Date,Test-CombatStillRunning,Write-RunLog,Get-Date,Test-DungeonClearPrompt,,Test-LootRevealScreen,Test-HomeEndEscHud,Test-ExitButton,Test-HomeEndEscHud,Test-AbyssMemberClearWaitProbe,Close-QuestRewardScreen,Write-LifeDiagnostics,Write-RunLog,Write-RunLog,Write-AbyssClearFieldMetrics,Write-AbyssClearFieldMetrics'
 $deferInvokes = @(); if ($null -ne $deferClause) { $deferInvokes = @($deferClause.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) }
 Check-Equal '⑭ 물러섬 절 본문(AST): 메서드 호출 식 0 (문자열 안 $() 포함 - 대입도 명령도 아닌 꼴로 상태를 바꾸면 FAIL)' $deferInvokes.Count 0
 # 2026-11-26 검토 tests-3(P2): 앞 세 절만으로는 else · 뒤쪽 절 · 탐침 본문에서 pending 을 읽어 D4 가 없앤 무한 물러섬을 되살리는 꼴을 못 잡음 - 사슬 전체를 구조로 고정
@@ -826,7 +832,7 @@ if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) {
   $chainBodyKinds = @($deadlineChain.Clauses | ForEach-Object { '[' + ((@($_.Item2.Statements) | ForEach-Object { $_.GetType().Name -replace 'Ast$', '' }) -join ',') + ']' })
 }
 Check-Equal '⑭ 마감 사슬 전체(AST)의 흐름문은 12절의 exit 와 else 의 throw 둘뿐 · 반복문 0 (동결 · 탐침 절에 throw · continue · return · 반복문을 끼우면 FAIL)' ('{0}/{1}' -f ($chainFlow -join ','), $chainLoops.Count) 'Exit,Throw/0'
-Check-Equal '⑭ 마감 사슬 절마다 본문 문장 꼴 고정: 동결 · 탐침 절(1 · 3 · 5 ~ 11)은 빈 본문 · 물러섬 1문장 · 전투 연장 2문장 · 불명 종료 4문장(진단 · 문구 · 계측 줄 · exit - 계측 줄은 2026-11-28 분류기 C 호출부 단계 1)' ($chainBodyKinds -join ' ') '[] [IfStatement] [] [IfStatement,AssignmentStatement] [] [] [] [] [] [] [] [Pipeline,IfStatement,Pipeline,ExitStatement]'
+Check-Equal '⑭ 마감 사슬 절마다 본문 문장 꼴 고정: 동결 · 탐침 절(1 · 3 · 5 ~ 11)은 빈 본문 · 물러섬 1문장 · 전투 연장 3문장(안내 · 60초 · 기준값) · 불명 종료 4문장(진단 · 문구 · 계측 줄 · exit - 계측 줄은 2026-11-28 분류기 C 호출부 단계 1)' ($chainBodyKinds -join ' ') '[] [IfStatement] [] [IfStatement,AssignmentStatement,AssignmentStatement] [] [] [] [] [] [] [] [Pipeline,IfStatement,Pipeline,ExitStatement]'
 $chainReviveRefs = @(); if ($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) { $chainReviveRefs = @($deadlineChain.FindAll({ param($n) ($n -is [System.Management.Automation.Language.VariableExpressionAst]) -and (($n.VariablePath.UserPath -replace '^.*:', '') -eq 'reviveState') }, $true)) }
 $deferCond = $(if (($deadlineChain -is [System.Management.Automation.Language.IfStatementAst]) -and $deadlineChain.Clauses.Count -ge 2) { $deadlineChain.Clauses[1].Item1 } else { $null })
 $refsInDeferCond = @($chainReviveRefs | Where-Object { ($null -ne $deferCond) -and ($_.Extent.StartOffset -ge $deferCond.Extent.StartOffset) -and ($_.Extent.EndOffset -le $deferCond.Extent.EndOffset) })
@@ -859,7 +865,7 @@ function Get-AstVariableNames {
 $clearAssigns = @($clearAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))
 $timeNames = @('deadline', 'extendLimit', 'TimeoutSeconds')
 $timeWrites = @($clearAssigns | Where-Object { $leftNames = @(Get-AstVariableNames -Ast $_.Left); @($leftNames | Where-Object { $timeNames -contains $_ }).Count -gt 0 } | ForEach-Object { $_.Extent.Text -replace '\s+', ' ' })
-Check-Equal '⑭ 클리어 대기 전체(AST)에서 마감 · 연장 한도 · 제한 시간을 쓰는 대입문은 여섯뿐: 선언 둘 · 캡처 실패 차분 · 전투 연장 60초 · 성공 확인 · 캡처 동결 (연산자 · 한정자 무관 - 다른 자리에서 옮기면 FAIL)' ($timeWrites -join ' ; ') '$deadline = (Get-Date).AddSeconds($TimeoutSeconds) ; $extendLimit = (Get-Date).AddSeconds([Math]::Max($TimeoutSeconds * 3, 1800)) ; $extendLimit = $extendLimit.AddMilliseconds($captureFailDelta) ; $deadline = (Get-Date).AddSeconds(60) ; $deadline = (Get-Date).AddSeconds($TimeoutSeconds) ; $deadline = (Get-Date).AddSeconds($TimeoutSeconds)'
+Check-Equal '⑭ 클리어 대기 전체(AST)에서 마감 · 연장 한도 · 제한 시간을 쓰는 대입문은 여덟뿐: 선언 둘 · 캡처 실패 차분 · 기다린 시간 둘 · 전투 연장 60초 · 성공 확인 · 캡처 동결 (연산자 · 한정자 무관 - 다른 자리에서 옮기면 FAIL)' ($timeWrites -join ' ; ') '$deadline = (Get-Date).AddSeconds($TimeoutSeconds) ; $extendLimit = (Get-Date).AddSeconds([Math]::Max($TimeoutSeconds * 3, 1800)) ; $extendLimit = $extendLimit.AddMilliseconds($captureFailDelta) ; $deadline = $deadline.AddMilliseconds($yieldTotalNow - $deadlineYieldMs) ; $extendLimit = $extendLimit.AddMilliseconds($yieldTotalNow - $extendYieldMs) ; $deadline = (Get-Date).AddSeconds(60) ; $deadline = (Get-Date).AddSeconds($TimeoutSeconds) ; $deadline = (Get-Date).AddSeconds($TimeoutSeconds)'
 # 2026-11-27 사후 리뷰 확인 라운드 P2: 처음에는 쓰는 멤버 이름의 '집합' 만 견줘, 이미 허용된 멤버에 쓰기를 하나 더하는 꼴(판정 호출 앞에서 `$reviveState.BlockedSince = Get-Date` - 개인 사망마다 대기 시각이
 #   다시 잡혀 부활 불가 대기가 끝나지 않음)과 값을 바꾸는 꼴을 못 봤습니다 → 대입문 열여덟을 차례 · 값째 고정합니다
 $reviveWriteStmts = @($clearAssigns | Where-Object { (@(Get-AstVariableNames -Ast $_.Left)) -contains 'reviveState' } | ForEach-Object { $_.Extent.Text -replace '\s+', ' ' })
@@ -903,7 +909,7 @@ if ($null -ne $popupIfAst) {
 }
 Check-Equal '⑭ 팝업 블록 꼴(AST): 절 1 · else 없음 · 문장은 전면화 → 클릭 → 사유 갈래 if → 1초 대기 → continue' ('{0}/{1}/{2}' -f $(if ($null -ne $popupIfAst) { $popupIfAst.Clauses.Count } else { -1 }), $(if ($null -ne $popupIfAst) { ($null -eq $popupIfAst.ElseClause) } else { '' }), ($popupTopKinds -join ',')) '1/True/Pipeline,Pipeline,IfStatement,Pipeline,ContinueStatement'
 Check-Equal '⑭ 팝업 블록(AST)에 대입문 0(연산자 무관 - *= 포함) · 반복문 0 · 증감 0 · 흐름문은 끝의 continue 하나 (훅이 마감 · 제한 시간 · 상태를 쓰거나 팝업이 사라질 때까지 붙잡거나 exit 하면 FAIL)' ('{0}/{1}/{2}/{3}' -f $popupAssigns.Count, $popupLoops.Count, $popupIncDec.Count, ($popupFlow -join ',')) '0/0/0/Continue'
-Check-Equal '⑭ 팝업 블록(AST)의 명령 목록 고정: 전면화 · 클릭 1 · 표시 헬퍼 1 · 로그 6(가루 3 + 일반 3) · 1초 대기 (로그 문자열 안 $() 의 명령 · 추가 클릭 · 추가 대기도 FAIL)' ($popupCommands -join ',') 'Focus-Game,Click-ScreenPoint,Register-RevivePurchasePopup,Write-RunLog,Write-RunLog,Write-RunLog,Write-RunLog,Write-RunLog,Write-RunLog,Start-Sleep'
+Check-Equal '⑭ 팝업 블록(AST)의 명령 목록 고정: 전면화 · 클릭 1 · 표시 헬퍼 1 · 로그 6(가루 3 + 일반 3 - 사용자 시간 갈래 둘만 까닭 글을 부름) · 1초 대기 (로그 문자열 안 $() 의 다른 명령 · 추가 클릭 · 추가 대기도 FAIL)' ($popupCommands -join ',') 'Focus-Game,Click-ScreenPoint,Register-RevivePurchasePopup,Write-RunLog,Write-RunLog,Get-InputSkipText,Write-RunLog,Write-RunLog,Write-RunLog,Get-InputSkipText,Write-RunLog,Start-Sleep'
 $hookConds = @(); $hookFirstKinds = @(); $hookFirstCommands = @(); $hookInnerConds = @(); $hookInnerElse = $false
 if ($null -ne $hookIfAst) {
   $hookConds = @($hookIfAst.Clauses | ForEach-Object { $_.Item1.Extent.Text -replace '\s+', ' ' })
@@ -913,7 +919,7 @@ if ($null -ne $hookIfAst) {
   $hookInner = @($hookFirst.Statements) | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] } | Select-Object -First 1
   if ($null -ne $hookInner) { $hookInnerConds = @($hookInner.Clauses | ForEach-Object { $_.Item1.Extent.Text -replace '\s+', ' ' }); $hookInnerElse = ($null -ne $hookInner.ElseClause) }
 }
-Check-Equal '⑭ 사유 갈래 if(AST): 가루 부활 pending 훅 → 전송됨 → 사용자 조작 → else(커서 실패) · 훅 본문은 표시 헬퍼 한 줄 + 클릭 사유 3갈래 if(전송됨 · 사용자 조작 · else) · 훅의 명령은 헬퍼 1 + 로그 3' ('{0}|{1}|{2}|{3}|{4}|{5}' -f ($hookConds -join ' || '), $(if ($null -ne $hookIfAst) { ($null -ne $hookIfAst.ElseClause) } else { '' }), ($hookFirstKinds -join ','), ($hookInnerConds -join ' || '), $hookInnerElse, ($hookFirstCommands -join ',')) '$reviveState.Pending -and $reviveState.PendingKind -eq ''가루 부활'' || $script:lastClickPerformed || $script:lastClickSkipReason -eq ''user-active''|True|Pipeline,IfStatement|$script:lastClickPerformed || $script:lastClickSkipReason -eq ''user-active''|True|Register-RevivePurchasePopup,Write-RunLog,Write-RunLog,Write-RunLog'
+Check-Equal '⑭ 사유 갈래 if(AST): 가루 부활 pending 훅 → 전송됨 → 사용자 조작 → else(커서 실패) · 훅 본문은 표시 헬퍼 한 줄 + 클릭 사유 3갈래 if(전송됨 · 사용자 조작 · else) · 훅의 명령은 헬퍼 1 + 로그 3 + 까닭 글 1' ('{0}|{1}|{2}|{3}|{4}|{5}' -f ($hookConds -join ' || '), $(if ($null -ne $hookIfAst) { ($null -ne $hookIfAst.ElseClause) } else { '' }), ($hookFirstKinds -join ','), ($hookInnerConds -join ' || '), $hookInnerElse, ($hookFirstCommands -join ',')) '$reviveState.Pending -and $reviveState.PendingKind -eq ''가루 부활'' || $script:lastClickPerformed || $script:lastClickSkipReason -eq ''user-active''|True|Pipeline,IfStatement|$script:lastClickPerformed || $script:lastClickSkipReason -eq ''user-active''|True|Register-RevivePurchasePopup,Write-RunLog,Write-RunLog,Get-InputSkipText,Write-RunLog'
 Check-Equal '⑨ 앵커 탐색 2곳 전부 정착 게이트(에피소드 1.5초) 안에서 일련번호 게이트 (정착 전·무효면 시도·미탐·예산 불변)' (@([regex]::Matches($clearCode, '(?s)\$anchorSerial = \$script:captureFailSerial\s*\r?\n\s*\$\w+ = \$null; \$anchorValid = \$false\s*\r?\n\s*if \(\(Get-ReviveEpisodeAgeMs -State \$reviveState -Now \(Get-Date\)\) -ge \$reviveAnchorSettleMs\) \{\s*\r?\n\s*\$\w+ = Find-ReviveAnchorPoint -Game \$Game\s*\r?\n\s*\$anchorValid = \(-not \$script:screenCaptureFailing\) -and \(\$script:captureFailSerial -eq \$anchorSerial\)\s*\r?\n\s*\}\s*\r?\n\s*if \(-not \$anchorValid\) \{')).Count) 2
 $settleAnchorMatch = [regex]::Match($workerCode, '(?m)^\$reviveAnchorSettleMs = (\d+)\s*$')
 Check-Equal '상수: 거점 버튼 등장 정착 1500ms (실기 2 첫 클릭 미수신 3/3, 실기 1 등장 2초 뒤 클릭 4/4)' ('{0}/{1}' -f $settleAnchorMatch.Success, $settleAnchorMatch.Groups[1].Value) 'True/1500'
@@ -938,12 +944,112 @@ Check-Equal '⑨ 진단 플래그 분리: 전멸/개인 각각 1곳' ('{0}/{1}' 
 Check-Equal '⑨ 바닥 동결 블록은 마감만 되돌림 - 두 감시의 판독에서 시작된 실패는 빼고 (2026-12-20 · 회전 표식 $freezeMark 제거)' (($clearCode -match '(?s)Test-SafeStopDuringCaptureFail\s*\r?\n\s*if \(-not \$watchReadFailed\) \{ \$deadline = \(Get-Date\)\.AddSeconds\(\$TimeoutSeconds\) \}\s*\r?\n\s*\}') -and ($clearCode -notmatch '\$freezeMark')) $true
 Check-Equal '⑨ 캡처 복구 등록이 끝난 구간을 누적 (Register-CaptureSuccess)' ((Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Register-CaptureSuccess')))) -match '(?s)if \(\$script:screenCaptureFailing\) \{\s*\r?\n\s*if \(\$script:captureFailingSince\) \{ \$script:captureFailTotalMs = \[double\]\$script:captureFailTotalMs \+ \(\(Get-Date\) - \$script:captureFailingSince\)\.TotalMilliseconds \}\s*\r?\n\s*\$script:screenCaptureFailing = \$false') $true
 $clickBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint')))
-Check-Equal '⑪ 클릭 함수: 커서 이동 확인 뒤 자기 입력 등록 → 250ms → 주입 직전 관측 → 클릭 → 자기 입력 등록 (커서 이동 되돌림이 사용자 후보가 되지 않게 - 실기 3)' ($clickBody -match "(?s)if \(-not \`$cursorReady\) \{ \`$script:lastClickSkipReason = 'cursor-not-ready'; return \}\s*\r?\n\s*Register-SelfInput\s*\r?\n\s*Start-Sleep -Milliseconds 250\s*\r?\n\s*Update-UserInputObservation\s*\r?\n\s*\[HoneyNogiInput\]::mouse_event\(0x0002[\s\S]{0,200}?Register-SelfInput") $true
+Check-Equal '⑪ 클릭 함수: 커서 이동 확인 뒤 자기 입력 등록 → 250ms → 가려졌는지 한 번 더 → 주입 직전 관측 → 클릭 → 자기 입력 등록 (커서 이동 되돌림이 사용자 후보가 되지 않게 - 실기 3)' ($clickBody -match "(?s)if \(-not \`$cursorReady\) \{ \`$script:lastClickSkipReason = 'cursor-not-ready'; return \}\s*\r?\n\s*Register-SelfInput\s*\r?\n\s*Start-Sleep -Milliseconds 250\s*\r?\n\s*if \(Test-InputBlockedByCover\) \{ Undo-ClickApproach -CursorBefore \`$cursorBefore -X \`$X -Y \`$Y; return \}\s*\r?\n\s*Update-UserInputObservation\s*\r?\n\s*\[HoneyNogiInput\]::mouse_event\(0x0002[\s\S]{0,200}?Register-SelfInput") $true
 Check-Equal '⑨ 옛 변수 잔존 없음 (reviveCount/reviveConfirmPending/useStatueRevive/reviveBlockedLogged/reviveDispatchDeadline/SkipDeadline)' (@([regex]::Matches($workerCode, '\$(reviveCount|reviveConfirmPending|useStatueRevive|reviveBlockedLogged|reviveDispatchDeadline)\b|SkipDeadline')).Count) 0
 $configText = [IO.File]::ReadAllText((Join-Path $root 'config.json'))
-Check-Equal '⑨ config: schema 16(이 상태 머신이 10, 10-08 커스텀 진행 세대가 11, 12 = ui.theme, 13 = 어비스 partyRole, 14 = 어비스 토글 고정점 키 삭제, 15 = 어시스트 · 자동사냥 고정점 키 삭제, 16 = 어비스 카드 자리 키 삭제), maxPerCycle 제거, checkpointReviveLimit 3 + 설명(거점·재입장), 퇴장 좌표·영역 키' (('{0}/{1}/{2}/{3}/{4}' -f ($configText -match '"configSchemaVersion":\s*16,'), ($configText -match 'maxPerCycle'), ($configText -match '"_checkpointReviveLimit":\s*"[^"]*거점[^"]*재입장[^"]*",\s*\r?\n\s*"checkpointReviveLimit":\s*3,'), ($configText -match '"abyssDeathExit":'), (($configText -match '"abyssExitPopupTitle":') -and ($configText -match '"abyssExitPopupButtons":')))) 'True/False/True/True/True'
+Check-Equal '⑨ config: schema 17(이 상태 머신이 10, 10-08 커스텀 진행 세대가 11, 12 = ui.theme, 13 = 어비스 partyRole, 14 = 어비스 토글 고정점 키 삭제, 15 = 어시스트 · 자동사냥 고정점 키 삭제, 16 = 어비스 카드 자리 키 삭제, 17 = 게임을 올리기까지의 초 15 → 60), maxPerCycle 제거, checkpointReviveLimit 3 + 설명(거점·재입장), 퇴장 좌표·영역 키' (('{0}/{1}/{2}/{3}/{4}' -f ($configText -match '"configSchemaVersion":\s*17,'), ($configText -match 'maxPerCycle'), ($configText -match '"_checkpointReviveLimit":\s*"[^"]*거점[^"]*재입장[^"]*",\s*\r?\n\s*"checkpointReviveLimit":\s*3,'), ($configText -match '"abyssDeathExit":'), (($configText -match '"abyssExitPopupTitle":') -and ($configText -match '"abyssExitPopupButtons":')))) 'True/False/True/True/True'
 $guiText = [IO.File]::ReadAllText((Join-Path $root 'mabinogi_gui.ps1'))
 Check-Equal '⑨ GUI 저장의 revive 신규 객체는 checkpointReviveLimit 을 UI 값으로 쓰고 maxPerCycle 은 없음 (09-26 GUI 노출)' (('{0}/{1}/{2}' -f ($guiText -match 'checkpointReviveLimit = \[int\]\$numCheckpointLimit\.Value'), ($guiText -match '\$numCheckpointLimit\.Value = 3'), ($guiText -match 'maxPerCycle'))) 'True/True/False'
+
+# ── ⑮ 기다린 시간은 두 한도(클리어 대기 · 전투 연장 30분)에서 뺌 (2026-12-27 '다른 창' 설계 나2) ──────────
+# 선언 · 회전 서두(마감 판정 앞의 문장 전부) · 마감을 되돌리는 세 자리를 워커에서 그대로 잘라 차례로 돌립니다. 총 장부는 0 이 아닌 값에서 시작합니다 - 이 대기 앞에서 이미 기다린
+#   적이 있는 판에서도 들어온 때가 기준이어야 합니다. 기준값을 하나로 함께 쓰면 마감을 되돌릴 때 전투 연장 한도가 그만큼 덜 늦춰지고, 되돌린 뒤 안 맞추면 지난 기다림이 마감에 또 더해집니다
+function Get-StatementsText { param($Statements) return ((@($Statements | ForEach-Object { $_.Extent.Text })) -join "`n") }
+$limitNames = @('deadline', 'extendLimit', 'deadlineYieldMs', 'extendYieldMs')
+$clearFnAst = $clearAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+$clearTop = @($clearFnAst.Body.EndBlock.Statements)
+$limitDecls = @($clearTop | Where-Object { ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($limitNames -contains @(Get-AstVariableNames -Ast $_.Left)[0]) })
+$clearLoop = @($clearTop | Where-Object { $_ -is [System.Management.Automation.Language.WhileStatementAst] })[0]
+$loopHead = @(); foreach ($statement in @($clearLoop.Body.Statements)) { if ($statement.Extent.StartOffset -ge $deadlineIf.Extent.StartOffset) { break }; $loopHead += $statement }
+$confirmIf = $clearAst.Find({ param($n) ($n -is [System.Management.Automation.Language.IfStatementAst]) -and ($n.Clauses[0].Item1.Extent.Text -eq "`$reviveAction -eq 'confirmed'") }, $true)
+$floorIf = @($clearLoop.Body.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq '$script:screenCaptureFailing') -and $_.Extent.Text.Contains('Test-SafeStopDuringCaptureFail') })
+Check-Equal '⑮ 잘라 낸 조각: 선언 넷(한도 둘 · 기준값 둘) · 서두 문장 여덟 · 성공 확인 절 · 바닥 동결 절 하나' ('{0}/{1}/{2}/{3}' -f $limitDecls.Count, $loopHead.Count, ($null -ne $confirmIf), $floorIf.Count) '4/8/True/1'
+$limitBlocks = @{
+  Declare = [scriptblock]::Create((Get-StatementsText $limitDecls)); Head = [scriptblock]::Create((Get-StatementsText $loopHead))
+  Extend = [scriptblock]::Create((Get-StatementsText $deadlineChain.Clauses[3].Item2.Statements)); Confirm = [scriptblock]::Create((Get-StatementsText $confirmIf.Clauses[0].Item2.Statements))
+  Floor = [scriptblock]::Create((Get-StatementsText $floorIf[0].Clauses[0].Item2.Statements))
+}
+& {
+  $limitBase = [datetime]'2026-01-01 00:00:00'
+  function Test-SafeStopDuringCaptureFail { }
+  function Get-LimitText { return ('{0}/{1}' -f ($deadline - $limitBase).TotalSeconds, ($extendLimit - $limitBase).TotalSeconds) }
+  function Step-LimitClock { param([double]$At, [double]$Waited) $script:vclock = $limitBase.AddSeconds($At); $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 * $Waited }
+  $TimeoutSeconds = 600; $DungeonMode = $false; $reviveCheckpointLimit = 3; $extendLogged = $false; $watchReadFailed = $false; $reviveState = New-ReviveState
+  $script:captureFailTotalMs = [double]0; $script:screenCaptureFailing = $false; $script:captureFailingSince = $null; $seenCaptureFailMs = [double]0
+  $script:vclock = $limitBase; $script:userYieldTotalMs = [double]7000
+  . $limitBlocks.Declare; . $limitBlocks.Head
+  Check-Equal '⑮ 기다린 적이 없으면 두 한도 그대로 (들어오기 앞의 장부는 안 셈)' (Get-LimitText) '600/1800'
+  Step-LimitClock -At 45 -Waited 40; . $limitBlocks.Head
+  Check-Equal '⑮ 40초 기다린 뒤의 서두: 두 한도 모두 40초 늦춤' (Get-LimitText) '640/1840'
+  . $limitBlocks.Head
+  Check-Equal '⑮ 다음 서두에서 같은 기다림을 또 더하지 않음' (Get-LimitText) '640/1840'
+  Step-LimitClock -At 800 -Waited 90; . $limitBlocks.Extend; . $limitBlocks.Head
+  Check-Equal '⑮ 전투 연장: 마감은 그때부터 60초 그대로 · 연장 한도만 90초 늦춤' (Get-LimitText) '860/1930'
+  Step-LimitClock -At 900 -Waited 15; . $limitBlocks.Confirm; . $limitBlocks.Head
+  Check-Equal '⑮ 부활 성공 확인: 마감은 그때부터 600초 그대로 · 연장 한도만 15초 늦춤' (Get-LimitText) '1500/1945'
+  Step-LimitClock -At 950 -Waited 5; . $limitBlocks.Floor; . $limitBlocks.Head
+  Check-Equal '⑮ 바닥 동결: 마감은 그때부터 600초 그대로 · 연장 한도만 5초 늦춤' (Get-LimitText) '1550/1950'
+  $watchReadFailed = $true
+  Step-LimitClock -At 990 -Waited 8; . $limitBlocks.Floor; . $limitBlocks.Head
+  Check-Equal '⑮ 두 감시의 판독에서 시작된 실패는 마감을 안 되돌리므로 기준값도 그대로 - 기다린 8초를 두 한도에 더함' (Get-LimitText) '1558/1958'
+}
+
+# ── ⑯ 부활을 보낸 뒤 가려진 사이 살아났다가 또 쓰러짐 (2026-12-27 '다른 창' 점검) ──────────────────────
+# 살아난 모습을 못 읽어 앞의 쓰러짐이 이어지는 것으로 보면: 구매 팝업을 본 판은 '가루 부족' 으로 굳어 남은 횟수가 있어도 R 을 안 쓰고, 거점에서 살아났던 판은 횟수가 돌아왔는데도 거점으로 가고,
+#   세 번이면 '보냈지만 그대로' 로 멈춥니다. 보낸 때부터 1초 넘게 가려져 있었고 정착 창이 지났으면 새로 쓰러진 것으로 봅니다
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'popup@4', 'cover:60000@5', 'D@66')
+Check-Equal '⑯ 구매 팝업 뒤 가려진 사이 또 쓰러짐: 가루 부족으로 안 봄 · 표시 지움 · 전송 수 0 → R 을 보낼 차례' ('{0}|{1}/{2}/{3}/{4}' -f $r.Actions, $r.State.StatueMode, $r.State.PowderPopupSeen, $r.State.Dispatched, $r.State.Pending) `
+  'dispatch,sent,popup,cover,again,dispatch|False/False/0/False'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'popup@4', 'yield:60000@5', 'D@66')
+Check-Equal '⑯ 가려진 적 없이 조작만 있었으면 지금처럼 가루 부족' ('{0}|{1}' -f $r.Actions, $r.State.StatueMode) 'dispatch,sent,popup,yield,dispatch|True'
+$r = Run-Scenario @('C@0', 'anchor@1', 'ok:여신상 부활@2', 'cover:60000@5', 'D@66') -Limit 0
+Check-Equal '⑯ 거점에서 살아난 뒤 가려진 사이 또 쓰러짐: 앞에서 본 거점 버튼을 잊고 R 을 보낼 차례 (안 잊으면 상한 0 에서 leave)' ('{0}|{1}/{2}' -f ((($r.Actions -split ',') | Select-Object -Last 2) -join ','), $r.State.CheckpointSeen, $r.State.CheckpointConfirmed) 'again,dispatch|False/0'
+$r = Run-Scenario @('C@0', 'anchor@1', 'ok:여신상 부활@2', 'D@66') -Limit 0
+Check-Equal '⑯ 가려진 적이 없으면 거점 버튼을 본 것이 그대로 남음' (Last-Action $r) 'leave'
+$steps = @('D@0'); foreach ($i in 0..5) { $steps += "ok:가루 부활@$(100 * $i)"; $steps += "cover:60000@$(100 * $i + 5)"; $steps += "D@$(100 * $i + 66)" }
+$r = Run-Scenario $steps
+Check-Equal '⑯ 여섯 번 되풀이해도 멈추지 않음 (예산 3 은 가려진 적 없는 전송만 셈)' ('{0}|again {1}' -f (Last-Action $r), @(($r.Actions -split ',') | Where-Object { $_ -eq 'again' }).Count) 'dispatch|again 6'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'cover:60000@1', "D@$($settle - 1)", "D@$settle")
+Check-Equal '⑯ 정착 창 안에서는 아직 안 정함 (정하면 R 이 겹쳐 나가 가루를 두 번 씀) → 창이 끝나면 새로 쓰러진 것' ('{0}|{1}' -f $r.Actions, $r.State.Dispatched) 'dispatch,sent,cover,settling,again,dispatch|0'
+foreach ($edge in @(@(1000, 'dispatch,sent,cover,dispatch|1'), @(1001, 'dispatch,sent,cover,again,dispatch|0'))) {
+  $r = Run-Scenario @('D@0', 'ok:가루 부활@0', "cover:$($edge[0])@3", 'D@6')
+  Check-Equal "⑯ 가려져 있던 시간 $($edge[0])ms (1초까지는 조작을 기다린 뒤의 자투리일 수 있어 안 셈)" ('{0}|{1}' -f $r.Actions, $r.State.Dispatched) $edge[1]
+}
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'D@6', 'cover:60000@7', 'D@68')
+Check-Equal '⑯ 보낸 뒤 쓰러진 채인 것을 이미 봤으면 그 전송은 안 먹은 것 - 그 뒤 가려졌어도 새 쓰러짐이 아님 (전송 수 1 그대로)' ('{0}|{1}' -f $r.Actions, $r.State.Dispatched) 'dispatch,sent,dispatch,cover,dispatch|1'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'cover:60000@1', 'D@62', 'ok:가루 부활@62', 'D@68')
+Check-Equal '⑯ 다음 전송은 그때부터 새로 셈 - 앞의 가림으로 또 되돌리지 않음' ('{0}|{1}' -f $r.Actions, $r.State.Dispatched) 'dispatch,sent,cover,again,dispatch,sent,dispatch|1'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'cover:60000@1', 'A@62')
+Check-Equal '⑯ 가려졌다 걷혔는데 살아 있으면 지금처럼 부활 성공' ('{0}|{1}' -f $r.Actions, $r.State.PowderConfirmed) 'dispatch,sent,cover,confirmed|1'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'cover:60000@1', 'X@62', 'D@63')
+Check-Equal '⑯ 무효 표본에서는 안 정하고 다음 유효 표본에서 정함' ('{0}|{1}' -f $r.Actions, $r.State.Dispatched) 'dispatch,sent,cover,skip,again,dispatch|0'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'D@6', 'ok:가루 부활@6', 'cover:60000@7', 'W@68')
+Check-Equal '⑯ 가려진 사이 파티가 전멸했어도 새 쓰러짐 (전송 수 2 → 0)' ('{0}|{1}' -f ((($r.Actions -split ',') | Select-Object -Last 2) -join ','), $r.State.Dispatched) 'again,dispatch|0'
+$r = Run-Scenario @('C@0', 'ok:여신상 부활@0', 'blocked@2', 'cover:60000@3', 'D@64') -Limit 0
+Check-Equal '⑯ 앞의 부활 불가 대기도 풀림 - 남은 횟수가 있는 새 쓰러짐에서 입력 없이 기다리지 않게' ('{0}|{1}/{2}' -f ((($r.Actions -split ',') | Select-Object -Last 2) -join ','), ($null -eq $r.State.BlockedSince), $r.State.CheckpointSeen) 'again,dispatch|True/False'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'popup@3', "D@$settle", 'ok:여신상 부활@6', 'cover:60000@7', 'D@68')
+Check-Equal '⑯ 이미 확인한 가루 부족은 그대로 (그 판에 가루가 생기지는 않음)' ('{0}|{1}' -f (Last-Action $r), $r.State.StatueMode) 'dispatch|True'
+$r = Run-Scenario @('D@0', 'ok:가루 부활@0', 'cover:60000@1', 'D@62')
+Check-Equal '⑯ 쓰러진 때도 새로 셈 - 갓 나온 거점 버튼을 바로 누르지 않게' ((Get-ReviveEpisodeAgeMs -State $r.State -Now ([datetime]'2026-01-01 00:01:03'))) 1000
+$r = Run-Scenario @('C@0', 'ok:여신상 부활@0', 'A@6', 'D@10', 'ok:가루 부활@10', 'cover:60000@11', 'C@72') -Limit 1
+Check-Equal '⑯ 확인된 거점 부활 수는 그대로 셈 - 거점 상한 1 을 이미 썼으면 새 쓰러짐이 또 거점을 찾을 때 나감' ('{0}|{1}' -f ((($r.Actions -split ',') | Select-Object -Last 2) -join ','), $r.State.CheckpointConfirmed) 'again,leave|1'
+# 지우는 칸과 남기는 칸을 칸마다 견줍니다 - 모든 칸에 새 상태와 다른 값을 넣고 함수만 부릅니다 (바로 뒤의 판정이 같은 칸을 또 지우면 행동 열로는 안 보임)
+$filledAt = [datetime]'2026-01-01 00:10:00'
+$filled = @{ PowderConfirmed = 1; CheckpointConfirmed = 2; Dispatched = 3; Pending = $true; PendingKind = '여신상 부활'; PendingNotBefore = $filledAt.AddSeconds(-1); SentUnseenMs = [double]3000; LastConfirmedKind = '가루 부활'
+  Episode = $true; EpisodeSince = $filledAt.AddSeconds(-60); StatueMode = $true; PowderPopupSeen = $true; SkipElapsedMs = [double]4000; SkipLastAt = $filledAt.AddSeconds(-2); SkipLastYieldMs = [double]500; SkipLoggedReason = 'user'
+  BlockedSince = $filledAt.AddSeconds(-50); BlockedFailMs = [double]10; BlockedYieldMs = [double]20; BlockedLogged = $true; CheckpointSeen = $true }
+$fresh = New-ReviveState
+Check-Equal '⑯ 칸마다: 견줄 상태가 새 상태의 칸을 빠짐없이 다른 값으로 채움' ((@($fresh.Keys | Where-Object { -not $filled.ContainsKey($_) -or ("$($filled[$_])" -eq "$($fresh[$_])") }) | Sort-Object) -join ',') ''
+$cleared = $filled.Clone()
+$clearedAnswer = Reset-ReviveUnseenDeath -State $cleared -Now $filledAt -UnseenMs 9000
+$changedKeys = @($cleared.Keys | Where-Object { "$($cleared[$_])" -ne "$($filled[$_])" } | Sort-Object)
+Check-Equal '⑯ 칸마다: 앞 쓰러짐의 칸 열만 새 상태의 값으로 돌아가고 확인된 수 · 가루 부족 · 생략 셈은 그대로' `
+  ('{0}|{1}|{2}' -f $clearedAnswer, ($changedKeys -join ','), (@($changedKeys | Where-Object { "$($cleared[$_])" -ne "$($fresh[$_])" }) -join ',')) `
+  'True|BlockedLogged,BlockedSince,CheckpointSeen,Dispatched,Episode,EpisodeSince,Pending,PendingKind,PendingNotBefore,PowderPopupSeen|'
+$unseenArgument = '-UnseenMs \(\[double\]\$script:userYieldTotalMs - \[double\]\$script:userTouchTotalMs\)'
+Check-Equal '⑯ 호출부: 유효한 쓰러진 표본이면 거점 필요를 정하기 앞에서 봄 · 값은 총 장부 - 손댐 장부' ([regex]::Matches(($clearCode -replace '\s+', ' '),
+    ('\$deathValid = [^;]+?-eq \$deathSampleSerial\) if \(\$deathValid -and \(\$death\.Dead -or \$death\.Wiped\) -and \(Reset-ReviveUnseenDeath -State \$reviveState -Now \(Get-Date\) ' + $unseenArgument + '\)\) \{ Write-RunLog "[^"]+" \} .{0,200}?\$checkpointNeeded = \[bool\]\(\$death\.Wiped')).Count) 1
+Check-Equal '⑯ 호출부: 보낼 때도 같은 값을 적음' ([regex]::Matches(($clearCode -replace '\s+', ' '), ('Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds ' + $unseenArgument + ' Start-Sleep -Seconds 3 continue')).Count) 1
 
 if ($fails -gt 0) { "FAIL 합계 $fails" }
 exit $fails

@@ -159,11 +159,11 @@ Assert-Case '배선: 전멸 예비 좌표 config 키' `
 # ── 2026-08-11 ② → 2026-09-25 전송 확인 게이트 (클릭/키가 실제로 나갔을 때만 '보냈다' = Register-ReviveDispatch) ──
 # 실측 근거: 13:33 사냥터 실기에서 클릭 생략 + 거짓 로그 기전 확정 (같은 클릭 함수). 계상 자체는 성공 확인 시점(상태 머신).
 Assert-Case '배선(②): 전멸 앵커 클릭은 lastClickPerformed 일 때만 전송 종류 기록, 아니면 생략 사유 기록' `
-  ([bool]($workerCode -match "(?s)Click-ScreenPoint -X \`$wipeAnchorHit\.Point\.X[\s\S]{0,400}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '전멸 재도전' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason \}")) $true
+  ([bool]($workerCode -match "(?s)Click-ScreenPoint -X \`$wipeAnchorHit\.Point\.X[\s\S]{0,400}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '전멸 재도전' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason; \`$dispatchSkipDetail = \`$script:lastClickSkipDetail \}")) $true
 Assert-Case '배선(②): 전멸 예비 좌표도 같은 판정' `
-  ([bool]($workerCode -match "(?s)ptWipeStatueRevive\[0\][\s\S]{0,300}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '전멸 재도전' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason \}")) $true
+  ([bool]($workerCode -match "(?s)ptWipeStatueRevive\[0\][\s\S]{0,300}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '전멸 재도전' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason; \`$dispatchSkipDetail = \`$script:lastClickSkipDetail \}")) $true
 Assert-Case '배선(②): 개인 예비 좌표도 같은 판정' `
-  ([bool]($workerCode -match "(?s)ptStatueRevive\[0\][\s\S]{0,300}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '여신상 부활' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason \}")) $true
+  ([bool]($workerCode -match "(?s)ptStatueRevive\[0\][\s\S]{0,300}if \(\`$script:lastClickPerformed\) \{ \`$dispatchKind = '여신상 부활' \} else \{ \`$dispatchSkipReason = \`$script:lastClickSkipReason; \`$dispatchSkipDetail = \`$script:lastClickSkipDetail \}")) $true
 Assert-Case '배선(②): 거점 성공 로그·종류 기록은 전송 확인 뒤 (클릭 앞 선기록 제거)' `
   ([bool]($workerCode -match '(?s)Click-ScreenPoint -X \$anchorHit\.Point\.X[\s\S]{0,200}if \(\$script:lastClickPerformed\) \{[\s\S]{0,200}에서 부활 클릭[\s\S]{0,120}\$dispatchKind = "\$\(\$anchorHit\.Name\) 부활"')) $true
 Assert-Case '배선(②): R키는 검증 입력 + 성공 시에만 전송 종류 기록' `
@@ -171,7 +171,7 @@ Assert-Case '배선(②): R키는 검증 입력 + 성공 시에만 전송 종류
 Assert-Case '배선(②): 전송 종류 기록은 5곳 (전멸 앵커·전멸 예비·개인 앵커·개인 예비·R) - 위 다섯 단언이 전부' `
   (@([regex]::Matches($workerCode, "\`$dispatchKind = (?:'[^']|`")")).Count) 5
 Assert-Case '배선(②): 상태 머신 전송 등록은 dispatchKind 게이트 안 1곳 + 3초 대기 + continue' `
-  ([bool]($workerCode -match '(?s)if \(\$dispatchKind\) \{\s*\r?\n\s*Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds\s*\r?\n\s*Start-Sleep -Seconds 3\s*\r?\n\s*continue')) $true
+  ([bool]($workerCode -match '(?s)if \(\$dispatchKind\) \{\s*\r?\n\s*Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds[^\r\n]*\r?\n\s*Start-Sleep -Seconds 3\s*\r?\n\s*continue')) $true
 Assert-Case '배선(②): Register-ReviveDispatch 호출은 1곳' `
   (@([regex]::Matches($workerCode, 'Register-ReviveDispatch -State \$reviveState')).Count) 1
 # 20초 상한 (2026-09-25 - 목록 '조작 생략이 20초 상한을 소모'·'전멸 재도전 커서 미확인 상한 없음' 두 건 통합): 세 경로(전멸/거점/R)가
@@ -190,7 +190,7 @@ Assert-Case '배선(②): 생략 상한은 시도가 있었을 때만 (앵커 �
 Assert-Case '배선(②): 시도 없는 회전은 Register-ReviveNoAttempt 로 연속을 끊는다 (구현 리뷰 P1)' `
   ([bool]($workerCode -match '(?s)\} else \{\s*\r?\n\s*Register-ReviveNoAttempt -State \$reviveState\s*\r?\n\s*\}\s*\r?\n\s*Start-Sleep -Milliseconds 800')) $true
 Assert-Case '배선(②): 전멸 예비 좌표 격상 문턱은 클릭이 실제로 나갔을 때만 소모 (생략은 user-active·cursor-not-ready 모두 준비 완료 유지 - 구현 리뷰 2차 병행 검토 P2)' `
-  ([bool]($workerCode -match '(?s)Click-GamePoint -Game \$Game -ReferenceX \$ptWipeStatueRevive\[0\] -ReferenceY \$ptWipeStatueRevive\[1\]\s*\r?\n\s*if \(\$script:lastClickPerformed\) \{ \$dispatchKind = ''전멸 재도전'' \} else \{ \$dispatchSkipReason = \$script:lastClickSkipReason \}\s*\r?\n\s*if \(\$script:lastClickPerformed\) \{ \$wipeButtonMisses = 0 \}')) $true
+  ([bool]($workerCode -match '(?s)Click-GamePoint -Game \$Game -ReferenceX \$ptWipeStatueRevive\[0\] -ReferenceY \$ptWipeStatueRevive\[1\]\s*\r?\n\s*if \(\$script:lastClickPerformed\) \{ \$dispatchKind = ''전멸 재도전'' \} else \{ \$dispatchSkipReason = \$script:lastClickSkipReason; \$dispatchSkipDetail = \$script:lastClickSkipDetail \}\s*\r?\n\s*if \(\$script:lastClickPerformed\) \{ \$wipeButtonMisses = 0 \}')) $true
 Assert-Case '배선(②): cursor-not-ready 가 문턱을 되감던 옛 배선 없음 (시도 사이 미탐 2회가 생략 연속을 끊어 20초 상한이 영영 차지 않았음)' `
   ([bool]($workerCode -match "-or \`$dispatchSkipReason -ne 'user-active'\) \{ \`$wipeButtonMisses = 0 \}")) $false
 Assert-Case '배선(②): 전멸 미탐 누적을 재확인 앞에서 무조건 0 으로 되돌리지 않는다' `
@@ -202,7 +202,7 @@ Assert-Case '배선(②): 전멸 재확인도 캡처 유효성(일련번호) 게
 # 바뀐 화면에서 못 읽던 0 이 이제 바로 읽힙니다 - 그 0 이 어느 길로 가는지, 못 읽은 채 R키를 보냈으면 읽은 글이 [진단] 줄로 남는지 봅니다.
 # 클리어 대기의 부활 구간(if ($reviveEnabled))과 판독 · 상태 함수는 소스에서 꺼내 그대로 쓰고, 화면 글자 · 버튼 찾기 · 입력 · 로그만 모의합니다.
 foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Names @('Get-DeathScreenInfo', 'Test-ReviveBlockedNoteText',
-    'New-ReviveState', 'Get-ReviveEpisodeAgeMs', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip')) {
+    'New-ReviveState', 'Get-ReviveEpisodeAgeMs', 'Resolve-ReviveSample', 'Register-ReviveDispatch', 'Register-ReviveNoAttempt', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 $workerAst = [System.Management.Automation.Language.Parser]::ParseInput($workerSource, [ref]$null, [ref]$null)
@@ -222,9 +222,22 @@ function Get-GameRegionOcrText {
   return $(if ($ReferenceX -eq $rgDeathStatus[0]) { $script:centerText } else { $script:noteText })
 }
 function Find-ReviveAnchorPoint { param($Game) if ($script:buttonShown) { return @{ Name = '캠프파이어'; Point = @{ X = 11; Y = 22 } } } }
-function Click-ScreenPoint { param($X, $Y) $script:sentInputs += "거점 버튼 $X,$Y"; $script:lastClickPerformed = $true }
+function Click-ScreenPoint {
+  # 물러나는 행(clickHeld = '까닭:자세한 값')은 원문처럼 까닭만 적음
+  param($X, $Y)
+  $script:lastClickPerformed = -not $script:clickHeld
+  $script:lastClickSkipReason, $script:lastClickSkipDetail = $(if ($script:clickHeld) { $script:clickHeld -split ':' } else { '', '' })
+  if ($script:lastClickPerformed) { $script:sentInputs += "거점 버튼 $X,$Y" }
+}
 function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) $script:sentInputs += "예비 좌표 $ReferenceX,$ReferenceY"; $script:lastClickPerformed = $true }
-function Press-KeyVerified { param($Game, [byte]$VirtualKey, [string]$Label) if ($script:keySent) { $script:sentInputs += "키 $VirtualKey" }; return $script:keySent }
+function Press-KeyVerified {
+  # 원문처럼 못 보낸 까닭을 적음 (보냈으면 빈 값) - 2026-12-27 '다른 창' 설계 가8
+  param($Game, [byte]$VirtualKey, [string]$Label)
+  $script:lastKeyPerformed = $script:keySent; $script:lastKeySkipReason = $(if ($script:keySent) { '' } else { $script:keySkipReason })
+  $script:lastKeySkipDetail = $(if ($script:keySent) { '' } else { $script:keySkipDetail })
+  if ($script:keySent) { $script:sentInputs += "키 $VirtualKey" }
+  return $script:keySent
+}
 function Invoke-AbyssDeathExit { param($Game) $script:sentInputs += '던전 나가기'; return 'left' }
 function Write-RunLog { param([string]$Message) $script:logLines += $Message }
 function Test-UserRecentlyActive { return $false }
@@ -237,16 +250,27 @@ function Write-AbyssClearFieldMetrics { param($Metrics) }
 function Invoke-ReviveTurn {
   # 쓰러진 화면 한 장으로 부활 구간을 한 회전 돌리고 '한 일|남긴 것|[진단] 줄' 로 적습니다
   # (한 일 = 나간 입력, 없으면 기다림 · 없음 / 남긴 것 = 돌려준 값과 보낸 입력의 기록)
-  param([string]$CenterText, [string]$NoteText = '', [bool]$ButtonShown = $true, [int]$CheckpointDone = 0, [bool]$KeySent = $true)
-  $script:centerText = $CenterText; $script:noteText = $NoteText; $script:buttonShown = $ButtonShown; $script:keySent = $KeySent
+  # Sent = 앞서 보낸 부활이 남긴 상태(바꿀 칸만) · Covered/Touched = 그 뒤 가려져/만져서 기다린 초 · Turns = 잇따라 돌 회전 수(회전 사이마다 Covered 초 가려짐) · Settle = 보낸 뒤 기다려 보는 초
+  param([string]$CenterText, [string]$NoteText = '', [bool]$ButtonShown = $true, [int]$CheckpointDone = 0, [bool]$KeySent = $true, [string]$KeySkipReason = 'not-foreground', [string]$KeySkipDetail = '', [string]$ClickHeld = '', [double]$SkippedMs = 0,
+    [hashtable]$Sent = $null, [double]$Covered = 0, [double]$Touched = 0, [int]$Turns = 1, [int]$Settle = 5)
+  $script:centerText = $CenterText; $script:noteText = $NoteText; $script:buttonShown = $ButtonShown; $script:keySent = $KeySent; $script:keySkipReason = $KeySkipReason
+  $script:keySkipDetail = $KeySkipDetail; $script:clickHeld = $ClickHeld
+  # 이번에 안 쓴 입력의 까닭이 섞이지 않게 앞 회전의 값은 독으로 둠 (키 · 클릭의 까닭은 따로 적힘)
+  $script:lastKeySkipReason = 'POISON'; $script:lastKeySkipDetail = 'POISON'; $script:lastClickSkipReason = 'POISON'; $script:lastClickSkipDetail = 'POISON'
   $script:sentInputs = @(); $script:logLines = @(); $script:lastClickPerformed = $false
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = 0
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]5000; $script:userTouchTotalMs = [double]2000
   $Game = $null; $DungeonMode = $false; $TimeoutSeconds = 600; $deathSampleBlocked = $false; $deathSampleSerial = 0
-  $reviveEnabled = $true; $reviveKey = 82; $reviveCheckpointLimit = 3; $reviveDispatchBudget = 3; $reviveSettleSeconds = 5; $reviveBlockedWaitSeconds = 600
+  $reviveEnabled = $true; $reviveKey = 82; $reviveCheckpointLimit = 3; $reviveDispatchBudget = 3; $reviveSettleSeconds = $Settle; $reviveBlockedWaitSeconds = 600
   $reviveAnchorSettleMs = 0   # 버튼이 자리 잡기를 기다리지 않고 첫 회전에 누르게
   $ptStatueRevive = @(0, 0)
-  $reviveState = New-ReviveState; $reviveState.CheckpointConfirmed = $CheckpointDone
-  $kept = @(. ([scriptblock]::Create("foreach (`$turn in 1) { $reviveSectionText }")))   # 구간 안의 continue 를 받을 고리
+  $reviveState = New-ReviveState; $reviveState.CheckpointConfirmed = $CheckpointDone; $reviveState.SkipElapsedMs = $SkippedMs
+  if ($Sent) {
+    $reviveState.Episode = $true; $reviveState.EpisodeSince = Get-Date; $reviveState.Pending = $true; $reviveState.PendingNotBefore = (Get-Date).AddSeconds(-1); $reviveState.SentUnseenMs = [double]3000
+    foreach ($key in $Sent.Keys) { $reviveState[$key] = $Sent[$key] }
+    $script:userYieldTotalMs += 1000 * ($Covered + $Touched); $script:userTouchTotalMs += 1000 * $Touched
+  }
+  # foreach 는 구간 안의 continue 를 받을 고리
+  $kept = @(. ([scriptblock]::Create("foreach (`$turn in 1..$Turns) { if (`$turn -gt 1) { `$script:userYieldTotalMs += 1000 * `$Covered }; $reviveSectionText }")))
   if ($reviveState.Dispatched) { $kept += "$($reviveState.PendingKind) $($reviveState.Dispatched)번" }
   $action = $(if ($script:sentInputs.Count) { $script:sentInputs -join '+' } elseif ("$($script:logLines)".Contains('입력 없이 파티 결과')) { '기다림' } else { '없음' })
   return ('{0}|{1}|{2}' -f $action, ($kept -join '+'), (@($script:logLines | Where-Object { $_.StartsWith('[진단]') }) -join ' / '))
@@ -264,5 +288,51 @@ foreach ($turnRow in @(
   $given = $turnRow.Given
   Assert-Case "한 회전: $($turnRow.Note)" (Invoke-ReviveTurn @given) $turnRow.Expect
 }
+# R키가 못 나간 까닭 (2026-12-27 '다른 창' 설계 나31): 그 자리에서 손댐을 다시 재지 않고 키 함수가 적어 둔 까닭을 그대로 씁니다 - 사이에 손을 떼면 사용자 시간이 20초 상한에
+# 들어갔고, 로그에는 안쪽 이름(foreground)이 그대로 적혔습니다. 위 가짜 손댐 검사는 늘 '안 댐' 이라, 다시 재면 두 줄이 갈립니다
+foreach ($skipRow in @(
+    @{ Reason = 'not-foreground'; Expect = '부활 입력을 건너뜀 (사유: 게임 창을 앞으로 못 올림) - 20초 안에 전송되지 않으면 오류로 정지합니다' },
+    @{ Reason = 'user-active'; Detail = 'touching'; Expect = '부활 입력을 건너뜀 (사유: 사용자 조작) - 다음 감지에서 다시 시도합니다' },
+    @{ Reason = 'user-active'; Detail = 'covered'; Expect = '부활 입력을 건너뜀 (사유: 다른 창에 가려짐) - 다음 감지에서 다시 시도합니다' })) {
+  [void](Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -KeySent $false -KeySkipReason $skipRow.Reason -KeySkipDetail $skipRow.Detail)
+  Assert-Case "한 회전: R키가 못 나간 까닭 '$($skipRow.Reason)' '$($skipRow.Detail)' 의 안내" (@($script:logLines | Where-Object { $_.Contains('부활 입력을') }) -join ' / ') "$($script:contentTag) $($skipRow.Expect)"
+}
+# 거점 버튼 클릭이 물러난 까닭도 그대로 (2026-12-27 '다른 창' 설계 나40 - 예전에는 가려져 물러나도 '사용자 조작으로 취소')
+foreach ($heldRow in @(
+    @{ Held = 'user-active:covered'; Expect = '부활 입력을 건너뜀 (사유: 다른 창에 가려짐) - 다음 감지에서 다시 시도합니다' },
+    @{ Held = 'user-active:touching'; Expect = '부활 입력을 건너뜀 (사유: 사용자 조작) - 다음 감지에서 다시 시도합니다' },
+    @{ Held = 'cursor-not-ready:'; Expect = '부활 입력을 건너뜀 (사유: 커서 미확인) - 20초 안에 전송되지 않으면 오류로 정지합니다' })) {
+  Assert-Case "한 회전: 거점 버튼이 물러남 '$($heldRow.Held)' - 부활 등록 없음" (Invoke-ReviveTurn -CenterText '남은 부활 횟수 0/3' -ClickHeld $heldRow.Held) '없음||'
+  Assert-Case "한 회전: 거점 버튼이 물러난 까닭 '$($heldRow.Held)' 의 안내" (@($script:logLines | Where-Object { $_.Contains('부활 입력을') }) -join ' / ') "$($script:contentTag) $($heldRow.Expect)"
+}
+# 부활을 보낸 뒤 가려진 사이 살아났다가 또 쓰러진 때 (2026-12-27 '다른 창' 점검): 살아난 모습을 못 읽었으므로 앞의 쓰러짐이 이어지는 것으로 보면 남은 횟수가 있는데도 R키를 안 쓰거나
+# 세 번째에 멈춥니다. 앞서 보낸 것이 남긴 상태를 넣고 한 회전을 돌립니다 (보낼 때의 장부 = 총 5초 · 손댐 2초)
+$sentStatue = @{ PendingKind = '여신상 부활'; Dispatched = 1; CheckpointSeen = $true }
+$sentPopup = @{ PendingKind = '가루 부활'; Dispatched = 1; PowderPopupSeen = $true }
+$sentThree = @{ PendingKind = '가루 부활'; Dispatched = 3 }
+$unseenLine = "$($script:contentTag) 부활을 보낸 뒤 게임 화면이 가려져 있었습니다 - 그사이 살아났다가 또 쓰러진 것으로 보고 새로 판단합니다"
+foreach ($againRow in @(
+    @{ Note = '거점에서 살아났다가 또 쓰러짐 → R키'; Given = @{ Sent = $sentStatue; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
+    @{ Note = '거점 · 안 가려졌으면 지금처럼 거점 버튼을 다시'; Given = @{ Sent = $sentStatue }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
+    @{ Note = '거점 · 1분 만지기만 했으면 지금처럼 거점 버튼을 다시'; Given = @{ Sent = $sentStatue; Touched = 60 }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
+    @{ Note = '구매 팝업을 본 뒤 가려짐 → 가루 부족으로 안 보고 R키'; Given = @{ Sent = $sentPopup; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
+    @{ Note = '구매 팝업 · 안 가려졌으면 지금처럼 거점'; Given = @{ Sent = $sentPopup }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
+    @{ Note = '세 번 보낸 뒤라도 가려졌으면 멈추지 않고 R키'; Given = @{ Sent = $sentThree; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
+    @{ Note = '세 번 · 안 가려졌으면 지금처럼 멈춤'; Given = @{ Sent = $sentThree }; Expect = '없음|exit 4+가루 부활 3번|' },
+    @{ Note = '세 번 보낸 뒤 가려진 사이 파티가 전멸 → 거점 버튼'; Given = @{ Sent = $sentThree; Covered = 60; CenterText = '전멸하였습니다' }; Expect = '거점 버튼 11,22|전멸 재도전 1번|' },
+    @{ Note = '부활 불가를 기다리던 뒤라도 남은 횟수가 있으면 기다리지 않고 R키'; Given = @{ Sent = ($sentStatue + @{ BlockedSince = (Get-Date) }); Covered = 60; ButtonShown = $false }; Expect = '키 82|가루 부활 1번|' },
+    @{ Note = '새 쓰러짐도 부활할 수 없으면 기다린다는 줄을 다시 남김'; Given = @{ Sent = ($sentStatue + @{ BlockedSince = (Get-Date); BlockedLogged = $true }); Covered = 60; ButtonShown = $false; CenterText = '남은 부활 횟수 0/3'; NoteText = $blockedNote }; Expect = '기다림||' },
+    @{ Note = '보낸 지 5초가 안 지났으면 아직 안 정함'; Given = @{ Sent = ($sentStatue + @{ PendingNotBefore = (Get-Date).AddMinutes(5) }); Covered = 60 }; Expect = '없음|여신상 부활 1번|' })) {
+  $given = $againRow.Given
+  if (-not $given.CenterText) { $given.CenterText = '남은 부활 횟수 2/3' }
+  Assert-Case "가려진 사이: $($againRow.Note)" (Invoke-ReviveTurn @given) $againRow.Expect
+  $wantLines = $(if ($given.Covered -and $againRow.Expect -ne '없음|여신상 부활 1번|') { $unseenLine } else { '' })
+  Assert-Case "가려진 사이: $($againRow.Note) - 그때의 줄" (@($script:logLines | Where-Object { $_.Contains('가려져 있었습니다') }) -join ' / ') $wantLines
+}
+# 보내는 자리가 그때의 값을 적는지까지 잇따라 돌려 봅니다 (보낸 뒤 기다려 보는 초는 0)
+Assert-Case '가려진 사이: R키를 보낼 때마다 가려지고 또 쓰러짐 - 네 번째도 R키 (멈추지 않음)' (Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -Turns 4 -Covered 60 -Settle 0) '키 82+키 82+키 82+키 82|가루 부활 1번|'
+Assert-Case '가려진 사이: 안 가려졌으면 세 번 보낸 뒤 멈춤' (Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -Turns 4 -Settle 0) '키 82+키 82+키 82|exit 4+가루 부활 3번|'
+$timeoutText = $(try { Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -KeySent $false -SkippedMs 20000 } catch { $_.Exception.Message })
+Assert-Case '한 회전: 20초 동안 못 보냈으면 멈추는 글에도 쉬운 까닭' $timeoutText '부활 입력을 20초 동안 한 번도 전송하지 못했습니다 (사유: 게임 창을 앞으로 못 올림) - 커서/게임 전면 입력 계통을 확인해 주세요.'
 
 exit $fails

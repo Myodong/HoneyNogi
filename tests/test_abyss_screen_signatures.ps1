@@ -95,7 +95,7 @@ function Body([string]$fn) { Remove-SourceComments -Text ([string](Get-SourceFun
 $exitBtn = Body 'Test-ExitButton'
 Check-Equal '배선: Test-ExitButton 은 3버튼 서명 판정을 씀' ([bool]($exitBtn -match 'Test-AbyssRewardText -Text \$ocrText')) 'True'
 $sel = Body 'Test-AbyssSelectionScreen'
-Check-Equal '배선: 선택 화면 판정이 양성일 때 두 패널(재매칭·준비)과 접힌 준비 패널을 배제하고, 배제 판독이 캡처 실패면 양성 반환 금지 (⑥a)' ([bool]($sel -match '\$panelKindNow = Get-AbyssPanelKind -Game \$Game\s*if \(\$script:screenCaptureFailing\) \{ return \$false \}\s*if \(\$panelKindNow -ne ''none''\) \{ return \$false \}\s*\$entryWaitingNow = Test-AbyssEntryWaiting -Game \$Game\s*if \(\$script:screenCaptureFailing\) \{ return \$false \}\s*if \(\$entryWaitingNow\) \{ return \$false \}\s*return \$true')) 'True'
+Check-Equal '배선: 선택 화면 판정이 양성일 때 두 패널(재매칭·준비)과 접힌 준비 패널을 배제하고, 배제 판독이 캡처 실패면 양성 반환 금지 (⑥a)' ([bool]($sel -match '\$evidenceSerial = \$script:captureFailSerial\s*\$panelKindNow = Get-AbyssPanelKind -Game \$Game\s*if \(\$script:screenCaptureFailing\) \{ return \$false \}\s*if \(\$panelKindNow -ne ''none''\) \{ return \$false \}\s*\$entryWaitingNow = Test-AbyssEntryWaiting -Game \$Game\s*if \(\$script:screenCaptureFailing\) \{ return \$false \}\s*if \(\$entryWaitingNow\) \{ return \$false \}\s*if \(\$script:captureFailSerial -ne \$evidenceSerial\) \{ continue \}\s*return \$true')) 'True'
 $panelKindFn = Body 'Get-AbyssPanelKind'
 Check-Equal '배선(⑥a): 패널 종류는 abyssMenu 한 번 판독(배율 4) → 준비 패널 먼저, 재매칭 패널 다음, 그 외 none' (([regex]::Matches($panelKindFn, 'Get-GameRegionOcrText').Count -eq 1) -and ([bool]($panelKindFn -match 'rgAbyssMenu\[3\] -Scale 4')) -and ($panelKindFn.IndexOf('Test-AbyssReadyPanelText') -gt 0) -and ($panelKindFn.IndexOf('Test-AbyssReadyPanelText') -lt $panelKindFn.IndexOf('Test-AbyssMatchingPanelText')) -and ([bool]($panelKindFn -match "return 'none'\s*\}$"))) 'True'
 $clearWait = Body 'Wait-ForDungeonClearScreen'
@@ -104,7 +104,7 @@ $cwMatching = $clearWait.IndexOf('$panelKindNow = Get-AbyssPanelKind -Game $Game
 Check-Equal '배선: 클리어 감시 어비스 분기 순서 = 패널(준비·재매칭) → 접힌 준비 패널 → 보상 → 선택 화면 오버레이(불명) (⑥a)' (($cwMatching -gt 0) -and ($cwMatching -lt $cwEntry) -and ($cwEntry -lt $cwReward) -and ($cwReward -lt $cwAmbiguous)) 'True'
 # 창 {0,900} → {0,2400} (⑥e 설계 3절 2): 패널 분기 첫머리에 파티원(-MemberMode) 즉시 반환 블록이 들어가 분기 길이가 약 1741자(주석 포함)가 됐습니다 -
 #   비파티원 경로(로그 1회 + 2초 + continue)는 그대로이고, 파티원 블록의 배선은 test_abyss_party_member §4 가 봅니다
-Check-Equal '배선(⑥a): 클리어 감시 - 접힌 패널은 같은 폴의 하단 판독문 재사용 + HUD 부재 요구, 판독 도중 캡처 실패 표본은 패널 판정에 안 씀(흘려 동결 처리로), 세 패널 모두 클릭 없이 2초 뒤 관측 지속' ([bool]($clearWait -match '\$panelSerial = \$script:captureFailSerial\s*\$panelKindNow = Get-AbyssPanelKind -Game \$Game\s*\$entryWaitingNow = \(\$panelKindNow -eq ''none''\) -and \(Test-AbyssEntryWaitingText -Text \$script:lastClearPromptText\) -and\s*\(-not \$script:screenCaptureFailing\) -and \(-not \(Test-HomeEndEscHud -Game \$Game\)\)\s*if \(\$script:screenCaptureFailing -or \$script:captureFailSerial -ne \$panelSerial\) \{\s*\$panelKindNow = ''none''; \$entryWaitingNow = \$false\s*\}\s*if \(\$panelKindNow -ne ''none'' -or \$entryWaitingNow\) \{[\s\S]{0,2400}Start-Sleep -Seconds 2\s*continue\s*\}')) 'True'
+Check-Equal '배선(⑥a): 클리어 감시 - 접힌 패널은 같은 폴의 하단 판독문 재사용 + HUD 부재 요구, 판독 도중 캡처 실패 표본은 패널 판정에 안 씀(흘려 동결 처리로), 세 패널 모두 클릭 없이 2초 뒤 관측 지속' ([bool]($clearWait -match '\$panelSerial = \$script:captureFailSerial\s*\$panelKindNow = Get-AbyssPanelKind -Game \$Game\s*\$entryWaitingNow = \(\$panelKindNow -eq ''none''\) -and \(Test-AbyssEntryWaitingText -Text \$script:lastClearPromptText\) -and\s*\(-not \$script:screenCaptureFailing\) -and \(-not \(Test-HomeEndEscHud -Game \$Game\)\) -and \(\$script:captureFailSerial -eq \$bottomSerial\)\s*if \(\$script:screenCaptureFailing -or \$script:captureFailSerial -ne \$panelSerial\) \{\s*\$panelKindNow = ''none''; \$entryWaitingNow = \$false\s*\}\s*if \(\$panelKindNow -ne ''none'' -or \$entryWaitingNow\) \{[\s\S]{0,2400}Start-Sleep -Seconds 2\s*continue\s*\}')) 'True'
 # 2026-11-28 분류기 C 호출부 단계 1(설계 v1.2 2절 c1): 필드 절 조건이 래치 $fieldSeen 에서 필드 증명의 Confirmed 로 바뀌고, exit 4 앞에 계측 줄 한 문장이 들어갔습니다(창 600 → 700)
 Check-Equal '배선: 클리어 감시 마감 시 불명 오버레이 · 필드 증명이면 진단 + 코드 4' ([bool]($clearWait -match '\$ambiguousOverlaySeen -or \$clearFieldProof\.Confirmed\) \{[\s\S]{0,400}Write-LifeDiagnostics[\s\S]{0,700}exit 4')) 'True'
 Check-Equal '배선: 클리어 감시 최종 탐침에 선택 화면 조항 없음 (있으면 불명 오버레이가 마감을 영영 넘김)' ([regex]::Matches($clearWait, 'Test-AbyssSelectionScreen -Game \$Game\) -and -not \(Test-HomeEndEscHud').Count) 0
@@ -241,9 +241,10 @@ Check-Equal '배선(⑥e): 파티원 D·시작 재매칭 - 양보 뒤 연속 수
 Check-Equal '배선(2차 P2 · ⑥e): 시작 재매칭·파티원 D - 회전 안 간접 양보(누적 변수 차분)가 있으면 연속 수 새로' (
   ([bool]($src -match 'if \(\[double\]\$script:userYieldTotalMs -ne \$turnYieldMs\) \{ \$startInsideStreak = 0 \}')) -and
   ([bool]($member -match 'if \(\[double\]\$script:userYieldTotalMs -ne \$turnYieldMs\) \{ \$insideStreak = 0; \$fieldStreak = 0 \}'))) 'True'
-Check-Equal '배선(2차 P1): 복귀 루프 - 토큰 발급 시 양보 누적·캡처 실패 일련번호 기준값을 함께 기록' ([bool]($ret -match '\$fieldProven = \$true[^\r\n]*\r?\n\s*\$fieldProvenYieldMs = \[double\]\$script:userYieldTotalMs; \$fieldProvenSerial = \$script:captureFailSerial')) 'True'
+# 2026-12-27 '다른 창' 설계 4.2: 증거의 기준값은 손댐 장부(손을 대서 기다린 시간)와 끊김 번호(화면이 정말 안 찍힌 수)입니다 - 다른 창이 걷히기를 기다린 것(총 장부 · 판독 번호만 오름)으로는 토큰 · 출처를 버리지 않습니다
+Check-Equal '배선(2차 P1): 복귀 루프 - 토큰 발급 시 손댐 장부·끊김 번호 기준값을 함께 기록' ([bool]($ret -match '\$fieldProven = \$true[^\r\n]*\r?\n\s*\$fieldProvenYieldMs = \[double\]\$script:userTouchTotalMs; \$fieldProvenSerial = \$script:captureLossSerial')) 'True'
 $retMenu = $ret.Substring($ret.IndexOf('if (Test-AbyssMenu -Game $Game) {'))
-Check-Equal '배선(2차·3차 P1): 복귀 루프 - 메뉴 분기 진입 시 일련번호·양보 누적 어느 쪽이든 변했으면 토큰 폐기(재판독 아님), fieldProven 검사보다 앞' (([bool]($retMenu -match 'if \(\$fieldProven -and \(\(\$script:captureFailSerial -ne \$fieldProvenSerial\) -or \(\[double\]\$script:userYieldTotalMs -ne \$fieldProvenYieldMs\)\)\) \{\s*\$fieldProven = \$false')) -and ($retMenu.IndexOf('$fieldProvenYieldMs))) {') -lt $retMenu.IndexOf('if (-not $fieldProven) {'))) 'True'
+Check-Equal '배선(2차·3차 P1): 복귀 루프 - 메뉴 분기 진입 시 끊김 번호·손댐 장부 어느 쪽이든 변했으면 토큰 폐기(재판독 아님), fieldProven 검사보다 앞' (([bool]($retMenu -match 'if \(\$fieldProven -and \(\(\$script:captureLossSerial -ne \$fieldProvenSerial\) -or \(\[double\]\$script:userTouchTotalMs -ne \$fieldProvenYieldMs\)\)\) \{\s*\$fieldProven = \$false')) -and ($retMenu.IndexOf('$fieldProvenYieldMs))) {') -lt $retMenu.IndexOf('if (-not $fieldProven) {'))) 'True'
 $retYieldCalls = [regex]::Matches($ret, 'Invoke-UserYieldWithDeadline -Game \$Game').Count
 $retYieldGuarded = [regex]::Matches($ret, '\$fieldProven = \$false[^\r\n]*\r?\n\s*Invoke-UserYieldWithDeadline -Game \$Game').Count
 # 2026-11-04 '알 수 없는 화면' 쪽 공지 (사용자 결정 U-R-8): 그 소비 블록의 양보 1곳만 폐기 줄 없이 부릅니다 - 같은 회전의 5) 분기 머리가 이미 폐기했고 그 뒤로 발급이 없습니다 (전제는 아래 3c ②-2 가 봅니다)
@@ -287,17 +288,20 @@ Check-Equal '배선(⑥e 2.14 ③ · ② 2.3): 회전 서두 - turnNow 뒤 생�
   ([bool]($retLoop -match '\$turnNow = Get-Date\s*\$script:lastClickSkipReason = ''''\s*\$fieldSettleAlive = \$fieldSettleNext; \$fieldSettleNext = \$false\s*if \(\$selectionConfirmed\) \{\s*if \(\$LeaveEntryReason\) \{\s*Close-AbyssKeyEntryOnLeave -Reason \$LeaveEntryReason -Screen ''selection-proven''\s*\}\s*if \(Test-Path -LiteralPath \$safeStopFlagPath\) \{[\s\S]{0,600}?exit \$SafeStopExitCode\s*\}\s*Write-RunLog ''\[어비스\] 선택 화면 복귀 확인''\s*return\s*\}')) -and
   ($retLoop.IndexOf('if ($selectionConfirmed) {') -lt $retFreeze.Index) -and
   ([regex]::Matches($ret, '선택 화면 복귀 확인').Count -eq 1) -and ([regex]::Matches($ret, '\$fieldSettleAlive = \$fieldSettleNext; \$fieldSettleNext = \$false').Count -eq 1)) 'True'
+Check-Equal "배선('다른 창' 설계 4.2 · 5.3 · 나9 ①): 회전 서두 - 판독 번호(turnSerial) 바로 뒤에서 끊김 번호(turnLossSerial)를 잡고 직전 회전의 물림을 지움 (turnNow 앞 · 각 1곳)" (
+  ([bool]($retLoop -match '\$turnSerial = \$script:captureFailSerial\s*\$turnLossSerial = \$script:captureLossSerial\s*\$script:clickHoldAfterWait = \$false\s*\$turnNow = Get-Date')) -and
+  ([regex]::Matches($ret, '\$turnLossSerial = ').Count -eq 1) -and ([regex]::Matches($ret, 'clickHoldAfterWait').Count -eq 1)) 'True'
 $retSel = [regex]::Match($retLoop, '(?s)if \(Test-AbyssSelectionScreen -Game \$Game\) \{(.*?)\r?\n    \}')
 $sb = $retSel.Groups[1].Value
-Check-Equal '배선(⑥e 2.14 ③): 1) 선택 화면 - 출처 유효(기준 = 회전 서두 turnSerial)면 완료 예약 + continue, 아니면 출처 폐기·안내 1회·조정 마감이면 진단 + exit 4, 2초 + continue, 누르는 것 0건, 복구 회전 블록보다 앞' (
-  $retSel.Success -and ([bool]($sb -match 'if \(Test-AbyssSelectionProvenance -Expected \$selectionExpected -ExpectedSerial \$selectionExpectedSerial\s*`?\s*-ExpectedYieldMs \$selectionExpectedYieldMs -ReferenceSerial \$turnSerial -YieldMs \(\[double\]\$script:userYieldTotalMs\)\) \{\s*\$selectionConfirmed = \$true\s*continue\s*\}')) -and
+Check-Equal '배선(⑥e 2.14 ③): 1) 선택 화면 - 출처 유효(기준 = 회전 서두 끊김 번호 turnLossSerial)면 완료 예약 + continue, 아니면 출처 폐기·안내 1회·조정 마감이면 진단 + exit 4, 2초 + continue, 누르는 것 0건, 복구 회전 블록보다 앞' (
+  $retSel.Success -and ([bool]($sb -match 'if \(Test-AbyssSelectionProvenance -Expected \$selectionExpected -ExpectedSerial \$selectionExpectedSerial\s*`?\s*-ExpectedYieldMs \$selectionExpectedYieldMs -ReferenceSerial \$turnLossSerial -YieldMs \(\[double\]\$script:userTouchTotalMs\)\) \{\s*\$selectionConfirmed = \$true\s*continue\s*\}')) -and
   ([bool]($sb -match '\$selectionExpected = \$false;[^\r\n]*\s*if \(-not \$unprovenancedLogged\) \{[\s\S]{0,400}?if \(\(Get-Date\) -ge \(Get-FreezeAdjustedDeadline -Deadline \(\[ref\]\$deadline\)[^\r\n]*\)\) \{\s*Write-LifeDiagnostics -Game \$Game -Context ''어비스 복귀 중 출처 없는 선택 화면'' -CaptureOnly\s*Write-RunLog[^\r\n]*\s*exit 4\s*\}\s*Start-Sleep -Seconds 2\s*continue\s*$')) -and
   (-not ($sb -match 'Click-|Press-Key|Focus-Game')) -and $retRecovered.Success -and ($retSel.Index -lt $retRecovered.Index)) 'True'
-Check-Equal '배선(⑥e 2.14 ③): 출처 발급 1곳 - 어비스 메뉴 클릭 전송 확인 로그·토큰 소비 뒤, 2초 대기 앞, 같은 줄에 기준값 둘(캡처 실패 일련번호·양보 누적)' (
+Check-Equal '배선(⑥e 2.14 ③): 출처 발급 1곳 - 어비스 메뉴 클릭 전송 확인 로그·토큰 소비 뒤, 2초 대기 앞, 같은 줄에 기준값 둘(끊김 번호·손댐 장부)' (
   ([regex]::Matches($ret, '\$selectionExpected = \$true').Count -eq 1) -and
-  ([bool]($ret -match '어비스 메뉴 클릭 \(\$abyssMenuFoundBy 화면좌표[^\r\n]*\r?\n\s*\$fieldProven = \$false\s*\$selectionExpected = \$true; \$selectionExpectedSerial = \$script:captureFailSerial; \$selectionExpectedYieldMs = \[double\]\$script:userYieldTotalMs\s*Start-Sleep -Seconds 2'))) 'True'
-Check-Equal '배선(⑥e 2.14 ③): 확인 루프 - 그 시도의 판독 직전 일련번호로 출처를 보고 완료 예약 + break, 루프 뒤 완료 예약이면 오클릭 판정 없이 continue, 완료 예약 대입 = 초기화 1 + 확인 루프 1 + 1) 1' (
-  ([bool]($ret -match '\$confirmSerial = \$script:captureFailSerial\s*if \(Test-AbyssSelectionScreen -Game \$Game\) \{\s*\$selectionConfirmed = Test-AbyssSelectionProvenance -Expected \$selectionExpected -ExpectedSerial \$selectionExpectedSerial\s*`?\s*-ExpectedYieldMs \$selectionExpectedYieldMs -ReferenceSerial \$confirmSerial -YieldMs \(\[double\]\$script:userYieldTotalMs\)\s*break\s*\}')) -and
+  ([bool]($ret -match '어비스 메뉴 클릭 \(\$abyssMenuFoundBy 화면좌표[^\r\n]*\r?\n\s*\$fieldProven = \$false\s*\$selectionExpected = \$true; \$selectionExpectedSerial = \$script:captureLossSerial; \$selectionExpectedYieldMs = \[double\]\$script:userTouchTotalMs\s*Start-Sleep -Seconds 2'))) 'True'
+Check-Equal '배선(⑥e 2.14 ③): 확인 루프 - 그 시도의 판독 직전 끊김 번호로 출처를 보고 완료 예약 + break, 루프 뒤 완료 예약이면 오클릭 판정 없이 continue, 완료 예약 대입 = 초기화 1 + 확인 루프 1 + 1) 1' (
+  ([bool]($ret -match '\$confirmSerial = \$script:captureLossSerial\s*if \(Test-AbyssSelectionScreen -Game \$Game\) \{\s*\$selectionConfirmed = Test-AbyssSelectionProvenance -Expected \$selectionExpected -ExpectedSerial \$selectionExpectedSerial\s*`?\s*-ExpectedYieldMs \$selectionExpectedYieldMs -ReferenceSerial \$confirmSerial -YieldMs \(\[double\]\$script:userTouchTotalMs\)\s*break\s*\}')) -and
   ($ret.IndexOf('if ($selectionConfirmed) { continue }') -gt 0) -and ($ret.IndexOf('if ($selectionConfirmed) { continue }') -lt $ret.IndexOf('-not (Test-AbyssSelectionScreen')) -and
   ([regex]::Matches($ret, '\$selectionConfirmed = ').Count -eq 3)) 'True'
 $retYieldProvenance = [regex]::Matches($ret, '\$fieldProven = \$false[^\r\n]*\$selectionExpected = \$false[^\r\n]*\r?\n\s*Invoke-UserYieldWithDeadline -Game \$Game').Count
@@ -551,7 +555,7 @@ Check-Equal '배선(공지 U-R-8): 소비 if 본문 6문장 = 시계 지움(전�
   '$unknownSince = $null / Focus-Game -Game $Game / Click-NoticeBoardClose -Game $Game/6/Start-Sleep -Seconds 2 / continue/2')
 $noticeUseYieldWhere = @(@(Get-CommandNodes -Root $noticeUseIf -Name 'Invoke-UserYieldWithDeadline') | ForEach-Object { @(Get-EnclosingConditions -Node $_) -join ' ⊂ ' })
 Check-Equal "배선(공지 U-R-8): 소비 if 의 양보는 'user-active' 생략 안 1곳 ('cursor-not-ready' 는 시간을 소모 - 규칙 4)" ($noticeUseYieldWhere -join ' || ') ("`$script:lastClickSkipReason -eq 'user-active' ⊂ `$noticeCovered -and `$noticeCloseTries -lt `$noticeCloseTryLimit ⊂ " + $extBranch)
-$noticeSkipLine = 'Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(if ($script:lastClickSkipReason -eq ''user-active'') { ''사용자 조작'' } else { ''커서 미확인'' })) - 다음 회전에서 재시도"'
+$noticeSkipLine = 'Write-RunLog "[어비스] 공지 게시판 X 닫기 건너뜀 ($(Get-InputSkipText -Reason $script:lastClickSkipReason -Detail $script:lastClickSkipDetail)) - 다음 회전에서 재시도"'
 Check-Equal "배선(공지 U-R-8): 건너뜀 줄은 HUD 블록과 글자 그대로 같고 전송 줄은 꼬리 '(HUD 가려짐)' 으로 HUD 블록 줄과 갈림" (
   "$([regex]::Matches($ret, [regex]::Escape($noticeSkipLine)).Count)/$([regex]::Matches($ret, [regex]::Escape("Write-RunLog '[어비스] 공지 게시판 팝업 감지 - X로 닫기'")).Count)/$([regex]::Matches($ret, [regex]::Escape("Write-RunLog '[어비스] 공지 게시판 팝업 감지 - X로 닫기 (HUD 가려짐)'")).Count)") '2/1/1'
 # 소비 if 의 양보만 폐기 줄 없이 부릅니다 (위 '모든 양보 호출' 두 단언의 예외 1곳) - 같은 회전의 5) 분기 머리가 이미 폐기했고 5) 분기 안에 발급이 없다는 그 전제입니다
@@ -601,9 +605,12 @@ $diagAst = [System.Management.Automation.Language.Parser]::ParseInput((Body 'Wri
 $diagEnd = @($diagAst.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Body.EndBlock.Statements)
 $diagTry = @($diagEnd | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] })
 $diagStampAt = @($diagEnd | Where-Object { $_.Extent.Text -like '$diagStamp = *' })
-$diagFinallyIf = $(if (($diagTry.Count -eq 1) -and ($null -ne $diagTry[0].Finally)) { @($diagTry[0].Finally.Statements) } else { @() })
-Check-Equal '배선(복귀연장 2.4): 진단의 바깥 try 1곳 · finally 첫 문장 if ($WithLogCopy) 안에 복사와 그 실패를 받는 try, 시각 이름 대입은 try 앞 함수 본문 문장 · catch 절 1개' (
-  ($diagTry.Count -eq 1) -and ($diagStampAt.Count -eq 1) -and ($diagFinallyIf.Count -eq 1) -and ($diagFinallyIf[0] -is [System.Management.Automation.Language.IfStatementAst]) -and
+# 2026-12-27: 진단을 모으는 동안은 읽는 입구가 가려져 있어도 기다리지 않습니다 - finally 의 첫 문장이 그 표시를 내리고(어떤 길로 나가도), 사본은 둘째 문장입니다
+$diagFinallyAll = $(if (($diagTry.Count -eq 1) -and ($null -ne $diagTry[0].Finally)) { @($diagTry[0].Finally.Statements) } else { @() })
+$diagFinallyIf = @($diagFinallyAll | Select-Object -Skip 1)
+Check-Equal '배선(복귀연장 2.4 · 다른 창 설계 6.4): 진단의 바깥 try 1곳(바로 앞 문장 = 기다림 멈춤 표시) · finally = 표시 내리기 → if ($WithLogCopy) 안에 복사와 그 실패를 받는 try, 시각 이름 대입은 try 앞 함수 본문 문장 · catch 절 1개' (
+  ($diagTry.Count -eq 1) -and ($diagStampAt.Count -eq 1) -and ($diagFinallyAll.Count -eq 2) -and ($diagFinallyAll[0].Extent.Text -ceq '$script:coverWaitSuspended = $false') -and
+  ($diagEnd[[array]::IndexOf($diagEnd, $diagTry[0]) - 1].Extent.Text -ceq '$script:coverWaitSuspended = $true') -and ($diagFinallyIf.Count -eq 1) -and ($diagFinallyIf[0] -is [System.Management.Automation.Language.IfStatementAst]) -and
   ($diagFinallyIf[0].Clauses[0].Item1.Extent.Text -ceq '$WithLogCopy') -and (@(Get-CommandNodes -Root $diagFinallyIf[0] -Name 'Copy-Item').Count -eq 1) -and
   ($diagTry[0].CatchClauses.Count -eq 1) -and ([array]::IndexOf($diagEnd, $diagStampAt[0]) -lt [array]::IndexOf($diagEnd, $diagTry[0]))) 'True'
 

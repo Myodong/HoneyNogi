@@ -158,7 +158,7 @@ function Note-Game {
 # ── A'. 탐색 함수 단위 (단어 판독 대역 - 배율별 차례) ──
 # 양성 그림은 모두 배율 3 에서 성공해 그림만으로는 뒤 배율 삭제 · 첫 실패 즉시 반환 삭제를 못 잡습니다(설계 리뷰 2차) - 여기서 진짜 탐색 함수로 봅니다
 $ocrKoreanEngine = 'ko-engine'; $ocrEnglishEngine = 'en-engine'
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = ''
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = ''
 Invoke-Expression (Get-WorkerFunctionText 'Select-DgChanceToggleAnchor')
 Invoke-Expression (Get-WorkerFunctionText 'Find-AbyssChanceTogglePoint')
 function Get-GameRegionOcrWords {
@@ -168,14 +168,14 @@ function Get-GameRegionOcrWords {
   $script:wordRegions += , ('{0},{1},{2},{3}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight)
   $script:wordEngines += , ("$Engine")
   $planned = $script:wordPlan["$Scale"]
-  if ("$planned" -eq 'fail') { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return }   # 공용 캡처가 실패를 등록한 뒤 빈 판독
+  if ("$planned" -eq 'fail') { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return }   # 공용 캡처가 실패를 등록한 뒤 빈 판독
   if ($null -eq $planned) { return }
   foreach ($plannedWord in $planned) { $plannedWord }   # 워커처럼 단어 단위로 풀어 냄 - 호출부가 @() 로 모음
 }
 function Invoke-FindCase {
   param([hashtable]$Plan)
   $script:wordPlan = $Plan; $script:wordReads = @(); $script:wordRegions = @(); $script:wordEngines = @()
-  $script:captureFailSerial = 0; $script:screenCaptureFailing = $false
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenCaptureFailing = $false
   $anchor = Find-AbyssChanceTogglePoint -Game $script:caseGame
   $anchorText = $(if ($anchor) { '{0},{1}' -f $anchor.X, $anchor.Y } else { 'null' })
   return ('{0}|{1}' -f $anchorText, ($script:wordReads -join ','))
@@ -204,7 +204,7 @@ function Get-GameRegionCapture {
   Note-Game 'capture' $Game
   $script:stateCaptureArgs = '{0},{1},{2},{3},{4}' -f $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale
   $script:stateBitmap = $null
-  if ($script:stateCaptureFails) { $script:captureFailSerial++; $script:screenCaptureFailing = $true; return $null }   # 공용 캡처는 실패를 등록하고 $null
+  if ($script:stateCaptureFails) { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; return $null }   # 공용 캡처는 실패를 등록하고 $null
   $script:stateBitmap = New-Object System.Drawing.Bitmap ($RegionWidth * $Scale), ($RegionHeight * $Scale)
   $fillGraphics = [System.Drawing.Graphics]::FromImage($script:stateBitmap)
   try { $fillGraphics.Clear([System.Drawing.Color]::FromArgb($script:stateFill[0], $script:stateFill[1], $script:stateFill[2])) } finally { $fillGraphics.Dispose() }
@@ -217,7 +217,7 @@ function Get-GameRegionCapture {
 function Invoke-StateCase {
   param([int[]]$Fill, [hashtable]$Pixels = @{}, [switch]$CaptureFails)
   $script:stateFill = $Fill; $script:statePixels = $Pixels; $script:stateCaptureFails = [bool]$CaptureFails
-  $script:captureFailSerial = 0; $script:screenCaptureFailing = $false
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenCaptureFailing = $false
   $blackSamples = 7; $totalSamples = 3   # 부모 스코프 오염 - 함수가 0 으로 시작하지 않으면 전부 검정 행이 어긋남
   $state = Get-AbyssChanceToggleState -Game $script:caseGame -Point @{ X = 1200; Y = 342 }
   $disposed = 'none'
@@ -238,14 +238,15 @@ Check-Equal "A'' 밝은 노랑(빨강이 높음) → off (세 조건을 모두 �
 Check-Equal "A'' 전부 검정(합 44) → unknown / 합 45 는 off (빈 프레임 문턱)" ('{0} {1}' -f (Invoke-StateCase -Fill @(15, 15, 14)), (Invoke-StateCase -Fill @(15, 15, 15))) 'unknown|1186,340,25,5,1|disposed|0 off|1186,340,25,5,1|disposed|0'
 Check-Equal "A'' 표본 하나만 회색 · 나머지 검정 → off (전부 검정일 때만 unknown)" (Invoke-StateCase -Fill @(0, 0, 0) -Pixels @{ '14,2' = $stateGray }) 'off|1186,340,25,5,1|disposed|0'
 Check-Equal "A'' 캡처 실패 → unknown · 실패 등록은 공용 캡처가 함 (호출부가 일련번호로 가림)" (Invoke-StateCase -Fill $stateGray -CaptureFails) 'unknown|1186,340,25,5,1|none|1'
-$script:captureFailSerial = 0; $script:screenCaptureFailing = $false
+$script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:screenCaptureFailing = $false
 
 # ── B. 읽기 함수 진리표 (소스 Read-AbyssChanceToggle - exit 4 만 'EXIT4:<문맥>' 표지 예외로) ──
 $readSource = Get-WorkerFunctionText 'Read-AbyssChanceToggle'
 Check-Equal 'B 셋업: 읽기 함수 안 exit 4 는 1곳 (목표 미확인 정지)' ([regex]::Matches($readSource, '(?m)^\s*exit 4\s*$').Count) 1
 Invoke-Expression ($readSource -replace '(?m)^(\s*)exit 4\s*$', '$1throw (''EXIT4:'' + $TargetContext)')
 
-function Register-MockCaptureFailure { param([string]$Cause = 'captureFailed') $script:captureFailSerial++; $script:screenCaptureFailing = $true; $script:captureFailCause = $Cause }
+function Register-MockCaptureFailure { param([string]$Cause = 'captureFailed') $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true; $script:captureFailCause = $Cause }
+function Register-MockCoverWait { $script:captureFailSerial++; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 30000 }   # 읽는 입구가 다른 창이 걷히기를 30초 기다림 - 판독 번호와 총 장부만 오름 (2026-12-27)
 function Pop-Queue {
   # 차례가 바닥나면 기본값, 기본값이 없으면 예외 - 변이로 판독이 늘어나 끝나지 않는 고리를 행 실패로 드러냄
   param([string]$Name, $Default)
@@ -264,6 +265,7 @@ function Find-AbyssChanceTogglePoint {
   $item = Pop-Queue 'findQueue'
   if ("$item" -eq 'fail') { Register-MockCaptureFailure; return $null }
   if ("$item" -eq 'none') { return $null }
+  if ("$item" -eq 'wait') { Register-MockCoverWait; return @{ X = 1197; Y = 342 } }   # 기다린 뒤 새로 읽은 자리
   return @{ X = $item[0]; Y = $item[1] }
 }
 function Get-AbyssChanceToggleState {
@@ -273,6 +275,7 @@ function Get-AbyssChanceToggleState {
   $script:statePoints += , ('{0},{1}' -f $Point.X, $Point.Y)
   $item = Pop-Queue 'stateQueue'
   if ("$item" -eq 'fail') { Register-MockCaptureFailure; return 'unknown' }   # 공용 캡처가 실패를 등록한 뒤 'unknown'
+  if ("$item" -eq 'wait') { Register-MockCoverWait; return 'on' }   # 기다린 뒤 새로 읽은 상태
   return $item
 }
 function Test-AbyssDetailTargetConfirmed {
@@ -317,7 +320,7 @@ function Invoke-ReadCase {
     [bool]$StartFailing = $false, [int]$Retries = 3, [switch]$ConfirmTarget)
   $script:findQueue = @($Find); $script:stateQueue = @($State); $script:titleQueue = @($Title); $script:probeQueue = @($Probe); $script:activeQueue = @($Active)
   $script:order = @(); $script:statePoints = @(); $script:titleSwitch = @(); $script:logs = @()
-  $script:screenCaptureFailing = $StartFailing; $script:captureFailSerial = 0; $script:captureFailCause = ''
+  $script:screenCaptureFailing = $StartFailing; $script:captureFailSerial = 7; $script:captureLossSerial = 3; $script:captureFailCause = ''   # 두 번호는 서로 다른 값에서 시작 (섞어 견주는 잘못이 드러나게)
   $outcome = ''
   try {
     $result = Read-AbyssChanceToggle -Game $script:caseGame -Retries $Retries -ConfirmTarget:$ConfirmTarget -StopReason '오입장을 막기 위해'
@@ -405,6 +408,21 @@ $r = Invoke-ReadCase -Title @('mismatch', 'mismatch') -Active @($false, $true) -
 Check-Equal "B R31 동결 → 복구 → 제목 미확인 + 조작 → 서두에서 이미 유휴: 제목부터 다시 · 정지 문맥은 마지막에 끼어든 일('양보 후')" ('{0}|{1}' -f $r.Outcome, $r.Order) 'EXIT4:양보 후|safe probe sleep700 title active title'
 $r = Invoke-ReadCase -Find @(, @(1197, 342)) -State @('on') -Title @('fail', 'ok') -Active @($false, $true) -ConfirmTarget
 Check-Equal 'B R32 제목 판독이 캡처 실패로 끊기면 조작을 보기 전에 동결부터 (규칙 15) - 조작은 복구 뒤 서두가 받음' ('{0}|{1}' -f $r.Outcome, $r.Order) '1197,342|on|title safe probe sleep700 active yield park title find state'
+# 라벨이나 상태를 읽는 사이 다른 창이 걷히기를 기다림 (2026-12-27 '다른 창' 설계 나13): 그사이 다른 던전 화면으로 옮겨졌을 수 있어 제목부터 다시 봄. 예전 꼴은 제목을 안 보고 라벨만 다시 읽어 다른 던전에서 누를 수 있음
+$r = Invoke-ReadCase -Find @('wait', @(1197, 342)) -State @('on') -Title @('ok')
+Check-Equal 'B R33 라벨을 읽는 사이 기다림 → 그 판독은 버리고 제목부터 다시 → 진행' ('{0}|{1}' -f $r.Outcome, $r.Order) '1197,342|on|find title find state'
+$r = Invoke-ReadCase -Find @(@(1197, 342), @(1197, 342)) -State @('wait', 'on') -Title @('ok')
+Check-Equal 'B R34 상태를 읽는 사이 기다림 → 그 판독은 버리고 제목부터 다시 → 진행' ('{0}|{1}' -f $r.Outcome, $r.Order) '1197,342|on|find state title find state'
+$r = Invoke-ReadCase -Find @(, 'wait') -Title @('mismatch')
+Check-Equal "B R35 라벨을 읽는 사이 기다림 → 다른 던전 화면 → 정지('양보 후') · 더 읽지 않음" ('{0}|{1}' -f $r.Outcome, $r.Order) 'EXIT4:양보 후|find title'
+$r = Invoke-ReadCase -Find @(, @(1197, 342)) -State @('wait') -Title @('mismatch')
+Check-Equal "B R36 상태를 읽는 사이 기다림 → 다른 던전 화면 → 정지('양보 후')" ('{0}|{1}' -f $r.Outcome, $r.Order) 'EXIT4:양보 후|find state title'
+$r = Invoke-ReadCase -StartFailing $true -Title @('ok', 'mismatch') -Find @(, 'wait')
+Check-Equal "B R37 화면이 끊겼다 돌아온 뒤 기다림 → 다른 던전 화면 → 까닭은 마지막에 끼어든 일('양보 후')" ('{0}|{1}' -f $r.Outcome, $r.Order) 'EXIT4:양보 후|safe probe sleep700 title find title'
+$r = Invoke-ReadCase -StartFailing $true -Title @('ok', 'mismatch') -Find @(, @(1197, 342)) -State @('wait')
+Check-Equal "B R39 화면이 끊겼다 돌아온 뒤 상태를 읽는 사이 기다림 → 다른 던전 화면 → 까닭은 '양보 후'" ('{0}|{1}' -f $r.Outcome, $r.Order) 'EXIT4:양보 후|safe probe sleep700 title find state title'
+$r = Invoke-ReadCase -Find @('wait', 'fail', @(1197, 342)) -State @('on') -Title @('ok', 'ok') -Retries 0
+Check-Equal 'B R38 기다린 판독과 끊긴 판독은 횟수를 쓰지 않음 (다시 읽기 0번이어도 새로 읽음)' ('{0}|{1}|{2}' -f $r.Outcome, $r.Order, $r.Sleep900) '1197,342|on|find title find safe probe sleep700 title find state|0'
 Check-Equal 'B 원문: 제한 catch 조건 = 플래그 · 이번 판독 등록 · 원인 창 소실 · 정확 문구 둘을 모두 요구 (1곳)' `
   ([regex]::Matches($readSource, [regex]::Escape("if (-not (`$script:screenCaptureFailing -and (`$script:captureFailSerial -ne `$roundSerial) -and (`$script:captureFailCause -eq 'gameWindowGone') -and (@('OCR용 게임 창 좌표를 읽지 못했습니다.', '게임 창 좌표를 읽지 못했습니다.') -contains `$_.Exception.Message))) {")).Count) 1
 
@@ -417,12 +435,13 @@ function Get-DetailTitleText {
   $script:titleReads++
   $item = Pop-Queue 'detailTitleQueue' ''
   if ("$item" -eq 'fail') { Register-MockCaptureFailure; return '' }   # 공용 판독이 실패를 등록한 뒤 빈 문자열
+  if ("$item" -eq 'wait') { $script:captureFailSerial++; return '' }   # 읽는 입구가 다른 창이 걷히기를 기다림 - 판독 번호만 오르고 끊김 번호 · 실패 플래그는 그대로 (2026-12-27 '다른 창' 설계 4.1)
   return [string]$item
 }
 function Invoke-TitleCase {
   param([object[]]$Titles, [switch]$Stop)
   $script:detailTitleQueue = @($Titles); $script:titleReads = 0; $script:order = @()
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = ''
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 1; $script:captureFailCause = ''   # 두 번호를 다르게 시작 - 섞어 견주면 빈 판독 행이 끊김
   $confirmed = Test-AbyssDetailTargetConfirmed -Game $script:caseGame -StopOnCaptureFailure:$Stop
   return ('{0}|{1}|{2}' -f $confirmed, $script:titleReads, @($script:order | Where-Object { $_ -eq 'sleep700' }).Count)
 }
@@ -432,6 +451,8 @@ Check-Equal "B' 스위치 없음 + 실패 뒤 둘째 판독 일치 → 참 (판�
 Check-Equal "B' 스위치 + 빈 판독(실패 아님) 둘 뒤 일치 → 참 (빈 판독은 끊지 않음 · 판독 3번)" (Invoke-TitleCase -Titles @('', '', '광기의 동굴') -Stop) 'True|3|2'
 Check-Equal "B' 스위치 + 제목 일치 → 참 (판독 1번)" (Invoke-TitleCase -Titles @('광기의 동굴') -Stop) 'True|1|0'
 Check-Equal "B' 스위치 + 다른 던전 제목 → 거짓 (판독 1번 - 다시 읽지 않음)" (Invoke-TitleCase -Titles @('정박지 어려움') -Stop) 'False|1|0'
+Check-Equal "B' 스위치 + 첫 판독이 다른 창을 기다리기만 함(빈 글) → 끊지 않고 다시 읽어 참 (판독 2번)" (Invoke-TitleCase -Titles @('wait', '광기의 동굴') -Stop) 'True|2|1'
+Check-Equal "B' 스위치 + 기다린 다음 판독이 화면 끊김 → 거기서 거짓 (판독 2번)" (Invoke-TitleCase -Titles @('wait', 'fail', '광기의 동굴') -Stop) 'False|2|1'
 
 # ── B''. 실제 창 좌표 실패 경로 (구현 리뷰 P3) ──
 # 위 B 는 실패 원인 · 일련번호 · 예외 문구를 대역이 만듭니다 - 공용 캡처가 실제로 등록하는 원인이나 실제로 던지는 문구가 바뀌어도 통과합니다.
@@ -453,6 +474,7 @@ public static class HoneyNogiInput {
   public static bool IsIconic(IntPtr hWnd) { return false; }
 }
 '@
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 function Invoke-RectFailCase {
   param([switch]$ConfirmTarget, [object[]]$MockFind = @())
   # 이 함수 안에서 정의한 것은 이 호출에서만 보입니다 (부른 함수들은 부모 스코프로 찾아 씀) - 바깥 대역은 그대로 남음
@@ -463,14 +485,14 @@ function Invoke-RectFailCase {
   $script:captureFailMessage = $null; $script:captureFailingSince = $null
   [HoneyNogiInput]::RectReadable = $false
   try { $r = Invoke-ReadCase -Find $MockFind -ConfirmTarget:$ConfirmTarget } finally { [HoneyNogiInput]::RectReadable = $true }
-  return ('{0}|{1}|{2}|{3}|{4}/{5}' -f $r.Outcome, $r.Order, $script:captureFailCause, $script:captureFailSerial,
+  return ('{0}|{1}|{2}|{3}|{4}/{5}' -f $r.Outcome, $r.Order, $script:captureFailCause, ($script:captureFailSerial - 7),   # 판독 번호가 오른 수 (Invoke-ReadCase 가 7 에서 시작)
     [regex]::Matches($r.Log, '\[완료\]').Count, [regex]::Matches($r.Log, '\[경고\] 화면 캡처 실패 - 게임 창 좌표를 읽지 못했습니다').Count)
 }
 Check-Equal "B'' 제목 판독에서 실제 창 좌표 실패(등록 뒤 예외) → 정지도 예외도 아니고 동결 (원인 · 일련번호 1 · [완료] 0 · 창 좌표 경고 1)" `
   (Invoke-RectFailCase -ConfirmTarget) 'FROZEN|safe probe|gameWindowGone|1|0/1'
 Check-Equal "B'' 라벨 판독에서 실제 창 좌표 실패(빈 판독) → 미검출로 세지 않고 동결 (첫 배율에서 멈춤)" (Invoke-RectFailCase) 'FROZEN|safe probe|gameWindowGone|1|0/1'
 Check-Equal "B'' 상태 캡처에서 실제 창 좌표 실패 → 판별 불가로 세지 않고 동결" (Invoke-RectFailCase -MockFind @(, @(1197, 342))) 'FROZEN|find safe probe|gameWindowGone|1|0/1'
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = ''
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = ''
 
 # ── C. 끄기 함수 진리표 (소스 Invoke-AbyssChanceToggleOff - exit 4 는 'EXIT4' 표지 예외로, 읽기 함수는 차례 모의) ──
 $offSource = Get-WorkerFunctionText 'Invoke-AbyssChanceToggleOff'
@@ -595,8 +617,8 @@ function Invoke-MoveToggleCase {
         Invoke-Expression ((Get-WorkerFunctionText $functionName) -replace '(?m)^(\s*)exit 4\s*$', '$1throw ''EXIT4''')
       }
       $refocusEverySeconds = 0
-      $script:userYieldTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null
-      $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = ''
+      $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null
+      $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = ''
       $entryStart = [datetime]'2026-12-20T12:00:00'
       function Get-Date { return $entryStart.AddSeconds($script:entrySeconds) }
       function Start-Sleep { param([int]$Milliseconds = 0, [double]$Seconds = 0) $script:entrySeconds += ($Milliseconds / 1000.0) + $Seconds }
@@ -728,7 +750,7 @@ if (-not (Test-Path -LiteralPath $imageRoot)) {
     function Test-DesktopRenderingAlive { return $true }
     function Invoke-AutoRefocus { param($Game) }
     function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
-    function Register-CaptureFailure { param([string]$GameWindowIssue) $script:replayCaptureFailures++; $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+    function Register-CaptureFailure { param([string]$GameWindowIssue) $script:replayCaptureFailures++; $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }
     $script:replayWindow = $null
     function Copy-ReplayRegion {
       # 1:1 복사 - 크기를 바꾸지 않고 보간 · 합성이 섞이지 않게 둡니다 (선례 test_abyss_esc_point_offline). 워커에서 이 Graphics 는 화면 취득에만 쓰입니다
@@ -763,7 +785,7 @@ if (-not (Test-Path -LiteralPath $imageRoot)) {
       Invoke-Expression (Get-WorkerFunctionText $functionName)
     }
     $script:replayCaptureFailures = 0; $script:replayNonKoreanReads = 0
-    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0
+    $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0
     $oldFixedPoint = @(1208, 339)   # 옛 $ptAbyssChanceToggle 기본값 - 오판 재현용 (워커에서는 지움)
     $replayStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     foreach ($replayRow in $replayRows) {

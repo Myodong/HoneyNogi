@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $workerPath = Join-Path $root 'mabinogi_run_once.ps1'
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-PurchasePopupSweep', 'Close-WeeklyCoopResetPopup')) {
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-PurchasePopupSweep', 'Close-WeeklyCoopResetPopup', 'Close-CurrencyOverviewScreen', 'Get-InputSkipText')) {
   # 원문 스윕은 Invoke-RealPurchasePopupSweep 이름으로 올리고 아래 감싸개가 호출 수를 셉니다 (구현 단위 C8)
   Invoke-Expression ($definition -replace '^function Invoke-PurchasePopupSweep\b', 'function Invoke-RealPurchasePopupSweep')
 }
@@ -76,7 +76,7 @@ function Wait-UserYieldEnd {
   if ($script:userBusyMs -le 0) { return }   # 유휴 - 즉시 반환, 누적 없음
   $script:yieldWaits++
   $script:vclock = $script:vclock.AddMilliseconds($script:userBusyMs)
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $script:userBusyMs
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $script:userBusyMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $script:userBusyMs
   $script:userBusyMs = 0
 }
 function Invoke-ClickModel {
@@ -85,6 +85,7 @@ function Invoke-ClickModel {
   if ($script:sendIdx -lt $script:sendSeq.Count) { $r = $script:sendSeq[$script:sendIdx]; $script:sendIdx++ }
   $script:lastClickPerformed = ($r -eq 'sent')
   $script:lastClickSkipReason = if ($r -eq 'sent') { '' } else { $r }
+  $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   if ($r -eq 'sent') { $script:clicksSent++; if ($Kind -eq 'purchase') { $script:purchaseOpen = $false } else { $script:weeklyOpen = $false } }
 }
 function Click-ScreenPoint { param($X, $Y) Invoke-ClickModel -Kind $(if ($Y -eq 500) { 'purchase' } else { 'weekly' }) }
@@ -96,8 +97,8 @@ function Reset-Case {
   $script:logs = @(); $script:yieldWaits = 0; $script:yieldCalls = 0; $script:yieldContexts = @(); $script:clicksSent = 0
   $script:userBusyMs = 3000   # 기본: 첫 양보 호출 때 조작 중(3초), 그 뒤 유휴
   $script:rewardOpen = $false; $script:rewardCancelLeft = 0
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
-  $script:userYieldTotalMs = [double]0; $script:screenCaptureFailing = $false
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''; $script:skipDetail = 'touching'   # 물러난 까닭의 자세한 값 - 가려진 행만 'covered'
+  $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:screenCaptureFailing = $false
   $script:sendIdx = 0; $script:sendSeq = @($SendSeq)
 }
 function Count-Log { param([string]$Pattern) @($script:logs | Where-Object { $_ -match $Pattern }).Count }
@@ -111,10 +112,15 @@ Check-Equal '스윕 전송: $true + 닫기 로그 + 1초 대기' ("$r/$((Count-L
 Reset-Case -Purchase $true -SendSeq @('user-active')
 $r = Invoke-PurchasePopupSweep -Game $game
 Check-Equal '스윕 user-active: $true (반환 의미 불변)' $r $true
-Check-Equal '스윕 user-active: 사유 로그가 사용자 조작 (커서 실패 아님)' ("$((Count-Log '사용자 조작으로 닫기 클릭을 취소'))/$((Count-Log '커서 확인 실패로'))") '1/0'
+Check-Equal '스윕 user-active: 사유 로그가 사용자 조작 (커서 실패 아님)' ("$((Count-Log '구매 팝업 감지 - 닫기 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 다음 감지에서 재시도$'))/$((Count-Log '커서 확인 실패로'))") '1/0'
 Check-Equal '스윕 user-active: 기다린 뒤 즉시 반환 (1초 대기 생략 → 경과 = 양보 3초)' ("$($script:yieldWaits)/$((Elapsed))") '1/3'
 Check-Equal '스윕 user-active: 팝업은 그대로 (호출부 재판독이 다시 봄)' $script:purchaseOpen $true
 Check-Equal '스윕 user-active: 메타가 호출부에 남음' ("$($script:lastClickPerformed)/$($script:lastClickSkipReason)") 'False/user-active'
+
+# 다른 창에 가려져 물러난 것은 사용자 조작이 아닙니다 - 기다리는 길은 같고 적는 까닭만 다름 (2026-12-27 '다른 창' 설계 나40)
+Reset-Case -Purchase $true -SendSeq @('user-active'); $script:skipDetail = 'covered'
+$r = Invoke-PurchasePopupSweep -Game $game
+Check-Equal '스윕 가려짐: 까닭은 다른 창에 가려짐 (사용자 조작 아님) · 기다린 뒤 참' ("$r/$((Count-Log '구매 팝업 감지 - 닫기 클릭을 건너뜀 \(다른 창에 가려짐\)'))/$((Count-Log '사용자 조작'))/$($script:yieldWaits)") 'True/1/0/1'
 
 Reset-Case -Purchase $true -SendSeq @('cursor-not-ready')
 $r = Invoke-PurchasePopupSweep -Game $game
@@ -130,12 +136,32 @@ Check-Equal '주간 전송: $true + 닫기 로그 + 2초 대기' ("$r/$((Count-L
 
 Reset-Case -Weekly $true -SendSeq @('user-active')
 $r = Close-WeeklyCoopResetPopup -Game $game -LogPrefix '[심층] '
-Check-Equal '주간 user-active: $true + 사유 로그 + 즉시 반환' ("$r/$((Count-Log '사용자 조작으로 닫기 클릭을 취소'))/$($script:yieldWaits)/$((Elapsed))") 'True/1/1/3'
+Check-Equal '주간 user-active: $true + 사유 로그 + 즉시 반환' ("$r/$((Count-Log '팝업 감지 - 닫기 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 다음 감지에서 재시도$'))/$($script:yieldWaits)/$((Elapsed))") 'True/1/1/3'
 Check-Equal '주간 user-active: 접두어 유지' (Count-Log '^\[안내\] \[심층\] 주간') 1
+
+Reset-Case -Weekly $true -SendSeq @('user-active'); $script:skipDetail = 'minimized'
+$r = Close-WeeklyCoopResetPopup -Game $game -LogPrefix '[심층] '
+Check-Equal '주간 최소화: 까닭은 게임 창 최소화 (사용자 조작 아님) · 기다린 뒤 참' ("$r/$((Count-Log '팝업 감지 - 닫기 클릭을 건너뜀 \(게임 창 최소화\)'))/$((Count-Log '사용자 조작'))/$($script:yieldWaits)") 'True/1/0/1'
 
 Reset-Case -Weekly $true -SendSeq @('cursor-not-ready')
 $r = Close-WeeklyCoopResetPopup -Game $game -LogPrefix '[심층] '
 Check-Equal '주간 cursor-not-ready: 사유 로그 + 2초 대기 + 양보 없음' ("$r/$((Count-Log '커서 확인 실패로 닫기 클릭을 건너뜀'))/$((Elapsed))/$($script:yieldWaits)") 'True/1/2/0'
+
+# ── 2b. '보유한 재화' 화면 닫기: 눌렸을 때만 눌렀다고 적음 (2026-12-27 '다른 창' 설계 나40 - 예전에는 누르기 앞에 적어, 물러난 회전에도 '닫기(X) 클릭' 이 남았음) ──
+& {
+  function Get-GameRegionOcrText { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) return '모유한 재화' }
+  $script:contentTag = '[던전]'
+  $currencyHead = "[던전] '보유한 재화' 화면 감지(오클릭 추정) - 닫기(X) 클릭"
+  foreach ($currencyRow in @(
+      @{ Click = 'sent'; Detail = ''; Tail = '' },
+      @{ Click = 'user-active'; Detail = 'covered'; Tail = '을 건너뜀 (다른 창에 가려짐) - 다음 감지에서 재시도' },
+      @{ Click = 'user-active'; Detail = 'touching'; Tail = '을 건너뜀 (사용자 조작) - 다음 감지에서 재시도' },
+      @{ Click = 'cursor-not-ready'; Detail = 'covered'; Tail = '을 건너뜀 (커서 미확인) - 다음 감지에서 재시도' })) {
+    Reset-Case -SendSeq @($currencyRow.Click); $script:skipDetail = $currencyRow.Detail
+    $r = Close-CurrencyOverviewScreen -Game $game
+    Check-Equal "보유한 재화 닫기 '$($currencyRow.Click)' '$($currencyRow.Detail)': 참 · 1초 · 이 한 줄뿐" "$r/$(Elapsed)/$($script:logs -join ' / ')" "True/1/$currencyHead$($currencyRow.Tail)"
+  }
+}
 
 # ── 3. 호출부: 시작 스윕 for(1..2) 3곳 - 실제 루프문을 AST 로 잘라 실행 ──────────
 $tokens = $null; $parseErrors = $null
@@ -291,7 +317,7 @@ function Focus-Game { param($Game) $script:focusCalls++ }
 function Register-MockCaptureFailure {
   # 원문 Register-CaptureFailure 의 상태 모형 - 일련번호 +1 · 플래그 참 · 원인 (경고 줄은 생략)
   param([string]$Cause)
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
   $script:screenCaptureFailing = $true
   $script:captureFailCause = $Cause
 }
@@ -362,7 +388,7 @@ function Reset-WeeklyGateCase {
   $script:recoverAtProbe = $RecoverAtProbe
   $script:focusCalls = 0; $script:gamePointClicks = 0; $script:screenPointClicks = 0; $script:blindClicks = 0
   $script:safeStopCalls = 0; $script:probeCalls = 0
-  $script:captureFailSerial = 0; $script:captureFailCause = $null
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = $null
 }
 function Invoke-WeeklyHelperOnce {
   # 원문 주간 helper 를 한 번 부르고 예외 문구·반환값을 남깁니다 (기대는 예외 0 - 게이트 없는 꼴의 클릭 경로 throw 는 여기 문구로 보임)
@@ -551,7 +577,7 @@ function Test-CaptureRecovered {
   if ($script:probeCalls -gt 30) { throw '섹션 7 모의: 복구 탐침 30회 초과 - 동결이 끝나지 않습니다' }
   if ($script:screenCaptureFailing -and ($script:recoverAtProbe -gt 0) -and ($script:probeCalls -ge $script:recoverAtProbe)) {
     $script:screenCaptureFailing = $false; $script:captureFailCause = $null
-  } elseif ($script:screenCaptureFailing) { $script:captureFailSerial++ }
+  } elseif ($script:screenCaptureFailing) { $script:captureFailSerial++; $script:captureLossSerial++ }
   return (-not $script:screenCaptureFailing)
 }
 function Reset-StartFreezeCase {
@@ -603,5 +629,74 @@ foreach ($sfLoopAst in $sweepLoops) {
     Check-Equal ('SF{0} 시작 스윕 {1}: {2}' -f $sfRow.Id, $sfLoopAst.Extent.StartLineNumber, $sfRow.Label) $sfShown $sfRow.Expect
   }
 }
+
+# ── 8. 생활 확인 창 닫기 Close-LifeBlockingDialog (2026-12-27 '다른 창' 설계 나27) ──────────────────
+# 닫기 누르기가 물러나도 '닫았습니다' 라고 적고, 오류 창이면 곧바로 다른 창에 맞춘 자리(636,453)를 눌렀습니다. 이제 물러나면 기다린 뒤 글자부터 다시 읽고 **같은 자리부터**
+# 누르며, '닫았습니다' 는 눌렸을 때만 적습니다. 커서 미확인은 지금처럼 다시 안 누릅니다(누르지 않았다고 적음).
+# 창은 정해 둔 자리(ClosesAt)를 눌러야 닫힙니다. 한 일을 차례대로 이어 견줍니다
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-LifeBlockingDialog', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName')) { Invoke-Expression $definition }
+function Add-DialogEvent { param([string]$Text) $script:dialogEvents += $Text; if ($script:dialogEvents.Count -gt 200) { throw '섹션 8 모의: 200걸음을 넘음 - 고리가 끝나지 않습니다' } }
+function Move-CursorOutsideGame { param($Game) Add-DialogEvent '치움' }
+function Focus-Game { param($Game) Add-DialogEvent '앞으로' }
+function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) Add-DialogEvent ('쉼{0}' -f ($Seconds * 1000 + $Milliseconds)) }
+function Wait-UserYieldEnd { param($Game, $Context) Add-DialogEvent "기다림($Context)"; if ($script:dialogClosedByUser) { $script:dialogOpen = $false } }
+function Get-GameRegionOcrText {
+  param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine)
+  if ("$ReferenceX,$ReferenceY" -eq '380,300') { Add-DialogEvent '본문'; return $(if ($script:dialogOpen) { $script:dialogText } else { '' }) }
+  if ("$ReferenceX,$ReferenceY" -eq '418,445') { Add-DialogEvent '품목'; return $(if ($script:dialogOpen) { '입문용 곤충 채집망  0 / 1' } else { '' }) }
+  throw "섹션 8 모의: 모르는 칸 ($ReferenceX,$ReferenceY)"
+}
+function Find-GameTextPoint {
+  param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $SearchText, $ExactText)
+  Add-DialogEvent "찾기($SearchText)"
+  if ($script:dialogOpen -and ($script:dialogButton -eq $SearchText)) { return [pscustomobject]@{ X = 640; Y = 620 } }
+  return $null
+}
+function Send-DialogClick {
+  param([string]$At)
+  $kind = $(if ($script:dialogClickIndex -lt $script:dialogClicks.Count) { $script:dialogClicks[$script:dialogClickIndex] } else { 'sent' }); $script:dialogClickIndex++
+  $script:lastClickPerformed = ($kind -eq 'sent'); $script:lastClickSkipReason = $(if ($kind -eq 'sent') { '' } else { $kind })
+  Add-DialogEvent ('{0} {1}' -f $(switch ($kind) { 'sent' { '누름' } 'user-active' { '물러남' } default { '커서미확인' } }), $At)
+  if (($kind -eq 'sent') -and ($At -eq $script:dialogClosesAt)) { $script:dialogOpen = $false }
+}
+function Click-ScreenPoint { param($X, $Y) Send-DialogClick "$X,$Y" }
+function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) Send-DialogClick "$ReferenceX,$ReferenceY" }
+function Invoke-DialogCase {
+  # 값 = 한 일 | 돌려준 값 | '닫았습니다' 줄 · 커서 미확인 줄 · '사라졌습니다' 줄 · '닫히지 않았습니다' 줄
+  param([string]$Text, [string]$Button, [string[]]$Clicks = @(), [string]$ClosesAt = '640,620', [bool]$ClosedByUser = $false)
+  $script:dialogText = $Text; $script:dialogButton = $Button; $script:dialogClicks = $Clicks; $script:dialogClickIndex = 0
+  $script:dialogClosesAt = $ClosesAt; $script:dialogClosedByUser = $ClosedByUser; $script:dialogOpen = $true
+  $script:dialogEvents = @(); $script:logs = @(); $script:screenCaptureFailing = $false; $script:lifeMissingItemText = ''
+  $script:lastClickPerformed = $true; $script:lastClickSkipReason = 'POISON'   # 앞 누르기의 값이 남아 있어도 이번 결과만 보는지
+  $answer = $(try { @(Close-LifeBlockingDialog -Game $game) -join ',' } catch { "던짐: $($_.Exception.Message)" })
+  return ('{0} | {1} | {2} · {3} · {4} · {5}' -f ($script:dialogEvents -join ' → '), $answer, (Count-Log '닫았습니다'), (Count-Log '\(커서 미확인\)'), (Count-Log '사라졌습니다'), (Count-Log '닫히지 않았습니다'))
+}
+$materialText = '퀘스트를 위해 필요한 아이템이 없습니다'; $errorText = '사냥터 퇴장 실패'
+$materialHead = '치움 → 본문 → 품목 → 찾기(취소) → 앞으로'
+$errorHead = '치움 → 본문 → 찾기(취소) → 찾기(확인) → 앞으로'
+$dialogWait = '기다림(생활 확인 창 닫기)'
+Check-Equal '확인 창 준비물 부족: 그냥 눌리면 지금과 같음' (Invoke-DialogCase -Text $materialText -Button '취소') "$materialHead → 누름 640,620 → 쉼2000 | material | 1 · 0 · 0 · 0"
+Check-Equal '확인 창 준비물 부족: 닫은 줄에 품목이 붙음 (지금과 같음)' (Count-Log '준비물 부족 팝업 감지 - 닫았습니다 \(필요: 입문용 곤충 채집망\)') 1
+Check-Equal '확인 창 준비물 부족: 물러나면 글자부터 다시 읽고 같은 자리를 누름' (Invoke-DialogCase -Text $materialText -Button '취소' -Clicks 'user-active', 'user-active', 'sent') `
+  ("$materialHead → 물러남 640,620 → $dialogWait → " * 2 + "$materialHead → 누름 640,620 → 쉼2000 | material | 1 · 0 · 0 · 0")
+Check-Equal "확인 창 준비물 부족: 커서 미확인이면 '닫았습니다' 라고 안 적음 (품목 안내는 남김)" (Invoke-DialogCase -Text $materialText -Button '취소' -Clicks 'cursor-not-ready') "$materialHead → 커서미확인 640,620 → 쉼2000 | material | 0 · 1 · 0 · 0"
+Check-Equal '확인 창 준비물 부족: 그때의 줄에도 품목이 붙음' (Count-Log '\(커서 미확인\).*\(필요: 입문용 곤충 채집망\)') 1
+Check-Equal '확인 창 준비물 부족: 기다리는 사이 사용자가 닫았으면 창 없음' (Invoke-DialogCase -Text $materialText -Button '취소' -Clicks 'user-active' -ClosedByUser $true) "$materialHead → 물러남 640,620 → $dialogWait → 치움 → 본문 | none | 0 · 0 · 0 · 0"
+Check-Equal '확인 창 오류: 그냥 눌리면 지금과 같음' (Invoke-DialogCase -Text $errorText -Button '확인') "$errorHead → 누름 640,620 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal '확인 창 오류: 물러나면 같은 자리부터 다시 - 다른 창의 자리(636,453)를 안 누름' (Invoke-DialogCase -Text $errorText -Button '확인' -Clicks 'user-active', 'sent') `
+  "$errorHead → 물러남 640,620 → $dialogWait → $errorHead → 누름 640,620 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal '확인 창 오류: 단추 글자를 못 읽으면 실측 자리로 - 물러나면 그 자리부터 다시' (Invoke-DialogCase -Text $errorText -Button '' -ClosesAt '636,618' -Clicks 'user-active', 'sent') `
+  "$errorHead → 물러남 636,618 → $dialogWait → $errorHead → 누름 636,618 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal '확인 창 오류: 커서 미확인이면 지금처럼 예비 자리까지 한 번' (Invoke-DialogCase -Text $errorText -Button '확인' -Clicks 'cursor-not-ready', 'sent') `
+  "$errorHead → 커서미확인 640,620 → 쉼2000 → 치움 → 본문 → 누름 636,453 → 쉼2000 → 치움 → 본문 | none | 0 · 0 · 0 · 1"
+Check-Equal '확인 창 오류: 첫 자리로 안 닫혀 예비 자리를 누름 (지금과 같음)' (Invoke-DialogCase -Text $errorText -Button '확인' -ClosesAt '636,453') `
+  "$errorHead → 누름 640,620 → 쉼2000 → 치움 → 본문 → 누름 636,453 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal "확인 창 오류: 첫 자리는 커서 미확인이고 예비 자리를 눌러 닫혔으면 '닫았습니다'" (Invoke-DialogCase -Text $errorText -Button '확인' -ClosesAt '636,453' -Clicks 'cursor-not-ready', 'sent') `
+  "$errorHead → 커서미확인 640,620 → 쉼2000 → 치움 → 본문 → 누름 636,453 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal '확인 창 오류: 예비 자리에서 물러나면 기다린 뒤 창을 다시 보고 다시 누름' (Invoke-DialogCase -Text $errorText -Button '확인' -ClosesAt '636,453' -Clicks 'sent', 'user-active', 'sent') `
+  "$errorHead → 누름 640,620 → 쉼2000 → 치움 → 본문 → 물러남 636,453 → $dialogWait → 치움 → 본문 → 누름 636,453 → 쉼2000 → 치움 → 본문 | closed | 1 · 0 · 0 · 0"
+Check-Equal "확인 창 오류: 한 번도 안 눌렀는데 사라졌으면 '닫았습니다' 라고 안 적음" (Invoke-DialogCase -Text $errorText -Button '확인' -Clicks 'cursor-not-ready', 'user-active' -ClosedByUser $true) `
+  "$errorHead → 커서미확인 640,620 → 쉼2000 → 치움 → 본문 → 물러남 636,453 → $dialogWait → 치움 → 본문 | closed | 0 · 0 · 1 · 0"
+Check-Equal '확인 창 오류: 기다리는 사이 사용자가 닫았으면 창 없음' (Invoke-DialogCase -Text $errorText -Button '확인' -Clicks 'user-active' -ClosedByUser $true) "$errorHead → 물러남 640,620 → $dialogWait → 치움 → 본문 | none | 0 · 0 · 0 · 0"
 
 exit $fails

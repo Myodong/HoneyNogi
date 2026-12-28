@@ -293,6 +293,10 @@ for ($statementIndex = 0; $statementIndex -lt $startStatements.Count; $statement
 if (($s3At -lt 0) -or ($s3At + 2 -ge $startStatements.Count)) { throw '시작 게이트 S3 판정 대입문을 찾지 못했습니다' }
 $startS3Statements = @($startStatements[$s3At..($s3At + 2)])
 $startS3Block = Join-StatementText -Statements $startS3Statements
+# [시작]으로 띄우는 첫 판 표시 (2026-12-27 '다른 창' 설계 다8) - 시작 처리의 맨 바깥 문장이라야 커스텀이든 아니든 섭니다. 시험은 표시를 미리 세워 두지 않습니다
+$firstMarkStatements = @($startStatements | Where-Object { $_.Extent.Text -ceq '$script:firstLaunchPending = $true' })
+if ($firstMarkStatements.Count -ne 1) { throw ('시작 처리의 맨 바깥에 첫 판 표시를 세우는 문장이 1개가 아닙니다 ({0}개)' -f $firstMarkStatements.Count) }
+$firstMarkBlock = Join-StatementText -Statements $firstMarkStatements
 $firstLaunchStatement = $startStatements[-1]
 $firstLaunchBlock = Join-StatementText -Statements @($firstLaunchStatement)
 
@@ -389,7 +393,7 @@ function Reset-CustomProgress {
 $WATCHED_ENV_NAMES = @('HONEYNOGI_HANDOFF_NONCE', 'HONEYNOGI_RESUME_REENTRY', 'HONEYNOGI_FINISH_ONLY', 'HONEYNOGI_CUSTOM_ITEM', 'HONEYNOGI_CUSTOM_PREV',
     'HONEYNOGI_CUSTOM_NEXT', 'HONEYNOGI_CUSTOM_RESTART', 'HONEYNOGI_CUSTOM_RECOVERY', 'HONEYNOGI_CUSTOM_POSITION', 'HONEYNOGI_CUSTOM_LIST',
     'HONEYNOGI_CUSTOM_MARKER', 'HONEYNOGI_CUSTOM_OWNER', 'HONEYNOGI_CUSTOM_GENERATION', 'HONEYNOGI_LAST_RUN', 'HONEYNOGI_REPEAT_INFO',
-    'HONEYNOGI_UNTIL_TIME', 'HONEYNOGI_APP_VERSION')
+    'HONEYNOGI_UNTIL_TIME', 'HONEYNOGI_APP_VERSION', 'HONEYNOGI_FIRST_RUN')
 $originalWatchedEnv = @{}
 foreach ($envName in $WATCHED_ENV_NAMES) { $originalWatchedEnv[$envName] = [Environment]::GetEnvironmentVariable($envName, 'Process') }
 function Start-Process {
@@ -1997,6 +2001,7 @@ function Invoke-ManualStart {
     if (-not $script:customActive) { return 'refused@S0' }
     Invoke-StartGateS3 -MarkerStaleBlocked $MarkerStaleBlocked
     if (-not $script:customActive) { return 'refused@S3' }
+    . $firstMarkBlock
     . $firstLaunchBlock
     return 'launched'
 }
@@ -2698,6 +2703,27 @@ function Test-CaseStartContinuation {
         ('{0}|True · cleared/pending/0 · 복구 대기 True · 기동 0 → launched · 복구 안내 1 · 기동 recover 1번 · RESTART [1] · 재입장 0' -f $C0_STEP_STOP)
 }
 
+function Test-CaseFirstRunMark {
+    # FR [시작]으로 띄운 첫 판만 HONEYNOGI_FIRST_RUN '1' - 워커가 첫 판에서만 게임 창을 바로 앞으로 올립니다. 저절로 이어지는 판은 '0' 이라 쓰고 있는 창 위로 올리지 않습니다
+    #    (2026-12-27 '다른 창' 설계 다8). [시작]이 앞 판을 이어받는 재개여도 '1' 입니다. 앞 행이 남긴 표시 · 값이 섞이지 않게 둘 다 먼저 흐려 둡니다
+    $firstRunTexts = foreach ($firstRunCase in @(@{ N = '새 입장'; Entries = @() }, @{ N = '이어받기 예약'; Entries = @(New-StartEntry -Stage 'retry-clicked' -Nonce $NONCE_1) })) {
+        Initialize-StartCase ('fr_' + $firstRunCase.Entries.Count)
+        Write-TestConfig -Lap 1 -Index 0
+        if ($firstRunCase.Entries.Count) { Write-TestJournal -Entries $firstRunCase.Entries }
+        Reset-Observation
+        $script:firstLaunchPending = $false
+        [Environment]::SetEnvironmentVariable('HONEYNOGI_FIRST_RUN', 'stale-before', 'Process')
+        $script:abyssPartyRetryEnabled = $true
+        try { $firstRunOutcome = Invoke-ManualStart } finally { $script:abyssPartyRetryEnabled = $GUI_RETRY_FLAG }
+        $firstRunLaunch = Get-LaunchText
+        Start-NextCycle   # 그 뒤 저절로 도는 다음 기동
+        '{0}: {1} · {2} · 첫 판 표시 [{3}]' -f $firstRunCase.N, $firstRunOutcome, $firstRunLaunch, ((@($script:launches) | ForEach-Object { [string]$_['HONEYNOGI_FIRST_RUN'] }) -join '] → [')
+    }
+    Assert-Case 'FR 첫 판 표시: [시작] 1 → 저절로 이어지는 판 0 || [시작] + 이어받기 예약도 1 → 0' ($firstRunTexts -join ' || ') `
+        ('새 입장: launched · 기동 fresh 1번 · RESTART [] · 재입장 1 · 첫 판 표시 [1] → [0] || ' +
+            '이어받기 예약: launched · 기동 resume:N1 1번 · RESTART [] · 재입장 0 · 첫 판 표시 [1] → [0]')
+}
+
 function Test-CaseStartStatic {
     # S6 새 함수 서명(명세 2.9 - S3 판정·S0 는 무인자, 적용·복구 예약·거부 문구는 인자 하나·둘)
     $signatureText = (@('Invoke-AbyssStartJournalAdvance', 'Get-AbyssStartJournalAction', 'Invoke-AbyssStartJournalAction', 'Set-CustomRecoveryReservation',
@@ -2851,7 +2877,7 @@ function Test-CaseStatic {
 $caseFunctions = @('Test-CaseHarness', 'Test-CaseRecord', 'Test-CaseRecordReject', 'Test-CaseRecordStoreFail', 'Test-CaseAdvanceEmpty',
     'Test-CaseAdvanceOrder', 'Test-CaseAdvanceSkip', 'Test-CaseAdvanceStepFail', 'Test-CaseAdvanceRestart', 'Test-CaseAdvanceFail',
     'Test-CaseAdvanceHeadCheck', 'Test-CasePendingTag', 'Test-CaseHandoffExecution', 'Test-CaseHandoffQueueGuide', 'Test-CaseCode1Routing', 'Test-CaseCode1LegacySafeStop',
-    'Test-CaseStartReadFailure', 'Test-CaseStartS3', 'Test-CaseStartS0', 'Test-CaseStartContinuation', 'Test-CasePc5FinishUnconfirmed', 'Test-CaseResumeOverlayHold', 'Test-CasePc5PreClear', 'Test-CaseStartStatic', 'Test-CaseStatic')
+    'Test-CaseStartReadFailure', 'Test-CaseStartS3', 'Test-CaseStartS0', 'Test-CaseStartContinuation', 'Test-CaseFirstRunMark', 'Test-CasePc5FinishUnconfirmed', 'Test-CaseResumeOverlayHold', 'Test-CasePc5PreClear', 'Test-CaseStartStatic', 'Test-CaseStatic')
 $totalWatch = [System.Diagnostics.Stopwatch]::StartNew()
 try {
     foreach ($caseFunction in $caseFunctions) {

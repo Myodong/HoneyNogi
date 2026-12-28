@@ -325,7 +325,7 @@ $haveSave = ($functionDefinitionCounts['Save-UnplayableScreenDiagnostics'] -eq 1
 #   FAIL 줄 없이 코드 0 으로 끝나면 러너가 통과로 침). 원문 스윕 · 시작 반복은 exit 를 센티널로 바꿔 돌리므로 여기 없음(§7 준비가 변환 뒤 0 을 단언).
 #   §5 사례 함수가 실물로 다시 정의하는 설정 함수 셋도 같은 프로세스에서 돕니다 (2026-12-07 점검에서 목록에 더함)
 $EXIT_CHECK_FUNCTIONS = $NEW_FUNCTIONS + @('Resolve-ReviveSample', 'Get-CaptureFailTotalMs', 'Get-ReviveEpisodeAgeMs', 'Register-ReviveDispatch', 'Register-ReviveNoAttempt',
-  'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip', 'New-ReviveState', 'Get-GameRegionCapture', 'Invoke-OcrOnBitmap', 'Await-WinRt', 'Get-GameRegionOcrText', 'Get-GameOcrText',
+  'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath', 'New-ReviveState', 'Get-GameRegionCapture', 'Invoke-OcrOnBitmap', 'Await-WinRt', 'Get-GameRegionOcrText', 'Get-GameOcrText',
   'Get-ConfigValue', 'Get-ConfigInteger', 'Resolve-ConfigInteger')
 $exitCounts = foreach ($exitCheckName in $EXIT_CHECK_FUNCTIONS) {
   if ($functionAsts.ContainsKey($exitCheckName)) { @($functionAsts[$exitCheckName].FindAll({ param($node) $node -is $T_Exit }, $true)).Count } else { '없음' }
@@ -451,6 +451,7 @@ if ($sweepPendingIf) {
   if ($null -ne $pendingLineValue) { $PENDING_LINE = $pendingLineValue }
 }
 Check-True '§0 스윕 보류 [안내] 줄 캡처 (보류 if 첫 문장의 Write-RunLog 글 - §7 이 그대로 대조)' ($PENDING_LINE.StartsWith('[안내]', [StringComparison]::Ordinal)) ("줄='$PENDING_LINE'")
+Check-Equal "§0 그 줄의 글: 다른 창이 걷힌 직후에도 나오므로 '캡처 복구' 라고 적지 않음 (2026-12-27)" $PENDING_LINE '[안내] 진행 불가 화면으로 보입니다 - 화면을 다시 본 직후라 누르지 않고 한 번 더 확인합니다'
 
 # 정지 문구 셋: Get-UnplayableStopReason 의 'if ($Kind -ceq '<종류>') { return '<문구>' }' 절에서 꺼냄
 $STOP_PHRASES = @{}
@@ -517,7 +518,7 @@ foreach ($realFunctionName in @('Resolve-UnplayableScreenKind', 'Get-UnplayableS
   if ($functionAsts.ContainsKey($realFunctionName)) { Invoke-Expression (Get-WorkerFunctionText $realFunctionName) }
 }
 foreach ($realFunctionName in @('New-ReviveState', 'Resolve-ReviveSample', 'Get-CaptureFailTotalMs', 'Get-ReviveEpisodeAgeMs', 'Register-ReviveDispatch',
-    'Register-ReviveNoAttempt', 'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip')) {
+    'Register-ReviveNoAttempt', 'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath')) {
   if (-not $functionAsts.ContainsKey($realFunctionName)) { "FAIL 준비: 워커에 $realFunctionName 가 없습니다"; exit 1 }
   Invoke-Expression (Get-WorkerFunctionText $realFunctionName)
 }
@@ -544,9 +545,9 @@ function Reset-MockWorld {
   $script:mockScreen = @{ Dialog = ''; Bottom = ''; Restart = $false; Points = @{}; Delegates = $false; AfterClick = $null; Dead = $false; Hunt = 'unknown'; Assist = 'unknown' }
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
   $script:sweepCalls = 0
-  $script:screenCaptureFailing = $false; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null; $script:userYieldTotalMs = [double]0
+  $script:screenCaptureFailing = $false; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
   # 모든 행은 §0 이 캡처한 무장 초기화 문장을 먼저 평가합니다(일련번호 0) - 행 머리가 그 뒤 행의 꼴대로 세움
-  $script:captureFailSerial = 0
+  $script:captureFailSerial = 0; $script:captureLossSerial = 0
   if ($ARM_INIT_TEXT) { Invoke-Expression $ARM_INIT_TEXT } else { $script:unplayableArmSerial = 0 }
 }
 function Set-CaptureState {
@@ -566,12 +567,12 @@ function Invoke-MockRead {
   $script:mockReadCounts[$Key] = $script:mockReadCounts[$Key] + 1
   $occurrence = $script:mockReadCounts[$Key]
   if ($script:mockThrowPlan.ContainsKey($Key) -and (@($script:mockThrowPlan[$Key]) -contains $occurrence)) {
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     $script:screenCaptureFailing = $true
     throw $RECT_THROW_TEXT
   }
   if ($script:mockFailPlan.ContainsKey($Key) -and (@($script:mockFailPlan[$Key]) -contains $occurrence)) {
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     $script:screenCaptureFailing = $true
     return $false
   }
@@ -659,6 +660,7 @@ Set-MockFunction -Name 'Press-KeyVerified' -Fallback 'param($Game, $VirtualKey, 
 Set-MockFunction -Name 'Test-SafeStopDuringCaptureFail' -Body { $script:mockEvents.Add('safecheck') }
 Set-MockFunction -Name 'Test-CaptureRecovered' -Fallback 'param($Game)' -Body { $script:mockEvents.Add('probe'); $script:screenCaptureFailing = $false; return $true }
 Set-MockFunction -Name 'Test-UserRecentlyActive' -Fallback 'param($IdleMs)' -Body { return $false }
+Set-MockFunction -Name 'Get-InputSkipText' -Fallback 'param($Reason, $Detail)' -Body { return '사유' }
 Set-MockFunction -Name 'Invoke-AbyssDeathExit' -Fallback 'param($Game, $TimeoutSeconds)' -Body { $script:mockEvents.Add('deathexit'); return 'left' }
 Set-MockFunction -Name 'Find-ReviveAnchorPoint' -Fallback 'param($Game)' -Body { $script:mockEvents.Add('anchor'); return $null }
 Set-MockFunction -Name 'Write-AbyssClearFieldMetrics' -Fallback 'param($Metrics)' -Body { $script:mockEvents.Add('metrics') }
@@ -1604,10 +1606,10 @@ try {
       $segmentExitCount = Get-ExitStatementCount $segmentText
       Check-Equal '§7 C9 준비: 회전 구간의 exit 를 센티널로 (남은 exit 0 - 줄 단독이 아닌 exit 가 생기면 여기서 막힘)' $segmentExitCount 0
       $C9_REAL = @('Get-UnplayableScreenKind', 'Get-UnplayableStopReason', 'Resolve-ReviveSample', 'Get-CaptureFailTotalMs', 'Get-ReviveEpisodeAgeMs', 'Register-ReviveDispatch',
-        'Register-ReviveNoAttempt', 'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip', 'Get-Date')
+        'Register-ReviveNoAttempt', 'Register-RevivePurchasePopup', 'Resolve-ReviveDispatchSkip', 'Reset-ReviveUnseenDeath', 'Get-Date')
       $C9_MOCK = @('Move-CursorOutsideGame', 'Find-GameTextPoint', 'Click-ScreenPoint', 'Click-GamePoint', 'Focus-Game', 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen',
         'Close-CurrencyOverviewScreen', 'Close-WeeklyCoopResetPopup', 'Find-ReviveAnchorPoint', 'Get-AutoHuntState', 'Get-AssistState', 'Get-DeathScreenInfo', 'Press-KeyVerified',
-        'Test-SafeStopDuringCaptureFail', 'Test-UserRecentlyActive', 'Write-AbyssClearFieldMetrics', 'Write-LifeDiagnostics', 'Write-RunLog', 'Save-UnplayableScreenDiagnostics',
+        'Test-SafeStopDuringCaptureFail', 'Get-InputSkipText', 'Write-AbyssClearFieldMetrics', 'Write-LifeDiagnostics', 'Write-RunLog', 'Save-UnplayableScreenDiagnostics',
         'Start-Sleep', 'Invoke-AbyssDeathExit')
       $C9_REAL_CALLEES = @('Move-CursorOutsideGame', 'Get-GameOcrText', 'Get-GameRegionOcrText', 'Resolve-UnplayableScreenKind', 'Get-Date')
       $c9RealOwners = @(@($C9_REAL | Where-Object { $_ -ne 'Get-Date' }) + @('Resolve-UnplayableScreenKind'))
@@ -1620,16 +1622,16 @@ try {
         'assistAutoOn' = $assistAutoOn; 'assistKey' = $assistKey; 'rgPopupClose' = $rgPopupClose; 'rgCutsceneTop' = $rgCutsceneTop; 'rgCutsceneBottom' = $rgCutsceneBottom
         'rgUnplayableDialog' = $rgUnplayableDialog; 'ocrKoreanEngine' = $script:spyEngine
         'script:captureFailSerial' = 5; 'script:screenCaptureFailing' = $false; 'script:contentTag' = '[어비스]'; 'script:lastClickPerformed' = $false
-        'script:lastClickSkipReason' = ''; 'script:userYieldTotalMs' = [double]0; 'script:unplayableArmSerial' = 5; 'script:captureFailTotalMs' = [double]0
-        'script:captureFailingSince' = $null
+        'script:lastClickSkipReason' = ''; 'script:userYieldTotalMs' = [double]0; 'script:userTouchTotalMs' = [double]0; 'script:unplayableArmSerial' = 5; 'script:captureFailTotalMs' = [double]0
+        'script:captureFailingSince' = $null; 'script:lastKeySkipReason' = ''; 'script:lastClickSkipDetail' = ''; 'script:lastKeySkipDetail' = ''
       }
       # 준비 검사 - 명령 (두 방향): 구간이 직접 부르는 명령 = 실물 ∪ 모의
       $segmentCommands = @(Get-CommandNameList -Nodes $segmentStatements)
       $c9Overlap = @($C9_REAL | Where-Object { $C9_MOCK -contains $_ }).Count
       $c9Distinct = @(@($C9_REAL + $C9_MOCK) | Sort-Object -Unique).Count
       $c9CommandCheck = Compare-NameSets -Actual $segmentCommands -Expected @($C9_REAL + $C9_MOCK)
-      Check-Equal '§7 C9 준비 - 명령(두 방향): 구간이 부르는 명령 = 실물 10 ∪ 모의 22' $c9CommandCheck '같음'
-      Check-Equal '§7 C9 준비 - 실물 · 모의 목록: 겹침 · 합' ('{0} · {1}' -f $c9Overlap, $c9Distinct) '0 · 32'
+      Check-Equal '§7 C9 준비 - 명령(두 방향): 구간이 부르는 명령 = 실물 11 ∪ 모의 22' $c9CommandCheck '같음'
+      Check-Equal '§7 C9 준비 - 실물 · 모의 목록: 겹침 · 합' ('{0} · {1}' -f $c9Overlap, $c9Distinct) '0 · 33'
       # 준비 검사 - 실물의 하위 명령 (두 방향)
       $realCalleeNodes = @(foreach ($c9RealOwner in $c9RealOwners) { if ($functionAsts.ContainsKey($c9RealOwner)) { $functionAsts[$c9RealOwner].Body } })
       $c9CalleeCheck = Compare-NameSets -Actual @(Get-CommandNameList -Nodes $realCalleeNodes) -Expected $C9_REAL_CALLEES
@@ -1666,8 +1668,8 @@ try {
       $realOutsideReads = @(foreach ($c9RealOwner in $c9RealOwners) { Get-FunctionOutsideReads $c9RealOwner })
       $c9VariableCheck = Compare-NameSets -Actual @($segmentInputs + $realOutsideReads) -Expected @($script:c9HeaderDefaults.Keys)
       Check-Equal '§7 C9 준비 - 변수(두 방향): 구간이 읽기만 하는 변수 ∪ 실물이 읽는 바깥 값 = 행 머리 이름 목록' $c9VariableCheck '같음'
-      Check-Equal '§7 C9 준비 - 행 머리 이름 수 (구간 27 + 바깥 5)' $script:c9HeaderDefaults.Count 32
-      $c9Ready = ($segmentExitCount -eq 0) -and ($c9CommandCheck -ceq '같음') -and ($c9Overlap -eq 0) -and ($c9Distinct -eq 32) -and ($c9CalleeCheck -ceq '같음') -and ($c9VariableCheck -ceq '같음')
+      Check-Equal '§7 C9 준비 - 행 머리 이름 수 (구간 31 + 바깥 5)' $script:c9HeaderDefaults.Count 36
+      $c9Ready = ($segmentExitCount -eq 0) -and ($c9CommandCheck -ceq '같음') -and ($c9Overlap -eq 0) -and ($c9Distinct -eq 33) -and ($c9CalleeCheck -ceq '같음') -and ($c9VariableCheck -ceq '같음')
       if (-not $c9Ready) {
         Write-SectionFail '§7 C9 준비 검사가 어긋나 회전 구간 행 C9a ~ C9j 를 건너뜁니다 (모의 밖 명령이 실물로 돌거나 빈 값이 길을 몰래 바꿀 수 있음)'
       } else {
@@ -1878,7 +1880,7 @@ try {
       Set-MockFunction -Name 'Test-BlankCapture' -Fallback 'param($Bitmap)' -Body { return $false }
       Set-MockFunction -Name 'Test-DesktopRenderingAlive' -Body { return $true }
       Set-MockFunction -Name 'Register-CaptureSuccess' -Body { $script:screenCaptureFailing = $false }
-      Set-MockFunction -Name 'Register-CaptureFailure' -Fallback 'param($GameWindowIssue)' -Body { $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+      Set-MockFunction -Name 'Register-CaptureFailure' -Fallback 'param($GameWindowIssue)' -Body { $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }
       Set-MockFunction -Name 'Invoke-AutoRefocus' -Fallback 'param($Game)' -Body { }
       $script:replayWindow = $null
       function Copy-ReplayRegion {
@@ -1888,6 +1890,7 @@ try {
         $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
         $Graphics.DrawImage($script:replayWindow, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
       }
+      function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
       $captureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
       $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
       Check-Equal '§3 재생 전제: 워커 캡처 본문의 화면 취득 줄 = 1곳' ([regex]::Matches($captureSource, [regex]::Escape($screenCopyLine)).Count) 1

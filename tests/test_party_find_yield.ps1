@@ -90,7 +90,7 @@ function Test-SafeStopDuringCaptureFail { $script:safeStopCalls++ }
 function Move-CursorOutsideGame {
   param($Game)
   $script:parkCalls++; $script:order += 'park'
-  if ($script:parkCalls -eq $script:parkYieldAt) { $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000 }   # 커서를 빼다 조작이 끝나길 기다린 회전
+  if ($script:parkCalls -eq $script:parkYieldAt) { $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 3000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 3000 }   # 커서를 빼다 조작이 끝나길 기다린 회전
 }
 function Wait-UserYieldEnd { param($Game, [string]$Context = '자동화') $script:waitCalls++ }
 function Test-UserRecentlyActive {
@@ -156,7 +156,7 @@ function Test-DgPartyFindButtonVisible {
   if ($i -gt 50) { throw 'LOOP' }
   $e = Step-ReadSeq -Seq $script:visibleSeq -Index $i
   if ($null -ne $e) {
-    if ($e.Fail -or $e.Blink) { $script:captureFailSerial++ }   # Blink = 배율 3 은 못 찍고 배율 2 에서 돌아온 회전
+    if ($e.Fail -or $e.Blink) { $script:captureFailSerial++; $script:captureLossSerial++ }   # Blink = 배율 3 은 못 찍고 배율 2 에서 돌아온 회전
     $script:screenCaptureFailing = [bool]$e.Fail
     return [bool]$e.Visible
   }
@@ -185,7 +185,7 @@ function Reset-Sim {
   $script:clickedWhileFailing = 0
   $script:titleSeq = @(); $script:toggleSeq = @(); $script:togglePointSeq = @(); $script:htSeq = @()
   $script:visibleSeq = @(); $script:visibleCalls = 0; $script:captureFailSerial = 7; $script:order = @(); $script:logs = @(); $script:diagTags = @()
-  $script:parkYieldAt = 0; $script:userYieldTotalMs = [double]4000
+  $script:parkYieldAt = 0; $script:userYieldTotalMs = [double]4000; $script:userTouchTotalMs = [double]0
   $script:screenCaptureFailing = $false
   $script:titleValue = '허상의 정박지 2층 2구역'
   $script:togglePointFound = $true; $script:toggleValue = 'off'

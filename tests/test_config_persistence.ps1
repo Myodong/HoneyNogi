@@ -226,7 +226,7 @@ try {
     $toggleSecond = Update-ConfigToLatest
     Assert-Case "스키마 14(사용자 스키마 $toggleUserSchema + 옛 토글 키): 이전 실행 · 최신 스키마 · 키 둘 다 삭제 · 사용자 값 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3}/{4}/{5}' -f $toggleMigrated, [int]$toggleResult.configSchemaVersion, [bool]$toggleResult.clickPoints.PSObject.Properties['abyssChanceToggle'],
-        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/16/False/False/44/False'
+        [bool]$toggleResult.clickPoints.PSObject.Properties['_abyssChanceToggle'], [int]$toggleResult.repeat.defaultCount, $toggleSecond) 'True/17/False/False/44/False'
   }
   # 2026-12-20 스키마 15: 어시스트 스위치 · 자동사냥 버튼의 고정점 키 넷 삭제 (모양으로 찾게 되어 워커가 읽지 않음) - 같은 방법으로 옛 키를 실제로 넣고 봅니다.
   #   12 = 마지막 배포본(v2.1.12)의 스키마
@@ -244,7 +244,7 @@ try {
     $hudSecond = Update-ConfigToLatest
     Assert-Case "스키마 15(사용자 스키마 $hudUserSchema + 옛 고정점 키 넷): 이전 실행 · 최신 스키마 · 남은 옛 키 0 · 어시스트 끔 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3}/{4}' -f $hudMigrated, [int]$hudResult.configSchemaVersion, @($hudOldKeys | Where-Object { $hudResult.clickPoints.PSObject.Properties[$_] }).Count,
-        $hudResult.assist.autoEnable, $hudSecond) 'True/16/0/False/False'
+        $hudResult.assist.autoEnable, $hudSecond) 'True/17/0/False/False'
   }
   # 2026-12-23 스키마 16: 어비스 던전별 카드 자리(dungeons.profiles · clickPoints.abyssCard)와 그 설명 키 삭제 (목록에서 이름으로 찾게 되어 워커가 읽지 않음) - 같은 방법으로
   #   옛 키를 실제로 넣고 봅니다. 고른 던전 · 난이도와 커스텀 목록은 사용자 값이라 그대로여야 합니다 (지옥 → '매우 어려움2' 는 이전이 아니라 불러올 때 바꿈 - 단일은 test_abyss_dungeon_pick ⑦ · 커스텀은 test_abyss_party_gui G7-5)
@@ -266,8 +266,42 @@ try {
     $cardItem = @($cardResult.abyssCustomRepeat.items)[0]
     Assert-Case "스키마 16(사용자 스키마 $cardUserSchema + 옛 카드 자리 키 넷): 이전 실행 · 최신 스키마 · 남은 옛 키 0 · 고른 던전과 난이도 · 커스텀 항목 보존 · 두 번째 기동은 이전 안 함" `
       ('{0}/{1}/{2}/{3} {4}/{5} {6}/{7}' -f $cardMigrated, [int]$cardResult.configSchemaVersion, $cardOldKeys.Count, $cardResult.dungeons.selected, $cardResult.dungeons.difficulty, $cardItem.dungeon, $cardItem.difficulty, $cardSecond) `
-      'True/16/0/광기의 동굴 지옥3/흩어진 물길 지옥1/False'
+      'True/17/0/광기의 동굴 지옥3/흩어진 물길 지옥1/False'
   }
+  # 2026-12-27 스키마 17: 다른 창에 가려졌을 때 게임을 올리기까지의 초(focus.onlyWhenUserIdleSeconds)의 처음 값 15 → 60. 15 는 패널에 칸이 없던 때 거의 모두가 가진 처음 값이라 60 으로 올리고,
+  #   그 밖의 값은 직접 고친 것이라 지킵니다. 문턱은 내장 판이 아니라 17 고정 - 이미 17 인 사용자가 패널에서 고른 15 를 다음 이전(좌표만 옛것 · 다음 스키마)이 바꾸면 안 됩니다
+  $raiseIdleNoticeText = "[안내] 다른 창에 가려졌을 때 게임을 올리는 때가 '손을 뗀 지 15초'에서 '60초'로 바뀌었습니다. 설정 상자에서 바꿀 수 있습니다"
+  $raiseIdleNoticeIfs = @($ast.EndBlock.Statements | Where-Object { ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Clauses[0].Item1.Extent.Text -eq '$script:configMigrated') })
+  $raiseIdleNoticeBlock = [scriptblock]::Create($(if ($raiseIdleNoticeIfs.Count -eq 1) { $raiseIdleNoticeIfs[0].Extent.Text } else { '' }))
+  $raiseIdleTopNotice = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text.Contains('게임을 올리는 때가') -and -not ($_ -is [System.Management.Automation.Language.FunctionDefinitionAst]) })
+  Assert-Case '스키마 17: 바뀌었다는 안내는 이전을 저장까지 마친 때만 도는 묶음 안에만 있음' ('{0}/{1}' -f $raiseIdleNoticeIfs.Count, (@($raiseIdleTopNotice | ForEach-Object { $_.Clauses[0].Item1.Extent.Text }) -join ',')) '1/$script:configMigrated'
+  function Invoke-RaiseIdleCase {
+    # 돌려주는 글: 이전했나 / 값 / 안내 줄 수. 앞 행의 표시가 남아 답을 정하지 않게, 앱이 켜질 때처럼 거짓에서 시작합니다
+    param([int]$UserSchema, $Seconds, [int]$CoordsBack = 0, [int]$DefaultSchema = $realSchema, [switch]$Locked)
+    $caseDefault = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $caseDefault.configSchemaVersion = $DefaultSchema
+    [System.IO.File]::WriteAllText($defaultPath, ($caseDefault | ConvertTo-Json -Depth 20), $utf8Bom)
+    $caseUser = $realDefault | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $caseUser.configSchemaVersion = $UserSchema
+    $caseUser.coordsVersion = [int]$realDefault.coordsVersion - $CoordsBack
+    if ($null -eq $Seconds) { $caseUser.focus.PSObject.Properties.Remove('onlyWhenUserIdleSeconds') } else { $caseUser.focus.onlyWhenUserIdleSeconds = $Seconds }
+    [System.IO.File]::WriteAllText($configPath, ($caseUser | ConvertTo-Json -Depth 20), $utf8Bom)
+    $script:raiseIdleRaised = $false; $script:gatherWaitReset = 0; $script:guiLogLines = @()
+    $caseLock = $(if ($Locked) { [System.IO.File]::Open($configPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read) } else { $null })
+    try { $script:configMigrated = Update-ConfigToLatest } finally { if ($caseLock) { $caseLock.Dispose() } }
+    . $raiseIdleNoticeBlock
+    $caseResult = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    [System.IO.File]::WriteAllText($defaultPath, ($realDefault | ConvertTo-Json -Depth 20), $utf8Bom)
+    return ('{0}/{1}/{2}' -f $script:configMigrated, $caseResult.focus.onlyWhenUserIdleSeconds, @($script:guiLogLines | Where-Object { $_ -ceq $raiseIdleNoticeText }).Count)
+  }
+  Assert-Case '스키마 17: 판 16 · 15초 → 60초 · 안내 한 줄' (Invoke-RaiseIdleCase -UserSchema 16 -Seconds 15) 'True/60/1'
+  Assert-Case '스키마 17: 마지막 배포본의 판 12 · 15초 → 60초 · 안내 한 줄' (Invoke-RaiseIdleCase -UserSchema 12 -Seconds 15) 'True/60/1'
+  Assert-Case '스키마 17: 판 16 · 직접 고친 20초는 그대로 · 안내 없음' (Invoke-RaiseIdleCase -UserSchema 16 -Seconds 20) 'True/20/0'
+  Assert-Case '스키마 17: 판 16 · 키가 없던 설정은 처음 값 60 을 받음 · 안내 없음' (Invoke-RaiseIdleCase -UserSchema 16 -Seconds $null) 'True/60/0'
+  Assert-Case '스키마 17: 판 17 · 좌표만 옛것 · 패널에서 고른 15초는 그대로 · 안내 없음' (Invoke-RaiseIdleCase -UserSchema 17 -Seconds 15 -CoordsBack 1) 'True/15/0'
+  Assert-Case '스키마 17: 다음 스키마 이전(내장 판 18 가상) · 판 17 · 패널에서 고른 15초는 그대로 · 안내 없음' (Invoke-RaiseIdleCase -UserSchema 17 -Seconds 15 -DefaultSchema 18) 'True/15/0'
+  Assert-Case '스키마 17: 이전한 설정을 저장하지 못함 → 값은 옛 15초 그대로 · 바뀌었다고 안내하지 않음' (Invoke-RaiseIdleCase -UserSchema 16 -Seconds 15 -Locked) 'False/15/0'
+  $script:guiLogLines = @()
   # ★ 좌표 버전만 낮은 실배포 config (v15, 2026-09-15): 기존 좌표 키 값을 바꾸며 coordsVersion 만 올린 배포에서
   #   스키마가 같은 기존 사용자가 새 좌표를 실제로 받는지. 위 검증은 스키마만 낮춰서 이 경로를 보지 못했습니다.
   $realCoords = [int]$realDefault.coordsVersion

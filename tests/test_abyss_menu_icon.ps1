@@ -208,7 +208,7 @@ $trackerSnapshot = '$fieldProvenTrackerText = [string]$script:lastQuestTrackerTe
 $trackerSnapshotCount = [regex]::Matches($workerCode, [regex]::Escape($trackerSnapshot)).Count
 Check-True 'B11: 복귀 루프 토큰 발급 줄(fieldProven = $true 다음 줄의 기준값 대입)에 필드 확정 추적기 판독문 스냅숏 1곳' `
   (($trackerSnapshotCount -eq 1) -and
-   ([bool]($returnCode -match '\$fieldProven = \$true[^\r\n]*\r?\n\s*\$fieldProvenYieldMs = \[double\]\$script:userYieldTotalMs; \$fieldProvenSerial = \$script:captureFailSerial; \$fieldProvenTrackerText = \[string\]\$script:lastQuestTrackerText'))) `
+   ([bool]($returnCode -match '\$fieldProven = \$true[^\r\n]*\r?\n\s*\$fieldProvenYieldMs = \[double\]\$script:userTouchTotalMs; \$fieldProvenSerial = \$script:captureLossSerial; \$fieldProvenTrackerText = \[string\]\$script:lastQuestTrackerText'))) `
   "워커 전체 $trackerSnapshotCount 곳 또는 토큰 발급 줄 모양 불일치"
 function Test-InsideDecision {
   # 변수 참조가 판정식 안인지 - 부모를 따라 올라가며 if·elseif 조건, 반복·switch 조건, -and·-or·-xor 피연산자 자리를 찾습니다

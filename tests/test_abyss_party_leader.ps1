@@ -423,6 +423,7 @@ function Get-SourceAssignmentValue {
 try {
     $abyssReclickQuietSeconds = Get-SourceAssignmentValue 'abyssReclickQuietSeconds'
     $abyssReentryDiagSeconds = Get-SourceAssignmentValue 'abyssReentryDiagSeconds'   # 재입장 대기 중간 진단 시각(재입장대기_클리어화면 A3) - 빠지면 0초 시계라 첫 회전에 진단이 찍힘
+    $minRunDurationMs = Get-SourceAssignmentValue 'minRunDurationMs'   # 한 판이 끝날 만한 길이 - 재입장 대기의 '오래 못 봄'이 이보다 길게 가려졌을 때만 섭니다. 빠지면 잠깐 가려진 것도 오래로 봄
     $memberSweepStreakLimit = Get-SourceAssignmentValue 'memberSweepStreakLimit'
     $memberFieldSettleSeconds = Get-SourceAssignmentValue 'memberFieldSettleSeconds'
     # 구현 단위 ⑥d - 첫 입장 루프 · '준비 취소' 루프의 한도와 간격 · 대기 함수의 '도전하기' 재전송 간격 · 파티장 '다시 하기' 관문(확인 창은 필드 확정 폭에서 계산하는 식이라 그 뒤)
@@ -550,7 +551,9 @@ $ORIGINAL_FUNCTION_NAMES = @(
     #   조각 · 시계 도움 함수 셋과 미정 집계 함수 넷(새 워커에만 있음 - 이름으로 올리면 그 전 워커에서 'FAIL 준비')은 의존 추출이 올립니다(INFO 줄)
     'Resolve-AbyssLocationSample',
     # 구현 단위 ⑥d - 파티장 함께하기 실행인지 (순수 - 입장 방식 · 매칭만 봄). '다른 던전 가기' 끝 · '다시 하기' 끝 · 재개 끝 · 공유 정지 둘이 읽어 §7e · §9 · §10 이 함께 씁니다
-    'Test-AbyssPartyLeaderRun')
+    'Test-AbyssPartyLeaderRun',
+    # 못 누른 까닭의 글 - 스윕과 팝업 닫기 셋의 줄이 부름 (2026-12-27 '다른 창' 설계 나40)
+    'Get-InputSkipText')
 # 이름 바꿔 올리는 원문 (같은 이름은 아래 감시·모의가 차지). 앞 둘은 exit 센티널 치환 · 가운데 셋은 선단언 전용 · 끝은 스윕 생략 사유 분류 감시용
 #   (명세 3.2.1 은 분류를 '원문 그대로' 로 적었습니다 - 이 파일은 같은 원문을 감시 뒤에 두어 회전마다 분류 결과를 기록합니다(WA-L13 'counted' 수 · WA-L14
 #   '굶김 예산 미소모'). 감시는 받은 인자를 그대로 넘기고 결과를 그대로 돌려줘 동작이 같습니다)
@@ -782,11 +785,14 @@ $SCREEN_TABLE = [ordered]@{
         Words = @(@('아이템을', 530, 591), @('누르면', 581, 591), @('상세', 618, 591), @('저曰曇', 656, 592), @('한수', 696, 591), @('있습니다', 742, 591), @('3다취소', 510, 631), @('나가기', 492, 654), @('도전하기', 742, 631)) }
     # Pt = 권장 인원 팝업의 전환 프레임(실기 -1 L2+1 - 하단 글자 test_abyss_party_signatures.ps1:81 popupDrop) - '도' 가 빠져 팝업 서명은 거짓인데 자리 고르기는 '전하기' 를 받음. 낱말 자리는 P 의 것(모의)
     'Pt'  = @{ Bottom = '㉬취소Space전하기'; Prompt = $false; Panel = 'none'; Hud = $false; Quest = $false; Words = @(@('㉬', 486, 618), @('취소', 529, 618), @('Space', 655, 594), @('전하기', 742, 618)) }
+    # Sh = 클리어 글과 HUD 가 함께 읽힘(모의 - 저장 그림에서는 0장). 재입장 대기의 '일찍 끝내기' 는 HUD 가 보이는 회전에는 정하지 않음 (2026-12-27 '다른 창' 단위 5-2)
+    'Sh'  = @{ Bottom = '화면을터치해주세요'; Prompt = $true; Panel = 'none'; Hud = $true; Quest = $false; Tracker = $TRACKER_FIELD_TEXT }
 }
 $SCREEN_KINDS = [ordered]@{ 'I' = 'inside'; 'F' = 'field'; 'U' = 'unknown'; 'R' = 'reward3'; 'M' = 'matching'; 'Rd' = 'ready'; 'E' = 'entry-waiting'; 'P' = 'popup'; 'S' = 'prompt'; 'Mn' = 'menu'; 'Sl' = 'selection'
     'Sw' = 'prompt'; 'Sws' = 'prompt'; 'Fu' = 'hud-undecided'; 'Ft' = 'hud-undecided'; 'Fe' = 'hud-undecided'
     'Bn' = 'unknown'; 'Bg' = 'unknown'; 'Mv' = 'unknown'; 'Bt' = 'unknown'; 'Bk' = 'unknown'; 'Bs' = 'unknown'; 'Bo' = 'unknown'; 'Bv' = 'unknown'; 'Bc' = 'unknown'; 'Bd' = 'unknown'; 'Be' = 'unknown'; 'N' = 'unknown'
-    'Rk' = 'ready'; 'Rc' = 'ready'; 'Ra' = 'ready'; 'Rx' = 'unknown'; 'Ry' = 'popup'; 'Pn' = 'popup'; 'Pt' = 'unknown' }
+    'Rk' = 'ready'; 'Rc' = 'ready'; 'Ra' = 'ready'; 'Rx' = 'unknown'; 'Ry' = 'popup'; 'Pn' = 'popup'; 'Pt' = 'unknown'
+    'Sh' = 'prompt' }
 # 선단언 원료 - 패널 영역(abyssMenu 850,180,350,520 배율 4) 실측 판독문 (추적기 영역 실측 판독문은 화면표 앞 - 화면표의 Tracker 칸이 씀)
 $PANEL_TEXT_MATCHING = '빻지/입문근든플레이어가모이면자동입장합니다.00:00'                                             # 09-18 재매칭 1/4 (test_abyss_screen_signatures.ps1:70 $panelMenu1)
 $PANEL_TEXT_READY = '박지/입문파티홍보패널100요동•X104,4385044화염술klülEl원이준비완료되면바로입장합니다.준비취소'      # 실기 -1 L1 (test_abyss_party_signatures.ps1:42 $menuLeaderL1)
@@ -852,7 +858,7 @@ function Register-MockFail {
     # 실패 등록 모의 - 일련번호 +1 · 실패 시작이면 시작 시각 · 시작이거나 원인이 바뀌면 플래그·원인 갱신 (원문은 문구로 비교 - 두 원인의 문구가 1:1)
     param([string]$Cause = '')
     if (-not $Cause) { $Cause = $OTHER_CAUSE }
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     if (-not $script:screenCaptureFailing) {
         $script:captureFailingSince = Get-Date
         $script:failStarts.Add((Get-VirtualElapsed))
@@ -891,6 +897,17 @@ function Invoke-CaptureAttempt {
     $script:captureAttempts++
     if ($script:captureAttempts -gt $CALL_LIMIT) { throw '__VTIMEOUT__' }
     if (Test-InFailWindow) { Register-MockFail -Cause $OTHER_CAUSE; return $false }
+    # 다른 창이 게임을 덮고 있으면 걷힐 때까지 기다렸다가 다시 찍은 값을 돌려줌(원문 Wait-GameUncoveredForRead 의 꼴 - 2026-12-27 '다른 창' 설계 4.1): 총 장부만 늘고 손댐 장부는 그대로 ·
+    #   판독 번호 +1(그 회전은 버려짐 - 판독 기록의 Fail) · 끊김 번호는 그대로
+    foreach ($coverWindow in $script:coverWindows) {
+        $coveredTicks = $coverWindow.UntilTicks - (Get-VirtualTicks)
+        if (((Get-VirtualTicks) -lt $coverWindow.FromTicks) -or ($coveredTicks -le 0)) { continue }
+        Step-VirtualClock ($coveredTicks / 10000000.0)
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $coveredTicks / 10000.0
+        $script:captureFailSerial++
+        $script:turnFailSeen = $true
+        if ($null -ne $script:currentReadRecord) { $script:currentReadRecord.Fail = $true }
+    }
     if (($script:alternateMode -ne '') -and ((Get-VirtualTicks) -ge (ConvertTo-Ticks $script:alternateFrom))) {
         if ($script:alternateMode -eq 'panelRect') {
             if ($Name -eq 'panel') { Register-MockFail -Cause $WINDOW_GONE_CAUSE; throw $READ_PATH_MESSAGE }
@@ -949,6 +966,7 @@ function Get-ScreenNow {
     return $screenKey
 }
 function Add-FailWindow { param([double]$From, [double]$Until) $script:failWindows.Add(@{ FromTicks = (ConvertTo-Ticks $From); UntilTicks = (ConvertTo-Ticks $Until) }) }
+function Add-CoverWindow { param([double]$From, [double]$Until) $script:coverWindows.Add(@{ FromTicks = (ConvertTo-Ticks $From); UntilTicks = (ConvertTo-Ticks $Until) }) }   # 다른 창이 게임을 덮은 동안
 function Set-FailPeriodic { param([double]$Start, [double]$Period, [double]$Length) $script:failPeriodic = @{ StartTicks = (ConvertTo-Ticks $Start); PeriodTicks = (ConvertTo-Ticks $Period); LengthTicks = (ConvertTo-Ticks $Length) } }
 function Set-CaptureAlternate { param([double]$From, [string]$Mode = 'normal') $script:alternateFrom = $From; $script:alternateMode = $Mode }
 function Add-ActiveWindow { param([double]$From, [double]$Until) $script:activeWindows.Add(@{ From = $From; Until = $Until; FromTicks = (ConvertTo-Ticks $From); UntilTicks = (ConvertTo-Ticks $Until) }) }
@@ -998,7 +1016,7 @@ function Invoke-YieldStub {
     Add-RowEvent -Kind 'yield' -Length $yieldSeconds
     Step-VirtualClock $yieldSeconds
     $script:yieldEnds.Add((Get-VirtualElapsed))
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldTicks / 10000.0
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldTicks / 10000.0; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $yieldTicks / 10000.0
 }
 
 # 스윕 모의 (명세 3.2.5) - 진입 때 플래그 참이면 거짓(원문 run:7632) · 첫 판독 캡처 실패면 거짓(run:7642) · 계획이 없으면 거짓
@@ -1062,20 +1080,20 @@ function Invoke-SweepStub {
         'yield-false' {
             # 스윕 안 커서 대피 양보(run:7647 → 3322~3334 - 메타 없이 누적만) 뒤 팝업 없음
             Step-VirtualClock $gapSeconds
-            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000
+            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $gapSeconds * 1000
             return $false
         }
         'yield-sent' {
             # 같은 꼴의 커서 대피 양보 뒤 팝업 닫기 전송(run:7652 꼴 - 분류 'counted')
             Step-VirtualClock $gapSeconds
-            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000
+            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $gapSeconds * 1000
             Set-SweepMeta -Performed $true -SkipReason ''
             return $true
         }
         'yield-rect-throw' {
             # 커서 대피 양보 뒤 같은 스윕의 하단 판독(run:7673 → 3869~3870)이 창 사각형 실패를 등록하고 판독 경로 문구를 던짐 - 메타 쓰기 0
             Step-VirtualClock $gapSeconds
-            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000
+            $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $gapSeconds * 1000; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $gapSeconds * 1000
             Register-MockFail -Cause $WINDOW_GONE_CAUSE
             throw $READ_PATH_MESSAGE
         }
@@ -1110,6 +1128,7 @@ function Invoke-PromptStub {
     $script:readRecords.Add($readRecord)
     $script:currentReadRecord = $readRecord
     if (-not (Invoke-CaptureAttempt -Name 'prompt')) { $script:lastClearPromptText = ''; return $false }
+    $screenKey = Get-ScreenNow   # 읽는 사이 가려졌으면 걷힌 뒤의 화면
     $script:lastClearPromptText = ([string]$SCREEN_TABLE[$screenKey].Bottom) -replace '\s', ''
     return [bool]$SCREEN_TABLE[$screenKey].Prompt
 }
@@ -1262,14 +1281,14 @@ function Reset-ReentryRow {
     $script:caseStart = [datetime]'2026-10-18 09:00:00'
     $script:vclock = $script:caseStart
     $script:screenCaptureFailing = $false
-    $script:captureFailSerial = 0
+    $script:captureFailSerial = 0; $script:captureLossSerial = 1   # 끊김 번호 · 손댐 장부(아래)의 처음 값은 판독 번호 · 총 장부와 일부러 다르게 - 둘을 섞어 견주는 잘못이 늘 드러나게 (2026-12-27 '다른 창' 설계 4.1)
     $script:captureFailCause = $null
     $script:captureFailingSince = $null
     $script:captureFailTotalMs = [double]0
     $script:captureFailMessage = $null
     $script:gameWindowMissingSince = $null
     $script:lastGoodStationName = $null
-    $script:userYieldTotalMs = [double]0
+    $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]7000
     $script:gameProcess = $null                # 원문 안전 확인이 읽는 워커 전역 - WA-L30 (나) 의 모의가 뒤 행으로 새지 않게
     $script:useRealSweep = $false
     $script:restartPopupMock = $false
@@ -1282,6 +1301,8 @@ function Reset-ReentryRow {
     $script:alternateFrom = 0
     $script:failHook = $null
     $script:activeWindows = New-Object System.Collections.Generic.List[object]
+    $script:coverWindows = New-Object System.Collections.Generic.List[object]
+    $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false   # 입장 단추를 누른 때의 총 장부(-1 = 안 누름) · 입장을 확인하기 전에 판이 끝나 있음
     $script:activeQueue = 0
     $script:screenPlan = @(@{ AtTicks = 0; S = 'U'; Seq = 0 })
     $script:gameMarker = $null
@@ -1356,6 +1377,7 @@ function New-RowResult {
     $rowLastKind = ''
     $rowPanelSeen = $null
     $rowPromptStreak = $null
+    $rowLongUnseen = $null
     $rowSends = $null
     if ($firstOutput -is [hashtable]) {
         $rowSends = $firstOutput['Sends']
@@ -1364,11 +1386,12 @@ function New-RowResult {
         $rowLastKind = [string]$firstOutput['LastKind']
         $rowPanelSeen = $firstOutput['PanelSeen']
         $rowPromptStreak = $firstOutput['PromptStreak']
+        $rowLongUnseen = $firstOutput['LongUnseen']
     }
     $logLines = $script:rowLogs.ToArray()
     return [pscustomobject]@{
         Result = $rowResult; LastKind = $rowLastKind; PanelSeen = $rowPanelSeen; Keys = $rowKeys; Count = $rowCount; Error = $rowError
-        PromptStreak = $rowPromptStreak; DiagCaptures = $script:diagCaptures.ToArray(); ScoreReads = $script:scoreReads   # 재입장대기_클리어화면
+        PromptStreak = $rowPromptStreak; LongUnseen = $rowLongUnseen; DiagCaptures = $script:diagCaptures.ToArray(); ScoreReads = $script:scoreReads   # 재입장대기_클리어화면
         T = (Get-VirtualElapsed); Logs = $logLines
         S2 = @($logLines | Where-Object { $_.StartsWith($S2_LINE_PREFIX) })
         NoticeCount = @($logLines | Where-Object { $_.StartsWith($NOTICE_LINE_PREFIX) }).Count
@@ -1543,9 +1566,9 @@ function Check-RowCommon {
     param([string]$Name, $Row, [switch]$Leader)
     $recordHits = @($RECORD_MOCK_NAMES | Where-Object { ([int]$Row.RecordCalls[$_] -gt 0) -and -not ($Leader -and (@('Click-GamePoint', 'Focus-Game') -contains $_)) } | ForEach-Object { '{0}={1}' -f $_, $Row.RecordCalls[$_] })
     if ((-not $Leader) -and (@($Row.Refocus).Count -gt 0)) { $recordHits += 'Invoke-AutoRefocus={0}' -f @($Row.Refocus).Count }
-    $keysOk = ($Row.Count -eq 0) -or (($Row.Count -eq 1) -and ($Row.Keys -ceq 'LastKind,PanelSeen,PromptStreak,Result'))   # 재입장대기_클리어화면(2026-11-16) +PromptStreak
+    $keysOk = ($Row.Count -eq 0) -or (($Row.Count -eq 1) -and ($Row.Keys -ceq 'LastKind,LongUnseen,PanelSeen,PromptStreak,Result'))   # 재입장대기_클리어화면(2026-11-16) +PromptStreak · '다른 창' 단위 5-2(2026-12-27) +LongUnseen
     $skipOk = ($Row.SkipEnd -ceq '') -or (@($Row.SkipWritten) -ccontains $Row.SkipEnd)
-    Check-True "$Name 공통 단언 (기록 모의 호출 0 · 반환 키 정확히 넷 · 행 끝 클릭 메타 = '' 또는 모의 스윕이 쓴 값)" (($recordHits.Count -eq 0) -and $keysOk -and $skipOk) `
+    Check-True "$Name 공통 단언 (기록 모의 호출 0 · 반환 키 정확히 다섯 · 행 끝 클릭 메타 = '' 또는 모의 스윕이 쓴 값)" (($recordHits.Count -eq 0) -and $keysOk -and $skipOk) `
         ('기록 모의=[{0}] 반환 수={1} 키=[{2}] 메타 끝=[{3}] 모의 스윕이 쓴 메타=[{4}]' -f ($recordHits -join ','), $Row.Count, $Row.Keys, $Row.SkipEnd, (@($Row.SkipWritten) -join ','))
 }
 
@@ -1618,7 +1641,7 @@ $promptActual = @(foreach ($screenKey in $SCREEN_TABLE.Keys) {
         '{0}={1}' -f $screenKey, [int][bool](Invoke-RealTestDungeonClearPrompt -Game $null)
     }) -join ' '
 $promptExpected = @(foreach ($screenKey in $SCREEN_TABLE.Keys) { '{0}={1}' -f $screenKey, [int][bool]$SCREEN_TABLE[$screenKey].Prompt }) -join ' '
-Check-Equal ('선단언 ③ 프롬프트 - 원문 Test-DungeonClearPrompt: 하단 판독문 {0}개 중 S · Sw · Sws 만 참 (대응표 판정값과 같음)' -f $SCREEN_TABLE.Count) $promptActual $promptExpected
+Check-Equal ('선단언 ③ 프롬프트 - 원문 Test-DungeonClearPrompt: 하단 판독문 {0}개 중 S · Sw · Sws · Sh 만 참 (대응표 판정값과 같음)' -f $SCREEN_TABLE.Count) $promptActual $promptExpected
 # ④ 추적기 - 원문 추적기 판정(내장 던전 키워드)이 던전 안 판독문 참 · 필드 판독문 거짓. 분류기 C 호출부 단계 2: 위치 표본 미정 셋(조각 · 시계 · 빈 판독)의 판독문도 원문 판정이
 #   거짓이라 그 화면의 판정값(Quest 거짓 - 필드 모양과 같은 판정값)이 실측 글자와 맞음
 $trackerRegionKey = '{0},{1}' -f $rgQuestTracker[0], $rgQuestTracker[1]
@@ -1648,6 +1671,7 @@ foreach ($preName in @($PRE_ASSERT_MOCK_BODIES.Keys)) { Invoke-Expression (New-M
 # N4-P7 - 캡처 모의의 전제(원문 규칙 사본, 명세 3.2.3): 원문이 바뀌면 FAIL → 위 Register-MockFail·Invoke-CaptureAttempt 를 같이 고칩니다
 $failureNode = Get-WorkerFunction 'Register-CaptureFailure'
 $serialIncrements = @($failureNode.FindAll({ param($candidate) ($candidate -is [UnaryExpressionAst]) -and ($candidate.TokenKind -eq [TokenKind]::PostfixPlusPlus) -and (Test-IsVariable $candidate.Child 'script:captureFailSerial') }, $true)).Count
+$lossIncrements = @($failureNode.FindAll({ param($candidate) ($candidate -is [UnaryExpressionAst]) -and ($candidate.TokenKind -eq [TokenKind]::PostfixPlusPlus) -and (Test-IsVariable $candidate.Child 'script:captureLossSerial') }, $true)).Count   # 끊김 번호 (2026-12-27 '다른 창' 설계 4.1)
 $failureIfCodes = @($failureNode.FindAll({ param($candidate) $candidate -is [IfStatementAst] }, $true) | ForEach-Object { Get-NodeCode $_ })
 $startTimeRule = @($failureIfCodes | Where-Object { $_ -ceq 'if (-not $script:screenCaptureFailing) { $script:captureFailingSince = Get-Date }' }).Count
 $updateRule = @($failureIfCodes | Where-Object { $_ -ceq 'if (-not $script:screenCaptureFailing -or $failInfo.Message -ne $script:captureFailMessage) { $script:screenCaptureFailing = $true $script:captureFailMessage = $failInfo.Message $script:captureFailCause = $failInfo.Cause Write-RunLog $failInfo.Message }' }).Count
@@ -1658,9 +1682,9 @@ $rectCaptureIfs = @($captureNode.FindAll({ param($candidate) ($candidate -is [If
             (@($candidate.Clauses[0].Item1.FindAll({ param($member) ($member -is [InvokeMemberExpressionAst]) -and ($member.Member.Extent.Text -eq 'GetWindowRect') }, $true)).Count -gt 0) }, $true))
 $rectCaptureStatements = $(if ($rectCaptureIfs.Count -eq 1) { (@($rectCaptureIfs[0].Clauses[0].Item2.Statements | ForEach-Object { Get-NodeCode $_ })) -join ' ; ' } else { "갈래 $($rectCaptureIfs.Count)개" })
 $rectCaptureExpected = "Register-CaptureFailure -GameWindowIssue 'rect-failed' ; if (`$ThrowOnWindowRectFailure) { throw '$READ_PATH_MESSAGE' } ; return `$null"
-$n4p7Actual = '일련번호 +1={0} · 시작 시각 규칙={1} · 갱신 규칙={2} · 성공 누적·비움={3} · 누적 식=[{4}] · rect-failed → {5} · 끝 return → {6} · 창 사각형 실패 갈래=[{7}]' -f
-$serialIncrements, $startTimeRule, $updateRule, $successRule, $totalMsRule, $WINDOW_GONE_CAUSE, $OTHER_CAUSE, $rectCaptureStatements
-$n4p7Expected = '일련번호 +1=1 · 시작 시각 규칙=1 · 갱신 규칙=1 · 성공 누적·비움=1 · 누적 식=[{0}] · rect-failed → gameWindowGone · 끝 return → other · 창 사각형 실패 갈래=[{1}]' -f
+$n4p7Actual = '일련번호 +1={0} · 끊김 번호 +1={8} · 시작 시각 규칙={1} · 갱신 규칙={2} · 성공 누적·비움={3} · 누적 식=[{4}] · rect-failed → {5} · 끝 return → {6} · 창 사각형 실패 갈래=[{7}]' -f
+$serialIncrements, $startTimeRule, $updateRule, $successRule, $totalMsRule, $WINDOW_GONE_CAUSE, $OTHER_CAUSE, $rectCaptureStatements, $lossIncrements
+$n4p7Expected = '일련번호 +1=1 · 끊김 번호 +1=1 · 시작 시각 규칙=1 · 갱신 규칙=1 · 성공 누적·비움=1 · 누적 식=[{0}] · rect-failed → gameWindowGone · 끝 return → other · 창 사각형 실패 갈래=[{1}]' -f
 '$total = [double]$script:captureFailTotalMs ; if ($script:screenCaptureFailing -and $script:captureFailingSince) { $total += ((Get-Date) - $script:captureFailingSince).TotalMilliseconds } ; return $total', $rectCaptureExpected
 Check-Equal 'N4-P7 캡처 모의의 전제 - 원문 규칙 사본 (run:3700 일련번호 · 3713~3722 시작 시각·갱신 · 3736~3745 누적·비움 · 3762~3769 누적 식 · 3571~3576 rect-failed 원인 · 3601~3604 other · 3869~3870 등록 → throw)' $n4p7Actual $n4p7Expected
 
@@ -3354,6 +3378,66 @@ Check-True 'PS9 S 지속 · 마감(12초) 뒤 첫 판독이 캡처 실패 → �
     ((Format-RowDetail $row) + (' PromptStreak={0} 실패시작={1} 뒤깨끗={2}' -f $row.PromptStreak, $ps9FailStart, $ps9CleanAfter))
 Check-RowCommon 'PS9' $row
 
+# ── §7c-2 게임이 가려져 있던 사이 새 판이 끝나 있음 (2026-12-27 '다른 창' 단위 5-2) ──
+# '다시 하기' 를 누른 뒤 다른 창이 게임을 오래 덮으면, 걷혔을 때 이미 새 판의 클리어 화면일 수 있습니다. 한도(최대 300초)를 다 기다리면 돌아온 사용자가 그 화면을 눌러 3버튼이 되고,
+#   3버튼만으로는 앞 판의 보상과 못 가려 멈춥니다. 그래서 누른 뒤 가려져 있던 시간(총 장부 - 손댐 장부)이 60초를 넘고 같은 회전에 HUD 가 없는 또렷한 클리어 화면이 셋 이어지면
+#   한도가 온 것과 똑같이 끝냅니다(결과 'timeout' · 부른 쪽의 두 표본 조건 그대로 · 집계 줄의 글만 다름). 빨리 깬 어비스 판도 120초라 60초보다 짧게 가려졌으면 새 판이 끝났을 리 없습니다
+# 유예: 한도가 온 회전에 마지막으로 알아본 화면이 클리어 화면인데 또렷한 표본이 둘 이어지지 않았으면 10회전까지 더 봅니다(2026-11-30 실례 - 끝 연속 1 이라 새 판을 못 넘기고 멈춤)
+$unseenArguments = @{ Game = $null; LimitSeconds = 20; ReportRewardReturn = $true; ReportFieldReturn = $true; ClearScreenGrace = $true; ClearScreenEarlyEnd = $true }   # '다시 하기' 뒤 대기와 같은 인자(한도만 짧게)
+$noEarlyArguments = @{ Game = $null; LimitSeconds = 20; ReportRewardReturn = $true; ReportFieldReturn = $true; ClearScreenGrace = $true }
+$noGraceArguments = @{ Game = $null; LimitSeconds = 20; ReportRewardReturn = $true; ReportFieldReturn = $true; ClearScreenEarlyEnd = $true }
+function Format-UnseenRow {
+    # '결과 · 끝 분류 · 엄격 연속 · 오래 가려짐 · 끝난 초 · 집계 줄의 글' 한 줄
+    param($Row)
+    $stageNames = @(foreach ($stageName in @('시간 초과', '클리어 화면 확인')) { foreach ($stageLine in @(Get-DiagLines $Row $stageName)) { $stageName } })
+    return ('{0} · {1} · 연속 {2} · 오래 {3} · {4}초 · {5}{6}' -f $Row.Result, $Row.LastKind, $Row.PromptStreak, $Row.LongUnseen, (Format-Seconds $Row.T), ($stageNames -join '+'), $(if ($Row.Error) { " · 오류 $($Row.Error)" } else { '' }))
+}
+# 판독 회전은 0.7초마다라 5초에 덮이면 5.6초 회전이 만나 걷힐 때까지 기다리고, 그 회전은 버린 뒤 2초를 쉽니다 (90초 걷힘 95 → 97 · 97.7 · 98.4초에 새 표본 셋)
+$UNSEEN_ROWS = @(
+    @{ Name = 'CW1 90초 가려진 사이 판이 끝남 → 또렷한 셋에서 일찍 끝남'; Plan = @('M', 0, 'S', 60); Cover = @(5, 95); Want = 'timeout · prompt · 연속 3 · 오래 True · 98.4초 · 클리어 화면 확인' }
+    @{ Name = 'CW2 30초만 가려짐 → 한도까지 (지금과 같음)'; Plan = @('M', 0, 'S', 20); Cover = @(5, 35); Want = 'timeout · prompt · 연속 19 · 오래 False · 49.6초 · 시간 초과' }
+    @{ Name = 'CW3 딱 60초 가려짐 → 한도까지'; Plan = @('M', 0, 'S', 20); Cover = @(5, 65.6); Want = 'timeout · prompt · 연속 19 · 오래 False · 80.2초 · 시간 초과' }
+    @{ Name = 'CW4 60.1초 가려짐 → 일찍 끝남'; Plan = @('M', 0, 'S', 20); Cover = @(5, 65.7); Want = 'timeout · prompt · 연속 3 · 오래 True · 69.1초 · 클리어 화면 확인' }
+    @{ Name = 'CW5 90초 가려졌지만 흐린 표본이 둘마다 끼임 → 안 끝남'; Plan = @('M', 0, 'S', 60, 'Sw', 98.2, 'S', 98.9, 'Sw', 100.3, 'S', 101, 'M', 102.4); Cover = @(5, 95); Want = 'timeout · matching · 연속 0 · 오래 True · 109.6초 · 시간 초과' }
+    @{ Name = 'CW6 90초 가려졌지만 그 스위치를 안 준 부름 → 한도까지'; Plan = @('M', 0, 'S', 60); Cover = @(5, 95); Arguments = $noEarlyArguments; Want = 'timeout · prompt · 연속 19 · 오래 True · 109.6초 · 시간 초과' }
+    @{ Name = 'CW7 가려진 적 없음 → 한도까지 (지금과 같음)'; Plan = @('M', 0, 'S', 5); Want = 'timeout · prompt · 연속 22 · 오래 False · 20.3초 · 시간 초과' }
+    @{ Name = 'CW8 90초 동안 사용자가 게임을 만짐(가려진 것이 아님) → 한도까지'; Plan = @('M', 0, 'S', 60); Touch = @(5, 95); Want = 'timeout · prompt · 연속 22 · 오래 False · 109.7초 · 시간 초과' }
+    @{ Name = 'CW9 HUD 가 함께 보이는 클리어 글 → 안 끝남'; Plan = @('M', 0, 'Sh', 60); Cover = @(5, 95); Want = 'timeout · prompt · 연속 19 · 오래 True · 109.6초 · 시간 초과' }
+    @{ Name = 'CW10 셋째 표본부터 HUD 가 없음 → 그 회전에 끝남'; Plan = @('M', 0, 'Sh', 60, 'S', 98.2); Cover = @(5, 95); Want = 'timeout · prompt · 연속 3 · 오래 True · 98.4초 · 클리어 화면 확인' }
+    @{ Name = "CW11 '다시 하기' 를 누르기 전에 가려져 있던 시간은 안 셈"; Plan = @('M', 0, 'S', 5); Before = 200; Want = 'timeout · prompt · 연속 22 · 오래 False · 20.3초 · 시간 초과' }
+    @{ Name = 'CW12 40초씩 두 번 가려짐 → 더해서 60초를 넘으면 일찍 끝남'; Plan = @('M', 0, 'U', 30, 'S', 80); Cover = @(5, 45); Cover2 = @(48, 88); Want = 'timeout · prompt · 연속 3 · 오래 True · 91.4초 · 클리어 화면 확인' }
+    @{ Name = 'CW13 90초 가려졌다 걷혔는데 던전 안 → 입장 (지금과 같음)'; Plan = @('M', 0, 'I', 60); Cover = @(5, 95); Want = 'entered · inside · 연속 0 · 오래 True · 97.7초 · ' }
+    @{ Name = "CW14 90초 가려졌다 걷혔는데 3버튼 → 지금처럼 'cancelled' (오래 못 본 것만 함께 알림)"; Plan = @('M', 0, 'R', 60); Cover = @(5, 95); Want = 'cancelled · reward3 · 연속 0 · 오래 True · 97초 · ' }
+    @{ Name = 'GR1 한도가 온 회전이 첫 또렷한 표본 → 한 회전 더 보고 끝냄(연속 2)'; Plan = @('M', 0, 'S', 20); Want = 'timeout · prompt · 연속 2 · 오래 False · 21초 · 시간 초과' }
+    @{ Name = 'GR2 같은 입력 · 그 스위치를 안 준 부름 → 지금처럼 곧바로'; Plan = @('M', 0, 'S', 20); Arguments = $noGraceArguments; Want = 'timeout · prompt · 연속 1 · 오래 False · 20.3초 · 시간 초과' }
+    @{ Name = 'GR3 한도가 온 회전은 못 읽었지만 마지막으로 알아본 화면이 클리어 화면 → 더 봄'; Plan = @('M', 0, 'S', 15, 'U', 19.9, 'S', 22); Want = 'timeout · prompt · 연속 2 · 오래 False · 23.1초 · 시간 초과' }
+    @{ Name = 'GR4 또렷한 표본이 끝내 둘 안 이어짐 → 열 번까지만'; Plan = @('M', 0, 'S', 20, 'U', 20.5); Want = 'timeout · unknown · 연속 0 · 오래 False · 27.3초 · 시간 초과' }
+    @{ Name = 'GR5 더 보는 사이 다른 화면 → 곧바로 끝냄'; Plan = @('M', 0, 'S', 20, 'M', 20.5); Want = 'timeout · matching · 연속 0 · 오래 False · 21초 · 시간 초과' }
+    @{ Name = 'GR6 더 보는 사이 사용자가 눌러 3버튼 → 취소로 보지 않고 시간 초과로 끝냄 (지금과 같은 끝)'; Plan = @('M', 0, 'S', 20, 'R', 20.5); Want = 'timeout · reward3 · 연속 0 · 오래 False · 21초 · 시간 초과' }
+    @{ Name = 'GR7 마지막으로 알아본 화면이 매칭 패널 → 더 안 봄 (지금과 같음)'; Plan = @('M', 0, 'U', 15); Want = 'timeout · unknown · 연속 0 · 오래 False · 20.3초 · 시간 초과' }
+    @{ Name = 'GR8 한 번도 알아본 화면이 없음 → 더 안 봄 (지금과 같음)'; Plan = @('U', 0); Want = 'timeout · unknown · 연속 0 · 오래 False · 20.3초 · 시간 초과' }
+)
+foreach ($unseenRow in $UNSEEN_ROWS) {
+    Reset-ReentryRow; Set-ScreenPlan $unseenRow.Plan
+    foreach ($coverPair in @($unseenRow.Cover, $unseenRow.Cover2)) { if ($null -ne $coverPair) { Add-CoverWindow $coverPair[0] $coverPair[1] } }
+    if ($unseenRow.Touch) { Add-ActiveWindow $unseenRow.Touch[0] $unseenRow.Touch[1] }
+    if ($unseenRow.Before) { $script:userYieldTotalMs = [double]$unseenRow.Before * 1000 }
+    $row = Invoke-ReentryRow $(if ($unseenRow.Arguments) { $unseenRow.Arguments } else { $unseenArguments })
+    Check-Equal $unseenRow.Name (Format-UnseenRow $row) $unseenRow.Want
+    Check-RowCommon ($unseenRow.Name -split ' ')[0] $row
+}
+# GR9 - 2026-11-30 정지의 표본 수 그대로(매칭 패널 5 · 알 수 없음 167 · 클리어 화면 113 · 끝 연속 1). 차례는 기록이 없어 '넷 보이고 하나 못 읽음' 을 되풀이한 흉내입니다 - 고치기 전에는 끝 연속이 1 이라 멈췄음
+$stopPlan = @('M', 0, 'U', (5 * 0.7 - 0.1))
+$stopTurn = 5 + (167 - 28)
+foreach ($stopGroup in 1..28) { $stopPlan += @('S', ($stopTurn * 0.7 - 0.1), 'U', (($stopTurn + 4) * 0.7 - 0.1)); $stopTurn += 5 }
+$stopPlan += @('S', ($stopTurn * 0.7 - 0.1))
+Reset-ReentryRow; Set-ScreenPlan $stopPlan
+$row = Invoke-ReentryRow @{ Game = $null; LimitSeconds = ($stopTurn * 0.7 - 0.3); ReportRewardReturn = $true; ReportFieldReturn = $true; ClearScreenGrace = $true; ClearScreenEarlyEnd = $true }
+Check-Equal 'GR9 2026-11-30 정지의 표본 수 (패널 5 · 알 수 없음 167 · 클리어 화면 113 · 끝 연속 1) → 한 회전 더 보고 연속 2' `
+    ('{0} | M {1} · U {2} · 한도까지 S {3}' -f (Format-UnseenRow $row), @(Get-RecordTimes $row -Screen 'M').Count, @(Get-RecordTimes $row -Screen 'U').Count, @(Get-RecordTimes $row -Screen 'S' -Before ($stopTurn * 0.7 + 0.1)).Count) `
+    'timeout · prompt · 연속 2 · 오래 False · 199.5초 · 시간 초과 | M 5 · U 167 · 한도까지 S 113'
+Check-RowCommon 'GR9' $row
+
 # ── §7d 필드 표본 분류기 C 호출부 단계 2(2026-11-28) - 위치 표본 미정(hud-undecided) 대기 행 (설계 v1.2 2절 '재입장 대기' 행 · 3절 · 구현 메모 결정 3 · 9 · 10 · 14) ──
 # 재입장 대기 ⑧ 이 추적기 판독 바로 뒤 지역값(⑤)으로 위치 표본을 분류해 HUD 는 보이나 안 · 밖을 못 가린 표본(빈 판독 · 던전 조각 · 던전 시계)을 'hud-undecided' 로 가릅니다 - 필드 모양이
 #   아니라 필드 확정(W)을 끊고, 'field-cancelled' 는 필드 후보 W 에서만. 기대값은 판독 기록 · 소스 캡처(W · 원문 -Site 식 · 원문 줄 함수)에서 셉니다(숫자 재기입 없음)
@@ -3477,7 +3561,7 @@ Check-RowCommon 'FC-L24' $row
 $dungeonMatch = '정박'   # 목표 던전의 이름 조각(던전 표) - 재확정의 제목 확인이 읽음(화면표 Title '허상의정박지')
 $LEADER_ORIGINAL_NAMES = @('Invoke-AbyssPartyEnterClick', 'Invoke-AbyssReadyCancelClick', 'Confirm-AbyssPartyEnterTarget', 'Get-AbyssPartyEnterEvidenceLabel', 'Get-AbyssReadyButtonState',
     'Test-AbyssPartyNeededPopupText', 'Find-AbyssReadyCancelPoint', 'Select-AbyssReadyCancelAnchor', 'Test-AbyssDetailTargetConfirmed', 'Find-AbyssChanceTogglePoint', 'Select-DgChanceToggleAnchor',
-    'Get-AbyssChanceToggleState')
+    'Get-AbyssChanceToggleState', 'Test-RunEndedMeanwhile', 'Test-RunEndedScreen', 'Test-WaitedSinceEntryPress')
 $LEADER_SENTINEL_NAMES = @('Invoke-AbyssPartyLeaderEntry', 'Complete-AbyssLeaderNoResponse', 'Stop-AbyssReentryTimeout', 'Stop-AbyssReentryFieldCancelled', 'Complete-AbyssInsideHandoff')
 # 모의 - 판독 넷은 §4 의 스텁으로, 버튼 판정 · 패널은 원문(스텁) 값을 그대로 돌려주며 그 회전의 값을 남기는 감시(E3 (다) · E14 (다) 의 '값이 채워졌는데도 안 누름' 을 먼저 단언하려고),
 #   복귀 · 재입장 기록은 호출 기록. 토글 읽기 · 끄기 함수는 닿으면 안 됨(재확정은 판독 도우미만 부름 - 명세 5.1)
@@ -3563,6 +3647,7 @@ function Invoke-LeaderRow {
     $leaderRow = New-RowResult -RowOutput $rowOutput -RowError $rowError
     $leaderRow | Add-Member -MemberType NoteProperty -Name 'Returns' -Value (@($script:leaderReturns.ToArray()) -join ',')
     $leaderRow | Add-Member -MemberType NoteProperty -Name 'Reentered' -Value (@($script:leaderReentered.ToArray()) -join ',')
+    $leaderRow | Add-Member -MemberType NoteProperty -Name 'Ended' -Value ([bool]$script:runEndedBeforeEntry)
     return $leaderRow
 }
 # 클릭 자리 (화면표 낱말 자리 · 소스 좌표에서) - 이 밖의 자리를 누르면 공통 단언이 FAIL
@@ -3570,7 +3655,7 @@ $CHALLENGE_POINT = '{0},{1}' -f $SCREEN_TABLE['P'].Words[3][1], $SCREEN_TABLE['P
 $READY_CANCEL_POINT = '{0},{1}' -f $SCREEN_TABLE['Rd'].Cancel[1][1], $SCREEN_TABLE['Rd'].Cancel[1][2]
 $ENTER_POINT = '{0},{1}' -f $ptPartyEnter[0], $ptPartyEnter[1]
 $LEADER_ROW_SHAPES = @{
-    'wait'   = @{ Keys = 'LastKind,PanelSeen,PromptStreak,Result'; Points = @($CHALLENGE_POINT) }
+    'wait'   = @{ Keys = 'LastKind,LongUnseen,PanelSeen,PromptStreak,Result'; Points = @($CHALLENGE_POINT) }
     'enter'  = @{ Keys = 'Result,Sends'; Points = @($ENTER_POINT) }
     'cancel' = @{ Keys = 'Result'; Points = @($READY_CANCEL_POINT) }
     'end'    = @{ Keys = ''; Points = @($ENTER_POINT, $CHALLENGE_POINT, $READY_CANCEL_POINT) }     # 끝 함수 · 첫 입장 함수 - 돌려주는 값이 없음
@@ -4434,14 +4519,15 @@ function Format-LeaderLines {
 }
 function Format-DiagContexts { param($Row) return (@($Row.DiagCaptures | ForEach-Object { $_ -replace '@[0-9.]+$', '' }) -join ',') }
 function Test-LeaderEnd {
-    # 끝 행 하나의 기대 - Lines(로그 차례) · Exit(센티널 번호, '' = 돌아옴) · Returns(복귀 호출 '코드|사유') · Diag(진단 문맥 차례) · Points(누른 자리) · Reentered(재입장 기록 nonce)
+    # 끝 행 하나의 기대 - Lines(로그 차례) · Exit(센티널 번호, '' = 돌아옴) · Returns(복귀 호출 '코드|사유') · Diag(진단 문맥 차례) · Points(누른 자리) · Reentered(재입장 기록 nonce) ·
+    #   Ended(입장을 확인하기 전에 판이 끝나 있음 - 적지 않은 행은 모두 거짓이어야 함)
     param($Row, [hashtable]$Expect)
     $exitText = $(if ([string]$Expect.Exit -ne '') { '__EXIT__' + $Expect.Exit } else { '' })
     return (((Format-LeaderLines $Row) -ceq (@($Expect.Lines) -join '|')) -and ($Row.Error -ceq $exitText) -and ($Row.Returns -ceq [string]$Expect.Returns) -and
         ((Format-DiagContexts $Row) -ceq [string]$Expect.Diag) -and ((@($Row.Clicks | ForEach-Object { '{0},{1}' -f $_.X, $_.Y }) -join ' ') -ceq [string]$Expect.Points) -and
-        ($Row.Reentered -ceq [string]$Expect.Reentered))
+        ($Row.Reentered -ceq [string]$Expect.Reentered) -and ($Row.Ended -eq [bool]$Expect.Ended))
 }
-function Format-EndDetail { param($Row) return ('{0} 끝=[{1}] 복귀=[{2}] 재입장 기록=[{3}] 줄=[{4}]' -f (Format-LeaderDetail $Row), $Row.Error, $Row.Returns, $Row.Reentered, (Format-LeaderLines $Row)) }
+function Format-EndDetail { param($Row) return ('{0} 끝=[{1}] 복귀=[{2}] 재입장 기록=[{3}] 판이 끝남={4} 줄=[{5}]' -f (Format-LeaderDetail $Row), $Row.Error, $Row.Returns, $Row.Reentered, $Row.Ended, (Format-LeaderLines $Row)) }
 $FIRST_FIELD_SETTLE = { param($Row) Get-SettleExpectedT -Row $Row -Start (Get-NthTime @(Get-RecordTimes $Row -Screen 'F' -Clean) 1) }
 $CONFIRM_DEADLINE = { param($Row) Get-DeadlineTurn $abyssReadyCancelConfirmSeconds }
 # 확인 창의 마지막 회전에 필드 확정(W)이 정확히 들어가는 마지막 첫 표본 회전 (21초 회전 - 12초 → 박자로 내림)
@@ -4533,7 +4619,11 @@ $sharedStopExpected = @(
 Check-Equal '(공유 정지) 시간 초과 · 필드 취소의 글 - 파티장만 새 글 · 우연한 만남 · 혼자하기(매칭 값이 파티장으로 남아 있어도)는 앞 단위 글 그대로' $sharedStopActual $sharedStopExpected
 
 # LF1~LF7 - 파티장 첫 입장 함수 Invoke-AbyssPartyLeaderEntry (명세 8.2): 클릭 루프 → 준비 대기 → (무응답 끝)을 원문으로 이어 돌림
-function Invoke-EntryRow { return (Invoke-LeaderRow { Invoke-AbyssPartyLeaderEntry -Game $null }) }
+function Invoke-EntryRow {
+    # 앞의 누르기와 앞 판이 남긴 값(누른 때의 총 장부 1 · 판이 끝나 있다는 표시)에서 시작합니다 - 첫 입장 함수가 비우지 않으면 아래 행들이 어긋납니다 (2026-12-27)
+    $script:entryWaitBaseMs = [double]1; $script:runEndedBeforeEntry = $true
+    return (Invoke-LeaderRow { Invoke-AbyssPartyLeaderEntry -Game $null })
+}
 function Get-ConfirmedLine { param([string]$Evidence) return "[어비스] 준비 대기 시작 확인 ($Evidence)" }
 Reset-LeaderRow; Set-ScreenPlan @('Bn', 0); $script:clickPlans = @{ 1 = @('P', 0.5); 2 = @('Rd', 0.5, 'I', 2) }
 $row = Invoke-EntryRow
@@ -4554,6 +4644,14 @@ $ENTRY_STOP_ROWS = [ordered]@{
         Diag = '파티장 첫 입장 준비 화면 미확인'; Time = $enterDeadlineTurn }
     'WA-E7 동료 필요 팝업을 띄운 채 → 클릭 0 · 키 0 · 진단 0 · M4 · 코드 4'                            = @{ Plan = @('N', 0); Lines = @($LEADER_DONE.M4); Diag = ''; Time = 0 }
     'WA-E7 클릭 뒤 동료 필요 팝업 → 더 누르지 않음 · 진단 0 · M4 · 코드 4'                             = @{ Plan = @('Bn', 0); Click = @{ 1 = @('N', 0.5) }; Lines = @($ENTER_FIRST_LINE, $LEADER_DONE.M4); Points = $ENTER_POINT; Diag = ''; Time = ($BASE_WAIT_MS / 1000.0) }
+    # LG - 누른 뒤 게임이 가려져 있던 사이 판이 끝나 있음 (2026-12-27 '다른 창' 단위 5-2 - 받는 행은 아래). 가려진 적이 없거나, 누르기 전에 가려졌던 것이면 지금과 같음
+    "LG1 '입장하기' 뒤 클리어 화면이 보이지만 가려진 적이 없음 → 지금처럼 M5 · 코드 4"                  = @{ Plan = @('Bn', 0); Click = @{ 1 = @('S', 0.5) }; Lines = @($ENTER_FIRST_LINE, $LEADER_DONE.M5); Points = $ENTER_POINT
+        Diag = '파티장 첫 입장 준비 화면 미확인'; Time = $enterDeadlineTurn }
+    'LG2 누르기 전에 가려진 사이 끝난 판은 우리 판이 아님 → 누르지 않고 M6 · 코드 4'                    = @{ Plan = @('Bn', 0, 'S', 60); Set = { Add-CoverWindow 0 90 }; Lines = @($LEADER_DONE.M6); Diag = '파티장 첫 입장 준비 화면 미확인'; Time = 150.1 }
+    'LG3 누른 뒤 가려졌다 걷혔는데 HUD 와 클리어 글이 함께 보임 → 판이 끝난 것으로 안 봄 → M5 · 코드 4' = @{ Plan = @('Bn', 0); Click = @{ 1 = @('Sh', 60) }; Set = { Add-CoverWindow 0.3 90 }; Lines = @($ENTER_FIRST_LINE, $LEADER_DONE.M5); Points = $ENTER_POINT
+        Diag = '파티장 첫 입장 준비 화면 미확인'; Time = 149.4 }
+    "LG10 준비 창이 이미 떠 있어 우리가 누르지 않은 판 · 가려진 사이 끝남 → 우리 판이 아님 → 지금처럼 진단 · M21 · 코드 4" = @{ Plan = @('Rd', 0, 'I', 20, 'S', 80); Set = { Add-CoverWindow 10 100 }
+        Lines = @((Get-ConfirmedLine '준비 패널'), $LEADER_WAIT_LINE, $LEADER_PANEL_NOTICE, $LEADER_DONE.M21); Diag = '파티장 첫 입장 대기 초과'; Time = 103.4 }
 }
 foreach ($entryStopName in $ENTRY_STOP_ROWS.Keys) {
     $entryStop = $ENTRY_STOP_ROWS[$entryStopName]
@@ -4585,6 +4683,25 @@ foreach ($entryWaitName in $ENTRY_WAIT_ROWS.Keys) {
     $diagExpect = $(if ($entryWaitCase.LastDiag) { "$ENTRY_MIDDLE_DIAG,$($entryWaitCase.LastDiag)" } else { $ENTRY_MIDDLE_DIAG })
     Check-True "(첫 입장 함수) $entryWaitName" ((Test-LeaderEnd $row ($entryWaitCase + @{ Diag = $diagExpect })) -and (Test-SameTime $row.T (& $entryWaitCase.Time $row)) -and ($row.Count -eq 0)) (Format-EndDetail $row)
     Check-LeaderCommon $entryWaitName $row 'end'
+}
+# LG4~LG11 - 누른 뒤 가려져 있던 사이 판이 끝나 있음: 표시를 세우고 돌아옴(정지 0 · '준비 취소' 0 · 진단 0) → 본류가 입장 기록만 남기고 키 없이 클리어 화면부터 이어 감
+$ENTRY_ENDED_ROWS = [ordered]@{
+    'LG4 누르자마자 가려진 사이 판이 끝남 → 걷힌 뒤 0.7초 사이 두 표본 → 돌아옴'                        = @{ Click = @{ 1 = @('I', 5, 'S', 60) }; Cover = @(0.3, 90); Lines = @($ENTER_FIRST_LINE); Time = 93.4 }
+    'LG5 준비 대기 중 90초 가려진 사이 판이 끝남 → 또렷한 셋에서 일찍 끝내고 돌아옴'                    = @{ Click = @{ 1 = @('Rd', 0.5, 'I', 20, 'S', 80) }; Cover = @(10, 100); Lines = $entryReadyLines; Time = 103.4 }
+    'LG6 준비 대기 중 30초만 가려짐 · 판이 끝나 있음 → 한도까지 기다린 뒤 돌아옴'                       = @{ Click = @{ 1 = @('Rd', 0.5, 'I', 5, 'S', 20) }; Cover = @(2, 32); Lines = $entryReadyLines; Diag = $ENTRY_MIDDLE_DIAG; Time = 330.8 }
+    'LG7 〃 한도가 온 회전이 첫 또렷한 표본 → 한 회전 더 보고 돌아옴'                                   = @{ Click = @{ 1 = @('Rd', 0.5, 'I', 5, 'U', 20, 'S', 330.5) }; Cover = @(2, 32); Lines = $entryReadyLines; Diag = $ENTRY_MIDDLE_DIAG; Time = 331.5 }
+    'LG8 〃 또렷한 표본이 둘 안 이어짐 → 지금처럼 진단 · M21 · 코드 4'                                  = @{ Click = @{ 1 = @('Rd', 0.5, 'I', 5, 'U', 20, 'S', 330.5, 'U', 331.2) }; Cover = @(2, 32); Lines = @($entryReadyLines + @($LEADER_DONE.M21)); Exit = 4
+        Diag = "$ENTRY_MIDDLE_DIAG,파티장 첫 입장 대기 초과"; Time = 337.8 }
+    'LG11 〃 끊겼다가 마지막 회전에 또렷한 표본 하나 → 하나로는 안 정함 → 지금처럼 진단 · M21 · 코드 4'   = @{ Click = @{ 1 = @('Rd', 0.5, 'I', 5, 'U', 20, 'S', 330.5, 'U', 331.2, 'S', 337.5) }; Cover = @(2, 32)
+        Lines = @($entryReadyLines + @($LEADER_DONE.M21)); Exit = 4; Diag = "$ENTRY_MIDDLE_DIAG,파티장 첫 입장 대기 초과"; Time = 337.8 }
+    'LG9 가려진 적 없이 한도까지 클리어 화면 → 지금처럼 진단 · M21 · 코드 4'                            = @{ Click = @{ 1 = @('Rd', 0.5, 'S', 5) }; Lines = @($entryReadyLines + @($LEADER_DONE.M21)); Exit = 4; Diag = "$ENTRY_MIDDLE_DIAG,파티장 첫 입장 대기 초과"; Time = $entryWaitEnd }
+}
+foreach ($entryEndedName in $ENTRY_ENDED_ROWS.Keys) {
+    $entryEnded = $ENTRY_ENDED_ROWS[$entryEndedName]
+    Reset-LeaderRow; Set-ScreenPlan @('Bn', 0); $script:clickPlans = $entryEnded.Click; if ($entryEnded.Cover) { Add-CoverWindow $entryEnded.Cover[0] $entryEnded.Cover[1] }
+    $row = Invoke-EntryRow
+    Check-True "(첫 입장 함수) $entryEndedName" ((Test-LeaderEnd $row ($entryEnded + @{ Points = $ENTER_POINT; Ended = ($entryEnded.Exit -ne 4) })) -and (Test-SameTime $row.T $entryEnded.Time) -and ($row.Count -eq 0)) (Format-EndDetail $row)
+    Check-LeaderCommon $entryEndedName $row 'end'
 }
 
 # §7e 끝 - 덮은 함수 · 전역을 앞 값으로 (앞에 없던 함수는 닿으면 드러나게)
@@ -5070,7 +5187,7 @@ Check-Equal "N4-P3 순수 판정 - 명령 0 · `$script: 0 · exit·throw·try 0
     ('명령 {0} · script {1} · exit/throw/try {2} · return {3} · 반환=[{4}] · ValidateSet=[{5}]' -f $verdictCommands, $verdictScriptVariables, $verdictExits, $verdictReturns.Count, ($verdictReturnValues -join ','), ($validateSetValues -join ',')) `
     ('명령 0 · script 0 · exit/throw/try 0 · return 7 · 반환=[{0}] · ValidateSet=[{1}]' -f ((@("''", "'cancelled'", "'entered'", "'field'", "'field-cancelled'", "'reclick'", "'reward'") | Sort-Object -Unique -CaseSensitive) -join ','), ((@('entry', 'field', 'reward') | Sort-Object -CaseSensitive) -join ','))
 
-# N4-P4 - waiter 매개변수 이름 차례 = Game·LimitSeconds·Clock·Context·ReportRewardReturn·ReportFieldReturn(구현 단위 5b-8)·PanelSeen·ResumeGrace·Target·ChallengeFewMembers(구현 단위 ⑥d - 끝에 더함) ·
+# N4-P4 - waiter 매개변수 이름 차례 = Game·LimitSeconds·Clock·Context·ReportRewardReturn·ReportFieldReturn(구현 단위 5b-8)·PanelSeen·ResumeGrace·Target·ChallengeFewMembers(구현 단위 ⑥d - 끝에 더함)·ClearScreenGrace·ClearScreenEarlyEnd(2026-12-27 '다른 창' 단위 5-2) ·
 #   $Clock 타입 없음 · [ref] 0 · Target = [ValidateSet(entry, reward, field)][string] 기본 'entry' · ChallengeFewMembers = [switch] 기본값 없음 (⑥d 전의 호출은 두 인자 없이 그대로)
 $waiterParameters = $(if ($null -ne $waiterNode.Body.ParamBlock) { @($waiterNode.Body.ParamBlock.Parameters) } else { @() })
 $waiterParameterNames = @($waiterParameters | ForEach-Object { [string]$_.Name.VariablePath.UserPath }) -join ','
@@ -5081,9 +5198,9 @@ $waiterTargetText = (@($waiterParameters | Where-Object { @('Target', 'Challenge
             $leaderParameterSet = (@($_.Attributes | Where-Object { ($_ -is [AttributeAst]) -and ($_.TypeName.Name -eq 'ValidateSet') } | ForEach-Object { $_.PositionalArguments } | ForEach-Object { [string]$_.Value } | Sort-Object -CaseSensitive)) -join ','
             '{0}:{1}/{2}/기본 {3}' -f $_.Name.VariablePath.UserPath, $_.StaticType.Name, $leaderParameterSet, $(if ($null -ne $_.DefaultValue) { $_.DefaultValue.Extent.Text } else { '없음' })
         })) -join ' · '
-Check-Equal 'N4-P4 waiter 매개변수 = Game·LimitSeconds·Clock·Context·ReportRewardReturn·ReportFieldReturn·PanelSeen·ResumeGrace·Target·ChallengeFewMembers · $Clock 타입 없음 · [ref] 0 · 새 둘의 형 · 허용 값 · 기본값' `
+Check-Equal 'N4-P4 waiter 매개변수 = Game·LimitSeconds·Clock·Context·ReportRewardReturn·ReportFieldReturn·PanelSeen·ResumeGrace·Target·ChallengeFewMembers·ClearScreenGrace·ClearScreenEarlyEnd · $Clock 타입 없음 · [ref] 0 · 새 둘의 형 · 허용 값 · 기본값' `
     ('이름=[{0}] · Clock 타입 {1} · ref {2} · {3}' -f $waiterParameterNames, $clockTypeConstraints, $refConstraints, $waiterTargetText) `
-    "이름=[Game,LimitSeconds,Clock,Context,ReportRewardReturn,ReportFieldReturn,PanelSeen,ResumeGrace,Target,ChallengeFewMembers] · Clock 타입 0 · ref 0 · Target:String/entry,field,reward/기본 'entry' · ChallengeFewMembers:SwitchParameter//기본 없음"
+    "이름=[Game,LimitSeconds,Clock,Context,ReportRewardReturn,ReportFieldReturn,PanelSeen,ResumeGrace,Target,ChallengeFewMembers,ClearScreenGrace,ClearScreenEarlyEnd] · Clock 타입 0 · ref 0 · Target:String/entry,field,reward/기본 'entry' · ChallengeFewMembers:SwitchParameter//기본 없음"
 
 # N4-P5 - waiter 안 $script: 대입 = 정확히 1 - 대상 $script:lastClickSkipReason · 우변 빈 문자열 상수(따옴표 꼴·괄호 무관). 대입은 대상의 맨 앞 변수가
 #   $script: 범위인 대입문(멤버·인덱스 대상 포함)과 증감(++ · --)을 함께 셉니다 - 워커 전역 상태를 바꾸는 꼴이면 문법이 달라도 같은 대입입니다
@@ -5139,9 +5256,9 @@ $breakProblems = @($breakNodes | Where-Object {
         $blocked -or ($null -eq $breakParent)
     }).Count
 # 재입장대기_클리어화면(2026-11-16): 결과 키에 PromptStreak(끝의 엄격 클리어 화면 연속 - 원 워커 호출 B 의 시간 초과 갈래가 읽음)
-Check-Equal 'N4-P8 return 1(함수 본문 끝 문장 · 해시 키 {Result, LastKind, PanelSeen, PromptStreak}) · break 2(while 안 · 사이 루프·switch 0) · while 1($true)' `
+Check-Equal 'N4-P8 return 1(함수 본문 끝 문장 · 해시 키 {Result, LastKind, PanelSeen, PromptStreak, LongUnseen}) · break 2(while 안 · 사이 루프·switch 0) · while 1($true)' `
     ('return {0} · 키=[{1}] · break {2}(어긋남 {3}) · while {4}({5})' -f $waiterReturns.Count, $returnKeys, $breakNodes.Count, $breakProblems, $waiterWhiles.Count, $(if ($null -ne $waiterWhile) { Get-NodeCode $waiterWhile.Condition } else { '' })) `
-    'return 1 · 키=[LastKind,PanelSeen,PromptStreak,Result] · break 2(어긋남 0) · while 1($true)'
+    'return 1 · 키=[LastKind,LongUnseen,PanelSeen,PromptStreak,Result] · break 2(어긋남 0) · while 1($true)'
 
 # N4-P9 - S2 글자·채움 대응(뜻): waiter S2 를 채움 자리로 자른 고정 조각 열 = S2 고정 조각 열(-ceq · 일곱) · i 번째 채움 변수 이름 = 고정 채움 i 번째(여섯 · 대소문자
 #   무관). 구현 단위 ⑤a 부터 선분기 S2 가 없어 대조 대상이 고정 문구 상수입니다(설계 R4 3.7 - 위 '정적 전제' 의 상수). 분류기 C 호출부 단계 2(2026-11-28): ', 미정 N표본' 조각 ·
@@ -5450,7 +5567,7 @@ $fcFieldAtAfterTurn = $(if (($fcTurnStartAt -ge 0) -and ($fcTurnStartAt + 1 -lt 
 Check-Equal "FC-S6 `$fieldAt 대입 정확히 2 - 서두(`$turnStart = Get-Date 바로 뒤) · ⑥ 간접 양보(Get-Date)" ('{0} · 서두 다음 문장 [{1}]' -f ($fcFieldAtCodes -join ' | '), $fcFieldAtAfterTurn) `
     '$fieldAt = $turnStart | $fieldAt = Get-Date · 서두 다음 문장 [$fieldAt = $turnStart]'
 
-# FC-S7 (2.2-5 · R5 2.1 ⑥) - ⑥ 간접 양보 갈래 하나 · 본문 = 되돌림 if · 던전 안 연속 끊음 · 필드 연속 끊음 · 필드 표본 시각 = 양보 뒤 (선분기는 필드 연속을 끊지 않음 - ⑱′ WA-F7)
+# FC-S7 (2.2-5 · R5 2.1 ⑥) - ⑥ 간접 양보 갈래 하나 · 본문 = 되돌림 if · 던전 안 연속 끊음 · 필드 연속 끊음 · 필드 표본 시각 = 양보 뒤 (선분기도 같음 - ⑱′ WA-F7 · 2026-12-27)
 $fcIndirectIfs = @($waiterNode.FindAll({ param($candidate) ($candidate -is [IfStatementAst]) -and ((Get-NodeCode $candidate.Clauses[0].Item1) -ceq '[double]$script:userYieldTotalMs -ne $turnYieldMs') }, $true))
 $fcIndirectBody = $(if ($fcIndirectIfs.Count -eq 1) { (@($fcIndirectIfs[0].Clauses[0].Item2.Statements | ForEach-Object { Get-NodeCode $_ })) -join ' ; ' } else { '(⑥ if {0}개)' -f $fcIndirectIfs.Count })
 # 재입장대기_클리어화면(2026-11-16): 클리어 화면 연속도 끊음($promptStreak = 0 - 던전 안 연속과 같은 끊김 규칙)
@@ -5473,8 +5590,9 @@ Check-Equal 'FC-S8 Step 호출 하나 = 선분기 호출에서 -TurnStart 만 $f
 # FC-S9 (2.2-7) - ⑨ 결론 호출 인자(매개변수마다 - 줄 이음 무관) · $fieldSettled 대입 둘(유효 회전마다 거짓 · 필드 if 안 확정)
 $fcVerdictArgs = $(if ($fcVerdictCalls.Count -eq 1) { (@(@('Kind', 'InsideStreak', 'PanelSeen', 'Target', 'ReportRewardReturn', 'ReportFieldReturn', 'QuietExpired', 'FieldSettled') | ForEach-Object { '{0}={1}' -f $_, (Get-ParameterArgumentCode $fcVerdictCalls[0] $_) })) -join ' ' } else { '(⑨ 호출 {0})' -f $fcVerdictCalls.Count })
 $fcFieldSettledCodes = (@($waiterNode.FindAll({ param($candidate) ($candidate -is [AssignmentStatementAst]) -and (Test-IsVariable $candidate.Left 'fieldSettled') }, $true) | ForEach-Object { Get-NodeCode $_ })) -join ' | '
+# 보상 결과는 클리어 화면 때문에 마감을 미루기 전까지만 켬 - 미룬 사이의 3버튼은 '취소' 로 정하지 않음 (2026-12-27 '다른 창' 단위 5-2)
 Check-Equal 'FC-S9 ⑨ 결론 호출 인자 - 필드 결과 = ([bool]$ReportFieldReturn) · 필드 확정 = $fieldSettled · 목표 = 받은 값($Target - 구현 단위 ⑥d) · $fieldSettled 대입 둘' ('{0} · 대입=[{1}]' -f $fcVerdictArgs, $fcFieldSettledCodes) `
-    ("Kind=`$screen InsideStreak=`$insideStreak PanelSeen=`$panelObserved Target=`$Target ReportRewardReturn=([bool]`$ReportRewardReturn) ReportFieldReturn=([bool]`$ReportFieldReturn) QuietExpired=`$quietExpired FieldSettled=`$fieldSettled · 대입=[`$fieldSettled = `$false | `$fieldSettled = [bool]`$settleState.Confirmed]")
+    ("Kind=`$screen InsideStreak=`$insideStreak PanelSeen=`$panelObserved Target=`$Target ReportRewardReturn=([bool]`$ReportRewardReturn -and (`$promptGraceTurns -eq 0)) ReportFieldReturn=([bool]`$ReportFieldReturn) QuietExpired=`$quietExpired FieldSettled=`$fieldSettled · 대입=[`$fieldSettled = `$false | `$fieldSettled = [bool]`$settleState.Confirmed]")
 
 # FC-S10 (2.2-6) - 필드 if 하나: 바로 앞 문장 = '$fieldSettled = $false' · 본문 차례 = 앞 상태(끊김이면 $null) → Step → 확정 결과 → 미확정이면 이어받기 표식 · 절 1 · else 0
 $fcFieldIfs = @($waiterNode.FindAll({ param($candidate) ($candidate -is [IfStatementAst]) -and ((Get-NodeCode $candidate.Clauses[0].Item1) -ceq '$wantField -and ($screen -eq ''field'')') }, $true))
@@ -5637,7 +5755,7 @@ Check-Equal "FC-S24 재입장 대기 미정 집계 = 자기 이름 하나 - 머�
         'Write=[Write-AbyssLocationUndecidedLine -Site "재입장 대기(${Context}) 필드 확정까지" -Tally $reentryUndecided ⇐ ($result -eq ''field-cancelled'') -or ($result -eq ''field'') < ' + $fcTallyGuards + ' · 앞 문장 = 필드 확정 줄] · ' +
         '남의 집계 이름 0')
 
-# ── §9 ⑤b3 '다른 던전 가기' 대기 · 끝 함수 - 행(대기 66 · 끝 33) · 정적(R6-P · R5-P · SEL · WAIT 의 other 몫 21) (구현 명세 ⑤b3 2.2 · 3.1 · 3.2 - 비교는 -ceq) ──
+# ── §9 ⑤b3 '다른 던전 가기' 대기 · 끝 함수 - 행(대기 69 · 끝 33) · 정적(R6-P · R5-P · SEL · WAIT 의 other 몫 21) (구현 명세 ⑤b3 2.2 · 3.1 · 3.2 - 비교는 -ceq) ──
 # 대상(구현 명세 ⑤b3 1.2 · 1.3): Wait-AbyssOtherSelection(대기 - 결과 @{ Result; Sends; LastKind }) · Complete-AbyssOtherSelection(끝 - ReadySelection · 정지 끝 B ·
 #   폴백 ②③). 워커 안 호출은 끝 함수의 대기 1뿐입니다(본류 배선은 5b-5 - 아래 정적 P0). 원문을 그대로 올립니다(사본 재구현 금지) - 대기는 exit 0 을 확인한 뒤
 #   그대로, 끝 함수는 exit 를 센티널 throw('__EXIT__N')로 바꿔 올립니다. 둘 중 하나라도 워커에 없으면 'FAIL 준비' 로 끝납니다(§9 의 행·정적이 돌지 않음 - 명세 0.4)
@@ -5852,6 +5970,7 @@ function Invoke-OtherClickStub {
     # 클릭 기록 - 조작 창 안이면 'user-active' 생략 · 커서 미확인 주입이 남았으면 'cursor-not-ready' 생략 · 그 밖은 전송(메타 둘을 씀) → 그 전송 번호의 화면 전이를 시각표에
     param([int]$ReferenceX, [int]$ReferenceY)
     $script:otherWaitClickTries++
+    if ($script:clickHoldAfterWait) { $script:clickHoldAfterWait = $false; $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'; return }   # 읽는 입구에서 기다린 뒤의 물림
     if ($null -ne (Get-ActiveWindowNow)) { $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'; return }
     if ($script:otherWaitCursorMisses -gt 0) { $script:otherWaitCursorMisses--; $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'cursor-not-ready'; return }
     $script:lastClickPerformed = $true
@@ -5883,7 +6002,7 @@ $OTHER_WAIT_STUB_BODIES = [ordered]@{
     'Test-AbyssSelectionScreen'  = 'return (Invoke-OtherSelectionStub)'
     'Get-AbyssPanelKind'         = 'return (Invoke-OtherPanelStub)'
     'Click-GamePoint'            = 'Invoke-OtherClickStub -ReferenceX $ReferenceX -ReferenceY $ReferenceY'
-    'Wait-UserYieldEnd'          = '$yieldTotalBefore = [double]$script:userYieldTotalMs; Invoke-YieldStub -Game $Game -Context $Context; if ($script:otherWaitZeroYield) { $script:userYieldTotalMs = $yieldTotalBefore }'
+    'Wait-UserYieldEnd'          = '$yieldTotalBefore = [double]$script:userYieldTotalMs; $touchTotalBefore = [double]$script:userTouchTotalMs; Invoke-YieldStub -Game $Game -Context $Context; if ($script:otherWaitZeroYield) { $script:userYieldTotalMs = $yieldTotalBefore; $script:userTouchTotalMs = $touchTotalBefore }'
     'Write-LifeDiagnostics'      = '$script:otherWaitDiagnostics.Add([string]$Context)'
     'Invoke-AbyssExitClick'      = 'return (Invoke-OtherExitClickStub -ParentDeadline $ParentDeadline)'
     'Return-ToAbyssSelection'    = 'Invoke-OtherReturnStub -SafeStopExitCode $SafeStopExitCode -LeaveEntryReason $LeaveEntryReason'
@@ -5896,6 +6015,14 @@ try {
     exit 1
 }
 
+function Register-OtherCoverWait {
+    # 읽는 입구의 기다림 (다른 창이 걷히기를 기다림 - 2026-12-27 '다른 창' 설계 4.1): 시계 · 총 장부 · 판독 번호만 오르고 끊김 번호 · 손댐 장부는 그대로입니다 (판독 값은 부르는 스텁이 이어서 정상으로 줌)
+    param([double]$Seconds)
+    Step-VirtualClock $Seconds
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $Seconds * 1000
+    $script:captureFailSerial++
+    $script:clickHoldAfterWait = $true
+}
 function Reset-OtherWaitRow {
     # 행 시작 상태 - §4 의 행 시작(캡처 · 양보 · 스윕 · 실패 창 · 조작 창 · 기록 · 묵은 클릭 메타)을 그대로 쓰고 §9 상태를 비운 뒤 행 명세를 세웁니다
     param([hashtable]$Spec)
@@ -5916,6 +6043,7 @@ function Reset-OtherWaitRow {
     $script:otherWaitPanelOverride = $Spec.PanelOverride
     $script:clockHooks = @(@($Spec.TimeHooks) | Where-Object { $null -ne $_ })
     $script:otherWaitZeroYield = [bool]$Spec.ZeroYield
+    if ($null -ne $Spec.Serials) { $script:captureFailSerial = [int]$Spec.Serials[0]; $script:captureLossSerial = [int]$Spec.Serials[1] }   # 행 시작의 판독 번호 · 끊김 번호 (OW29)
     $script:safeStopFlagMock = [bool]$Spec.F9
     $script:otherWaitClicks = New-Object System.Collections.Generic.List[object]
     $script:otherWaitReads = New-Object System.Collections.Generic.List[object]
@@ -5924,6 +6052,7 @@ function Reset-OtherWaitRow {
     $script:otherWaitReturnCalls = New-Object System.Collections.Generic.List[string]
     $script:otherWaitReturnExit = [bool]$Spec.ReturnExit
     $script:otherWaitClickTries = 0
+    $script:clickHoldAfterWait = $false
     $script:otherWaitSelectionTrue = 0
     $script:otherWaitPrevRead = ''
     # 행 훅 상태 (훅이 $script: 로만 읽고 씀)
@@ -5984,7 +6113,7 @@ function Format-OtherWaitRow {
 $OTHER_HOOK_SELECTION_DELAY = { if (($script:otherWaitClicks.Count -ge 1) -and (@('hud', 'quest') -notcontains $script:otherWaitPrevRead)) { Step-VirtualClock $OW19_DELAY_SECONDS } }   # 확인 창 판독 지연(바깥 회전 판독은 그대로)
 $OTHER_HOOK_PAIR_FAIL_ONCE_AFTER_SEND = { param($Name) if (($Name -eq 'pair') -and ($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookThrown)) { $script:otherHookThrown = $true; $script:otherHookFailAt = Get-VirtualElapsed; 'fail' } }
 
-# ── §9 행 - 대기 66 (명세 3.1: OW · PM · WA-S · SW · OS). 시각표 'X@a' = (a, 'X') · 전송 뒤 전이 OnSend = @{ 전송 번호 = (전송 뒤 초, 약어) … } ──
+# ── §9 행 - 대기 69 (명세 3.1: OW · PM · WA-S · SW · OS). 시각표 'X@a' = (a, 'X') · 전송 뒤 전이 OnSend = @{ 전송 번호 = (전송 뒤 초, 약어) … } ──
 $OTHER_WAIT_ROWS = [ordered]@{
     # 출처 · 확인 창
     'OW1'    = @{ Desc = 'R@0 · 전송 뒤 3초 S → confirmed · 전송 1 · 양보 0'; Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3, 'S')) } }
@@ -5996,7 +6125,7 @@ $OTHER_WAIT_ROWS = [ordered]@{
         Expect = { param($Row) ($Row.Result -ceq 'unconfirmed') -and ($Row.Unproven -eq 1) -and ($Row.Sends -eq 1) } }
     'OW4'    = @{ Desc = '확인 창 판독 같은 호출 안 일련번호 +1(판독 직전 값 기준) → confirmed'
         Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3, 'S')) }
-            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 3.0) -and (@('hud', 'quest') -notcontains $script:otherWaitPrevRead)) { $script:otherHookBumped = $true; $script:captureFailSerial++ } } }
+            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 3.0) -and (@('hud', 'quest') -notcontains $script:otherWaitPrevRead)) { $script:otherHookBumped = $true; $script:captureFailSerial++; $script:captureLossSerial++ } } }
         Expect = { param($Row) $Row.Result -ceq 'confirmed' } }
     'OW5'    = @{ Desc = '확인 창 음성 뒤 바깥 비선택(U) → 출처 폐기 · 전송 뒤 9.5초 S 는 unconfirmed'; Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(9.5, 'S')) } }
         Expect = { param($Row) $Row.Result -ceq 'unconfirmed' } }
@@ -6015,13 +6144,38 @@ $OTHER_WAIT_ROWS = [ordered]@{
         Expect = { param($Row) $Row.Result -ceq 'confirmed' } }
     'OW25'   = @{ Desc = '확인 창 첫 판독 직전 양보 누적 +100ms(게이트 밖 양보) → 출처 거부 · unconfirmed'
         Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(8.32, 'S')) }
-            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped)) { $script:otherHookBumped = $true; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 100 } } }
+            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped)) { $script:otherHookBumped = $true; $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 100; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + 100 } } }
         Expect = { param($Row) $Row.Result -ceq 'unconfirmed' } }
     'OW28'   = @{ Desc = '확인 창 안 일련번호 +1 → 판독 중 되돌림 → 확인 창 출처 거짓의 명시 폐기가 뒤 회전의 선택 화면을 거부 · unconfirmed'
         Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3.0, 'S')) }
-            TimeHooks = @({ if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 3.1)) { $script:otherHookBumped = $true; $script:captureFailSerial++; $script:otherHookRestoreAt = (Get-VirtualElapsed) + 0.02 }
-                    elseif (($null -ne $script:otherHookRestoreAt) -and ((Get-VirtualElapsed) -ge $script:otherHookRestoreAt)) { $script:captureFailSerial--; $script:otherHookRestoreAt = $null } }) }
+            TimeHooks = @({ if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 3.1)) { $script:otherHookBumped = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:otherHookRestoreAt = (Get-VirtualElapsed) + 0.02 }
+                    elseif (($null -ne $script:otherHookRestoreAt) -and ((Get-VirtualElapsed) -ge $script:otherHookRestoreAt)) { $script:captureFailSerial--; $script:captureLossSerial--; $script:otherHookRestoreAt = $null } }) }
         Expect = { param($Row) $Row.Result -ceq 'unconfirmed' } }
+    # 다른 창 기다림 - 출처는 끊김 번호와 손댐 장부로만 견줍니다 (2026-12-27 '다른 창' 설계 4.2). OW25(조작) · OW28(화면 끊김)이 같은 자리의 반대쪽입니다
+    'OW29'   = @{ Desc = '앞서 화면이 한 번 끊겼고(끊김 번호 1) 다른 창을 세 번 기다린(판독 번호 4) 워커 → confirmed · 전송 1'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3, 'S')) }; Serials = @(4, 1) }
+        Expect = { param($Row) ($Row.Result -ceq 'confirmed') -and ($Row.Sends -eq 1) -and ($Row.Unproven -eq 0) } }
+    'OW30'   = @{ Desc = '확인 창 첫 판독이 다른 창을 5초 기다리기만 함(판독 번호 · 총 장부만 오름) → 출처 유효 · confirmed · 양보 0'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3, 'S')) }
+            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and (@('hud', 'quest') -notcontains $script:otherWaitPrevRead)) { $script:otherHookBumped = $true; Register-OtherCoverWait 5 } } }
+        Expect = { param($Row) ($Row.Result -ceq 'confirmed') -and ($Row.Yields -eq 0) -and ($script:captureFailSerial -eq 1) -and ($Row.T -ge ((Get-OtherWaitFirstClick $Row) + 8)) } }
+    'OW31'   = @{ Desc = '확인 창이 끝난 바로 뒤 바깥 회전의 선택 화면 판독이 다른 창을 5초 기다리기만 함 → 출처 유효 · confirmed · 안내 0'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(8.32, 'S')) }
+            SelectionHook = { if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and (@('hud', 'quest') -contains $script:otherWaitPrevRead)) { $script:otherHookBumped = $true; Register-OtherCoverWait 5 } } }
+        Expect = { param($Row) ($Row.Result -ceq 'confirmed') -and ($Row.Unproven -eq 0) -and ($script:captureFailSerial -eq 1) } }
+    'OW32'   = @{ Desc = '첫 회전의 짝 판독이 다른 창을 5초 기다림 → 다음 회전이 새로 읽고 바로 누름(물림이 남아 헛누름 한 번을 더 하지 않음) · 클릭 시도 1 · 양보 0'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(,@(3, 'S')) }
+            ReadHook = { param($Name) if (($Name -eq 'pair') -and (-not $script:otherHookOnce)) { $script:otherHookOnce = $true; Register-OtherCoverWait 5 } } }
+        Expect = { param($Row) ($Row.Result -ceq 'confirmed') -and ($Row.Sends -eq 1) -and ($Row.ClickTries -eq 1) -and ($Row.Yields -eq 0) -and ((Get-OtherWaitFirstClick $Row) -ge 7) } }
+    # 선택 화면을 본 뒤 마지막 패널 판독이 기다리면 선택 화면은 기다리기 앞의 것 → 그 회전은 정하지 않고 다음 회전이 새로 읽음 (2026-12-27 구현 리뷰)
+    'OW33'   = @{ Desc = '바깥 회전에서 선택 화면을 본 뒤 패널 판독이 다른 창을 5초 기다렸고 그사이 던전 안으로 바뀜 → 옛 선택 화면으로 끝내지 않음 · inside · 전송 1'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(8.32, 'S'), @(10, 'I')) }
+            ReadHook = { param($Name) if (($Name -eq 'panel') -and ($script:otherWaitSelectionTrue -ge 1) -and (-not $script:otherHookOnce)) { $script:otherHookOnce = $true; Register-OtherCoverWait 5 } } }
+        Expect = { param($Row) ($Row.Result -ceq 'inside') -and ($Row.Sends -eq 1) -and ($Row.Unproven -eq 0) } }
+    'OW34'   = @{ Desc = '같은 기다림인데 선택 화면 그대로 → 다음 회전이 다시 보고 confirmed (출처는 그대로) · 선택 양성 판독 2 · 안내 0'
+        Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(8.32, 'S')) }
+            ReadHook = { param($Name) if (($Name -eq 'panel') -and ($script:otherWaitSelectionTrue -ge 1) -and (-not $script:otherHookOnce)) { $script:otherHookOnce = $true; Register-OtherCoverWait 5 } } }
+        Expect = { param($Row) ($Row.Result -ceq 'confirmed') -and ($Row.Sends -eq 1) -and ($Row.SelectionTrue -eq 2) -and ($Row.Unproven -eq 0) } }
     # 재클릭 · 짝
     'OW7'    = @{ Desc = '첫 전송 뒤 R 그대로 → 확인 창 뒤 재클릭 1 → 둘째 전송 뒤 S · confirmed · 전송 2 · 전송 간격 ≥ 확인 창 8초'; Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 2 = @(,@(3, 'S')) } }
         Expect = { param($Row) $sendTimes = @($Row.Clicks | ForEach-Object { [double]$_.T }); ($Row.Result -ceq 'confirmed') -and ($Row.Sends -eq 2) -and ($sendTimes.Count -eq 2) -and (($sendTimes[1] - $sendTimes[0]) -ge 8) } }
@@ -6167,8 +6321,8 @@ $OTHER_WAIT_ROWS = [ordered]@{
             ($Row.T -ge ($sendAt + $OTHER_WAIT_LIMIT)) -and ($Row.T -lt ($sendAt + $OTHER_WAIT_LIMIT + 1)) } }
     'OS4r'   = @{ Desc = '확인 창 끝 일련번호 +1(등록 없음) → 바깥 회전 선택 양성 · 출처 거짓 → 명시 폐기 → 다음 회전 서두 전 되돌림 → 그 회전 선택 양성이어도 확정 0 · unconfirmed'
         Spec = @{ Timeline = @(,@(0, 'R')); OnSend = @{ 1 = @(@(0.01, 'U'), @(8.32, 'S')) }
-            TimeHooks = @({ if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 8.48)) { $script:otherHookBumped = $true; $script:captureFailSerial++; $script:otherHookRestoreAt = (Get-VirtualElapsed) + 0.25 }
-                    elseif (($null -ne $script:otherHookRestoreAt) -and ((Get-VirtualElapsed) -ge $script:otherHookRestoreAt)) { $script:captureFailSerial--; $script:otherHookRestoreAt = $null } }) }
+            TimeHooks = @({ if (($script:otherWaitClicks.Count -ge 1) -and (-not $script:otherHookBumped) -and ((Get-VirtualElapsed) -ge 8.48)) { $script:otherHookBumped = $true; $script:captureFailSerial++; $script:captureLossSerial++; $script:otherHookRestoreAt = (Get-VirtualElapsed) + 0.25 }
+                    elseif (($null -ne $script:otherHookRestoreAt) -and ((Get-VirtualElapsed) -ge $script:otherHookRestoreAt)) { $script:captureFailSerial--; $script:captureLossSerial--; $script:otherHookRestoreAt = $null } }) }
         Expect = { param($Row) ($Row.Result -ceq 'unconfirmed') -and ($Row.Sends -eq 1) -and ($Row.Unproven -eq 1) } }
     'OS5'    = @{ Desc = '출처 없는 S 가 복구 회전(짝 판독 실패)과 유효 회전에 번갈아 → 안내 1 · 확정 0 · 선택 양성 판독 ≥ 4 · [L, L + 3) 에 unconfirmed'
         Spec = @{ Timeline = @(,@(0, 'S')); ReadHook = { param($Name) if ($Name -eq 'pair') { $script:otherHookPairCount++; if (($script:otherHookPairCount % 2) -eq 1) { 'fail' } } } }
@@ -6330,12 +6484,12 @@ function Get-OtherAncestorIfs {
 }
 $IS_OTHER_RESULT_SUBJECT = { param($Node) ($Node -is [VariableExpressionAst]) -and ($Node.VariablePath.UserPath -eq 'otherResult') }
 $OTHER_VALIDITY_CODE = '$script:screenCaptureFailing -or $script:captureFailSerial -ne $turnSerial'
-$OTHER_PROVENANCE_FORMAT = 'Test-AbyssSelectionProvenance -Expected $otherExpected -ExpectedSerial $otherExpectedSerial -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial {0} -YieldMs ([double]$script:userYieldTotalMs)'
+$OTHER_PROVENANCE_FORMAT = 'Test-AbyssSelectionProvenance -Expected $otherExpected -ExpectedSerial $otherExpectedSerial -ExpectedYieldMs $otherExpectedYieldMs -ReferenceSerial {0} -YieldMs ([double]$script:userTouchTotalMs)'
 # 선택 양성 예외 조건 - 패널 항은 분류 함수 순위 1('panel') if 의 조건 글자(소스 캡처)에서 인자 이름만 이 회전 판독 변수로 바꾼 것 (명세 3.2 SEL-1)
 $otherRank1Ifs = @((Get-WorkerFunction 'Resolve-AbyssOtherWaitScreen').Body.FindAll({ param($candidate) ($candidate -is [IfStatementAst]) -and (@($candidate.Clauses[0].Item2.Statements).Count -eq 1) -and
             ((Get-NodeCode $candidate.Clauses[0].Item2.Statements[0]) -ceq "return 'panel'") }, $true))
 $otherPanelCondition = $(if ($otherRank1Ifs.Count -eq 1) { (Get-NodeCode $otherRank1Ifs[0].Clauses[0].Item1).Replace('$PanelKind', '$panelKind').Replace('-Text $BottomText', '-Text ([string]$pairRead.Text)') } else { "(순위 1 if $($otherRank1Ifs.Count)개)" })
-$OTHER_EXCEPTION_CODE = '$selectionNow -and (-not (' + $otherPanelCondition + ')) -and (-not $script:screenCaptureFailing)'
+$OTHER_EXCEPTION_CODE = '$selectionNow -and (-not (' + $otherPanelCondition + ')) -and (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $selectionSerial)'
 
 # P0 - 호출: 대기 = 끝 함수 안 1 · 끝 함수 = 끝(retry) 3 + 재개 끝 2 + 본류 1 (구현 명세 ⑤b4 3.4 · ⑤b5 · ⑤c)
 $otherWaitOwners = @(Get-CommandNodes -Node $workerAst -Name 'Wait-AbyssOtherSelection' | ForEach-Object { Get-EnclosingFunctionName $_ }) -join ','
@@ -6386,8 +6540,8 @@ Check-Equal 'R5-P2(⑤b3) 시계 - New 1 · 루프 안 New 0 · Set 1 · 전송 
 
 # R6-P3 - 대기 안 출처 판정 = 바깥(선택 양성 예외 - 회전 서두 기준) + 확인 창(판독 직전 기준) 인자 글자 · 워커 전체 4
 $otherProvenanceTexts = @(Get-CommandNodes -Node $otherWaitNode -Name 'Test-AbyssSelectionProvenance' | ForEach-Object { Get-OtherFlatCode $_ } | Sort-Object)
-$otherProvenanceWant = @(($OTHER_PROVENANCE_FORMAT -f '$turnSerial'), ($OTHER_PROVENANCE_FORMAT -f '$confirmSerial')) | Sort-Object
-Check-Equal 'R6-P3(⑤b3) 출처 판정 - 대기 안 바깥(-ReferenceSerial $turnSerial) + 확인 창(-ReferenceSerial $confirmSerial) 인자 글자 · 워커 전체 4' `
+$otherProvenanceWant = @(($OTHER_PROVENANCE_FORMAT -f '$turnLossSerial'), ($OTHER_PROVENANCE_FORMAT -f '$confirmSerial')) | Sort-Object
+Check-Equal 'R6-P3(⑤b3) 출처 판정 - 대기 안 바깥(-ReferenceSerial $turnLossSerial) + 확인 창(-ReferenceSerial $confirmSerial) 인자 글자 · 워커 전체 4' `
     ('{0} | {1}' -f ($otherProvenanceTexts -join ' ## '), @(Get-CommandNodes -Node $workerAst -Name 'Test-AbyssSelectionProvenance').Count) ('{0} | 4' -f ($otherProvenanceWant -join ' ## '))
 
 # R6-P4 - 출처 폐기 `$otherExpected = `$false 여덟 자리(AST 소유 - 명세 3.2 표)가 각 1 · 그 밖 0. 출처 거짓 두 자리는 바로 앞 형제가 그 단계의 출처 판정 if,
@@ -6437,7 +6591,7 @@ function Get-OtherDiscardPlace {
         if ((($nodeAt + 2) -eq $blockStatements.Count) -and ($blockStatements[$nodeAt + 1] -is [BreakStatementAst]) -and ($null -eq $blockStatements[$nodeAt + 1].Label)) { return 'window-provenance-false' }
         return 'other:window-no-break'
     }
-    if ($ownerCondition -ceq $OTHER_EXCEPTION_CODE) { if ($previousCondition -ceq ($OTHER_PROVENANCE_FORMAT -f '$turnSerial')) { return 'outer-provenance-false' }; return 'other:outer-not-after-provenance' }
+    if ($ownerCondition -ceq $OTHER_EXCEPTION_CODE) { if ($previousCondition -ceq ($OTHER_PROVENANCE_FORMAT -f '$turnLossSerial')) { return 'outer-provenance-false' }; return 'other:outer-not-after-provenance' }
     return ('other:' + $ownerCondition)
 }
 $otherDiscardNodes = @($otherWaitNode.FindAll({ param($candidate) ($candidate -is [AssignmentStatementAst]) -and (Test-IsVariable $candidate.Left 'otherExpected') -and (Test-IsVariable $candidate.Right 'false') }, $true))
@@ -6464,7 +6618,7 @@ if ($otherExceptionIfs.Count -eq 1) {
     $sel1Parts += ('else없음=' + (($exceptionIf.Clauses.Count -eq 1) -and ($null -eq $exceptionIf.ElseClause)))
     $sel1Parts += ('⑥뒤⑦앞=' + ($previousIsSixth -and $nextIsSeventh))
     $exceptionBody = @($exceptionIf.Clauses[0].Item2.Statements)
-    $bodyProvenance = ($exceptionBody.Count -ge 1) -and ($exceptionBody[0] -is [IfStatementAst]) -and ((Get-OtherFlatCode $exceptionBody[0].Clauses[0].Item1) -ceq ($OTHER_PROVENANCE_FORMAT -f '$turnSerial')) -and
+    $bodyProvenance = ($exceptionBody.Count -ge 1) -and ($exceptionBody[0] -is [IfStatementAst]) -and ((Get-OtherFlatCode $exceptionBody[0].Clauses[0].Item1) -ceq ($OTHER_PROVENANCE_FORMAT -f '$turnLossSerial')) -and
         ($exceptionBody[0].Clauses.Count -eq 1) -and ($null -eq $exceptionBody[0].ElseClause) -and (@($exceptionBody[0].Clauses[0].Item2.Statements).Count -eq 1) -and
         ((Get-NodeCode $exceptionBody[0].Clauses[0].Item2.Statements[0]) -ceq "return @{ Result = 'confirmed'; Sends = `$otherSends; LastKind = 'selection' }")
     $bodyDiscard = ($exceptionBody.Count -ge 2) -and ((Get-NodeCode $exceptionBody[1]) -ceq '$otherExpected = $false')
@@ -6486,7 +6640,7 @@ $otherNoticeLiterals = @($otherWaitNode.FindAll({ param($candidate) (($candidate
 $sel2Parts += ('⑨selection갈래=' + $otherNinthSelection)
 $sel2Parts += ('안내글자=' + $otherNoticeLiterals)
 Check-Equal 'SEL-1(⑤b3) 선택 양성 예외 if 1 - 조건 세 항 글자(선택 화면 · 분류 순위 1 조건의 부정(소스 캡처) · 지금 실패 아님) · else 0 · ⑥ 간접 양보 if 바로 뒤 · ⑦ 유효성 if 바로 앞 형제' ($sel1Parts -join ' ') '조건=True else없음=True ⑥뒤⑦앞=True'
-Check-Equal "SEL-2(⑤b3) 예외 본문 셋 - 출처(-ReferenceSerial `$turnSerial) 참 → confirmed 반환 · 명시 폐기 · 안내 1회 · continue·break 0 · ⑨ 'selection' 갈래 0 · 출처 없음 글자 1" ($sel2Parts -join ' ') `
+Check-Equal "SEL-2(⑤b3) 예외 본문 셋 - 출처(-ReferenceSerial `$turnLossSerial) 참 → confirmed 반환 · 명시 폐기 · 안내 1회 · continue·break 0 · ⑨ 'selection' 갈래 0 · 출처 없음 글자 1" ($sel2Parts -join ' ') `
     '출처참confirmed=True 명시폐기=True 안내1회=True continue·break=0 ⑨selection갈래=0 안내글자=1'
 
 # R6-P5 - 안전 중지 예약: 대기 0 · 끝 함수 Remove-Item 1(대기 결과 'confirmed' 갈래 안)
@@ -6528,7 +6682,7 @@ $OTHER_R5P1_ANCHORS = @(
     @{ Label = 'catch'; Match = { param($Node) $Node -is [CatchClauseAst] } },
     @{ Label = '⑥ 간접 양보'; Match = { param($Node) ($Node -is [IfStatementAst]) -and (Test-HasVariable $Node.Clauses[0].Item1 'script:userYieldTotalMs') -and (Test-HasVariable $Node.Clauses[0].Item1 'turnYieldMs') } },
     @{ Label = '선택 양성 예외'; Match = { param($Node) ($Node -is [IfStatementAst]) -and (Test-HasVariable $Node.Clauses[0].Item1 'selectionNow') } },
-    @{ Label = '바깥 출처 판정'; Match = { param($Node) ($Node -is [CommandAst]) -and ($Node.GetCommandName() -eq 'Test-AbyssSelectionProvenance') -and (Test-IsVariable (Get-CommandArgument -Command $Node -Name 'ReferenceSerial') 'turnSerial') } },
+    @{ Label = '바깥 출처 판정'; Match = { param($Node) ($Node -is [CommandAst]) -and ($Node.GetCommandName() -eq 'Test-AbyssSelectionProvenance') -and (Test-IsVariable (Get-CommandArgument -Command $Node -Name 'ReferenceSerial') 'turnLossSerial') } },
     @{ Label = '⑦ 유효성'; Match = { param($Node) ($Node -is [IfStatementAst]) -and (Test-HasVariable $Node.Clauses[0].Item1 'script:screenCaptureFailing') -and (Test-HasVariable $Node.Clauses[0].Item1 'turnSerial') } },
     @{ Label = '⑧ 분류'; Match = { param($Node) ($Node -is [CommandAst]) -and ($Node.GetCommandName() -eq 'Resolve-AbyssOtherWaitScreen') } },
     @{ Label = '⑩ 마감'; Match = { param($Node) ($Node -is [CommandAst]) -and ($Node.GetCommandName() -eq 'Test-AbyssMemberClockExpired') -and (Test-IsVariable (Get-CommandArgument -Command $Node -Name 'Clock') 'selectClock') } },
@@ -6572,7 +6726,7 @@ function Get-OtherR5P1Problems {
     return $problemList.ToArray()
 }
 $otherR5P1Problems = @(Get-OtherR5P1Problems)
-Check-True 'R5-P1(⑤b3) 회전 순서(뜻 - 평가 순서): 서두 메타 비움 < ① 동결 < ② 양보 < ③ 탐침 복구 뒤 < ④ 스윕 분류 < ⑤ 짝 < 패널 < catch < ⑥ 간접 양보 < 선택 양성 예외 < 바깥 출처 판정(-ReferenceSerial $turnSerial) < ⑦ 유효성 < ⑧ 분류 < ⑩ 마감 < ⑪ 클릭 < ⑫ 기본 대기 · 동결 블록 = 원문 여섯 문장' `
+Check-True 'R5-P1(⑤b3) 회전 순서(뜻 - 평가 순서): 서두 메타 비움 < ① 동결 < ② 양보 < ③ 탐침 복구 뒤 < ④ 스윕 분류 < ⑤ 짝 < 패널 < catch < ⑥ 간접 양보 < 선택 양성 예외 < 바깥 출처 판정(-ReferenceSerial $turnLossSerial) < ⑦ 유효성 < ⑧ 분류 < ⑩ 마감 < ⑪ 클릭 < ⑫ 기본 대기 · 동결 블록 = 원문 여섯 문장' `
     ($otherR5P1Problems.Count -eq 0) ($otherR5P1Problems -join ' · ')
 
 # WAIT - 대기 값 정확 고정 (구현 리뷰 B P3 · 명세 1.2 ① · ⑫). R5-P1 은 ⑫ 기본 대기만 값으로 보고(앵커) 동결 블록의 대기는 이름만 봐서, 굶김 회전의 700ms 대기(근사
@@ -6655,23 +6809,35 @@ $otherClickAt = $otherLoopText.IndexOf('Click-GamePoint', [StringComparison]::Or
 $otherReadsBetween = $(if (($otherPanelAt -ge 0) -and ($otherClickAt -gt $otherPanelAt)) { [regex]::Matches($otherLoopText.Substring($otherPanelAt + 'Get-AbyssPanelKind'.Length, $otherClickAt - $otherPanelAt - 'Get-AbyssPanelKind'.Length), $OTHER_READ_NAMES).Count } else { -1 })
 Check-Equal 'R5-P13(⑤b3) 짝 < 패널 < 클릭 / 패널과 클릭 사이 판독' ('{0}/{1}' -f (($otherPairAt -ge 0) -and ($otherPairAt -lt $otherPanelAt) -and ($otherPanelAt -lt $otherClickAt)), $otherReadsBetween) 'True/0'
 
-# R5-P16 - 창 좌표 throw 제한 catch: try 2 · 각 catch 판정 = §8 Get-WindowCatchProblems(절 1 · 형식 0 · 단독 throw · 잎 셋 - 두 캡처 문구 정확 일치) ·
+# R5-P16 - 창 좌표 throw 제한 catch: try 3(회전 · 확인 고리를 감싼 것 · 확인 창 판독 - 원문 차례) · 각 catch 판정 = §8 Get-WindowCatchProblems(절 1 · 형식 0 · 단독 throw · 잎 셋 - 두 캡처 문구 정확 일치) ·
 #   try 본문 모양 - 회전 try = ④ 스윕 if + ⑤ 판독 if(스윕 if 를 try 밖으로 옮기면 스윕의 창 좌표 throw 가 catch 를 벗어남) · 확인 창 try = 선택 화면 판독 대입 1
+#   확인 고리를 감싼 것(2026-12-27 '다른 창' 설계 나10 ④) = catch 없음 · 본문은 foreach 1..6 하나 · 바로 앞 문장이 확인 고리 표시를 세우고 finally 한 문장이 내림 - 이긴 회전이 continue 로 나가도 내려갑니다
 function Get-OtherR5P16Problems {
     $problemList = New-Object System.Collections.Generic.List[string]
     $tryNodes = @($otherWaitNode.FindAll({ param($candidate) $candidate -is [TryStatementAst] }, $true) | Sort-Object { $_.Extent.StartOffset })
-    if ($tryNodes.Count -ne 2) { $problemList.Add("try $($tryNodes.Count)개"); return $problemList.ToArray() }
+    if ($tryNodes.Count -ne 3) { $problemList.Add("try $($tryNodes.Count)개"); return $problemList.ToArray() }
+    $guardTry = $tryNodes[1]
+    $guardStatements = @($guardTry.Body.Statements)
+    $guardFinally = @(if ($null -ne $guardTry.Finally) { $guardTry.Finally.Statements })
+    $guardSiblings = @($guardTry.Parent.Statements)
+    $guardAt = [array]::IndexOf($guardSiblings, $guardTry)
+    if (($guardTry.CatchClauses.Count -ne 0) -or ($guardStatements.Count -ne 1) -or (-not ($guardStatements[0] -is [ForEachStatementAst])) -or ((Get-NodeCode $guardStatements[0].Condition) -cne '1..6') -or
+        ($guardFinally.Count -ne 1) -or ((Get-NodeCode $guardFinally[0]) -cne '$script:coverConfirmWindow = $false') -or
+        ($guardAt -lt 1) -or ((Get-NodeCode $guardSiblings[$guardAt - 1]) -cne '$script:coverConfirmWindow = $true')) {
+        $problemList.Add("확인 고리를 감싼 try 모양이 다름(catch $($guardTry.CatchClauses.Count) · 본문 $($guardStatements.Count) · finally $($guardFinally.Count))")
+    }
+    if ($tryNodes[2].Extent.EndOffset -gt $guardTry.Extent.EndOffset) { $problemList.Add('확인 창 판독이 확인 고리 밖에 있음') }
     $turnStatements = @($tryNodes[0].Body.Statements)
     if (($turnStatements.Count -ne 2) -or (-not ($turnStatements[0] -is [IfStatementAst])) -or (-not (Test-HasCommand $turnStatements[0].Clauses[0].Item1 'Invoke-PurchasePopupSweep')) -or
         (-not ($turnStatements[1] -is [IfStatementAst])) -or (-not (Test-HasCommand $turnStatements[1].Clauses[0].Item2 'Find-AbyssRewardButtonPair'))) { $problemList.Add("회전 try 본문 = ④ 스윕 if + ⑤ 판독 if 가 아님(문장 $($turnStatements.Count)개)") }
-    $windowStatements = @($tryNodes[1].Body.Statements)
+    $windowStatements = @($tryNodes[2].Body.Statements)
     if (($windowStatements.Count -ne 1) -or (-not ($windowStatements[0] -is [AssignmentStatementAst])) -or (-not (Test-IsVariable $windowStatements[0].Left 'confirmSelection')) -or
         (-not (Test-HasCommand $windowStatements[0].Right 'Test-AbyssSelectionScreen'))) { $problemList.Add("확인 창 try 본문 = 선택 화면 판독 대입 하나가 아님(문장 $($windowStatements.Count)개)") }
-    for ($tryIndex = 0; $tryIndex -lt 2; $tryIndex++) { foreach ($catchProblem in @(Get-WindowCatchProblems -TryNode $tryNodes[$tryIndex])) { $problemList.Add(('try{0} {1}' -f ($tryIndex + 1), $catchProblem)) } }
+    foreach ($tryIndex in @(0, 2)) { foreach ($catchProblem in @(Get-WindowCatchProblems -TryNode $tryNodes[$tryIndex])) { $problemList.Add(('try{0} {1}' -f ($tryIndex + 1), $catchProblem)) } }
     return $problemList.ToArray()
 }
 $otherR5P16Problems = @(Get-OtherR5P16Problems)
-Check-True "R5-P16(⑤b3) 창 좌표 throw 제한 catch - try 2 · 회전 try 본문 = ④ 스윕 if + ⑤ 판독 if · 확인 창 try 본문 = 선택 화면 판독 대입 1 · 각 catch 절 1 · 형식 0 · 단독 throw · 조건 = -not(플래그 ∧ 원인 = $WINDOW_GONE_CAUSE ∧ 메시지 ∈ 두 캡처 문구)" `
+Check-True "R5-P16(⑤b3) 창 좌표 throw 제한 catch - try 3 · 확인 고리를 감싼 try = catch 없음 · 표시 세우기/내리기 · 회전 try 본문 = ④ 스윕 if + ⑤ 판독 if · 확인 창 try 본문 = 선택 화면 판독 대입 1 · 각 catch 절 1 · 형식 0 · 단독 throw · 조건 = -not(플래그 ∧ 원인 = $WINDOW_GONE_CAUSE ∧ 메시지 ∈ 두 캡처 문구)" `
     ($otherR5P16Problems.Count -eq 0) ($otherR5P16Problems -join ' · ')
 
 # PT4 · P5b-2 자리 - 짝 판독을 부르는 곳 = '다른 던전 가기' 대기 · '다시 하기' 클릭 루프(구현 명세 ⑤b4 3.4) · 분류 함수를 부르는 곳 = 대기 1
@@ -6790,6 +6956,7 @@ $RETRY_LINE_SAFE = [string]$retryJudgeSafe[0].Value
 $RETRY_LINE_LAST_FORMAT = ([string]$retryJudgeLast[0].Value).Replace([string]$retryJudgeLast[0].NestedExpressions[0].Extent.Text, '{0}')
 $RETRY_LINE_CONTINUE_FORMAT = "[어비스] 지정 시간 {0} 전에 '다시 하기'로 이어 가기로 정했습니다 - 다음 판에 들어갔고 다음 워커가 이어받습니다"
 $RETRY_LINE_RECLICK = "[어비스] '다시 하기' 뒤 보상 화면이 그대로라 한 번 더 누릅니다"
+$RETRY_LINE_UNSEEN = '[어비스] 게임이 오래 가려져 있던 사이 새 판이 끝나 넘긴 화면이면 그 판은 세지 않습니다'   # '다른 창' 단위 5-2 구현 리뷰 - 누른 뒤 60초 넘게 가려져 있던 판에서만, 위 줄 바로 뒤
 $RETRY_LINE_TWICE = "[어비스] '다시 하기' 를 두 번 눌러도 보상 화면이 그대로입니다 - '다른 던전 가기' 로 선택 화면에서 마칩니다"
 # 'unconfirmed' 두 문구(명세 1.3 · B-3 - 전송 0 / 재클릭 호출). 전송 0 문구는 명세 리뷰 2 P3 로 '보상 화면이 아닌 화면이 이어져' → '이번 클릭을 보내지 못한 채 확인 대기 시간이
 #   지나'(RC1h - 첫 결측이 마감 회전이면 그 회전은 보상 화면이라 옛 글자가 사실과 어긋남). RC2a · RC1h 는 전송 0 문구 그대로를, RC2b 는 재클릭 호출 문구 그대로를 마지막 줄로 봅니다
@@ -7212,7 +7379,7 @@ function Invoke-RetryReentryCall {
         $reentryRecord.Result = [string]$reentryStub.Result
         $reentryRecord.End = Get-VirtualElapsed
         # PromptStreak = 끝의 엄격 클리어 화면 연속(재입장대기_클리어화면 7.1 - 스텁에 없으면 0 · 'timeout' 갈래의 추론 재입장 조건 입력)
-        return @{ Result = [string]$reentryStub.Result; LastKind = [string]$reentryStub.LastKind; PanelSeen = [bool]$reentryStub.PanelSeen; PromptStreak = [int]$reentryStub.PromptStreak }
+        return @{ Result = [string]$reentryStub.Result; LastKind = [string]$reentryStub.LastKind; PanelSeen = [bool]$reentryStub.PanelSeen; PromptStreak = [int]$reentryStub.PromptStreak; LongUnseen = [bool]$reentryStub.LongUnseen }
     }
     $script:retryInWaiter++
     try {
@@ -7455,7 +7622,7 @@ function Invoke-RetryRow {
             $rowReturn = ($retryOut | ForEach-Object { [string]$_ }) -join ','
         } elseif ($entry -eq 'other') {
             $ending = $(if ($Spec.Ending) { [string]$Spec.Ending } else { 'ready' })
-            $null = Complete-AbyssOtherSelection -Game $null -Ending $ending -Nonce $RETRY_NONCE
+            $null = Complete-AbyssOtherSelection -Game $null -Ending $ending -Nonce $RETRY_NONCE -LongUnseen:([bool]$Spec.LongUnseen)
         } else {
             $clickOut = @(Invoke-AbyssRetryClick -Game $null -Nonce $RETRY_NONCE)
             if (($clickOut.Count -eq 1) -and ($clickOut[0] -is [hashtable])) {
@@ -7573,6 +7740,7 @@ $RETRY_HOOK_F9_DURING_YIELD = { if ((-not $script:retryHookDone) -and ($script:y
 # 구현 단위 ⑥d 행 도움 (LN1~LN9) - 재입장 대기 호출의 인자 글 '결과/한도/보고/필드/도전/유예/목표' · 로그 꼬리 N 줄(진단 집계 줄 뺌) · 준비 패널이 아닌 시간 초과의 끝 꼴
 $LEADER_FIELD_CANCEL_LINE = "[완료] '다시 하기' 뒤 던전 밖(필드)으로 나온 것이 확인돼 다시 누르지 않고 멈춥니다"                  # 명세 9절 M23 (고정 사본)
 $LEADER_HAND_CANCEL_LINE = "[완료] 파티 준비가 취소돼 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"                # 명세 9절 M24 (고정 사본)
+$LONG_UNSEEN_CANCEL_LINE = "[완료] 입장이 취소됐거나, 못 본 사이 새 판이 끝나 보상 화면으로 넘어가 '다시 하기'를 다시 누르지 않고 어비스 선택 화면에서 멈춥니다"   # '다른 창' 단위 5-2 - 누른 뒤 60초 넘게 가려져 있던 판만
 $LEADER_REENTRY_WITH_CONFIRM = "{0}/$timeoutPartyMatch/True/True/True/True/entry · {1}/$abyssReadyCancelConfirmSeconds/False/False/False/True/reward"
 function Format-LeaderReentry { param($Row) return (@($Row.Reentry | ForEach-Object { '{0}/{1}/{2}/{3}/{4}/{5}/{6}' -f $_.Result, $_.Limit, $_.Report, $_.ReportField, $_.Challenge, $_.Grace, $_.Target }) -join ' · ') }
 function Get-LeaderRetryTail { param($Row, [int]$Count) return (@($Row.Logs | Where-Object { -not $_.StartsWith('[진단]', [StringComparison]::Ordinal) } | Select-Object -Last $Count) -join '|') }
@@ -7735,7 +7903,7 @@ $RETRY_ROWS = [ordered]@{
         Expect = { param($Row) ($Row.Exit -ceq '__EXIT__4') -and ($Row.Last -ceq $OTHER_DONE_CANCELLED) -and ($Row.RetrySends -eq 1) -and ($Row.Removed -eq 0) -and $Row.FlagEnd } }
     'WA-X4'  = @{ Desc = "원문 대기 · R 10초(클릭 무반응) → 'reclick' → 재클릭 1(commit 뒤 - 재판단 0) → 둘째 대기 'entered' · 코드 11 · retry-attempt 1"
         Spec = @{ Timeline = @(,@(0, 'R')); Until = 1000; Verdict0 = 'continue'; RetrySend = @{ 2 = $RETRY_ENTER } }
-        Expect = { param($Row) ($Row.Exit -ceq '__EXIT__11') -and ($Row.RetrySends -eq 2) -and ($Row.Reclicks -eq 1) -and ($Row.Attempts -eq 1) -and ($Row.UpdateCalls -eq 1) -and (@($Row.Reentry).Count -eq 2) -and
+        Expect = { param($Row) ($Row.Exit -ceq '__EXIT__11') -and ($Row.RetrySends -eq 2) -and ($Row.Reclicks -eq 1) -and (-not (@($Row.Logs) -contains $RETRY_LINE_UNSEEN)) -and ($Row.Attempts -eq 1) -and ($Row.UpdateCalls -eq 1) -and (@($Row.Reentry).Count -eq 2) -and
             (@($Row.Reentry | Where-Object { $_.Report }).Count -eq 2) } }
     'WA-X5'  = @{ Desc = "원문 대기 · 'reclick' 두 번 → 상한(판당 전송 2) → '두 번 눌러도' 줄 → 폴백 ① 복귀 완료 · 코드 0"
         Spec = @{ Timeline = @(,@(0, 'R')); Until = 1000; Verdict0 = 'continue' }
@@ -7945,6 +8113,17 @@ $RETRY_ROWS = [ordered]@{
     'LN9c'   = @{ Desc = '우연한 만남 · 끝(other) rematch-cancelled · LN9b 와 같은 입력 → 재매칭 취소 글 그대로 · 코드 4 (첫째 자리는 WA-X3)'
         Spec = @{ Mode = 'party'; Entry = 'other'; Ending = 'rematch-cancelled'; OtherStub = $RETRY_OTHER_NOPAIR }
         Expect = { param($Row) ($Row.Exit -ceq '__EXIT__4') -and ($Row.Last -ceq $OTHER_DONE_CANCELLED) -and ($Row.DoneLines -eq 1) -and ($Row.Return2 -ceq '4|') } }
+    # '다른 창' 단위 5-2(2026-12-27) - 누른 뒤 60초 넘게 가려져 있다가 3버튼이 보임: 취소인지, 그사이 새 판이 끝나 사용자가 넘긴 것인지 못 가려 둘 다 적습니다(끝은 지금과 같음)
+    'LU1'    = @{ Desc = "우연한 만남 · 대기 'cancelled' · 오래 못 봄 → '다른 던전 가기' → 두 까닭을 함께 적은 글 · 코드 4"
+        Spec = @{ Mode = 'party'; Timeline = @(,@(0, 'R')); Until = 1000; Verdict0 = 'continue'; ReentryStubs = @(, @{ Result = 'cancelled'; LastKind = 'reward3'; PanelSeen = $true; LongUnseen = $true }) }
+        Expect = { param($Row) ($Row.Exit -ceq '__EXIT__4') -and ($Row.Last -ceq $LONG_UNSEEN_CANCEL_LINE) -and ($Row.DoneLines -eq 1) } }
+    'LU2'    = @{ Desc = "파티장 · 끝(other) rematch-cancelled · 오래 못 봄 · 대기 'no-pair' → 복귀 함수(안전 중지 코드 4) → 같은 글(둘째 자리) · 코드 4"
+        Spec = @{ Mode = 'party'; Matching = '파티장'; Entry = 'other'; Ending = 'rematch-cancelled'; LongUnseen = $true; OtherStub = $RETRY_OTHER_NOPAIR }
+        Expect = { param($Row) ($Row.Exit -ceq '__EXIT__4') -and ($Row.Last -ceq $LONG_UNSEEN_CANCEL_LINE) -and ($Row.DoneLines -eq 1) -and ($Row.Return2 -ceq '4|') } }
+    'LU3'    = @{ Desc = "대기 'reclick' · 오래 못 봄 → 지금처럼 한 번 더 누르고, 그사이 끝난 판이었으면 세지 않음을 바로 뒤에 한 줄 적음 → 입장 · 코드 11"
+        Spec = @{ Timeline = @(,@(0, 'R')); Until = 1000; Verdict0 = 'continue'; ReentryStubs = @(@{ Result = 'reclick'; LastKind = 'reward3'; LongUnseen = $true }, @{ Result = 'entered'; LastKind = 'inside' }) }
+        Expect = { param($Row) ($Row.Exit -ceq '__EXIT__11') -and ($Row.RetrySends -eq 2) -and ($Row.Reclicks -eq 1) -and
+            ((@($Row.Logs) -join '|').Contains("$RETRY_LINE_RECLICK|$RETRY_LINE_UNSEEN")) -and (@($Row.Logs | Where-Object { $_ -ceq $RETRY_LINE_UNSEEN }).Count -eq 1) } }
     'LN-P'   = @{ Desc = "파티장 · 원문 대기 · 권장 인원 팝업 → '도전하기' 1(글자 자리) → 준비 패널 → 던전 안 → 재입장 완료 · 코드 0 · 도전 안내 1 · 준비 패널 안내 1"
         Spec = @{ Mode = 'party'; Matching = '파티장'; Timeline = @(,@(0, 'R')); RetrySend = @{ 1 = @(,@(0.5, 'P')) }; ChallengeSend = @{ 1 = @(@(0.5, 'Rd'), @(3, 'I')) } }
         Expect = { param($Row) ($Row.Exit -ceq '__EXIT__0') -and ($Row.Last -ceq $RETRY_IH_LINE) -and ($Row.ChallengeSends -eq 1) -and ((Get-RetryClickText $Row) -ceq ('retry(636,654),waiter({0})' -f $CHALLENGE_POINT)) -and
@@ -8525,9 +8704,9 @@ $fcSelfAst = [Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
 $fcReplayFunctions = @($fcSelfAst.FindAll({ param($candidate) ($candidate -is [FunctionDefinitionAst]) -and ($candidate.Name -eq 'Invoke-RetryReplayRun') }, $true))
 $fcReplayCalls = @($(if ($fcReplayFunctions.Count -eq 1) { @($fcReplayFunctions[0].FindAll({ param($candidate) ($candidate -is [CommandAst]) -and ($candidate.GetCommandName() -eq 'Wait-AbyssReentry') }, $true)) }))
 $fcCallBNodes = @(Get-CommandNodes -Node $retryFinishNode -Name 'Wait-AbyssReentry')
-Check-Equal 'FC-S19 재생 실행의 재입장 대기 호출 인자(Game 제외 · 위치 인자 포함) = 워커 끝(retry) 호출 B 인자 - 재생 함수 1 · 호출 각 1 · 대기 스위치 4(+ -ChallengeFewMembers - ⑥d)' `
+Check-Equal 'FC-S19 재생 실행의 재입장 대기 호출 인자(Game 제외 · 위치 인자 포함) = 워커 끝(retry) 호출 B 인자 - 재생 함수 1 · 호출 각 1 · 대기 스위치 6(+ -ChallengeFewMembers - ⑥d · 클리어 화면 둘 - 단위 5-2)' `
     ('재생 함수 {0} · 호출 {1} · 스위치 {2} · {3}' -f $fcReplayFunctions.Count, $fcReplayCalls.Count, $fcReentrySwitches.Count, $(if ($fcReplayCalls.Count -eq 1) { Get-CallArgumentTexts $fcReplayCalls[0] -SwitchNames $fcReentrySwitches } else { '' })) `
-    ('재생 함수 1 · 호출 1 · 스위치 4 · {0}' -f $(if ($fcCallBNodes.Count -eq 1) { Get-CallArgumentTexts $fcCallBNodes[0] -SwitchNames $fcReentrySwitches } else { '(호출 B {0})' -f $fcCallBNodes.Count }))
+    ('재생 함수 1 · 호출 1 · 스위치 6 · {0}' -f $(if ($fcCallBNodes.Count -eq 1) { Get-CallArgumentTexts $fcCallBNodes[0] -SwitchNames $fcReentrySwitches } else { '(호출 B {0})' -f $fcCallBNodes.Count }))
 # ── §10b 구현 단위 ⑥d 정적 6D-S (구현 명세 ⑥d 12절 - 주석 뺀 사본 · AST). 새 클릭 루프 둘('입장하기' · '준비 취소')의 골격은 '다시 하기' 클릭 루프(위 ⑤b4 정적이 고정)와 같은 글자인지로,
 #   그 루프에만 있는 자리(재확정 · 전면화 · 간격 시계)와 배선(호출 자리 · 스위치 · 시작 판독 갈래 · 글)은 고정 글로 봅니다 - 같은 뜻의 다른 꼴을 택하면 구현과 함께 갱신 ──
 $leaderEnterNode = Get-WorkerFunction 'Invoke-AbyssPartyEnterClick'
@@ -8589,13 +8768,13 @@ $LEADER_LOOP_TAIL = 'if $sweepStarved < if $turnRecovered < Start-Sleep -Millise
 $LEADER_CLASSIFY = '$sweepStreak = 0 < $screen = Resolve-AbyssHandoffStartScreen -PromptVisible $false -BottomText $bottomText -PanelKind $panelKind -HudVisible $hudNow -InDungeonQuest $questNow < '
 $LEADER_ENTER_CLICK = '($screen -ne '''') -and ($buttonState -eq ''enter'') -and ($panelKind -eq ''none'') -and (($enterSends -eq 0) -or (Test-AbyssMemberClockExpired -Clock $reclickClock))'
 $LEADER_ENTER_REFOCUS = '($screen -ne '''') -and ($refocusEverySeconds -gt 0) -and (((Get-Date) - $lastFocus).TotalSeconds -ge $refocusEverySeconds)'
-Check-Equal "6D-S2 '입장하기' 루프의 while 직속 차례 - 서두 비움(생략 메타 · 버튼 · 패널 · 분류) < ① < ② < ③ < ④⑤ < ⑦⑧⑨ < ⑩ < ⑪(유효 회전 · '입장하기' · 패널 없음 · 첫 전송이거나 간격 지남) < 전면화(유효 회전 · 주기) < ⑫" (Format-LoopOrder $leaderEnterNode) `
-    ($LEADER_LOOP_HEAD + '$buttonState = '''' < $panelKind = '''' < $screen = '''' < ' + $LEADER_LOOP_MIDDLE + 'if Test-AbyssMemberClockExpired -Clock $enterClock < if ' + $LEADER_ENTER_CLICK + ' < if ' + $LEADER_ENTER_REFOCUS + ' < ' + $LEADER_LOOP_TAIL)
+Check-Equal "6D-S2 '입장하기' 루프의 while 직속 차례 - 서두 비움(생략 메타 · 버튼 · 패널 · 분류 · 끝나 있음) < ① < ② < ③ < ④⑤ < ⑦⑧⑨ < ⑩ < ⑪(유효 회전 · '입장하기' · 패널 없음 · 첫 전송이거나 간격 지남) < 전면화(유효 회전 · 주기) < ⑫" (Format-LoopOrder $leaderEnterNode) `
+    ($LEADER_LOOP_HEAD + '$buttonState = '''' < $panelKind = '''' < $screen = '''' < $runEnded = $false < ' + $LEADER_LOOP_MIDDLE + 'if Test-AbyssMemberClockExpired -Clock $enterClock < if ' + $LEADER_ENTER_CLICK + ' < if ' + $LEADER_ENTER_REFOCUS + ' < ' + $LEADER_LOOP_TAIL)
 Check-Equal "6D-S2 '준비 취소' 루프의 while 직속 차례 - 서두 비움(생략 메타 · 분류 · 글자 자리) < ① < ② < ③ < ④⑤ < ⑦⑧⑨ < ⑩ < ⑪(준비 패널 · 같은 회전의 글자 자리) < ⑫" (Format-LoopOrder $leaderCancelNode) `
     ($LEADER_LOOP_HEAD + '$screen = '''' < $cancelRead = $null < ' + $LEADER_LOOP_MIDDLE + 'if Test-AbyssMemberClockExpired -Clock $cancelClock < if ($screen -eq ''ready'') -and ($null -ne $cancelRead.Point) < ' + $LEADER_LOOP_TAIL)
-Check-Equal "6D-S2 (R5-P13) ⑤ 판독 차례 - 입장하기: 버튼(둘째 영역까지) < 하단 < HUD < 추적기 < 패널 / 준비 취소: 글자 자리 < 하단 < HUD < 추적기 < 패널" `
+Check-Equal "6D-S2 (R5-P13) ⑤ 판독 차례 - 입장하기: 버튼(둘째 영역까지) < 하단 < HUD < 추적기 < 패널 < 판이 끝나 있음 / 준비 취소: 글자 자리 < 하단 < HUD < 추적기 < 패널" `
     ('{0} / {1}' -f (Format-LoopReads $leaderEnterNode), (Format-LoopReads $leaderCancelNode)) `
-    ('Get-AbyssPartyEnterButtonState < Get-GameRegionOcrText < Get-AbyssPartyEnterButtonState < Get-GameRegionOcrText < Get-GameOcrText < Test-HomeEndEscHud < Test-InDungeonQuest < Get-AbyssPanelKind / ' +
+    ('Get-AbyssPartyEnterButtonState < Get-GameRegionOcrText < Get-AbyssPartyEnterButtonState < Get-GameRegionOcrText < Get-GameOcrText < Test-HomeEndEscHud < Test-InDungeonQuest < Get-AbyssPanelKind < Test-RunEndedMeanwhile / ' +
         'Find-AbyssReadyCancelPoint < Get-GameOcrText < Test-HomeEndEscHud < Test-InDungeonQuest < Get-AbyssPanelKind')
 # 위 차례는 명령 이름만 보고, 판독 스텁(Invoke-RegionTextStub · Invoke-WordsStub · Invoke-RetryWordsStub)은 영역의 왼쪽 위 자리만 받습니다 - 새 판독 네 자리의 창 · 너비 · 높이 · 배율 · 엔진은 여기서만
 #   지킵니다(둘째 영역의 배율 하나만 틀어져도 1908 · 150% 창의 파티장은 '입장하기' 를 못 읽고 60초 뒤 멈추는데 행은 모두 통과함). 그림 재생으로 정한 값이라 바꾸면 그림부터 다시 봅니다
@@ -8609,8 +8788,8 @@ Check-Equal "6D-S2 새 판독 네 자리의 글자 - '입장하기' 첫 영역 <
             'Get-GameRegionOcrText -Game $Game -ReferenceX $rgPartyRightBtnText[0] -ReferenceY $rgPartyRightBtnText[1] -RegionWidth $rgPartyRightBtnText[2] -RegionHeight $rgPartyRightBtnText[3] -Scale 4 -Engine $ocrKoreanEngine'
             'Get-GameRegionOcrWords -Game $Game -ReferenceX $rgClearExit[0] -ReferenceY $rgClearExit[1] -RegionWidth $rgClearExit[2] -RegionHeight $rgClearExit[3] -Scale 3 -Engine $ocrKoreanEngine'
             'Get-GameRegionOcrWords -Game $Game -ReferenceX $rgPartyEnterBtn[0] -ReferenceY $rgPartyEnterBtn[1] -RegionWidth $rgPartyEnterBtn[2] -RegionHeight $rgPartyEnterBtn[3] -Scale 4 -Engine $ocrKoreanEngine')) -join "`n")
-Check-Equal "6D-S2 ⑦ 유효 갈래 차례 - 입장하기: ⑧ 분류 < 동료 필요 팝업 < 준비 대기 시작 확인 / 준비 취소: ⑧ 분류 < 화면이 이미 바뀜" ('{0} / {1}' -f (Format-LoopValid $leaderEnterNode), (Format-LoopValid $leaderCancelNode)) `
-    ($LEADER_CLASSIFY + 'if Test-AbyssPartyNeededPopupText -Text $bottomText < if (@(''ready'', ''matching'', ''popup'', ''entry-waiting'', ''inside'') -contains $screen) -or (@(''ready-done'', ''cancel'') -contains $buttonState) / ' +
+Check-Equal "6D-S2 ⑦ 유효 갈래 차례 - 입장하기: ⑧ 분류 < 동료 필요 팝업 < 준비 대기 시작 확인 < 판이 끝나 있음 / 준비 취소: ⑧ 분류 < 화면이 이미 바뀜" ('{0} / {1}' -f (Format-LoopValid $leaderEnterNode), (Format-LoopValid $leaderCancelNode)) `
+    ($LEADER_CLASSIFY + 'if Test-AbyssPartyNeededPopupText -Text $bottomText < if (@(''ready'', ''matching'', ''popup'', ''entry-waiting'', ''inside'') -contains $screen) -or (@(''ready-done'', ''cancel'') -contains $buttonState) < if $runEnded / ' +
         $LEADER_CLASSIFY + 'if ($panelKind -eq ''none'') -and ([string]$cancelRead.State -ne ''ready-done'') -and (@(''reward3'', ''inside'', ''field'') -contains $screen)')
 
 # 6D-S3 (R5-P2 의 새 루프 꼴) - 시계: 생성은 while 앞 · 루프 안 다시 셈은 '입장하기' 전송 갈래의 간격 시계 하나뿐 · 마감 되돌림 · 조정 명령 0
@@ -8648,7 +8827,7 @@ Check-Equal '6D-S5 $targetVerified 대입 - 시작값 참 · 무효화 다섯(�
             '$targetVerified = $false @ (-not $turnRecovered) -and (Invoke-PurchasePopupSweep -Game $Game) [0] > $sweepTurn'
             '$targetVerified = Confirm-AbyssPartyEnterTarget -Game $Game @ (-not $targetVerified) -or ([double]$script:userYieldTotalMs -ne $verifiedYieldMs) -or ($script:captureFailSerial -ne $verifiedSerial) [0] > if $script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial)'
             '$targetVerified = $false @ $script:screenCaptureFailing -or ($script:captureFailSerial -ne $turnSerial) [0] > continue'
-            '$targetVerified = $false @ $script:lastClickPerformed [2] > Set-AbyssMemberClock -Clock $reclickClock'
+            '$targetVerified = $false @ $script:lastClickPerformed [3] > Set-AbyssMemberClock -Clock $reclickClock'
             '$targetVerified = $false @ $script:lastClickSkipReason -eq ''user-active'' [0] > Wait-UserYieldEnd -Game $Game -Context $context')) -join "`n")
 # 6D-S6 (12절 · 5.1) - 재확정 도우미: 판독 셋(제목 확인 · 토글 탐색 · 상태) 하나씩이 명령의 전부 - 토글 읽기 · 끄기 함수 · 클릭 · 양보 대기 · 잠 · 종료 0 · 창 좌표 제한 catch(루프의 catch 와 달리
 #   받은 뒤 '못 봄' 대입 하나가 있음 - 부르는 루프가 실패 일련번호로 '못 읽음' 을 가림)
@@ -8671,18 +8850,18 @@ Check-Equal '6D-S7 (R5-P15) 새 함수들 안 키 · 나가기 헬퍼 · 옛 클
     ('{0} / {1} · {2}({3})' -f $leaderBannedText, @(Get-CommandNodes -Node $workerAst -Name 'Invoke-AbyssExitClick').Count, $leaderClickUntil.Count, @($leaderClickUntil | Where-Object { $null -ne (Get-CommandArgument -Command $_ -Name 'Game' -PositionalNames @()) }).Count) `
     'Press-KeyOnce 0 · Press-KeyVerified 0 · Invoke-AbyssExitClick 0 · Invoke-ClickUntil 0 · Clear-EventOverlay 0 · Remove-Item 0 / 6 · 8(8)'
 
-# 6D-S8 (12절) - 재입장 대기 호출 여섯의 도전 · 마감 유예 스위치와 목표: 도전 넷(재개 C · 이어받기 B2 · 다시 하기 뒤 · 첫 입장) · 안 붙임 둘(폴백 ② E · 취소 뒤 확인) / 유예 넷(재개 C · 다시 하기 뒤 · 취소 뒤 확인 · 첫 입장)
+# 6D-S8 (12절) - 재입장 대기 호출 여섯의 도전 · 마감 유예 · 클리어 화면 스위치 둘('다른 창' 단위 5-2 - 누른 뒤의 대기 둘만)과 목표: 도전 넷(재개 C · 이어받기 B2 · 다시 하기 뒤 · 첫 입장) · 안 붙임 둘(폴백 ② E · 취소 뒤 확인) / 유예 넷(재개 C · 다시 하기 뒤 · 취소 뒤 확인 · 첫 입장)
 function Format-SwitchValue { param($Command, [string]$Name) $switchNode = @($Command.CommandElements | Where-Object { ($_ -is [CommandParameterAst]) -and ($_.ParameterName -eq $Name) }); if ($switchNode.Count -eq 0) { return '-' }; if ($null -eq $switchNode[0].Argument) { return '켬' }; return (Get-NodeCode $switchNode[0].Argument) }
 $leaderWaitCalls = @(Get-CommandNodes -Node $workerAst -Name 'Wait-AbyssReentry' | ForEach-Object {
         $waitTarget = Get-CommandArgument -Command $_ -Name 'Target' -PositionalNames @()
-        '{0}: 도전 {1} · 유예 {2} · 목표 {3}' -f (Get-EnclosingFunctionName $_), (Format-SwitchValue $_ 'ChallengeFewMembers'), (Format-SwitchValue $_ 'ResumeGrace'), $(if ($null -eq $waitTarget) { '-' } else { Get-NodeCode $waitTarget }) }) -join "`n"
+        '{0}: 도전 {1} · 유예 {2} · 클리어 화면 {4}/{5} · 목표 {3}' -f (Get-EnclosingFunctionName $_), (Format-SwitchValue $_ 'ChallengeFewMembers'), (Format-SwitchValue $_ 'ResumeGrace'), $(if ($null -eq $waitTarget) { '-' } else { Get-NodeCode $waitTarget }), (Format-SwitchValue $_ 'ClearScreenGrace'), (Format-SwitchValue $_ 'ClearScreenEarlyEnd') }) -join "`n"
 Check-Equal '6D-S8 재입장 대기 호출 여섯 - 도전 · 유예 스위치와 목표(파티장 판에서만 켜지는 자리는 콜론 꼴)' $leaderWaitCalls ((@(
-            'Invoke-AbyssHandoffStart: 도전 (Test-AbyssPartyLeaderRun) · 유예 켬 · 목표 -'
-            'Invoke-AbyssHandoffStart: 도전 (Test-AbyssPartyLeaderRun) · 유예 - · 목표 -'
-            'Complete-AbyssOtherSelection: 도전 - · 유예 - · 목표 -'
-            'Complete-AbyssRetrySelection: 도전 (Test-AbyssPartyLeaderRun) · 유예 (Test-AbyssPartyLeaderRun) · 목표 -'
-            'Complete-AbyssLeaderNoResponse: 도전 - · 유예 켬 · 목표 $(if ($Stage -eq ''retry'') { ''reward'' } else { ''field'' })'
-            'Invoke-AbyssPartyLeaderEntry: 도전 켬 · 유예 켬 · 목표 -')) -join "`n")
+            'Invoke-AbyssHandoffStart: 도전 (Test-AbyssPartyLeaderRun) · 유예 켬 · 클리어 화면 -/- · 목표 -'
+            'Invoke-AbyssHandoffStart: 도전 (Test-AbyssPartyLeaderRun) · 유예 - · 클리어 화면 -/- · 목표 -'
+            'Complete-AbyssOtherSelection: 도전 - · 유예 - · 클리어 화면 -/- · 목표 -'
+            'Complete-AbyssRetrySelection: 도전 (Test-AbyssPartyLeaderRun) · 유예 (Test-AbyssPartyLeaderRun) · 클리어 화면 켬/켬 · 목표 -'
+            'Complete-AbyssLeaderNoResponse: 도전 - · 유예 켬 · 클리어 화면 -/- · 목표 $(if ($Stage -eq ''retry'') { ''reward'' } else { ''field'' })'
+            'Invoke-AbyssPartyLeaderEntry: 도전 켬 · 유예 켬 · 클리어 화면 켬/켬 · 목표 -')) -join "`n")
 
 # 6D-S9 (12절) - 새 글: 새 함수들의 사람 글('[' 로 시작하는 문자열)은 모두 Write-RunLog 의 문자열 인자 · 재입장 완료 표지와 앞 설계의 꼬리 표지 0 (로그 색 · 컨트롤 패널 판별이 문자열만 모음)
 $leaderLineNodes = @(foreach ($leaderNewName in $LEADER_NEW_FUNCTIONS) { (Get-WorkerFunction $leaderNewName).FindAll({ param($candidate) (($candidate -is [StringConstantExpressionAst]) -or ($candidate -is [ExpandableStringExpressionAst])) -and ([string]$candidate.Value).StartsWith('[', [StringComparison]::Ordinal) }, $true) })
@@ -8722,14 +8901,15 @@ $leaderCancelLimits = @($leaderCancelNode.FindAll({ param($candidate) ($candidat
 Check-Equal '6D-S12 새 한도 상수의 정의(하나씩) · 준비 취소 루프가 읽는 한도' ('{0} / {1}' -f $leaderConstantText, ($leaderCancelLimits -join ',')) `
     'abyssPartyEnterLimitSeconds = 60 · abyssPartyEnterReclickSeconds = 5 · abyssChallengeResendSeconds = 3 · abyssReadyCancelLimitSeconds = 15 · abyssReadyCancelConfirmSeconds = $memberFieldSettleSeconds + 9 / abyssReadyCancelLimitSeconds'
 
-# 6D-S13 (LF1 · 8.2) - 첫 입장 함수 뒤의 본류: 파티장 절 = 끄기 함수 < 첫 입장 함수 두 문장 · 공용 매칭 대기는 파티장이면 지나지 않음 · 그 if 의 바로 다음 문장 = '던전 입장 완료 감지' 줄(입장 직후 키 · 클리어 감시로 이어지는 자리)
+# 6D-S13 (LF1 · 8.2) - 첫 입장 함수 뒤의 본류: 파티장 절 = 끄기 함수 < 첫 입장 함수 두 문장 · 공용 매칭 대기는 파티장이면 지나지 않음 · 그 if 의 바로 다음 문장 = '던전 입장 완료 감지' 줄(입장 직후 키 · 클리어 감시로 이어지는 자리 -
+#   가려진 사이 판이 끝나 있던 판은 같은 자리에서 다른 글을 남김 - 2026-12-27 '다른 창' 단위 5-2)
 $leaderEntryCall = @(Get-CommandNodes -Node $workerAst -Name 'Invoke-AbyssPartyLeaderEntry')[0]
 $leaderEntryBlock = $leaderEntryCall.Parent.Parent
 $leaderMatchIf = @($workerAst.FindAll({ param($candidate) ($candidate -is [IfStatementAst]) -and ((Get-OtherFlatCode $candidate.Clauses[0].Item1) -ceq "`$abyssMatching -ne '파티장'") -and (Test-HasCommand $candidate.Clauses[0].Item2 'Wait-ForScreen') }, $true))
 $leaderMatchNext = '(공용 매칭 대기 if 없음)'
 if ($leaderMatchIf.Count -eq 1) { $leaderMatchBlock = @($leaderMatchIf[0].Parent.Statements); $leaderMatchNext = Get-NodeCode $leaderMatchBlock[[Array]::IndexOf($leaderMatchBlock, $leaderMatchIf[0]) + 1] }
 Check-Equal "6D-S13 본류 파티장 절 · 공용 매칭 대기 if 의 바로 다음 문장" ('{0} // {1}' -f (@($leaderEntryBlock.Statements | ForEach-Object { Get-NodeCode $_ }) -join ' ; '), $leaderMatchNext) `
-    "Invoke-AbyssChanceToggleOff -Game `$game -Purpose leader ; Invoke-AbyssPartyLeaderEntry -Game `$game // Write-RunLog '[어비스] 던전 입장 완료 감지'"
+    "Invoke-AbyssChanceToggleOff -Game `$game -Purpose leader ; Invoke-AbyssPartyLeaderEntry -Game `$game // Write-RunLog `$(if (`$script:runEndedBeforeEntry) { '[어비스] 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다' } else { '[어비스] 던전 입장 완료 감지' })"
 
 # ── §10 관측 0 재생 (명세 3.5 · B-13 - 범위 ⑤-57 재생 틀의 회귀 몫 · OCR 0 · 늘 돎) ──
 # 전이 표 = 관측 0(2026-10-24 · 1272 창) 프레임을 워커 원문 판독 함수로 읽은 값(짝 판독문 = 하단 판독문 · 두 점 · S · 패널 종류 · HUD · 추적기 · 스윕 참)과 그 프레임의 원문 분류
@@ -9226,7 +9406,7 @@ function Invoke-RetryReplayRun {
     $script:retryReplaySweeps = 0
     $replayResult = ''
     try {
-        if ($Entry -eq 'waiter') { $replayOut = Wait-AbyssReentry -Game $null -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -ChallengeFewMembers:(Test-AbyssPartyLeaderRun) -ResumeGrace:(Test-AbyssPartyLeaderRun) }
+        if ($Entry -eq 'waiter') { $replayOut = Wait-AbyssReentry -Game $null -LimitSeconds (Get-AbyssReentryLimitSeconds) -Context "'다시 하기' 뒤 입장 대기" -ReportRewardReturn -ReportFieldReturn:($dungeonMode -ne 'solo') -ChallengeFewMembers:(Test-AbyssPartyLeaderRun) -ResumeGrace:(Test-AbyssPartyLeaderRun) -ClearScreenGrace -ClearScreenEarlyEnd }
         else { $replayOut = Invoke-AbyssRetryClick -Game $null -Nonce $RETRY_NONCE }
         $replayResult = [string]$replayOut.Result
     } catch {

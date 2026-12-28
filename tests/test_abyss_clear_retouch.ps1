@@ -345,7 +345,7 @@ function Register-StubFail {
   param([string]$Cause = 'minimized')
   if (-not $script:screenCaptureFailing) { $script:captureFailingSince = $script:vnow }
   $script:screenCaptureFailing = $true
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
   $script:captureFailCause = $Cause
 }
 function Register-StubSuccess {
@@ -445,7 +445,7 @@ function Wait-UserYieldEnd {
   if ($script:screenCaptureFailing) { Add-RetouchEvent -Kind 'yield-while-failing' }   # 공통 불변식 ⑦ - 캡처 실패 중에는 양보가 아니라 동결(양보 사건 앞에 남겨 '양보가 마지막 사건' 을 깨지 않음)
   Add-RetouchEvent -Kind 'yield' -Detail ([string]$Context)
   Step-RetouchClock -Milliseconds $yieldMs
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldMs
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $yieldMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $yieldMs
 }
 function Test-SafeStopDuringCaptureFail { Assert-NoMockArgs 'Test-SafeStopDuringCaptureFail' $args; Add-RetouchEvent -Kind 'freeze' }
 function Test-CaptureRecovered {
@@ -502,8 +502,8 @@ function Reset-RetouchRow {
   $script:sentCount = 0
   $script:heavyStepCount = 0
   $script:hudStoppedStepCount = 0
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
-  $script:captureFailTotalMs = [double]0; $script:userYieldTotalMs = [double]0
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
+  $script:captureFailTotalMs = [double]0; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
   $script:priorFailMs = [double]0; $script:priorYieldMs = [double]0   # 이 루프에 들어오기 전에 쌓여 있던 누적(행이 따로 줄 때만 0 이 아님 - 행 결과의 실패 · 양보 초는 이 값을 뺀 차분)
   $script:expectedGame = $null   # 모의가 받아야 할 -Game 값(§2 의 행 실행 함수는 가짜 프로세스로 바꿈)
   $script:clickCost = $false     # 전면화 · 클릭 모의가 시간을 쓰는지(T69 만 켬 - 다른 행의 시각표는 클릭 비용 0 기준)
@@ -953,6 +953,7 @@ public static class HoneyNogiInput {
       $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
       $Graphics.DrawImage($script:replayWindow, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
     }
+    function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
     $captureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
     $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
     Check-Equal '§2 재생 전제: 워커 캡처 본문의 화면 취득 줄 = 1곳' ([regex]::Matches($captureSource, [regex]::Escape($screenCopyLine)).Count) 1
@@ -1241,7 +1242,7 @@ function Invoke-RetouchRow {
   Reset-RetouchRow -ClickPlan $ClickPlan -SweepPlan $SweepPlan -ActiveWindows $ActiveWindows -FailWindows $FailWindows -FailEveryReads $FailEveryReads `
     -ClickYieldSeconds $ClickYieldSeconds -HeavyCost ([bool]$HeavyCost)
   # 이 루프에 들어오기 전의 누적(양보 · 캡처 실패) - 워커의 두 누적은 시작부터 단조 증가라 실기에서는 클리어 화면에 올 때 이미 0 이 아닙니다. 마감은 들어온 뒤의 차분만 더합니다(T54)
-  $script:priorYieldMs = $PriorYieldSeconds * 1000.0; $script:userYieldTotalMs = [double]$script:priorYieldMs
+  $script:priorYieldMs = $PriorYieldSeconds * 1000.0; $script:userYieldTotalMs = [double]$script:priorYieldMs; $script:userTouchTotalMs = [double]0
   $script:priorFailMs = $PriorFailSeconds * 1000.0; $script:captureFailTotalMs = [double]$script:priorFailMs
   $script:clickCost = [bool]$ClickCost
   $script:timeline = @(for ($pairIndex = 0; $pairIndex -lt $Timeline.Count; $pairIndex += 2) { [pscustomobject]@{ T = [double]$Timeline[$pairIndex]; S = [string]$Timeline[$pairIndex + 1] } })

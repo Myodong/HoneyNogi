@@ -261,7 +261,7 @@ if (-not (Test-Path -LiteralPath $pillCapturePath)) {
         return $regionWords
       } finally { $crop.Dispose(); $scaled.Dispose() }
     }
-    function Wait-GameRestoredIfMinimized { param($Game) }
+    function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
     function Get-ScaledScreenPoint { param($Game, [int]$ReferenceX, [int]$ReferenceY) return @{ X = $ReferenceX; Y = $ReferenceY } }
     $sourceBitmap = [System.Drawing.Bitmap]::FromFile($pillCapturePath)
     try {
@@ -527,7 +527,7 @@ if (-not (Test-Path -LiteralPath $huntSeasonDir)) {
     if (-not $huntEnterCondition) { "FAIL 사냥터 흐름에서 입장을 기다리는 조건을 찾지 못했습니다"; $script:fails++; return }
     $huntEntered = $huntEnterCondition.ScriptBlock.GetScriptBlock()
     $huntSource = (@(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-GameRegionCapture', 'Get-GamePixel', 'Get-ScaledScreenPoint', 'Get-GameRegionOcrText', 'Get-GameRegionOcrWords',
-          'Find-GameTextPoint', 'Find-HtEntryButtonPoint', 'Test-DifficultySelectedAt', 'Set-DgToggleCard', 'Get-DgTributeCost', 'Test-DgImePopupVisible', 'Test-ImeOverlayText')) -join "`n").
+          'Find-GameTextPoint', 'Find-HtEntryButtonPoint', 'Test-DifficultySelectedAt', 'Set-DgToggleCard', 'Get-DgTributeCost', 'Test-DgImePopupVisible', 'Test-ImeOverlayText', 'Test-HtMissionQuestText')) -join "`n").
       Replace('$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)', 'Copy-HuntImage $sourceGraphics $cropLeft $cropTop $cropWidth $cropHeight').
       Replace('$graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)', 'Copy-HuntImage $graphics $point.X $point.Y 1 1')
     $huntReplaced = '{0}/{1}' -f [regex]::Matches($huntSource, 'Copy-HuntImage').Count, [regex]::Matches($huntSource, 'CopyFromScreen\(').Count
@@ -553,6 +553,8 @@ public static class HoneyNogiInput {
       $Graphics.DrawImage($huntImage, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
     }
     function Test-BlankCapture { param($Bitmap) return $false }
+    function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
+    function Test-RunEndedMeanwhile { param($Game, $Kind, [switch]$NoResult) return $false }   # 〃 가려진 사이 판이 끝나 있던 때는 test_run_ended_meanwhile
     function Register-CaptureSuccess { }
     function Move-CursorOutsideGame { param($Game) }
     function Test-UserRecentlyActive { return $false }

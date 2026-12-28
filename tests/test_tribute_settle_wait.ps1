@@ -12,7 +12,7 @@ $fails = 0
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $workerPath = Join-Path $root 'mabinogi_run_once.ps1'
-Invoke-Expression ((Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-DgTributeCostSettles')) -join "`n")
+Invoke-Expression ((Get-SourceFunctionDefinitions -Path $workerPath -Names @('Wait-DgTributeCostSettles', 'Get-YieldAdjustedDeadline')) -join "`n")
 
 function Assert-Case {
   param([string]$Name, $Actual, $Expect)
@@ -34,6 +34,15 @@ function Click-ScreenPoint { param($X, $Y) $script:clickCount++ }
 function Focus-Game { param($Game) $script:clickCount++ }
 $script:safeStopChecks = 0
 function Test-SafeStopDuringCaptureFail { $script:safeStopChecks++ }
+# 기다린 시간의 총 장부 - 0 이 아닌 값에서 시작합니다 (이 대기 앞에서 이미 기다린 적이 있는 판에서도 들어온 때의 장부가 기준이어야 함)
+$script:userYieldTotalMs = [double]7000
+function Add-SettleWait {
+  # 판독 안에서 기다림 (조작 양보 · 가려짐): 시계와 총 장부가 함께 흐름
+  param([int]$Seconds)
+  $script:virtualNow = $script:virtualNow.AddSeconds($Seconds)
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 1000 * $Seconds
+}
+function Get-SettleElapsed { return ($script:virtualNow - $script:startedAt).TotalSeconds }
 
 # 판독 스텁: 경과 시간(가상)에 따라 값을 돌려줍니다
 $script:readLog = @()
@@ -92,6 +101,21 @@ Assert-Case '캡처실패: 최종 판독값' $result.Value 10
 Assert-Case '캡처실패: 동결 중 안전 중지를 확인함' ([bool]($script:safeStopChecks -gt 0)) 'True'
 Assert-Case '캡처실패: 클릭 0회' $script:clickCount 0
 $script:screenCaptureFailing = $false
+
+# ── ④-2 기다린 시간은 16초에서 뺌 (2026-12-27 '다른 창' 설계 나3) ──────────────
+$result = Invoke-SettleCase -CostScript { param($e) 20 }
+Assert-Case '기다림: 기다린 적이 없으면 16초를 넘긴 판독에서 끝 (들어오기 앞의 장부는 안 셈)' ('{0}/{1}/{2}' -f $result.Matched, (Get-SettleElapsed), $script:readLog.Count) 'False/17.5/7'
+$result = Invoke-SettleCase -CostScript { param($e) if ($script:readLog.Count -eq 1) { Add-SettleWait 30 }; if ($e -ge 42) { 10 } else { 20 } }
+Assert-Case '기다림: 첫 판독 안에서 30초를 기다린 뒤 10초 만에 표시가 따라옴 → 일치' ('{0}/{1}' -f $result.Matched, (Get-SettleElapsed)) 'True/42.5'
+$result = Invoke-SettleCase -CostScript { param($e) if ($script:readLog.Count -eq 1) { Add-SettleWait 30 }; 20 }
+Assert-Case '기다림: 끝내 안 맞으면 기다린 만큼만 늦춰 46초를 넘긴 판독에서 끝' ('{0}/{1}/{2}' -f $result.Matched, (Get-SettleElapsed), $script:readLog.Count) 'False/47.5/7'
+$result = Invoke-SettleCase -CostScript {
+  param($e)
+  if ($script:readLog.Count -eq 1) { Add-SettleWait 30; $script:screenCaptureFailing = $true; return $null }
+  $script:screenCaptureFailing = $false
+  return 20
+}
+Assert-Case '기다림: 화면이 끊겨 16초를 다시 셀 때 앞의 기다림을 또 더하지 않음 (34.5초에 돌아옴 → 52초에 끝)' ('{0}/{1}/{2}' -f $result.Matched, (Get-SettleElapsed), $script:readLog.Count) 'False/52/9'
 
 # ── ⑤ 배선 가드: 던전/사냥터 두 사본 모두 이 헬퍼를 쓰는가 ───────────────────
 $workerRaw = [IO.File]::ReadAllText($workerPath)

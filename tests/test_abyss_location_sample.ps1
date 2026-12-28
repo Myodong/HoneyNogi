@@ -62,13 +62,16 @@ $SECTION0_FUNCTIONS = @($CLASSIFIER_FUNCTIONS + $TALLY_FUNCTIONS)
 Check-Equal '§0 정의 수: 분류 함수 넷 · 집계 함수 넷이 워커에 1개씩 (다시 정의하면 실물은 나중 정의를 씀)' (@($SECTION0_FUNCTIONS | ForEach-Object { [int]$definitionTotals[$_] }) -join ' · ') '1 · 1 · 1 · 1 · 1 · 1 · 1 · 1'
 # 판독 경로 - §2 · §3 이 같은 프로세스에서 실물로 부르는 판독 함수 둘과 거기서 닿는 워커 함수 묶음: 다시 정의된 것 0 · exit 가 든 것 0
 #   (exit 는 행이 아니라 시험을 끝내 FAIL 줄 없이 통과로 보일 수 있음 - 아래에서 대역으로 덮는 함수도 덮기 전 실물 기준으로 봄)
+# 2026-12-27: 읽는 입구가 게임이 가려졌으면 걷힐 때까지 기다리게 되어(Wait-GameUncoveredForRead), 그 안쪽에는 게임이 꺼졌을 때 끝내는 문장(코드 4)이 있습니다. 이 시험은 그 함수를 §3 의
+#   대역으로 덮고 부르므로 그 함수에서 멈춰 셉니다 (안쪽으로 더 따라가지 않음). 대역이 정말 걸렸는지는 §3 의 첫 행이 봅니다
 $READ_ROOTS = @('Test-InDungeonQuest', 'Test-HomeEndEscHud')
+$READ_STUBBED = @('Wait-GameUncoveredForRead')
 $readPath = New-Object System.Collections.Generic.List[string]
 $readQueue = New-Object System.Collections.Queue
 foreach ($rootName in $READ_ROOTS) { $readQueue.Enqueue($rootName); $readPath.Add($rootName) }
 while ($readQueue.Count -gt 0) {
   $readName = [string]$readQueue.Dequeue()
-  if (-not $functionAsts.ContainsKey($readName)) { continue }
+  if (-not $functionAsts.ContainsKey($readName) -or $READ_STUBBED -contains $readName) { continue }
   foreach ($commandAst in $functionAsts[$readName].FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
     $calleeName = [string]$commandAst.GetCommandName()
     if ($calleeName -and $functionAsts.ContainsKey($calleeName) -and (-not $readPath.Contains($calleeName))) { $readPath.Add($calleeName); $readQueue.Enqueue($calleeName) }
@@ -78,7 +81,8 @@ $readPathBad = @($readPath | Where-Object {
     (-not $functionAsts.ContainsKey($_)) -or ([int]$definitionTotals[$_] -ne 1) -or
     (@($functionAsts[$_].FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count -gt 0)
   } | Sort-Object)
-Check-Equal '§0 판독 경로: 판독 함수 둘과 거기서 닿는 워커 함수 가운데 없거나 · 다시 정의됐거나 · exit 가 든 것 (이름)' $(if ($readPathBad.Count -eq 0) { '없음' } else { $readPathBad -join ',' }) '없음'
+Check-Equal '§0 판독 경로: 판독 함수 둘과 거기서 닿는 워커 함수 가운데 없거나 · 다시 정의됐거나 · exit 가 든 것 (이름 · 기다리는 함수는 대역이라 그 안쪽은 안 봄)' $(if ($readPathBad.Count -eq 0) { '없음' } else { $readPathBad -join ',' }) '없음'
+Check-Equal '§0 판독 경로: 대역으로 덮는 기다리는 함수에 정말 닿음 (안 닿으면 위의 예외가 쓸모없음)' (@($READ_STUBBED | Where-Object { $readPath.Contains($_) }) -join ',') 'Wait-GameUncoveredForRead'
 $exitCounts = foreach ($functionName in $SECTION0_FUNCTIONS) {
   if ($functionAsts.ContainsKey($functionName)) { @($functionAsts[$functionName].FindAll({ param($node) $node -is [System.Management.Automation.Language.ExitStatementAst] }, $true)).Count } else { '없음' }
 }
@@ -416,8 +420,10 @@ public static class HoneyNogiInput {
 }
 '@
 $fakeGame = [System.Diagnostics.Process]::GetCurrentProcess()
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $captureSource = [string]$functionAsts['Get-GameRegionCapture'].Extent.Text
 $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
+Check-Equal '§3 재생 전제: 기다리는 함수는 위의 대역이 걸려 있음 (실물이면 게임이 꺼진 것으로 보고 이 시험을 끝낼 수 있음)' ([string](Get-Command Wait-GameUncoveredForRead).Definition).Trim() 'param($Game) return $false'
 $screenCopyCalls = @($functionAsts['Get-GameRegionCapture'].FindAll({ param($node) ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) -and ([string]$node.Extent.Text -eq $screenCopyLine) }, $true))
 Check-Equal '§3 재생 전제: 워커 캡처 본문의 화면 취득 호출 1곳 · 글로도 1곳(주석 속 같은 글 0 - 그 줄만 그림 복사로 바꿈)' ('{0}/{1}' -f $screenCopyCalls.Count, ([regex]::Matches($captureSource, [regex]::Escape($screenCopyLine))).Count) '1/1'
 $script:replayWindow = $null
@@ -431,9 +437,9 @@ function Copy-ReplayRegion {
 Invoke-Expression ($captureSource.Replace($screenCopyLine, 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight'))
 function Test-BlankCapture { param($Bitmap) return $false }
 function Register-CaptureSuccess { $script:screenCaptureFailing = $false }
-function Register-CaptureFailure { param($GameWindowIssue) $script:captureFailSerial++; $script:screenCaptureFailing = $true }
+function Register-CaptureFailure { param($GameWindowIssue) $script:captureFailSerial++; $script:captureLossSerial++; $script:screenCaptureFailing = $true }
 function Write-RunLog { param([string]$Message) }
-$script:captureFailSerial = 0
+$script:captureFailSerial = 0; $script:captureLossSerial = 0
 
 $missingImages = @()
 $imageMismatch = @()
@@ -486,5 +492,6 @@ Check-Equal '§3 공지 그림 8장: 실제 HUD 로는 no-hud 7 · 필드 후보
 # 끝 행 - 같은 프로세스에서 부른 워커 함수가 exit 로 시험을 끝내면 이 줄이 없습니다(러너는 FAIL 줄과 종료 코드만 봄 - 변이 도구의 전체 실행과 사람이 이 줄로 완주를 확인)
 # 2026-11-28 단계 2: §4 13행이 더해져 70 → 83 (§0 은 행 수 그대로 - 정의 수 · exit 행이 집계 함수 넷을 함께 봄)
 # 2026-11-29 고침_추적기깨짐: §1 '들리어' 8행 · '이내로' 4행(옛 짝 행의 뜻을 바꾼 1행 포함 - 더한 것은 3)이 더해져 83 → 94 (§0 · §2 · §3 은 행 수 그대로 - 값만 바뀜)
-Check-Equal '끝: 이 줄 앞까지 돈 행 수' $script:rowCount 94
+# 2026-12-27: 읽는 입구의 기다림을 대역으로 덮은 것을 보는 두 행(§0 · §3)이 더해져 94 → 96
+Check-Equal '끝: 이 줄 앞까지 돈 행 수' $script:rowCount 96
 exit $fails

@@ -378,7 +378,7 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @
     'Get-GameOcrText', 'Get-GameRegionOcrWords', 'Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Test-DungeonClearPrompt', 'Get-AbyssPanelKind',
     'Test-AbyssEntryWaiting', 'Test-AbyssMemberReward', 'Test-AbyssSelectionScreen', 'Test-KnownScreen', 'Select-AbyssExitWord',
     'Find-AbyssExitButtonPoint', 'Invoke-AbyssExitClick', 'Find-GameTextPoint', 'Close-QuestRewardScreen',
-    'Select-AbyssRewardButtonPair', 'Find-AbyssRewardButtonPair')) {
+    'Select-AbyssRewardButtonPair', 'Find-AbyssRewardButtonPair', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 # 구현 단위 ⑤b1 - '다른 던전 가기' 대기 분류(설계 v11 R6 2.6) - 운영 함수 그대로
@@ -466,7 +466,7 @@ function Test-SafeStopDuringCaptureFail { }
 function Start-Sleep { param([int]$Milliseconds, [int]$Seconds) }
 function Click-GamePoint { param($Game, $ReferenceX, $ReferenceY) $script:clicks += "$ReferenceX,$ReferenceY"; $script:lastClickPerformed = $true; $script:lastClickSkipReason = '' }
 function Click-ScreenPoint { param($X, $Y) $script:clicks += "screen:$X,$Y"; $script:lastClickPerformed = $true; $script:lastClickSkipReason = '' }
-$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:userYieldTotalMs = [double]0; $script:diagCalls = 0
+$script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:diagCalls = 0
 # '고치기 전' 판정 (재현용): 선택 화면 배제는 재매칭 패널만, 알려진 화면은 3버튼 + 재매칭 패널만 - 운영 소스를 텍스트 치환해 만듭니다
 $selectionBefore = ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Test-AbyssSelectionScreen'))) -replace 'function Test-AbyssSelectionScreen', 'function Test-AbyssSelectionScreenBefore' `
   -replace "if \(\`$panelKindNow -ne 'none'\) \{ return \`$false \}", "if (`$panelKindNow -eq 'matching') { return `$false }" -replace 'if \(\$entryWaitingNow\) \{ return \$false \}', '' `

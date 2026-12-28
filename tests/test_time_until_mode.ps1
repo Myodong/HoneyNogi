@@ -573,10 +573,21 @@ $battleEndAt = $(if ($battleHeadAt -ge 0) { $manualValue.IndexOf("`n`n", $battle
 $battleParagraph = $(if ($battleEndAt -gt $battleHeadAt) { $manualValue.Substring($battleHeadAt, $battleEndAt - $battleHeadAt) } else { '' })
 Assert-Case "T4-e 10: '고르면 지금 시각' 두 줄 - 전투 · 생활 문단에 한 번씩, '내일 그 시각' 줄 바로 앞 · 기타 설명서에는 없음" ('{0}/{1}/{2}/{3}/{4}' -f
     (Get-TextCount $battleParagraph $nowFillPair), (Get-TextCount $manualValue $nowFillLine), (Get-TextCount $lifeParagraph $nowFillPair), (Get-TextCount $lifeManualValue $nowFillLine), (Get-TextCount $etcManualAssign.Right '지금 시각이 들어갑니다')) '1/1/1/1/0'
+# 다른 창이 게임을 가릴 때 안내 두 줄 (2026-12-27 '다른 창' 설계 다6) - 전투는 공통 머리말의 단축키 줄 바로 뒤, 생활 · 기타는 글의 맨 끝. '1분'은 설정 상자의 처음 값과 같아야 하므로 패널에서 읽어 함께 봅니다
+$coverWaitLines = " - 다른 창이 게임을 가리면 기다렸다가, 손을 뗀 지`n   1분(설정에서 바꿈) 뒤 게임을 올려 이어 갑니다."
+$etcManualValue = $(if ($etcManualAssign.Right) { [string](Invoke-Guarded { Invoke-Expression $etcManualAssign.Right }) } else { '' })
+$raiseIdleFirst = [regex]::Matches($guiCode, '(?m)^\s*\$numRaiseIdle\.Value = (\d+)\s*$')
+Assert-Case "T4-e 10: '다른 창이 게임을 가리면' 두 줄 - 전투(단축키 줄 뒤 · 시간 지정 문단 앞) · 생활 끝 · 기타 끝에 한 번씩 · '1분' = 설정 상자의 처음 값 60초" ('{0}/{1}/{2}/{3}/{4}/{5}/{6}' -f
+    [int]$manualValue.Contains("   (게임 화면에서도 동작합니다)`n${coverWaitLines}`n`n[반복 - 시간 지정]`n"), (Get-TextCount $manualValue $coverWaitLines),
+    [int]$lifeManualValue.EndsWith("`n${coverWaitLines}"), (Get-TextCount $lifeManualValue $coverWaitLines), [int]$etcManualValue.EndsWith("`n${coverWaitLines}"), (Get-TextCount $etcManualValue $coverWaitLines),
+    (@($raiseIdleFirst | Where-Object { $_.Groups[1].Value -ne '0' } | ForEach-Object { $_.Groups[1].Value } | Select-Object -First 1) -join '')) '1/1/1/1/1/1/60'
+Assert-Case "T4-e 10: 생활 설명서 - 새 두 줄 자리를 내려고 줄인 두 곳(이동은 자동 · 스킬 레벨)이 한 줄씩 남음, 옛 두 줄 글은 없음" ('{0}/{1}/{2}/{3}' -f
+    [int]$lifeManualValue.Contains("`n 2. 캐릭터는 아무 데나 서 있어도 됩니다 (이동은 자동).`n 3. [시작]을 누릅니다.`n"), [int]$lifeManualValue.Contains("`n - 스킬 레벨이 모자란 대상은 못 캡니다 (안내에 적힘).`n - 빈 병 같은 준비물은"),
+    [int]$lifeManualValue.Contains("매크로가 '가까운 위치 찾기'로"), [int]$lifeManualValue.Contains('자동화로 통과할 수 없습니다')) '1/1/0/0'
 # 설명서의 줄 수 한도 41 - 1920x1080 · 배율 150% 화면에서 상자가 작업 표시줄 위에 다 들어가는 줄 수입니다 (2026-12-23 에 셈한 값을 12-25 05:5x 에 그 화면에서 실제로 잼: 41줄 = 높이 660, 아래 끝 668, 작업 영역 672).
 #   상자는 접은 높이가 작업 영역을 넘으면 넓어져 원문 한 줄이 한 줄로 보이고, 높이는 13px x 줄 수 + 127px 입니다. exe 에 배율 선언이 없어 그 화면의 작업 영역은 672px 입니다(41줄 = 660px).
-#   생활은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다.
-#   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄). 2026-12-25 사냥터도 더함 - 은동전 안내 다섯 줄이 들어감
+#   생활 · 심층던전은 남은 줄이 없음(지금 41줄). 전투 설명서는 공통 머리말을 함께 써서 머리말에 줄을 더해도 여기서 드러납니다.
+#   2026-12-24 던전 · 심층던전을 더함 - '자동 재도전' 안내 두 줄이 들어가 전투에서는 심층던전이 가장 깁니다 (39줄 → 2026-12-27 다른 창 안내 두 줄까지 41줄). 2026-12-25 사냥터도 더함 - 은동전 안내 다섯 줄이 들어감
 $manualLineRows = @()
 foreach ($manualTitle in '[어비스 사용법]', '[던전 자동화 사용법]', '[심층던전 자동화 사용법]', '[사냥터 자동화 사용법]') {
   $battleManualRights = @($guiAst.FindAll({ param($node) ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq '$manualText') -and $node.Right.Extent.Text.Contains($manualTitle) }, $true) | ForEach-Object { $_.Right.Extent.Text })

@@ -63,7 +63,7 @@
 #        그 창 안이면 캡처 실패를 등록(일련번호 +1 · 플래그 · 원인)한 뒤 판독 경로 문구로 throw, 창 밖 다음 판독의 성공 등록이 원인을 비움 - 문구·원인과 성공
 #        등록의 원인 대입은 소스 캡처 $RECT_THROW_MESSAGE · $RECT_FAIL_CAUSE · $RECT_SUCCESS_CAUSE_RIGHTS) · B2W-1·2(B2 중 창 좌표 throw → 대기 함수의 제한
 #        catch → 동결 → 결론 inside. HEAD 는 예외 = 코드 1 경로 - 고치기 전 재현) · B2W-3(B2 앞 선분기 자신의 판독 throw 는 그대로 예외) · B2W-4~6(B2 안
-#        3버튼·S 관측 지속 · 양보 문맥 · Tpm 마감) · WA-F7 own·next(간접 양보 시간이 필드 확정 W 에 드는 HEAD 동작 고정 - 이슈 목록 카드). 정적 R5-P5(선분기
+#        3버튼·S 관측 지속 · 양보 문맥 · Tpm 마감) · WA-F7 own·next(필드 확정 W 는 간접 양보가 끝난 때부터 셈 - 2026-12-27). 정적 R5-P5(선분기
 #        S2 0)·R5-P9(호출 역할별 2 - Role resume 호출 C · own·next B2 의 인자 · 가장 가까운 갈래 조건)는 Test-StaticFlow 에 있습니다
 #        LW2 own·next(구현 명세 ⑥d 7절 · 11절 - 시작 화면이 권장 인원 팝업): B2 대기가 파티장 판일 때만 '도전하기' 를 누릅니다(1 / 우연한 만남 0). 선분기 자신은 클릭 0 그대로
 #   [⑤c] 구현 단계 ⑤c 5c-2(구현 명세 ⑤c 3.2 (나) · 3.6 · 3.7): RS0(재개 → 선분기 던전 안 2연속 → 승계 → 재입장 완료 끝 - 옛 S19 정지 행) · RS0c(손상) ·
@@ -807,6 +807,7 @@ $abyssLocationTimerPattern = Get-SourceAssignmentValue 'abyssLocationTimerPatter
 $abyssReclickQuietSeconds = Get-SourceAssignmentValue 'abyssReclickQuietSeconds'
 # 재입장 대기의 중간 진단 시각(재입장대기_클리어화면 A3 - B2 단계 대기가 이 시각을 넘기면 진단 캡처 1회) - 빠지면 0초 시계라 첫 회전에 진단이 찍혀 모형이 소스와 달라집니다
 $abyssReentryDiagSeconds = Get-SourceAssignmentValue 'abyssReentryDiagSeconds'
+$minRunDurationMs = Get-SourceAssignmentValue 'minRunDurationMs'   # 한 판이 끝날 만한 길이 - 재입장 대기의 '오래 못 봄'이 이보다 길게 가려졌을 때만 섭니다. 빠지면 잠깐 가려진 것도 오래로 봄
 # 파티장 첫 입장 · 준비 취소 · 권장 인원 '도전하기' 의 숫자 상수 다섯(구현 명세 ⑥d 3절) - 재입장 대기가 의존으로 끌고 옵니다. 빠지면 도전 간격이 조용히 0초가 됩니다
 #   ('준비 취소' 뒤 확인 창은 $memberFieldSettleSeconds 로 만든 값이라 그 캡처 뒤에 둠)
 $abyssPartyEnterLimitSeconds = Get-SourceAssignmentValue 'abyssPartyEnterLimitSeconds'
@@ -1164,7 +1165,7 @@ function Get-StubScreenKey {
 }
 function Register-StubCaptureFail {
     # 캡처 실패 등록 - 운영 Register-CaptureFailure 의 계약(일련번호 +1 · 플래그가 거짓이었으면 실패 시작 시각)
-    $script:captureFailSerial++
+    $script:captureFailSerial++; $script:captureLossSerial++
     if (-not $script:screenCaptureFailing) {
         $script:screenCaptureFailing = $true
         $script:stubFailSince = $script:vclock
@@ -1259,7 +1260,7 @@ function Invoke-StubSweep {
     if ($null -ne (Find-StubWindow -Windows $script:scenarioSweepYield -Time (Get-VirtualElapsed))) {
         Add-StubEvent 'sweep-yield'
         Step-VirtualClock -Milliseconds $SWEEP_STUB_MS
-        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SWEEP_STUB_MS
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SWEEP_STUB_MS; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $SWEEP_STUB_MS
         return $false
     }
     if ($null -ne (Find-StubWindow -Windows $script:scenarioSweep -Time (Get-VirtualElapsed))) {
@@ -1280,14 +1281,14 @@ function Invoke-StubYieldWait {
         # 위임 길의 양보(스윕 클릭이 조작으로 생략된 뒤 다음 회전 게이트가 받는 대기) - 고정 시간만큼 기다리고 누적
         $script:stubYieldQueue = [int]$script:stubYieldQueue - 1
         Step-VirtualClock -Milliseconds $SKIP_YIELD_MS
-        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SKIP_YIELD_MS
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $SKIP_YIELD_MS; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $SKIP_YIELD_MS
         return
     }
     $activeWindow = Find-StubWindow -Windows $script:scenarioActive -Time (Get-VirtualElapsed)
     if ($null -eq $activeWindow) { return }
     $waitMs = ([double]$activeWindow.Until - (Get-VirtualElapsed)) * 1000
     Step-VirtualClock -Milliseconds $waitMs
-    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $waitMs
+    $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $waitMs; $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $waitMs
 }
 function Reset-FlowState {
     # 단계 2.4~2.6 기록·가상 시계·캡처·양보 상태를 비웁니다(행마다 - 연쇄 행의 다음 기동도 같은 워커 새 실행이라 비움)
@@ -1331,11 +1332,11 @@ function Reset-FlowState {
     $script:stubYieldQueue = 0
     # 운영 공용 상태(캡처 계층 · 양보 누적 · 클릭 메타 · 하단 스태시)
     $script:screenCaptureFailing = $false
-    $script:captureFailSerial = 0
+    $script:captureFailSerial = 0; $script:captureLossSerial = 0
     $script:captureFailCause = $null
     $script:stubFailTotalMs = [double]0
     $script:stubFailSince = $null
-    $script:userYieldTotalMs = [double]0
+    $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
     $script:lastClickPerformed = $true
     $script:lastClickSkipReason = ''
     $script:lastClearPromptText = ''
@@ -2348,6 +2349,8 @@ function Invoke-MainRereadOverrideRow {
     #       'double' 은 그 판독 한 번만 시각 창을 지금 시각으로 바꿔 스텁 엔진이 실패 판독 기록('!') · 실패 등록 · 거짓 반환을 그대로 하게 함(추적기는 읽지 않아 원시 값 둘 다
     #       거짓 - 구현 리뷰 2/2 P2). 'flag' = 실패 중 / 'serial' = 같은 판독 안 복구 / 'double' = 두 캡처 모두 실패(일련번호 +2 - 끊김 없는 캡처 실패의 모양) / 'partial' = 일반
     #       캡처만 실패하고 이진화 캡처(스텁 판독 한 번)는 성공(플래그 풀림 · 일련번호만 바뀜 · 반환은 화면 값 - HUD 참인 무효 표본)
+    #     'wait'(두 대상 모두) = 그 판독이 다른 창이 걷히기를 30초 기다린 뒤 새로 읽음(2026-12-27 '다른 창' 설계 4.1 - 판독 번호와 총 장부만 오르고 끊김 번호 · 손댐 장부 · 플래그는
+    #       그대로 · 반환과 판독문은 기다린 뒤의 화면 값)
     #   실패 중으로 끝나는 모드(flag · double)는 운영 Register-CaptureFailure 처럼 실패 원인 칸도 세웁니다('other' - 운영 Get-CaptureFailInfo 의 끝 갈래 값 · 비었을 때만. 스텁의
     #   실패 등록은 원인을 세우지 않아 '실패 중' 을 원인 칸으로 읽는 꼴(빈틈 찾기 G07)이 지나갔음 - 성공 등록이 비우는 것은 스텁 그대로)
     #   -FirstQuest = ① 의 추적기 판독(본류 단계에서 바로 앞 판독이 Test-DungeonEntered 인 첫 Test-InDungeonQuest) 반환을 이 값으로 덮음($null = 덮지 않음 - 스텁 판독 기록 · 판독문은
@@ -2355,7 +2358,7 @@ function Invoke-MainRereadOverrideRow {
     #   대상 × 모드 조합이 위 밖이면 throw(하니스 자기 검사). 반환 @{ Result; FailDone(실패 덮기 발동); FailShape('{일련번호 차이}/{플래그}' - 덮은 판독 바로 뒤의 모양 · 모드 갈래가
     #   깨져 다른 모드처럼 조용히 도는 것을 잡음); FirstDone(① 덮기 발동) }
     param([string]$Name, [hashtable]$Scenario, [string]$FailTarget = 'none', [string]$FailMode = '', [int]$FailSample = 1, $FirstQuest = $null)
-    $overrideModes = @{ 'none' = @(''); 'tracker' = @('flag', 'serial'); 'hud' = @('flag', 'serial', 'double', 'partial') }
+    $overrideModes = @{ 'none' = @(''); 'tracker' = @('flag', 'serial', 'wait'); 'hud' = @('flag', 'serial', 'double', 'partial', 'wait') }
     if ((-not $overrideModes.ContainsKey($FailTarget)) -or ($overrideModes[$FailTarget] -cnotcontains $FailMode)) { throw ("덮기 조합 오류: 대상 '{0}' × 모드 '{1}'" -f $FailTarget, $FailMode) }
     $script:mainRereadFailTarget = $FailTarget
     $script:mainRereadFailMode = $FailMode
@@ -2369,6 +2372,12 @@ function Invoke-MainRereadOverrideRow {
     function Get-MainRereadHudReadCount {
         # 본류 단계 Test-HomeEndEscHud 판독 기록 수(= 지금까지 읽은 위치 표본 수)
         return @(@($script:readLog) | Where-Object { ($_.Phase -eq 'main') -and ($_.Name -eq 'Test-HomeEndEscHud') }).Count
+    }
+    function Invoke-MainRereadCoverWait {
+        # 읽는 입구가 다른 창이 걷히기를 30초 기다림
+        Step-VirtualClock -Milliseconds 30000
+        $script:captureFailSerial++
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + 30000
     }
     function Complete-MainRereadFailOverride {
         # 덮은 판독 뒤처리 - 실패 중으로 끝났으면 원인 칸(비었을 때만) · 덮은 판독 바로 뒤 모양 기록
@@ -2384,6 +2393,9 @@ function Invoke-MainRereadOverrideRow {
                 $serialBefore = [int]$script:captureFailSerial
                 if ($script:mainRereadFailMode -eq 'partial') {
                     Register-StubCaptureFail
+                    $hudValue = [bool](& $mainRereadHudOriginal -Game $Game)
+                } elseif ($script:mainRereadFailMode -eq 'wait') {
+                    Invoke-MainRereadCoverWait
                     $hudValue = [bool](& $mainRereadHudOriginal -Game $Game)
                 } else {
                     $savedCapFail = $script:scenarioCapFail
@@ -2408,6 +2420,12 @@ function Invoke-MainRereadOverrideRow {
                 ((Get-MainRereadHudReadCount) -eq $script:mainRereadFailSample)) {
                 $script:mainRereadFailDone = $true
                 $serialBefore = [int]$script:captureFailSerial
+                if ($script:mainRereadFailMode -eq 'wait') {
+                    Invoke-MainRereadCoverWait
+                    $questAfterWait = [bool](& $mainRereadQuestOriginal -Game $Game)
+                    Complete-MainRereadFailOverride -SerialBefore $serialBefore
+                    return $questAfterWait
+                }
                 Register-StubCaptureFail
                 if ($script:mainRereadFailMode -eq 'serial') { Register-StubCaptureSuccess }
                 Complete-MainRereadFailOverride -SerialBefore $serialBefore
@@ -3744,7 +3762,7 @@ function Invoke-PopupStartRow {
 function Test-RowB2Waiter {
     # B2Waiter (구현 명세 ⑤a 3.4 · 설계 v11 R5 2.5) - 선분기 B2 단계 = 재입장 대기 Wait-AbyssReentry(보고 끔 · 새 시계 = 첫 패널류 표본부터 조정 Tpm · 양보
     #   문맥 '이어받기 시작'). 층 ① · 가상 초(판독 시간 0). B2W-0 은 스텁 자신, B2W-1·2 는 HEAD 와 갈리는 행(HEAD 는 B2 판독의 창 좌표 throw 를 받지 않아
-    #   예외 = 코드 1 경로 - 고치기 전 재현), B2W-3~6 · WA-F7 은 HEAD 에서도 통과하는 고정 행입니다
+    #   예외 = 코드 1 경로 - 고치기 전 재현), B2W-3~6 은 HEAD 에서도 통과하는 고정 행입니다
     $Tpm = [int]$capturedTimeoutPartyMatch
     $W = [double]$memberFieldSettleSeconds
 
@@ -3813,16 +3831,15 @@ function Test-RowB2Waiter {
         }
     }
 
-    # WA-F7 own·next - 선분기 ⑥ 간접 양보(스윕 커서 대피 · 1초 = 스텁 고정 값)는 필드 모양 연속을 끊지 않아 양보 시간이 W 에 듭니다(HEAD 동작 그대로 고정 - 이슈 목록
-    #   '선분기 own·next 간접 양보 필드 연속' 카드가 닫히면 기대가 바뀜). 양보 누적(= 스텁 1초)도 함께 봅니다 - 끝 시각 창 [W, W+0.7) 은 양보가 비켜 가
-    #   나지 않아도 들어가(양보 없는 확정도 첫 표본부터 W 이상인 첫 회전) 끝 시각만으로는 공허하게 통과합니다
+    # WA-F7 own·next - 선분기 ⑥ 간접 양보(스윕 커서 대피 · 1초 = 스텁 고정 값)는 필드 모양 연속을 끊습니다. 필드 확정 W 는 양보가 끝난 때(2.4초)부터 새로 셉니다 (2026-12-27 '다른 창' 설계 나33 -
+    #   읽는 입구에서 다른 창이 걷히기를 기다린 시간도 이 길로 들어와, 끊지 않으면 가려진 동안이 필드에 있던 시간으로 셈). 예전 꼴은 첫 표본(0초)부터 셈. 양보 누적(= 스텁 1초)도 함께 봅니다
     foreach ($role in @('own', 'next')) {
         $scenario = @{ Timeline = @(New-Timeline -Pairs @(0, 'F')); SweepYield = @(New-Windows -Pairs @(1.4, 2.0)) }
         $row = $(if ($role -eq 'own') { New-OwnFlowRow -Name "WA-F7 $role" -Scenario $scenario } else { New-NextFlowRow -Name "WA-F7 $role" -Scenario $scenario })
         $r = Invoke-FlowRow -FlowRow $row -FlowLayer 'selector'
         'INFO WA-F7 {0} 끝 {1}초 · 필드 확정 줄 [{2}]' -f $role, (Format-Seconds $r.EndT), (@(Get-PatternLines -Result $r -Pattern $S3_PATTERN) -join '')
-        Assert-Case "WA-F7 $role · F 지속 · 간접 양보 1회(@1.4 · 1초 - 양보 누적 = 스텁 1초) → 결론 field · 확정 = 첫 표본부터 W 이상인 첫 회전(양보 시간이 W 에 듦 - HEAD 그대로)" `
-            (J @($r.StartScreen, $r.YieldTotalMs, (($r.EndT -ge ($W - $TIME_EPSILON)) -and ($r.EndT -lt ($W + 0.7))))) (J @('field', $SWEEP_STUB_MS, 'True'))
+        Assert-Case "WA-F7 $role · F 지속 · 간접 양보 1회(@1.4 · 1초 - 양보 누적 = 스텁 1초) → 결론 field · 확정 = 양보가 끝난 때(2.4초)부터 W 이상인 첫 회전" `
+            (J @($r.StartScreen, $r.YieldTotalMs, (($r.EndT -ge (2.4 + $W - $TIME_EPSILON)) -and ($r.EndT -lt (2.4 + $W + 0.7))))) (J @('field', $SWEEP_STUB_MS, 'True'))
     }
 }
 
@@ -4098,6 +4115,23 @@ function Test-RowMainReread {
                 $rereadInvalidCase.RowName, $rereadInvalidCase.Label, $rereadInvalidCase.Shape) `
             (J (@([string]$rereadInvalidRun.FailDone, $rereadInvalidRun.FailShape) + @((Get-MainRereadView -Result $rereadInvalidRun.Result).Parts))) `
             (J @('True', $rereadInvalidCase.Shape, '0,0.7,1.4', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('invalid', 'inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', ''))
+    }
+
+    # C4-M10 - 한 표본을 읽는 사이 다른 창이 걷히기를 30초 기다림 (2026-12-27 '다른 창' 설계 나20): HUD 와 추적기가 서로 다른 때의 화면이라 그 표본을 버리고 같은 번째를 다시 읽습니다.
+    #   화면이 정말 안 찍힌 표본은 지금 그대로입니다(C4-M1 무효 · M6c · M6d). 예전 꼴은 섞인 값(HUD 참 · 추적기 거짓)을 그대로 써 필드로 가거나(a · b · c) 재판독 한 번을 더 씁니다(d)
+    foreach ($coverCase in @(
+            @{ RowName = 'C4-M10a'; Target = 'tracker'; Sample = 1; Pairs = @(0, 'F'); Label = 'F 지속 · 첫 표본의 추적기를 읽는 사이 기다림'; Branch = '같은 번째를 30초에 다시 읽어 필드 후보 · [진단] 0 · 필드 갈래 1 · 복귀 10/ · exit 10'
+                Parts = @('0,30', 0, '', 0, 1, '-', 'False', '10/', '10', '', '') },
+            @{ RowName = 'C4-M10b'; Target = 'tracker'; Sample = 1; Pairs = @(0, 'I', 10, 'U'); Label = '던전 안@0 · HUD 없는 화면@10 · 첫 표본의 추적기를 읽는 사이 기다림(HUD 는 기다리기 앞의 참)'; Branch = '다시 읽어 HUD 없음 · 섞인 값으로 필드로 가지 않음 · [진단] 0 · 필드 갈래 0 · 복귀 0 · exit 0건'
+                Parts = @('0,30', 0, '', 0, 0, '-', 'True', '', '', '', '') },
+            @{ RowName = 'C4-M10c'; Target = 'hud'; Sample = 1; Pairs = @(0, 'U', 10, 'FU', 30.5, 'I'); Label = 'HUD 없는 화면@0 · 조각@10 · 던전 안@30.5 · 첫 표본의 HUD 를 읽는 사이 기다림'; Branch = '다시 읽어 미정 → 0.7초 뒤 재판독 던전 안 · [진단] 1 · 정정 줄 1 · 필드 갈래 0 · exit 0건'
+                Parts = @('30,30,30.7', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', '') },
+            @{ RowName = 'C4-M10d'; Target = 'tracker'; Sample = 2; Pairs = @(0, 'FU', 20, 'I'); Label = '조각@0 · 던전 안@20 · 첫 재판독의 추적기를 읽는 사이 기다림'; Branch = "같은 재판독을 30.7초에 다시 읽어 던전 안(재판독 State 는 'inside' 하나) · 정정 줄 1 · 필드 갈래 0 · exit 0건"
+                Parts = @('0,0.7,30.7', 1, (Get-MainRereadDiagWant -Reason 'fragment' -States @('inside') -Choice 'inside'), 1, 0, 'True', 'True', '', '', '', '') })) {
+        $coverRun = Invoke-MainRereadOverrideRow -Name $coverCase.RowName -Scenario @{ Timeline = @(New-Timeline -Pairs $coverCase.Pairs) } -FailTarget $coverCase.Target -FailMode 'wait' -FailSample $coverCase.Sample
+        Assert-Case ('{0} {1} → 덮기 발동 · 모양 1/False · {2} · 예외 0 · 입력 0' -f $coverCase.RowName, $coverCase.Label, $coverCase.Branch) `
+            (J (@([string]$coverRun.FailDone, $coverRun.FailShape) + @((Get-MainRereadView -Result $coverRun.Result).Parts))) `
+            (J (@('True', '1/False') + @($coverCase.Parts)))
     }
 
     # C4-M7 - 조작 중이면 양보 뒤 이어 읽음(규칙 4 - 누르는 것 없음): FU 지속 + 조작 0~3초 → 첫 표본은 0초(게이트 없음) · 첫 재판독은 0.7초 대기 뒤 게이트가 3초까지 양보하고 그
@@ -4463,13 +4497,13 @@ function Test-StaticFlow {
     $r5cMissing = @($R5C_RESUME_NAMES | Where-Object { $r5cName = $_; @($r5cNameNodes | Where-Object { $_.VariablePath.UserPath -ceq $r5cName }).Count -eq 0 })
     Assert-Case 'R5c-P1 선분기 Role resume 전용 이름 아홉 - 이름마다 1 이상 · while 앞 또는 $resumeRole 항 조건 밖 0' (J @(($r5cMissing -join ','), ($r5cOutside -join ','))) (J @('', ''))
 
-    # R5c-P2 (3.7 · 2.6-2 · 2.6-5) - $fieldAt 대입 2(서두 = $turnStart · ⑥ if ($resumeRole) = Get-Date) · $settleAlive 대입 2(서두 = $settleNext · 같은 if = $false). 자리 = 가장 가까운 if 조건(④ FC-S6 꼴)
+    # R5c-P2 (3.7 · 2.6-2 · 2.6-5) - $fieldAt 대입 2(서두 = $turnStart · ⑥ 간접 양보 = Get-Date) · $settleAlive 대입 2(서두 = $settleNext · 같은 자리 = $false). 2026-12-27 부터 Role 과 무관('다른 창' 설계 나33). 자리 = 가장 가까운 if 조건(④ FC-S6 꼴)
     $r5cAssignRows = @(foreach ($r5cLeft in @('$fieldAt', '$settleAlive')) {
             (@($selectorNode.FindAll({ param($node) ($node -is [AssignmentStatementAst]) -and ($node.Left.Extent.Text -eq $r5cLeft) }, $true) |
                 ForEach-Object { '{0} = {1}@[{2}]' -f $r5cLeft, (Get-NormalizedCode -Node $_.Right), [string](@(Get-EnclosingConditions -Node $_) | Select-Object -First 1) })) -join ' | '
         })
-    Assert-Case 'R5c-P2 $fieldAt 대입 2(서두 · ⑥ Role resume) · $settleAlive 대입 2(서두 · 같은 if)' ($r5cAssignRows -join ' || ') `
-        '$fieldAt = $turnStart@[] | $fieldAt = Get-Date@[$resumeRole] || $settleAlive = $settleNext@[] | $settleAlive = $false@[$resumeRole]'
+    Assert-Case 'R5c-P2 $fieldAt 대입 2(서두 · ⑥ 간접 양보) · $settleAlive 대입 2(서두 · 같은 자리)' ($r5cAssignRows -join ' || ') `
+        '$fieldAt = $turnStart@[] | $fieldAt = Get-Date@[[double]$script:userYieldTotalMs -ne $turnYieldMs] || $settleAlive = $settleNext@[] | $settleAlive = $false@[[double]$script:userYieldTotalMs -ne $turnYieldMs]'
 
     # R5c-P3 (3.7 · 2.6-8) - ⑨ 결론 if 절 조건 = 앞 둘(2.6-8 글자) + 지금 다섯 그대로(옛 첫 갈래가 elseif) · else 0 (R4-P14 꼴 - 문장 목록 전체 글자)
     $r5cNinthIfs = @($selectorNode.FindAll({ param($node) ($node -is [IfStatementAst]) -and (@($node.Clauses | Where-Object { (Get-NormalizedCode -Node $_.Item1) -ceq $panelBranchCondition }).Count -gt 0) }, $true))
@@ -4797,10 +4831,11 @@ function Test-StaticMainReread {
     #   $MAIN_REREAD_YIELD_CONTEXT 와 견줌(P3)
     $source = Get-MainRereadSource
     $thenBlock = $source.Then
-    $loops = @($source.Loops)
-    $loop = $(if ($loops.Count -eq 1) { $loops[0] } else { $null })
+    # 2026-12-27 '다른 창' 설계 나20: 표본 하나를 읽는 문장들이 do … while 로 감싸여 반복문이 둘입니다. 아래 행들이 말하는 '그 고리'($loop)는 바깥 foreach 입니다
+    $loops = @($source.Loops | Sort-Object { $_.Extent.StartOffset })
+    $loop = $(if (($loops.Count -eq 2) -and ($loops[0] -is [ForEachStatementAst])) { $loops[0] } else { $null })
 
-    # C4-P1 - 고리 모양 · 한 자리: ② 참 갈래 안 반복문 = foreach 하나(0..2 - 첫 표본 + 재판독 최대 2번) · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기가 참 갈래에 1곳씩이고
+    # C4-P1 - 고리 모양 · 한 자리: ② 참 갈래 안 반복문 = foreach 하나(0..2 - 첫 표본 + 재판독 최대 2번)와 그 안의 do … while 하나 · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기가 참 갈래에 1곳씩이고
     #   모두 그 고리 몸통 안(첫 표본과 재판독이 같은 문장 - 판독을 늘리는 곳 하나)
     $loopText = (@($loops | ForEach-Object { if ($_ -is [ForEachStatementAst]) { 'foreach {0} in {1}' -f (Get-NormalizedCode -Node $_.Variable), (Get-NormalizedCode -Node $_.Condition) } else { $_.GetType().Name } }) -join ' / ')
     $placeRows = @(foreach ($placeName in @('Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Resolve-AbyssLocationSample')) {
@@ -4809,9 +4844,9 @@ function Test-StaticMainReread {
         })
     $trackerReads = @(if ($null -ne $thenBlock) { $thenBlock.FindAll({ param($node) ($node -is [VariableExpressionAst]) -and ([string]$node.VariablePath.UserPath -match '(^|:)lastQuestTrackerText$') }, $true) })
     $placeRows += ('$script:lastQuestTrackerText {0}/{1}' -f $trackerReads.Count, @($trackerReads | Where-Object { ($null -ne $loop) -and (Test-AstWithin -Node $_ -Ancestor $loop.Body) }).Count)
-    Assert-Case 'C4-P1 ② 참 갈래 찾음 · 반복문 = foreach 0..2 하나 · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기 = 참 갈래 1곳씩 / 그 고리 몸통 안 1곳씩' `
+    Assert-Case 'C4-P1 ② 참 갈래 찾음 · 반복문 = foreach 0..2 하나와 표본 하나를 다시 읽는 do … while 하나 · HUD 판독 · 추적기 판독 · 분류 호출 · 전역 판독문 읽기 = 참 갈래 1곳씩 / 그 고리 몸통 안 1곳씩' `
         (J @(($null -ne $source.IfNode), $loops.Count, $loopText, ($placeRows -join ' · '))) `
-        (J @('True', 1, 'foreach $startLocationTry in 0..2', 'Test-HomeEndEscHud 1/1 · Test-InDungeonQuest 1/1 · Resolve-AbyssLocationSample 1/1 · $script:lastQuestTrackerText 1/1'))
+        (J @('True', 2, 'foreach $startLocationTry in 0..2 / DoWhileStatementAst', 'Test-HomeEndEscHud 1/1 · Test-InDungeonQuest 1/1 · Resolve-AbyssLocationSample 1/1 · $script:lastQuestTrackerText 1/1'))
 
     # C4-P2 - 한 표본의 여섯 문장이 이 차례로 이어짐(설계 1.3): 두 판독 앞 캡처 실패 일련번호 → HUD 판독 → (HUD 일 때) 추적기 판독 → 바로 다음 문장에서 판독문 지역값 복사(HUD 거짓이면
     #   빈 글 - 전역의 옛 판독을 쓰지 않음) → Valid = 실패 중 아님 ∧ 일련번호 같음(회전 가드 없는 자리 - 두 판독 앞뒤) → 분류 호출(인자 넷 = 그 값들)
@@ -4831,6 +4866,14 @@ function Test-StaticMainReread {
         '$startLocationValid = (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $startLocationSerial)',
         '$startLocationSample = Resolve-AbyssLocationSample -Valid $startLocationValid -HudVisible $fieldHudNow -InDungeonQuest $fieldQuestNow -TrackerText $startLocationText') -join ' ; '
     Assert-Case 'C4-P2 한 표본 여섯 문장 차례 - 일련번호 → HUD 판독 → 추적기 판독 → 판독문 복사(바로 다음 문장 · HUD 거짓이면 빈 글) → Valid(실패 중 아님 ∧ 일련번호 같음) → 분류 호출(인자 넷)' $chainText $chainWant
+    # C4-P2b - 그 여섯 문장과 앞의 끊김 번호 한 줄만 do … while 안에 있고, 기다림만 끼었을 때(판독 번호는 바뀌고 끊김 번호는 그대로) 같은 번째를 다시 읽음 (2026-12-27 '다른 창' 설계 나20)
+    $sampleLoop = $(if (($null -ne $loop) -and ($loops[1] -is [DoWhileStatementAst])) { $loops[1] } else { $null })
+    $sampleLoopText = $(if ($null -ne $sampleLoop) {
+            $sampleBody = @($sampleLoop.Body.Statements)
+            '{0} · {1} · {2} · {3}' -f [object]::ReferenceEquals($sampleLoop.Parent, $loop.Body), $sampleBody.Count, (Get-NormalizedCode -Node $sampleBody[0]), (Get-NormalizedCode -Node $sampleLoop.Condition)
+        } else { '(do … while 없음)' })
+    Assert-Case 'C4-P2b 표본 하나를 다시 읽는 고리 - foreach 몸통 바로 안 · 일곱 문장 · 첫 문장 끊김 번호 · 조건 = 판독 번호가 바뀌었고 끊김 번호는 그대로' $sampleLoopText `
+        'True · 7 · $startLocationLossSerial = $script:captureLossSerial · ($script:captureFailSerial -ne $startLocationSerial) -and ($script:captureLossSerial -eq $startLocationLossSerial)'
 
     # C4-P3 - 대기 · 양보는 회차 1 · 2 만: 고리 몸통 첫 문장 = 회차 > 0 if 안에 0.7초 대기 → 조작 중이면 양보(양보 뒤 같은 회차를 읽음 - continue 없음 · 규칙 4). 참 갈래의 대기 · 조작
     #   확인 · 양보는 그 if 안 하나씩 · 마감 보정 · 동결 도움 함수 0 · 캡처 실패 플래그 단독 if 0(동결 블록 없음 - 설계 2절 · 규칙 15 의 미반영 구간) · exit · throw 0
@@ -4919,11 +4962,11 @@ function Test-StaticMainReread {
         ($meaningRows -join ' · ') 'inside: 맞음 · field: 맞음 · (빈 선택): 맞음'
 
     # C4-P8 - ② 는 두 판독 변수와 자기 지역값만 정합니다(C4-P5 의 '재판독은 그 앞에서 두 변수만 정함' · 설계 2절 변수 이름 유지): 참 갈래 대입문 왼쪽 이름(중복 뺌 · 정렬) =
-    #   $fieldHudNow · $fieldQuestNow + start 접두 지역값 열 · 로그 쓰기(Write-RunLog)는 인자 꼴과 무관하게 1곳. 빈틈 찾기 변이(2026-11-29): 스크립트 범위 설정 변수를 덮는 대입
+    #   $fieldHudNow · $fieldQuestNow + start 접두 지역값 열하나 · 로그 쓰기(Write-RunLog)는 인자 꼴과 무관하게 1곳. 빈틈 찾기 변이(2026-11-29): 스크립트 범위 설정 변수를 덮는 대입
     #   (G03 - 운영에서 ② 는 최상위라 $refocusIdleSeconds = 0 이 뒤 전면화 정책을 바꿈 · 하니스는 함수 범위라 칸이 같음) · 무효 첫 표본에 변수 인자로 [진단] 줄을 더 남기기(G08 -
     #   P5 는 첫 인자 원문에 '[진단]' 이 든 것만 셈)가 살아남았음. 쓰기 자리는 대입문 왼쪽(형 지정 [형식]$x = … 은 변수로 풀어 셈) · ++/-- 대상 · foreach 변수(고리 회차
     #   $startLocationTry 만 허용) · -…Variable 매개변수(-OutVariable 등 - 이름으로 변수를 쓰는 자리)를 모두 셉니다(독립 검토 2026-11-29 - 대입문만 보면 이 꼴들을 보지 못함)
-    $allowedAssignNames = @('fieldHudNow', 'fieldQuestNow', 'startFirstReason', 'startLocationSample', 'startLocationSerial', 'startLocationText', 'startLocationTry', 'startLocationValid',
+    $allowedAssignNames = @('fieldHudNow', 'fieldQuestNow', 'startFirstReason', 'startLocationLossSerial', 'startLocationSample', 'startLocationSerial', 'startLocationText', 'startLocationTry', 'startLocationValid',
         'startRereadChoice', 'startRereadChoiceLabel', 'startRereadRan', 'startRereadStates', 'startRereadStatesText')
     $writeNames = New-Object System.Collections.Generic.List[string]
     if ($null -ne $thenBlock) {
@@ -4951,7 +4994,7 @@ function Test-StaticMainReread {
     $assignNames = @($writeNames | Sort-Object -Unique)
     $outsideAssigns = @($assignNames | Where-Object { $allowedAssignNames -cnotcontains $_ })
     $thenLogCalls = @(Get-CommandNodes -Node $thenBlock -Name 'Write-RunLog')
-    Assert-Case 'C4-P8 ② 참 갈래 쓰기 자리(대입 · ++/-- · foreach 변수 · -…Variable) 이름 = 두 판독 변수 + start 지역값 열(목록 밖 0) · Write-RunLog 1곳(인자 꼴 무관)' `
+    Assert-Case 'C4-P8 ② 참 갈래 쓰기 자리(대입 · ++/-- · foreach 변수 · -…Variable) 이름 = 두 판독 변수 + start 지역값 열하나(목록 밖 0) · Write-RunLog 1곳(인자 꼴 무관)' `
         (J @(($assignNames -join ','), $(if ($outsideAssigns.Count -eq 0) { '없음' } else { $outsideAssigns -join ',' }), $thenLogCalls.Count)) `
         (J @((@($allowedAssignNames | Sort-Object) -join ','), '없음', 1))
 

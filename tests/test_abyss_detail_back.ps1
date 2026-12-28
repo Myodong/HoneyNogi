@@ -135,7 +135,7 @@ $timeoutAbyssSelect = 3
 
 $script:clickCount = 0
 $script:yieldWaits = 0
-$script:userYieldTotalMs = [double]0
+$script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
 $script:lastClickPerformed = $false
 $script:lastClickSkipReason = ''
 $script:userActiveSeq = @()
@@ -163,7 +163,7 @@ function Wait-UserYieldEnd {
   param($Game, $Context)
   $script:yieldWaits++
   # 실제 계약: 조작이 끝날 때까지 기다린 시간만큼 누적 양보가 늘어납니다.
-  $script:userYieldTotalMs += 3000
+  $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000
 }
 function Click-GamePoint {
   param($Game, $ReferenceX, $ReferenceY)

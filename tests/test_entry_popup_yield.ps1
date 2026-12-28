@@ -1,4 +1,4 @@
-﻿# 입장 직후 팝업 정리(Invoke-AfterEntryKeys)와 클리어 대기의 구매 팝업 분기 - 사용자 조작 양보 계약 (2026-09-13)
+﻿# 입장 직후 팝업 정리(Invoke-AfterEntryKeys 가 부르는 Close-AfterEntryPurchasePopup)와 클리어 대기의 구매 팝업 분기 - 사용자 조작 양보 계약 (2026-09-13)
 #
 # 09-13 실기가 새로 잡은 자리(09-09 감사 목록에 없었음). 회복 물약 팝업은 던전 안에 들어간 뒤 뜨므로 공용
 # 스윕이 아니라 이 두 자리가 실제로 만납니다. 둘 다 전송은 세지만 user-active 를 구분하지 않았습니다.
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'source_test_helpers.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $workerPath = Join-Path $root 'mabinogi_run_once.ps1'
-foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys')) {
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys', 'Close-AfterEntryPurchasePopup', 'Get-InputSkipText')) {
   Invoke-Expression $definition
 }
 
@@ -33,6 +33,10 @@ function Focus-Game { param($Game) }
 function Move-CursorOutsideGame { param($Game) }   # 창 밖 조작 모형 - 대피 게이트가 안 도는 상황
 function Write-RunLog { param([string]$Message) $script:logs += $Message }
 function Press-KeyVerified { param($Game, $VirtualKey, $Label) $script:keysSent += $Label; $true }
+function Test-GameCovered { param($Game) return $false }      # 안 가려짐 · 앞 창 · 손 뗌 - 가려진 때는 test_cover_read_entry 의 R18
+function Test-GameForeground { param($Game) return $true }
+function Test-HomeEndEscHud { param($Game) return $true }     # 양보한 뒤에도 게임플레이 화면 - 판이 끝나 있던 때는 test_cover_read_entry 의 K1
+function Get-UserHandsOffSeconds { return 99.0 }
 function Get-KeyDisplayName { param($Key) "K$Key" }
 $rgPopupClose = @(1,1,1,1)
 $afterEntryActions = @(@{ Key = 32; Label = '자동출발' })
@@ -47,6 +51,7 @@ function Click-ScreenPoint {
   if ($script:sendIdx -lt $script:sendSeq.Count) { $r = $script:sendSeq[$script:sendIdx]; $script:sendIdx++ }
   $script:lastClickPerformed = ($r -eq 'sent')
   $script:lastClickSkipReason = if ($r -eq 'sent') { '' } else { $r }
+  $script:lastClickSkipDetail = $(if ($r -eq 'user-active') { $script:skipDetail } else { '' })
   if ($r -eq 'sent') { $script:clicksSent++; $script:popupChain-- }
 }
 $script:userBusyMs = 0
@@ -54,7 +59,7 @@ function Wait-UserYieldEnd {
   param($Game, $Context)
   $script:yieldCalls++; $script:yieldContexts += $Context
   if ($script:userBusyMs -le 0) { return }
-  $script:vclock = $script:vclock.AddMilliseconds($script:userBusyMs); $script:userYieldTotalMs += $script:userBusyMs; $script:userBusyMs = 0
+  $script:vclock = $script:vclock.AddMilliseconds($script:userBusyMs); $script:userYieldTotalMs += $script:userBusyMs; $script:userTouchTotalMs += $script:userBusyMs; $script:userBusyMs = 0
   if ($script:popupGoneDuringYield) { $script:popupChain = 0 }   # 양보 중 사용자가 닫음
 }
 function Reset-Case {
@@ -62,8 +67,8 @@ function Reset-Case {
   $script:vclock = [datetime]'2026-01-01 00:00:00'
   $script:popupChain = $Chain; $script:popupGoneDuringYield = $GoneDuringYield
   $script:logs = @(); $script:keysSent = @(); $script:clicksSent = 0; $script:yieldCalls = 0; $script:yieldContexts = @()
-  $script:userBusyMs = $BusyMs; $script:userYieldTotalMs = [double]0
-  $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'   # 잔존 메타
+  $script:userBusyMs = $BusyMs; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
+  $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'; $script:skipDetail = 'touching'   # 잔존 메타 · 물러난 까닭의 자세한 값
   $script:screenCaptureFailing = $false
   $script:sendIdx = 0; $script:sendSeq = @($SendSeq)
 }
@@ -83,9 +88,14 @@ Check-Equal '팝업 1개: 1클릭으로 닫고 키 입력' ("$($script:clicksSen
 Reset-Case -Chain 1 -SendSeq @('user-active','user-active','user-active','sent')
 Invoke-AfterEntryKeys -Game $game -LogPrefix '[심층]'
 Check-Equal '취소 3회: 그래도 닫힘 (시도 미소모)' ("$($script:clicksSent)/$($script:popupChain)") '1/0'
-Check-Equal '취소 3회: 사유 로그 3 + 양보 호출 3' ("$((Count-Log '사용자 조작으로 닫기 클릭을 취소'))/$($script:yieldCalls)") '3/3'
+Check-Equal '취소 3회: 사유 로그 3 + 양보 호출 3' ("$((Count-Log '구매 팝업 감지 - 닫기 클릭을 건너뜀 \(사용자 조작\) - 기다린 뒤 재확인'))/$($script:yieldCalls)") '3/3'
 Check-Equal '취소 3회: 옛 커서 실패 경고 없음' ((Count-Log '보내지 못했습니다') + (Count-Log '커서 확인')) 0
 Check-Equal '취소 3회: 정상 닫힘 로그 후 키 입력' ("$((Count-Log '닫은 뒤 키 입력 진행'))/$($script:keysSent.Count)") '1/1'
+
+#    다른 창에 가려져 물러난 것도 같은 길 - 적는 까닭만 다름 (2026-12-27 '다른 창' 설계 나40)
+Reset-Case -Chain 1 -SendSeq @('user-active','sent'); $script:skipDetail = 'covered'
+Invoke-AfterEntryKeys -Game $game -LogPrefix '[심층]'
+Check-Equal "가려져 물러남: 까닭 '다른 창에 가려짐' 1 · '사용자 조작' 0 · 양보 1 · 닫힌 뒤 키 1" ("$((Count-Log '구매 팝업 감지 - 닫기 클릭을 건너뜀 \(다른 창에 가려짐\)'))/$((Count-Log '사용자 조작'))/$($script:yieldCalls)/$($script:keysSent.Count)") '1/0/1/1'
 
 #    양보 중 사용자가 팝업을 닫음 → 재탐색에서 없음 → 이미 봤으므로 연쇄 재확인(1.2초) 한 번 뒤 종료, 클릭 0
 Reset-Case -Chain 1 -SendSeq @('user-active') -GoneDuringYield $true
@@ -126,21 +136,21 @@ Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Nam
 # 2026-11-27 사후 리뷰 뒤 내부 검토: 갈래마다 남는 로그 한 줄의 글자 (창이 지난 시각 · 다른 종류 pending 에서도 정확히 이 줄 하나 - 로그 문자열 안 $(if …) 로 조건부 꼬리를 붙이는 꼴을 잡음)
 $powderLogByClick = @{
   'sent'             = '[심층] 부활 직후 구매 팝업 - 닫기 클릭'
-  'user-active'      = '[심층] 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)'
+  'user-active'      = '[심층] 부활 직후 구매 팝업 - 닫기 클릭을 건너뜀 (사용자 조작) - 다음 감지에서 재시도'
   'cursor-not-ready' = '[심층] 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)'
 }
 $plainLogByClick = @{
   'sent'             = '[심층] 구매 팝업 감지 - 닫기 클릭'
-  'user-active'      = '[심층] 구매 팝업 감지 - 사용자 조작으로 닫기 클릭을 취소 (다음 감지에서 재시도)'
+  'user-active'      = '[심층] 구매 팝업 감지 - 닫기 클릭을 건너뜀 (사용자 조작) - 다음 감지에서 재시도'
   'cursor-not-ready' = '[심층] 구매 팝업 감지 - 커서 확인 실패로 닫기 클릭을 건너뜀 (다음 감지에서 재시도)'
 }
 $powderWords = '가루 부족|가루가|재료 부족|부족 추정'   # 팝업을 본 순간에 나오면 안 되는 말 (옛 문구 '재료 부족 추정' 포함)
 function Run-PopupBlock {
-  param([bool]$Pending, [string]$Kind, [string]$Click, $Pnb = [datetime]'2026-01-01 00:00:05', [bool]$Episode = $true, [int]$Dispatched = 1, [bool]$SeenBefore = $false)
+  param([bool]$Pending, [string]$Kind, [string]$Click, $Pnb = [datetime]'2026-01-01 00:00:05', [bool]$Episode = $true, [int]$Dispatched = 1, [bool]$SeenBefore = $false, [string]$SkipDetail = 'touching')
   $script:vclock = [datetime]'2026-01-01 00:00:00'
   $script:logs = @(); $script:yieldCalls = 0; $script:clicksSent = 0; $script:reachedAfter = $false
   $script:userBusyMs = 3000
-  $script:sendIdx = 0; $script:sendSeq = @($Click)
+  $script:sendIdx = 0; $script:sendSeq = @($Click); $script:skipDetail = $SkipDetail
   $script:popupChain = 1
   $popupClosePoint = [pscustomobject]@{ X = 640; Y = 500 }
   # 2026-09-25 상태 머신: 팝업 훅은 $reviveState.Pending/.PendingKind 를 읽고 Register-RevivePurchasePopup 이 해시테이블을 제자리 갱신
@@ -171,7 +181,7 @@ function Run-PopupBlock {
 $r = Run-PopupBlock -Pending $false -Kind '' -Click 'sent'
 Check-Equal '클리어 일반/전송: 닫기 로그 + 1초 + continue + 양보 없음' ("$((@($r.Logs | Where-Object { $_ -match '구매 팝업 감지 - 닫기 클릭$' })).Count)/$($r.Sleep)/$($r.After)/$($r.Yield)") '1/1/False/0'
 $r = Run-PopupBlock -Pending $false -Kind '' -Click 'user-active'
-Check-Equal '클리어 일반/user-active: 사유 로그 + 기다리지 않음(1초만) + continue' ("$((@($r.Logs | Where-Object { $_ -match '사용자 조작으로 닫기 클릭을 취소' })).Count)/$($r.Yield)/$($r.Sleep)/$($r.After)") '1/0/1/False'
+Check-Equal '클리어 일반/user-active: 사유 로그 + 기다리지 않음(1초만) + continue' ("$((@($r.Logs | Where-Object { $_ -match '닫기 클릭을 건너뜀 \(사용자 조작\)' })).Count)/$($r.Yield)/$($r.Sleep)/$($r.After)") '1/0/1/False'
 Check-Equal '클리어 일반/user-active: 커서 실패 문구 아님' (@($r.Logs | Where-Object { $_ -match '커서 확인 실패' }).Count) 0
 $r = Run-PopupBlock -Pending $false -Kind '' -Click 'cursor-not-ready'
 Check-Equal '클리어 일반/커서 실패: 기존 문구 + 1초 + continue' ("$((@($r.Logs | Where-Object { $_ -match '커서 확인 실패로 닫기 클릭을 건너뜀' })).Count)/$($r.Sleep)/$($r.After)") '1/1/False'
@@ -208,9 +218,15 @@ foreach ($c in @('sent','user-active','cursor-not-ready')) {
 $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'sent'
 Check-Equal '클리어 가루부활/전송: 문구 그대로' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 닫기 클릭$' }).Count) 1
 $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'user-active'
-Check-Equal '클리어 가루부활/user-active: 문구 그대로(사용자 조작)' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 사용자 조작으로 닫기 클릭을 취소 \(다음 감지에서 재시도\)$' }).Count) 1
+Check-Equal '클리어 가루부활/user-active: 문구 그대로(사용자 조작)' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 닫기 클릭을 건너뜀 \(사용자 조작\) - 다음 감지에서 재시도$' }).Count) 1
 $r = Run-PopupBlock -Pending $true -Kind '가루 부활' -Click 'cursor-not-ready'
 Check-Equal '클리어 가루부활/커서 실패: 문구 그대로(커서 확인 실패)' (@($r.Logs | Where-Object { $_ -match '^\[심층\] 부활 직후 구매 팝업 - 커서 확인 실패로 닫기 클릭을 건너뜀 \(다음 감지에서 재시도\)$' }).Count) 1
+# 다른 창에 가려져 물러난 회전 (2026-12-27 '다른 창' 설계 나40): 가는 길은 '사용자 조작' 과 같고 줄의 까닭만 다름 - 두 갈래 모두
+foreach ($coverRow in @(@{ Pending = $false; Kind = ''; Line = '[심층] 구매 팝업 감지 - 닫기 클릭을 건너뜀 (다른 창에 가려짐) - 다음 감지에서 재시도' },
+    @{ Pending = $true; Kind = '가루 부활'; Line = '[심층] 부활 직후 구매 팝업 - 닫기 클릭을 건너뜀 (다른 창에 가려짐) - 다음 감지에서 재시도' })) {
+  $r = Run-PopupBlock -Pending $coverRow.Pending -Kind $coverRow.Kind -Click 'user-active' -SkipDetail 'covered'
+  Check-Equal "클리어 '$($coverRow.Kind)'/가려짐: 로그 글자 그대로 한 줄 · 양보 없음 · 1초 · continue" ("$(@($r.Logs) -join '|')/$($r.Yield)/$($r.Sleep)/$($r.After)") "$($coverRow.Line)/0/1/False"
+}
 # 다른 종류 pending / pending 없이 종류만 남음 → 여신상 전환 없음, 일반 분기
 $r = Run-PopupBlock -Pending $true -Kind '여신상 부활' -Click 'sent'
 Check-Equal '클리어 다른 부활 pending: 여신상 전환 없음, 일반 닫기 로그' ("$($r.Statue)/$((@($r.Logs | Where-Object { $_ -match '구매 팝업 감지 - 닫기 클릭$' })).Count)") 'False/1'
@@ -234,7 +250,7 @@ $clearCode = Remove-SourceComments -Text $clearBody
 Check-Equal '클리어 대기: 구매 팝업 탐색이 (% 2 또는 사망 에피소드) 게이트 바로 안에' ($clearCode -match '(?s)if \(\(\(\$pollCounter % 2\) -eq 0 -or \$reviveState\.Episode\) -and -not \$script:screenCaptureFailing\) \{\s*Move-CursorOutsideGame -Game \$Game\s*\$popupClosePoint = Find-GameTextPoint') $true
 
 # ── 6. 자리 1 소스 구조 단언 ──────────────────────────────────────────────────
-$entryBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys'))
+$entryBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-AfterEntryPurchasePopup'))
 # 2026-11-27: 위 클리어 대기 사본과 같은 공용 주석 제거로 통일합니다(줄 끝 · 블록 주석까지). 주석만 있던 줄은 공백 줄로 남으므로 걷어 내 아래 글자 창(.{0,300} 등)의 거리를 예전과 같게 둡니다
 $entryCode = ((Remove-SourceComments -Text $entryBody) -split "`r?`n" | Where-Object { $_.Trim() -ne '' }) -join "`n"
 Check-Equal '입장 직후: 회전 서두 사유 메타 초기화' ($entryCode -match "for \(\`$popupTry = 1; \`$popupTry -le 4; \`$popupTry\+\+\) \{\s*\`$script:lastClickSkipReason = ''") $true

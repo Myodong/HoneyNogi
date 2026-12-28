@@ -144,7 +144,7 @@ Assert-Case '예산: 1초(클릭 후) + 1.2초(재확인) > 실측 최대 1.752�
   ([bool]((1.0 + 1.2) -gt ($measured | Measure-Object -Maximum).Maximum)) 'True'
 
 # ── ② 배선 가드 ──────────────────────────────────────────────────────────────
-$entryBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Invoke-AfterEntryKeys'))
+$entryBody = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Close-AfterEntryPurchasePopup'))   # 입장 직후 키(Invoke-AfterEntryKeys)에서 빼낸 팝업 확인 (2026-12-27)
 Assert-Case '배선: 못 찾아도 바로 break 하지 않는다' `
   ([bool]($entryBody -match 'if \(-not \$entryPopupPoint\) \{\s*\r?\n')) 'True'
 # ★ 문턱은 '봤는가'다. '닫았는가'로 되돌리면 위 ①-D 의 구멍이 다시 열린다.

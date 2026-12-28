@@ -4,7 +4,7 @@
 # 공지 창은 클라이언트 높이에 비례하고 가로 가운데에 놓입니다. 그 전에 쓰던 테스트는 버튼 크기를 추측해 고정점이 닫는다고 가정했고, 코드와 같이 틀렸습니다 (규칙 9).
 # 세 층입니다:
 #   §1 끝까지 진리표 - 늘 실행. 운영 Click-NoticeBoardClose → Get-NoticeCloseReferencePoint → Get-NoticeCloseReferenceFromClient → Get-ScaledScreenPoint 를 그대로 돌립니다.
-#                      창 API 만 C# 스텁이고 Click-ScreenPoint 만 모의입니다 - 단언은 그래서 '최종 클릭점' 입니다. 최소화 복원 순서도 행동으로 봅니다 (복원 전에 재면 화면 밖 좌표를 씁니다)
+#                      창 API 만 C# 스텁이고 Click-ScreenPoint 만 모의입니다 - 단언은 그래서 '최종 클릭점' 입니다. 최소화된 창에서는 자리를 재지도 누르지도 않는 것도 행동으로 봅니다 (재면 화면 밖 좌표를 씁니다)
 #   §2 그림 재생 - 개발 PC. 커서 없는 그림에서 **계산과 무관한 고정 상자** 안의 밝은 픽셀로 글자 중심을 재고 최종 클릭점과 비교합니다. 던전이미지 루트가 없으면 SKIP, 루트가 있는데 그림이 없으면 FAIL
 #   §3 배선 - 늘 실행. 주석 뺀 소스 기준. 공지를 닫는 8곳이 한 입구를 쓰고 옛 고정점 호출이 없는지
 # 복귀 루프의 횟수 상한 · X 후보 넘김은 test_abyss_return_loop 의 RLX1n · RLX1s~u 가 봅니다.
@@ -44,8 +44,10 @@ public static class HoneyNogiInput {
   public static bool ClientOriginOk = true;
   public static bool ClientThrows = false;
   public static bool Iconic = false;
+  public static int RectReads = 0;
+  public static uint GetTickCount() { return 100000; }
   public static bool IsIconic(IntPtr handle) { return Iconic; }
-  public static bool GetWindowRect(IntPtr handle, out RECT rect) { rect = WindowRect; return WindowRectOk; }
+  public static bool GetWindowRect(IntPtr handle, out RECT rect) { RectReads++; rect = WindowRect; return WindowRectOk; }
   public static bool GetClientRect(IntPtr handle, out RECT rect) {
     if (ClientThrows) { throw new InvalidOperationException("client rect failed"); }
     rect = ClientRect; return ClientRectOk;
@@ -55,7 +57,7 @@ public static class HoneyNogiInput {
 '@
 
 # ── 운영 코드: 함수와 상수를 소스 그대로 씁니다 (사본 금지) ──
-Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-NoticeCloseReferenceFromClient', 'Get-NoticeCloseReferencePoint', 'Click-NoticeBoardClose', 'Get-ScaledScreenPoint')))
+Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-NoticeCloseReferenceFromClient', 'Get-NoticeCloseReferencePoint', 'Click-NoticeBoardClose', 'Get-ScaledScreenPoint', 'Test-InputBlockedByCover', 'Get-CoverSkipDetail', 'Get-TickElapsedMilliseconds')))
 $workerText = [IO.File]::ReadAllText($workerPath)
 $workerTokens = $null; $workerParseErrors = $null
 $workerAst = [System.Management.Automation.Language.Parser]::ParseInput($workerText, [ref]$workerTokens, [ref]$workerParseErrors)
@@ -71,18 +73,12 @@ foreach ($constantName in @('$referenceWidth', '$referenceHeight', '$noticeClose
   Invoke-Expression $sourceAssignments[0].Extent.Text
 }
 
-# ── 모의: 복원 대기와 마지막 클릭, 로그 ──
+# ── 모의: 가려짐(여기서는 최소화만)과 마지막 클릭, 로그 ──
 $script:lastClick = $null
-$script:restoreCalls = 0
 $script:logs = New-Object 'System.Collections.Generic.List[string]'
 function Write-RunLog { param([string]$Message) [void]$script:logs.Add($Message) }
 function Click-ScreenPoint { param([int]$X, [int]$Y) $script:lastClick = @{ X = $X; Y = $Y } }
-function Wait-GameRestoredIfMinimized {
-  param($Game)
-  $script:restoreCalls++
-  # 복원되면 창 정보가 제자리로 돌아옵니다. 자리를 복원 전에 재면 아래 최소화 행이 실패합니다
-  if ([HoneyNogiInput]::Iconic -and $script:restoreSucceeds) { [HoneyNogiInput]::Iconic = $false; $restored = $script:restoredWindow; Set-WindowFixture @restored }
-}
+function Test-GameCovered { param($Game) return [HoneyNogiInput]::Iconic }
 function Set-WindowFixture {
   param([int]$Left, [int]$Top, [int]$Width, [int]$Height, [int]$ClientLeft, [int]$ClientTop, [int]$ClientWidth, [int]$ClientHeight)
   $windowRect = New-Object HoneyNogiInput+RECT
@@ -97,6 +93,7 @@ function Set-WindowFixture {
   [HoneyNogiInput]::WindowRectOk = $true; [HoneyNogiInput]::ClientRectOk = $true; [HoneyNogiInput]::ClientOriginOk = $true; [HoneyNogiInput]::ClientThrows = $false
 }
 $game = [System.Diagnostics.Process]::GetCurrentProcess()
+$script:gameProcess = $game   # 물러날지는 워커가 찾아 둔 게임으로 봅니다 (Test-InputBlockedByCover)
 function Get-FinalClickInWindow {
   # 운영 입구를 끝까지 돌리고 창 왼쪽 위 기준 클릭점을 돌려줍니다
   Click-NoticeBoardClose -Game $game
@@ -132,26 +129,18 @@ Set-WindowFixture @movedWindow
 $clickMoved = Get-FinalClickInWindow
 Check-Equal '창 위치: 창을 옮겨도 창 기준 클릭점이 같음' "$($clickMoved.X),$($clickMoved.Y)" "$($click1272.X),$($click1272.Y)"
 
-# 최소화: GetWindowRect 는 실패 없이 화면 밖을 돌려줍니다. 복원을 먼저 기다려야 제자리를 잽니다 (설계 리뷰 P2)
-$script:restoredWindow = $window1272
-$script:restoreSucceeds = $true
+# 최소화: GetWindowRect 는 실패 없이 화면 밖을 돌려줍니다. 자리를 재기 전에 물러나고, 기다리는 것은 부른 고리가 합니다 (2026-12-27 - 전에는 여기서 25초 기다리다 던져 회차가 끝났습니다)
 Set-WindowFixture -Left -32000 -Top -32000 -Width 160 -Height 28 -ClientLeft -32000 -ClientTop -32000 -ClientWidth 0 -ClientHeight 0
 [HoneyNogiInput]::Iconic = $true
-$script:restoreCalls = 0
-$clickRestored = Get-FinalClickInWindow
-Check-Equal '최소화: 복원 뒤의 창으로 재서 1272 자리를 누름' "$($clickRestored.X),$($clickRestored.Y)" "$($click1272.X),$($click1272.Y)"
-Check-Equal '최소화: 복원 대기는 정확히 1번' $script:restoreCalls 1
-# 끝내 복원되지 않으면 대기 1번 뒤 Click-GamePoint 와 같은 문구로 끝나고 클릭이 없습니다 (구현 리뷰 P2 - 대기가 두 번이면 둘째에서 풀린 창에 대체 자리를 재지 않고 눌렀습니다)
-$script:restoreSucceeds = $false
-Set-WindowFixture -Left -32000 -Top -32000 -Width 160 -Height 28 -ClientLeft -32000 -ClientTop -32000 -ClientWidth 0 -ClientHeight 0
-[HoneyNogiInput]::Iconic = $true
-$script:restoreCalls = 0
-$script:lastClick = $null
-$restoreFailure = ''
-try { Click-NoticeBoardClose -Game $game } catch { $restoreFailure = $_.Exception.Message }
-Check-Equal '최소화: 복원 실패면 대기 1번 · 기존 문구 · 클릭 없음' "$($script:restoreCalls)/$restoreFailure/$($null -eq $script:lastClick)" '1/게임 창이 최소화되어 있습니다./True'
+[HoneyNogiInput]::RectReads = 0
+$script:lastClick = $null; $script:lastClickPerformed = 'POISON'; $script:lastClickSkipReason = 'POISON'; $script:lastClickSkipDetail = 'POISON'
+$minimizedFailure = ''
+try { Click-NoticeBoardClose -Game $game } catch { $minimizedFailure = $_.Exception.Message }
+Check-Equal '최소화: 던지지 않고 물러남 - 자리 재기 0 · 클릭 0 · 까닭은 사용자 시간(최소화)' "$minimizedFailure/$([HoneyNogiInput]::RectReads)/$($null -eq $script:lastClick)/$($script:lastClickPerformed)/$($script:lastClickSkipReason)/$($script:lastClickSkipDetail)" '/0/True/False/user-active/minimized'
 [HoneyNogiInput]::Iconic = $false
-$script:restoreSucceeds = $true
+Set-WindowFixture @window1272
+$clickRestored = Get-FinalClickInWindow
+Check-Equal '최소화가 풀리면 그때의 창으로 재서 1272 자리를 누름' "$($clickRestored.X),$($clickRestored.Y)" "$($click1272.X),$($click1272.Y)"
 
 # 창 정보를 못 읽으면 대체 자리입니다. 각 호출이 실패하는 경우를 따로 봅니다
 $fallbackText = "$($noticeBoardConfigMark[0]),$($noticeBoardConfigMark[1])"

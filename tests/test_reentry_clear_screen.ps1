@@ -179,6 +179,7 @@ public static class HoneyNogiInput {
       $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
       $Graphics.DrawImage($script:replayWindow, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)), (New-Object System.Drawing.Rectangle($Left, $Top, $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
     }
+    function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
     $captureSource = Get-WorkerFunctionText 'Get-GameRegionCapture'
     $screenCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
     Check-Equal '§2 재생 전제: 워커 캡처 본문의 화면 취득 줄 = 1곳' ([regex]::Matches($captureSource, [regex]::Escape($screenCopyLine)).Count) 1
@@ -257,7 +258,7 @@ function Register-MockFail {
   # 캡처 실패 등록 - 워커 Register-CaptureFailure 의 상태 계약만(구간 시작 시각 · 일련번호 +1 · 플래그)
   if (-not $script:screenCaptureFailing) { $script:captureFailingSince = $script:vnow }
   $script:screenCaptureFailing = $true
-  $script:captureFailSerial++
+  $script:captureFailSerial++; $script:captureLossSerial++
 }
 function Register-MockSuccess {
   # 캡처 성공 등록 - 워커 Register-CaptureSuccess 의 상태 계약만(끝난 실패 구간을 누적에 더하고 플래그를 풂)
@@ -308,7 +309,7 @@ function Wait-UserYieldEnd {
   param($Game, $Context)
   $script:yields++
   $script:vnow = $script:vnow.AddSeconds($script:yieldSeconds)
-  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($script:yieldSeconds * 1000)
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + ($script:yieldSeconds * 1000); $script:userTouchTotalMs = [double]$script:userTouchTotalMs + ($script:yieldSeconds * 1000)
 }
 function Test-SafeStopDuringCaptureFail { $script:safeStops++ }
 function Test-CaptureRecovered {
@@ -347,8 +348,8 @@ function Invoke-TouchRow {
   $script:clickFrames = New-Object System.Collections.Generic.List[string]
   $script:logs = New-Object System.Collections.Generic.List[string]
   $script:clickAttempts = 0; $script:clicksSent = 0; $script:yields = 0; $script:safeStops = 0; $script:scoreReads = 0; $script:sweeps = 0; $script:probeCalls = 0
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
-  $script:captureFailTotalMs = [double]0; $script:userYieldTotalMs = [double]0; $script:probesLeft = 0
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:captureFailCause = $null; $script:captureFailingSince = $null
+  $script:captureFailTotalMs = [double]0; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:probesLeft = 0
   $script:lastClickPerformed = $true; $script:lastClickSkipReason = 'user-active'   # 묵은 메타로 시작 - 서두 비움을 행동으로 봄
   $startAt = $script:vnow
   $result = Invoke-AbyssPromptTimeoutClearTouch -Game $null
@@ -508,7 +509,7 @@ function Set-AbyssJournalReenteredBy { param([string]$Nonce, [string]$Value) $sc
 function Complete-AbyssInsideHandoff { param([string]$Nonce) $script:handoffCalls.Add($Nonce); throw '__HANDOFF__' }
 foreach ($handoffRow in @(
     @('changed', '__HANDOFF__', '[어비스] 재입장 대기 끝에 새 판의 클리어 화면(화면을 터치)이 이어 보입니다 - '),
-    @('locked', '', '[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (파일 사용 중) - 넘기지 않고 입장 대기 시간 초과로 정지합니다'),
+    @('locked', '', '[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (파일 사용 중) - 넘기지 않고 정지합니다'),
     @('corrupt', '', '[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (파일 손상) - '),
     @('expect-failed', '', '[경고] 클리어 화면 추론 표지를 저장하지 못했습니다 (기록 실패) - '))) {
   $script:markTag = $handoffRow[0]
@@ -590,6 +591,7 @@ function Get-OwnerName {
 }
 # 2026-12-05 사망 퇴장 대기 중 파티 클리어(설계 .claude\설계\사망퇴장_파티클리어\설계_v1.md 2.1 · 6.3): 확신 단계는 새 순수 판정 래퍼(Get-AbyssDeathExitClearKind)도 부르고,
 #   그 래퍼는 퇴장 대기(Invoke-AbyssDeathExit)에서만 불리며 하단 종류는 래퍼 · 재터치 루프 두 곳에서만 - 3b 가 래퍼 대신 판정식을 직접 부르거나 다른 곳에서 부르면 FAIL
+# 2026-12-27 '다른 창' 단위 5-2: 게임이 가려져 있던 사이 판이 끝났는지 보는 한 표본(Test-RunEndedScreen)도 같은 확신 단계와 점수표를 씁니다 (점수표는 어비스와 던전 · 사냥터 갈래에서 한 번씩)
 foreach ($callRow in @(
     @('Complete-AbyssPromptTimeoutHandoff', 'Complete-AbyssRetrySelection'),
     @('Set-AbyssJournalReenteredBy', 'Complete-AbyssPromptTimeoutHandoff'),
@@ -597,11 +599,11 @@ foreach ($callRow in @(
     @('Complete-AbyssPromptTimeoutClearTouch', '(최상위)'),
     @('Format-AbyssReentryDiagSummary', 'Wait-AbyssReentry,Wait-AbyssReentry'),
     @('Format-AbyssTouchDiagSummary', 'Invoke-AbyssPromptTimeoutClearTouch'),
-    @('Get-AbyssClearPromptTextLevel', 'Get-AbyssClearRetouchBottomKind,Get-AbyssDeathExitClearKind,Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
+    @('Get-AbyssClearPromptTextLevel', 'Get-AbyssClearRetouchBottomKind,Get-AbyssDeathExitClearKind,Invoke-AbyssPromptTimeoutClearTouch,Test-RunEndedScreen,Wait-AbyssReentry'),
     @('Get-AbyssDeathExitClearKind', 'Invoke-AbyssDeathExit'),
     @('Get-AbyssClearRetouchBottomKind', 'Get-AbyssDeathExitClearKind,Invoke-AbyssClearRetouch'),
-    @('Read-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'),
-    @('Test-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Wait-AbyssReentry'))) {
+    @('Read-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Test-RunEndedScreen,Test-RunEndedScreen,Wait-AbyssReentry'),
+    @('Test-AbyssClearScoreText', 'Invoke-AbyssPromptTimeoutClearTouch,Test-RunEndedScreen,Test-RunEndedScreen,Wait-AbyssReentry'))) {
   $owners = @(Get-CommandCalls $callRow[0] | ForEach-Object { Get-OwnerName $_ } | Sort-Object -CaseSensitive)
   Check-Equal ('§8 {0} 호출 자리' -f $callRow[0]) ($owners -join ',') $callRow[1]
 }
@@ -613,7 +615,7 @@ Check-Equal '§8 시간 초과 갈래(원 워커 호출 B · 재개 워커 호�
 $waiterNode = $functionAsts['Wait-AbyssReentry']
 $waiterReturns = @($waiterNode.FindAll({ param($node) $node -is [System.Management.Automation.Language.ReturnStatementAst] }, $true))
 $waiterKeys = $(if ($waiterReturns.Count -eq 1) { (@($waiterReturns[0].Pipeline.PipelineElements[0].Expression.KeyValuePairs | ForEach-Object { [string]$_.Item1.Value } | Sort-Object -CaseSensitive)) -join ',' } else { "(return $($waiterReturns.Count)개)" })
-Check-Equal '§8 재입장 대기 결과 키 = LastKind · PanelSeen · PromptStreak · Result' $waiterKeys 'LastKind,PanelSeen,PromptStreak,Result'
+Check-Equal '§8 재입장 대기 결과 키 = LastKind · LongUnseen · PanelSeen · PromptStreak · Result' $waiterKeys 'LastKind,LongUnseen,PanelSeen,PromptStreak,Result'
 $waiterCode = Get-CodeOnly (Get-WorkerFunctionText 'Wait-AbyssReentry')
 Check-Equal '§8 재입장 대기 연속 0 대입 = 6 (시작 1 · ② 양보 · ③ 탐침 복구 · ④ 스윕 · ⑥ 간접 양보 · ⑦ 판독 실패 - ① 동결은 ⑦·④ 로 시작해 ③ 으로 끝나 따로 없음)' ([regex]::Matches($waiterCode, [regex]::Escape('$promptStreak = 0')).Count) 6
 Check-Equal '§8 재입장 대기 연속 갱신 = 엄격 표본만 +1 (1곳)' ([regex]::Matches($waiterCode, [regex]::Escape('$promptStreak = $(if ($promptStrict) { $promptStreak + 1 } else { 0 })')).Count) 1

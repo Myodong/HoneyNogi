@@ -75,6 +75,7 @@ foreach ($statement in $workerAst.EndBlock.Statements) {
 }
 Assert-Case '준비: 워커 최상위에서 뽑은 상수 수 (기준 크기 2 + 판독 영역 1 + hud 15 + 로그 표 1)' $hudConstantCount 19
 
+function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
 $captureText = Get-WorkerFunctionText 'Get-GameRegionCapture'
 $captureHead = 'function Get-GameRegionCapture {'
 $screenCopyText = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
@@ -161,7 +162,7 @@ function Set-ReplayWindow {
 }
 function Reset-ReplayState {
   $script:captureCalls = 0; $script:captureBitmaps = @(); $script:desktopAlive = $true; $script:screenCaptureFailing = $false; $script:captureFailures.Clear(); $script:captureSuccesses = 0
-  $script:screenCopyThrows = $false; $script:logs.Clear(); $script:lastMinimizedRestoreAt = $null
+  $script:screenCopyThrows = $false; $script:logs.Clear()
 }
 
 # ── §1. 그려 만든 창 ──
