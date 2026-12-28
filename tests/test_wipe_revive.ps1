@@ -250,15 +250,17 @@ function Write-AbyssClearFieldMetrics { param($Metrics) }
 function Invoke-ReviveTurn {
   # 쓰러진 화면 한 장으로 부활 구간을 한 회전 돌리고 '한 일|남긴 것|[진단] 줄' 로 적습니다
   # (한 일 = 나간 입력, 없으면 기다림 · 없음 / 남긴 것 = 돌려준 값과 보낸 입력의 기록)
-  # Sent = 앞서 보낸 부활이 남긴 상태(바꿀 칸만) · Covered/Touched = 그 뒤 가려져/만져서 기다린 초 · Turns = 잇따라 돌 회전 수(회전 사이마다 Covered 초 가려짐) · Settle = 보낸 뒤 기다려 보는 초
+  # Sent = 앞서 보낸 부활이 남긴 상태(바꿀 칸만) · Covered/Touched/Watched = 그 뒤 가려져/만져서 기다린 초 / 본체로 넘어와 창 크기만 살펴본 초 · Turns = 잇따라 돌 회전 수(회전 사이마다 Covered 초 가려지고
+  # Watched 초 살펴봄) · Settle = 보낸 뒤 기다려 보는 초
   param([string]$CenterText, [string]$NoteText = '', [bool]$ButtonShown = $true, [int]$CheckpointDone = 0, [bool]$KeySent = $true, [string]$KeySkipReason = 'not-foreground', [string]$KeySkipDetail = '', [string]$ClickHeld = '', [double]$SkippedMs = 0,
-    [hashtable]$Sent = $null, [double]$Covered = 0, [double]$Touched = 0, [int]$Turns = 1, [int]$Settle = 5)
+    [hashtable]$Sent = $null, [double]$Covered = 0, [double]$Touched = 0, [double]$Watched = 0, [int]$Turns = 1, [int]$Settle = 5)
   $script:centerText = $CenterText; $script:noteText = $NoteText; $script:buttonShown = $ButtonShown; $script:keySent = $KeySent; $script:keySkipReason = $KeySkipReason
   $script:keySkipDetail = $KeySkipDetail; $script:clickHeld = $ClickHeld
   # 이번에 안 쓴 입력의 까닭이 섞이지 않게 앞 회전의 값은 독으로 둠 (키 · 클릭의 까닭은 따로 적힘)
   $script:lastKeySkipReason = 'POISON'; $script:lastKeySkipDetail = 'POISON'; $script:lastClickSkipReason = 'POISON'; $script:lastClickSkipDetail = 'POISON'
   $script:sentInputs = @(); $script:logLines = @(); $script:lastClickPerformed = $false
-  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]5000; $script:userTouchTotalMs = [double]2000
+  $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:userYieldTotalMs = [double]95000; $script:userTouchTotalMs = [double]2000
+  $script:windowFitTotalMs = [double]90000   # 앞에서 창 크기만 살펴본 시간이 이미 있는 판 - 안 빼면 보낼 때의 3초가 93초로 셈되어 모든 행이 '가려졌음' 이 됨
   $Game = $null; $DungeonMode = $false; $TimeoutSeconds = 600; $deathSampleBlocked = $false; $deathSampleSerial = 0
   $reviveEnabled = $true; $reviveKey = 82; $reviveCheckpointLimit = 3; $reviveDispatchBudget = 3; $reviveSettleSeconds = $Settle; $reviveBlockedWaitSeconds = 600
   $reviveAnchorSettleMs = 0   # 버튼이 자리 잡기를 기다리지 않고 첫 회전에 누르게
@@ -267,10 +269,10 @@ function Invoke-ReviveTurn {
   if ($Sent) {
     $reviveState.Episode = $true; $reviveState.EpisodeSince = Get-Date; $reviveState.Pending = $true; $reviveState.PendingNotBefore = (Get-Date).AddSeconds(-1); $reviveState.SentUnseenMs = [double]3000
     foreach ($key in $Sent.Keys) { $reviveState[$key] = $Sent[$key] }
-    $script:userYieldTotalMs += 1000 * ($Covered + $Touched); $script:userTouchTotalMs += 1000 * $Touched
+    $script:userYieldTotalMs += 1000 * ($Covered + $Touched + $Watched); $script:userTouchTotalMs += 1000 * $Touched; $script:windowFitTotalMs += 1000 * $Watched
   }
   # foreach 는 구간 안의 continue 를 받을 고리
-  $kept = @(. ([scriptblock]::Create("foreach (`$turn in 1..$Turns) { if (`$turn -gt 1) { `$script:userYieldTotalMs += 1000 * `$Covered }; $reviveSectionText }")))
+  $kept = @(. ([scriptblock]::Create("foreach (`$turn in 1..$Turns) { if (`$turn -gt 1) { `$script:userYieldTotalMs += 1000 * (`$Covered + `$Watched); `$script:windowFitTotalMs += 1000 * `$Watched }; $reviveSectionText }")))
   if ($reviveState.Dispatched) { $kept += "$($reviveState.PendingKind) $($reviveState.Dispatched)번" }
   $action = $(if ($script:sentInputs.Count) { $script:sentInputs -join '+' } elseif ("$($script:logLines)".Contains('입력 없이 파티 결과')) { '기다림' } else { '없음' })
   return ('{0}|{1}|{2}' -f $action, ($kept -join '+'), (@($script:logLines | Where-Object { $_.StartsWith('[진단]') }) -join ' / '))
@@ -306,7 +308,8 @@ foreach ($heldRow in @(
   Assert-Case "한 회전: 거점 버튼이 물러난 까닭 '$($heldRow.Held)' 의 안내" (@($script:logLines | Where-Object { $_.Contains('부활 입력을') }) -join ' / ') "$($script:contentTag) $($heldRow.Expect)"
 }
 # 부활을 보낸 뒤 가려진 사이 살아났다가 또 쓰러진 때 (2026-12-27 '다른 창' 점검): 살아난 모습을 못 읽었으므로 앞의 쓰러짐이 이어지는 것으로 보면 남은 횟수가 있는데도 R키를 안 쓰거나
-# 세 번째에 멈춥니다. 앞서 보낸 것이 남긴 상태를 넣고 한 회전을 돌립니다 (보낼 때의 장부 = 총 5초 · 손댐 2초)
+# 세 번째에 멈춥니다. 앞서 보낸 것이 남긴 상태를 넣고 한 회전을 돌립니다 (보낼 때의 장부 = 총 95초 · 손댐 2초 · 창 확인 90초 → 못 본 시간 3초).
+# 본체로 넘어와 창 크기만 살펴본 2초는 못 본 사이가 아닙니다: 게임은 보이는 채였고, 그것까지 세면 넘어올 때마다 앞의 쓰러짐을 잊습니다
 $sentStatue = @{ PendingKind = '여신상 부활'; Dispatched = 1; CheckpointSeen = $true }
 $sentPopup = @{ PendingKind = '가루 부활'; Dispatched = 1; PowderPopupSeen = $true }
 $sentThree = @{ PendingKind = '가루 부활'; Dispatched = 3 }
@@ -315,10 +318,14 @@ foreach ($againRow in @(
     @{ Note = '거점에서 살아났다가 또 쓰러짐 → R키'; Given = @{ Sent = $sentStatue; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
     @{ Note = '거점 · 안 가려졌으면 지금처럼 거점 버튼을 다시'; Given = @{ Sent = $sentStatue }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
     @{ Note = '거점 · 1분 만지기만 했으면 지금처럼 거점 버튼을 다시'; Given = @{ Sent = $sentStatue; Touched = 60 }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
+    @{ Note = '거점 · 본체로 넘어와 창 크기만 2초 살펴봤으면 지금처럼 거점 버튼을 다시'; Given = @{ Sent = $sentStatue; Watched = 2 }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
     @{ Note = '구매 팝업을 본 뒤 가려짐 → 가루 부족으로 안 보고 R키'; Given = @{ Sent = $sentPopup; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
     @{ Note = '구매 팝업 · 안 가려졌으면 지금처럼 거점'; Given = @{ Sent = $sentPopup }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
+    @{ Note = '구매 팝업 · 창 크기만 살펴봤으면 지금처럼 거점'; Given = @{ Sent = $sentPopup; Watched = 2 }; Expect = '거점 버튼 11,22|캠프파이어 부활 2번|' },
     @{ Note = '세 번 보낸 뒤라도 가려졌으면 멈추지 않고 R키'; Given = @{ Sent = $sentThree; Covered = 60 }; Expect = '키 82|가루 부활 1번|' },
     @{ Note = '세 번 · 안 가려졌으면 지금처럼 멈춤'; Given = @{ Sent = $sentThree }; Expect = '없음|exit 4+가루 부활 3번|' },
+    @{ Note = '세 번 · 창 크기만 살펴봤으면 지금처럼 멈춤'; Given = @{ Sent = $sentThree; Watched = 2 }; Expect = '없음|exit 4+가루 부활 3번|' },
+    @{ Note = '세 번 보낸 뒤 가려지고 창 크기도 살펴봄 → 가려진 몫으로 R키'; Given = @{ Sent = $sentThree; Covered = 60; Watched = 2 }; Expect = '키 82|가루 부활 1번|' },
     @{ Note = '세 번 보낸 뒤 가려진 사이 파티가 전멸 → 거점 버튼'; Given = @{ Sent = $sentThree; Covered = 60; CenterText = '전멸하였습니다' }; Expect = '거점 버튼 11,22|전멸 재도전 1번|' },
     @{ Note = '부활 불가를 기다리던 뒤라도 남은 횟수가 있으면 기다리지 않고 R키'; Given = @{ Sent = ($sentStatue + @{ BlockedSince = (Get-Date) }); Covered = 60; ButtonShown = $false }; Expect = '키 82|가루 부활 1번|' },
     @{ Note = '새 쓰러짐도 부활할 수 없으면 기다린다는 줄을 다시 남김'; Given = @{ Sent = ($sentStatue + @{ BlockedSince = (Get-Date); BlockedLogged = $true }); Covered = 60; ButtonShown = $false; CenterText = '남은 부활 횟수 0/3'; NoteText = $blockedNote }; Expect = '기다림||' },
@@ -332,6 +339,7 @@ foreach ($againRow in @(
 # 보내는 자리가 그때의 값을 적는지까지 잇따라 돌려 봅니다 (보낸 뒤 기다려 보는 초는 0)
 Assert-Case '가려진 사이: R키를 보낼 때마다 가려지고 또 쓰러짐 - 네 번째도 R키 (멈추지 않음)' (Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -Turns 4 -Covered 60 -Settle 0) '키 82+키 82+키 82+키 82|가루 부활 1번|'
 Assert-Case '가려진 사이: 안 가려졌으면 세 번 보낸 뒤 멈춤' (Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -Turns 4 -Settle 0) '키 82+키 82+키 82|exit 4+가루 부활 3번|'
+Assert-Case '가려진 사이: 보낼 때마다 창 크기만 2초 살펴봤으면 세 번 보낸 뒤 멈춤' (Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -Turns 4 -Watched 2 -Settle 0) '키 82+키 82+키 82|exit 4+가루 부활 3번|'
 $timeoutText = $(try { Invoke-ReviveTurn -CenterText '남은 부활 횟수 2/3' -KeySent $false -SkippedMs 20000 } catch { $_.Exception.Message })
 Assert-Case '한 회전: 20초 동안 못 보냈으면 멈추는 글에도 쉬운 까닭' $timeoutText '부활 입력을 20초 동안 한 번도 전송하지 못했습니다 (사유: 게임 창을 앞으로 못 올림) - 커서/게임 전면 입력 계통을 확인해 주세요.'
 

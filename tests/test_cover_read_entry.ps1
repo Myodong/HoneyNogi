@@ -408,7 +408,7 @@ Add-Type -AssemblyName System.Drawing
 $textCopyLine = '$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)'
 $colorCopyLine = '$graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)'
 $copyLines = 0; $copyLeft = 0
-foreach ($text in Import-WorkerFunctions -Names ($coverWorldFunctions + @('Focus-Game', 'Invoke-AutoRefocus', 'Get-GameRegionCapture', 'Get-GamePixel', 'Get-ScaledScreenPoint', 'Find-DgDifficultyPoint', 'Register-CaptureFailure', 'Register-CaptureSuccess'))) {
+foreach ($text in Import-WorkerFunctions -Names ($coverWorldFunctions + @('Focus-Game', 'Invoke-AutoRefocus', 'Get-GameRegionCapture', 'Get-GamePixel', 'Get-ScaledScreenPoint', 'Find-DgDifficultyPoint', 'Register-CaptureFailure', 'Register-CaptureSuccess', 'Invoke-GameWindowFit'))) {
   $copyLines += [regex]::Matches($text, [regex]::Escape($textCopyLine)).Count + [regex]::Matches($text, [regex]::Escape($colorCopyLine)).Count
   $text = $text.Replace($textCopyLine, 'Copy-WorldScreen $sourceGraphics').Replace($colorCopyLine, 'Copy-WorldScreen $graphics')
   $copyLeft += [regex]::Matches($text, 'CopyFromScreen\(').Count
@@ -573,15 +573,16 @@ Add-WorldEvent -At 5.2 -Do { Close-Covers }
 Check-Equal 'R7 색: 한 판정이 63번 읽어도 기다림은 가려진 한 번뿐' ((Invoke-Read { $covered = 0; foreach ($sample in 1..63) { if ((Get-GamePixel -Game $fakeGame -ReferenceX (600 + $sample) -ReferenceY 360).G -gt 100) { $covered++ } }; "덮인 색 $covered" }) + " · $(Get-WorldSeconds)초") `
   '덮인 색 0 · 찍기 64 · 남은 그림 0 · 판독 +1 · 끊김 +0 · 총 6 · 손댐 0 · 물림 True · 올림 [] · 6.35초'
 function Get-GameRegionOcrWords { param($Game, $ReferenceX, $ReferenceY, $RegionWidth, $RegionHeight, $Scale, $Engine) $script:wordReads++; return @(@{ X = 540 + 100 * $script:wordReads; Y = 120 }) }   # 읽을 때마다 자리가 다름
-function Select-DgDifficultyWord { param($Words, $Key, $HardX) foreach ($moment in @($script:onFound)) { . $moment }; $script:onFound = @(); return $Words[0] }
+function Select-DgDifficultyWord { param($Words, $Key, $HardX) $script:askedPills += "$Key $HardX"; foreach ($moment in @($script:onFound)) { . $moment }; $script:onFound = @(); return $Words[0] }
 $findDifficulty = { $point = Find-DgDifficultyPoint -Game $fakeGame -Region @(30, 165, 200, 50) -Label '어려움' -HardX 140; "$($point.X),$($point.Y)" }
-foreach ($case in @(@{ Name = '안 가려짐'; Moment = @(); Want = '740,170 · 글자 읽기 1 · 판독 +0 · 총 0 · 손댐 0' },
-    @{ Name = '글자를 찾은 뒤 가려졌다 걷힘 → 처음부터 다시 찾은 자리'; Moment = @({ Open-UserWindow 'plain100:chrome'; Add-WorldEvent -At 3.1 -Do { Close-Covers } }); Want = '840,170 · 글자 읽기 2 · 판독 +1 · 총 4 · 손댐 0' },
-    @{ Name = '글자를 찾은 뒤 최소화됐다 되살아남 → 던지지 않고 처음부터 다시 찾은 자리'; Moment = @({ Set-Minimized $true; Add-WorldEvent -At 3.1 -Do { Set-Minimized $false } }); Want = '840,170 · 글자 읽기 2 · 판독 +1 · 총 4 · 손댐 0' })) {
+foreach ($case in @(@{ Name = '안 가려짐'; Moment = @(); Want = '740,170 · 글자 읽기 1 · 판독 +0 · 총 0 · 손댐 0'; Asked = '어려움 140' },
+    @{ Name = '글자를 찾은 뒤 가려졌다 걷힘 → 처음부터 다시 찾은 자리'; Moment = @({ Open-UserWindow 'plain100:chrome'; Add-WorldEvent -At 3.1 -Do { Close-Covers } }); Want = '840,170 · 글자 읽기 2 · 판독 +1 · 총 4 · 손댐 0'; Asked = '어려움 140 → 어려움 140' },
+    @{ Name = '글자를 찾은 뒤 최소화됐다 되살아남 → 던지지 않고 처음부터 다시 찾은 자리'; Moment = @({ Set-Minimized $true; Add-WorldEvent -At 3.1 -Do { Set-Minimized $false } }); Want = '840,170 · 글자 읽기 2 · 판독 +1 · 총 4 · 손댐 0'; Asked = '어려움 140 → 어려움 140' })) {
   Reset-World -IdleSeconds 10
-  $script:wordReads = 0; $script:onFound = $case.Moment
+  $script:wordReads = 0; $script:askedPills = @(); $script:onFound = $case.Moment
   $found = . $findDifficulty
   Check-Equal "R7 난이도: $($case.Name)" ('{0} · 글자 읽기 {1} · {2} · {3}' -f $found, $script:wordReads, ((Get-SerialText) -replace ' · 끊김.*$', ''), (Get-LedgerText)) $case.Want
+  Check-Equal "R7 난이도: $($case.Name) - 찾을 때마다 처음에 받은 이름과 '어려움' 의 표준 자리를 씀" ($script:askedPills -join ' → ') $case.Asked
 }
 
 # ── R4 이어서. 진단을 모으는 함수 둘과 맨 끝 catch 는 가려져 있어도 기다리지 않는가 ──
@@ -618,12 +619,16 @@ foreach ($case in @(
 }
 
 # ── R8 ~ R11. 판 시작 ──
-# 워커 본문의 두 문장(가려졌으면 기다리고 올리기 · 창 크기 맞추기)을 그대로 잘라 돌립니다. HONEYNOGI_FIRST_RUN 은 패널이 넘기는 표시입니다: '1' = [시작]을 눌러 띄운 판 · '0' = 저절로 이어진 판
-$startStatements = @($workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and
-      ($node.Clauses[0].Item1.Extent.Text.Contains('HONEYNOGI_FIRST_RUN') -or $node.Clauses[0].Item1.Extent.Text -ceq '$windowNormalize') }, $false))
-Check-Equal '자르기: 판 시작 두 문장이 이 차례로 붙어 있음' ('{0} · {1}' -f $startStatements.Count, ($startStatements.Count -eq 2 -and $startStatements[0].Parent -eq $startStatements[1].Parent -and
-    $startStatements[0].Clauses[0].Item1.Extent.Text.Contains('HONEYNOGI_FIRST_RUN') -and $startStatements[0].Parent.Statements.IndexOf($startStatements[1]) - $startStatements[0].Parent.Statements.IndexOf($startStatements[0]) -eq 1)) '2 · True'
-if ($startStatements.Count -ne 2) { exit [Math]::Max($fails, 1) }
+# 워커 본문의 세 문장(가려졌으면 기다리고 올리기 · 접속 이름 적기 · 창 크기 맞추기)을 그대로 잘라 돌립니다. HONEYNOGI_FIRST_RUN 은 패널이 넘기는 표시입니다: '1' = [시작]을 눌러 띄운 판 · '0' = 저절로 이어진 판
+$startRaise = @($workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and $node.Clauses[0].Item1.Extent.Text.Contains('HONEYNOGI_FIRST_RUN') }, $false))
+$startStatements = @()
+if ($startRaise.Count -eq 1) {
+  $siblings = @($startRaise[0].Parent.Statements)
+  $startStatements = @($siblings | Select-Object -Skip ($siblings.IndexOf($startRaise[0])) -First 3)
+}
+$startShape = ($startStatements.Count -eq 3 -and $startStatements[1].Extent.Text.StartsWith('$script:windowStationName = ') -and $startStatements[2].Extent.Text -ceq '[void](Invoke-GameWindowFit -Game $game)')
+Check-Equal '자르기: 판 시작 세 문장이 이 차례로 붙어 있음' ('{0} · {1}' -f $startRaise.Count, $startShape) '1 · True'
+if (-not $startShape) { exit [Math]::Max($fails, 1) }
 $startBlock = [scriptblock]::Create((@($startStatements | ForEach-Object { $_.Extent.Text }) -join "`n"))
 $game = $fakeGame; $windowNormalize = $true; $windowMode = 'nearest'
 function Invoke-Start {

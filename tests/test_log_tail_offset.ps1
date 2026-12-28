@@ -638,7 +638,7 @@ C6|커서를 시작 지점(|log|Invoke-AbyssListDrag|"[어비스] 던전 목록 
 W1|게임 창 정보: |log|(최상위)|"[준비] 게임 창 정보: ${infoW}x${infoH}@($($infoRect.Left),$($infoRect.Top)), 클라이언트 $infoClient, 제목줄·테두리 $infoTitleBar, 창 DPI $infoWindowDpi, 모니터 DPI $infoMonitorDpi"
 W2|게임 창 정보: |log|(최상위)|'[준비] 게임 창 정보: 측정 불가 (GetWindowRect 실패)'
 W3|게임 창 정보: |log|(최상위)|"[준비] 게임 창 정보: 측정 불가 ($($_.Exception.Message))"
-W4|게임 창 정렬(|log|(최상위)|"[준비] 게임 창 정렬($windowMode): ${currentWidth}x${currentHeight}@($currentX,$currentY) -> ${targetWidth}x${targetHeight}@($targetX,$targetY)"
+W4|게임 창 정렬(|log|Invoke-GameWindowFit|"[준비] 게임 창 정렬($windowMode): ${currentWidth}x${currentHeight}@($currentX,$currentY) -> ${targetWidth}x${targetHeight}@($targetX,$targetY)"
 A1|자동 입장)|log|(최상위)|'[어비스] 입장하기 클릭 - 파티원 대기 (모이면 자동 입장)'
 A2|자동 입장)|log|Invoke-AbyssPartyLeaderEntry|'[어비스] 파티원 준비 대기 중... (전원 준비되면 자동 입장)'
 A3|자동 입장)|log|(최상위)|'[어비스] 파티 매칭 대기 중... (끝나면 자동 입장)'
@@ -1679,6 +1679,17 @@ Check-Equal '워커: 클리어 감시 첫 확정 [진단] 판독 줄 1곳' $clea
 if ($clearProofDiagNodes.Count -eq 1) {
   $clearProofDiagLine = Expand-WorkerStringSample -Node $clearProofDiagNodes[0] -Values @{ proofFirstText = '[주간목표]모험가'; clearTrackerText = '[주간목표]모험가의길' }
   Check-Equal ('GUI: 클리어 감시 첫 확정 [진단] 판독 줄 숨김 - {0}' -f $clearProofDiagLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $clearProofDiagLine) $false) $null
+}
+
+# 2026-12-27 본체로 넘어온 뒤의 창 확인 줄: 사용자가 할 일이 없는 줄이라 창에서 숨고 로그 파일에만 남습니다. 창을 옮긴 때의 '게임 창 정렬' 줄은 따로 남아 창에도 보입니다 (위 W4)
+$handoverFitFormats = @($workerAst.FindAll({ param($node)
+      ($node -is [System.Management.Automation.Language.BinaryExpressionAst]) -and ($node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) -and
+      ($node.Left -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ([string]$node.Left.Value).StartsWith('[진단] 본체로 넘어온 뒤 창 확인: ') }, $true))
+Check-Equal "워커: '[진단] 본체로 넘어온 뒤 창 확인: ' -f 식 1곳 = Invoke-WindowFitAfterHandover" ((@($handoverFitFormats) | ForEach-Object { Get-WorkerOwnerFunctionName $_ }) -join ',') 'Invoke-WindowFitAfterHandover'
+foreach ($handoverFitFormat in $handoverFitFormats) {
+  $handoverFitLine = [string]$handoverFitFormat.Left.Value -f '1908x1015@(19,0)', '바뀐 때 0.4초', 1, '1788x1008@(19,0)', 2.0
+  Check-Equal ('GUI: 본체로 넘어온 뒤의 창 확인 [진단] 줄 숨김 - {0}' -f $handoverFitLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $handoverFitLine) $false) $null
+  Check-Equal ('GUI: 본체로 넘어온 뒤의 창 확인 [진단] 줄 숨김(커스텀 창) - {0}' -f $handoverFitLine) (Convert-WorkerLogLineForGui ('12:00:00 ' + $handoverFitLine) $true) $null
 }
 
 # 2026-11-28 분류기 C 호출부 단계 2(설계 v1.2 3절 · 구현 메모 결정 2 · 10 · 11 · 12): 복귀 루프 · 이어받기 선분기 · 재입장 대기의 위치 표본 미정 [진단] 줄도 창에서 숨고

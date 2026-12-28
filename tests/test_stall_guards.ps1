@@ -1062,7 +1062,7 @@ function Get-CallOwnerText {
   return (@($owners | Group-Object | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ' · ')
 }
 Assert-Case '가려짐: 읽는 입구의 기다림을 부르는 곳 5곳 (글자 2 · 색 2 · 난이도 자리 1)' (Get-CallOwnerText 'Wait-GameUncoveredForRead') 'Find-DgDifficultyPoint 1 · Get-GamePixel 2 · Get-GameRegionCapture 2'
-Assert-Case '가려짐: 기다리는 함수를 부르는 곳 5곳 (읽는 입구 2 · 조작 양보 1 · 판 시작 2)' (Get-CallOwnerText 'Wait-GameUsable') 'Wait-GameUncoveredForRead 2 · Wait-UserYieldEnd 1 · 맨 바깥 2'
+Assert-Case '가려짐: 기다리는 함수를 부르는 곳 6곳 (본체로 넘어온 뒤 창 맞춤 1 · 읽는 입구 2 · 조작 양보 1 · 판 시작 2)' (Get-CallOwnerText 'Wait-GameUsable') 'Invoke-WindowFitAfterHandover 1 · Wait-GameUncoveredForRead 2 · Wait-UserYieldEnd 1 · 맨 바깥 2'
 Assert-Case '가려짐: 없앤 옛 복원 대기가 되살아나지 않는다' ([bool]($workerCode -match 'Wait-GameRestoredIfMinimized|lastMinimizedRestoreAt')) 'False'
 
 

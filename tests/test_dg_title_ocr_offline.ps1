@@ -728,6 +728,50 @@ if (-not (Test-Path -LiteralPath $mundaCapturePath)) {
   }
 }
 
+# ── 2026-11-13 17:43 멈춘 판의 그림 (심층 페카 고분 1층 3구역 · 1276x719 - 150% 에서 켠 게임이 배율 100% 화면으로 넘어가 줄어든 창): 제목이 '께고분심층1층3구역' 으로 읽혀 던전을
+#    몰랐고, 가려던 구역 1-2 의 이름표까지 안 읽혀 갈 자리를 못 찾고 멈췄다. 그 창으로 돈 심층 13판이 모두 이름을 못 정했다(나머지는 구역 이름표를 읽어 넘어감).
+#    ① 배포될 제목 판독 → 심층 이름 표로 '페카고분' (네 조각을 넣기 전에는 모름)  ② 그 이름의 1층 배치(B) → 구역 1-2 의 정해 둔 자리  ③ 그 자리가 이 그림에서 카드 위인지
+$pecaCapturePath = Join-Path $projectRoot '던전이미지\심층던전\20261113_구역라벨_오독_조건정지\error_20261113_h17m43s02.png'
+if (-not (Test-Path -LiteralPath $pecaCapturePath)) {
+  "SKIP 11-13 멈춘 판의 그림이 없어 '페카 고분' 재현을 건너뜁니다: $pecaCapturePath"
+} else {
+  foreach ($pecaDefinition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-DgOptStageFallbackPoint')) { Invoke-Expression $pecaDefinition }
+  foreach ($pecaTableName in @('ddNamePatterns', 'ddLayoutTable', 'dgOptStagePoints')) {
+    $pecaAssign = $sourceAst.Find({
+        param($node)
+        ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
+        ($node.Left.Extent.Text -eq ('$' + $pecaTableName))
+      }, $true)
+    if (-not $pecaAssign) { "FAIL 본체에서 `$$pecaTableName 정의를 찾지 못했습니다"; exit 1 }
+    Invoke-Expression $pecaAssign.Extent.Text
+  }
+  $pecaSavedPatterns = $dgNamePatterns
+  $dgNamePatterns = $ddNamePatterns   # 심층 모드의 표 바꿔 넣기 (본체 최상위의 if ($deepMode) 와 같음)
+  $sourceBitmap = [System.Drawing.Bitmap]::FromFile($pecaCapturePath)
+  try {
+    $pecaTitle = [string](Read-DgTitleText -Game $null)
+    "정보(11-13): 제목 '$pecaTitle' (그때 로그의 판독 '께고분심층1층3구역')"
+    Assert-Case '11-13 그림: 제목이 1층 3구역까지 읽힘' (Test-CustomTitleStageMatch -TitleText $pecaTitle -Stage '1-3') 'match'
+    $pecaId = [string](Get-DgDungeonIdFromTitle -TitleText $pecaTitle)
+    Assert-Case '11-13 그림: 제목에서 던전 = 페카고분 (네 조각을 넣기 전에는 모름)' $pecaId '페카고분'
+    $pecaLayoutType = $(if ($pecaId -and $ddLayoutTable.ContainsKey($pecaId)) { [string]$ddLayoutTable[$pecaId][0] } else { '' })
+    $pecaPoint = $(if ($pecaLayoutType) { Get-DgOptStageFallbackPoint -Stage '1-2' -LayoutType $pecaLayoutType } else { $null })
+    Assert-Case '11-13 그림: 1층 배치 · 가려던 구역 1-2 의 정해 둔 자리' `
+      $(if ($pecaPoint) { '{0} {1},{2}' -f $pecaLayoutType, $pecaPoint.X, $pecaPoint.Y } else { '자리 없음' }) 'B 906,238'
+    # 1-2 카드의 네모는 이 그림에서 화소로 잰 것입니다 (가로 864 ~ 940 · 세로 193 ~ 269, 옆 카드는 779 ~ 854 와 950 ~ 1058). 심층 카드는 짙은 빨강이라 남색을 보는 Test-DgCardColor 로는 못 봅니다
+    $pecaPlace = '자리 없음'
+    if ($pecaPoint) {
+      $pecaX = [int][Math]::Round($pecaPoint.X * $sourceBitmap.Width / $referenceWidth)   # 워커 Get-ScaledScreenPoint 와 같은 환산
+      $pecaY = [int][Math]::Round($pecaPoint.Y * $sourceBitmap.Height / $referenceHeight)
+      $pecaPlace = '{0},{1} · 카드 안 {2}' -f $pecaX, $pecaY, ($pecaX -ge 864 -and $pecaX -le 940 -and $pecaY -ge 193 -and $pecaY -le 269)
+    }
+    Assert-Case '11-13 그림: 그 자리가 이 그림의 1-2 카드 안' $pecaPlace '909,239 · 카드 안 True'
+  } finally {
+    $sourceBitmap.Dispose()
+    $dgNamePatterns = $pecaSavedPatterns
+  }
+}
+
 # ── 2026-12-23 시즌3에 새로 생긴 심층 '페론 고분' (개발 PC 1272x717 그림 9장): 이름 표 · 배치 표에 없어 던전을 몰랐고, 1층 3구역을 고른 화면에서는
 #    1층 이름표(D1-1 ~ D1-3)가 배율 3 · 5 모두에서 하나도 안 읽혀 1층 구역으로 가는 길이 끊겼다. 다른 심층의 같은 배치(남쪽 폐허 1층)는 이름표가 읽힌다.
 #    ① 9장 모두 배포될 제목 판독 → 심층 이름 표로 '페론고분'  ② 고르는 화면 2장에서 구역마다 그 칸의 이름표 자리를 누름(실제 판독)

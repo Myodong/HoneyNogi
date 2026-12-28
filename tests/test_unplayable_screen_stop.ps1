@@ -545,7 +545,7 @@ function Reset-MockWorld {
   $script:mockScreen = @{ Dialog = ''; Bottom = ''; Restart = $false; Points = @{}; Delegates = $false; AfterClick = $null; Dead = $false; Hunt = 'unknown'; Assist = 'unknown' }
   $script:lastClickPerformed = $false; $script:lastClickSkipReason = ''
   $script:sweepCalls = 0
-  $script:screenCaptureFailing = $false; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0
+  $script:screenCaptureFailing = $false; $script:captureFailTotalMs = [double]0; $script:captureFailingSince = $null; $script:userYieldTotalMs = [double]0; $script:userTouchTotalMs = [double]0; $script:windowFitTotalMs = [double]0
   # 모든 행은 §0 이 캡처한 무장 초기화 문장을 먼저 평가합니다(일련번호 0) - 행 머리가 그 뒤 행의 꼴대로 세움
   $script:captureFailSerial = 0; $script:captureLossSerial = 0
   if ($ARM_INIT_TEXT) { Invoke-Expression $ARM_INIT_TEXT } else { $script:unplayableArmSerial = 0 }
@@ -1622,7 +1622,7 @@ try {
         'assistAutoOn' = $assistAutoOn; 'assistKey' = $assistKey; 'rgPopupClose' = $rgPopupClose; 'rgCutsceneTop' = $rgCutsceneTop; 'rgCutsceneBottom' = $rgCutsceneBottom
         'rgUnplayableDialog' = $rgUnplayableDialog; 'ocrKoreanEngine' = $script:spyEngine
         'script:captureFailSerial' = 5; 'script:screenCaptureFailing' = $false; 'script:contentTag' = '[어비스]'; 'script:lastClickPerformed' = $false
-        'script:lastClickSkipReason' = ''; 'script:userYieldTotalMs' = [double]0; 'script:userTouchTotalMs' = [double]0; 'script:unplayableArmSerial' = 5; 'script:captureFailTotalMs' = [double]0
+        'script:lastClickSkipReason' = ''; 'script:userYieldTotalMs' = [double]0; 'script:userTouchTotalMs' = [double]0; 'script:windowFitTotalMs' = [double]0; 'script:unplayableArmSerial' = 5; 'script:captureFailTotalMs' = [double]0
         'script:captureFailingSince' = $null; 'script:lastKeySkipReason' = ''; 'script:lastClickSkipDetail' = ''; 'script:lastKeySkipDetail' = ''
       }
       # 준비 검사 - 명령 (두 방향): 구간이 직접 부르는 명령 = 실물 ∪ 모의
@@ -1668,7 +1668,7 @@ try {
       $realOutsideReads = @(foreach ($c9RealOwner in $c9RealOwners) { Get-FunctionOutsideReads $c9RealOwner })
       $c9VariableCheck = Compare-NameSets -Actual @($segmentInputs + $realOutsideReads) -Expected @($script:c9HeaderDefaults.Keys)
       Check-Equal '§7 C9 준비 - 변수(두 방향): 구간이 읽기만 하는 변수 ∪ 실물이 읽는 바깥 값 = 행 머리 이름 목록' $c9VariableCheck '같음'
-      Check-Equal '§7 C9 준비 - 행 머리 이름 수 (구간 31 + 바깥 5)' $script:c9HeaderDefaults.Count 36
+      Check-Equal '§7 C9 준비 - 행 머리 이름 수 (구간 32 + 바깥 5)' $script:c9HeaderDefaults.Count 37
       $c9Ready = ($segmentExitCount -eq 0) -and ($c9CommandCheck -ceq '같음') -and ($c9Overlap -eq 0) -and ($c9Distinct -eq 33) -and ($c9CalleeCheck -ceq '같음') -and ($c9VariableCheck -ceq '같음')
       if (-not $c9Ready) {
         Write-SectionFail '§7 C9 준비 검사가 어긋나 회전 구간 행 C9a ~ C9j 를 건너뜁니다 (모의 밖 명령이 실물로 돌거나 빈 값이 길을 몰래 바꿀 수 있음)'

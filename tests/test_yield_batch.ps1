@@ -223,11 +223,45 @@ Reset-Mock -ClickSeq @('user-active', 'user-active', 'user-active') -SelectedSeq
 $ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
 Assert-Case '옵션 난이도: 재전송 경합 3회 → 미소모·재탐색 후 성공(호출 4·실제 1·재탐색 4)' "$ok/$($script:clickCount)/$($script:performedCount)/$($script:findCalls)" 'True/4/1/4'
 Assert-Case '옵션 난이도: 끝내 눌렸으면 확정 클릭 줄 1' (Get-LogCount '확정 클릭 (옵션 화면)') 1
+# 4b-2. 두 번 물러난 뒤 커서 미확인 (2026-12-28): 물러난 것은 횟수에 안 세므로 재전송이 남아 있어, 한 번 더 보내 누릅니다. 횟수를 돌려주는 줄이 없으면 여기서 횟수가 다해 못 누른 채 고리를 나갑니다.
+#       4b 로는 안 드러납니다 - 고리 조건에 'user-active' 를 더한 뒤로(2026-12-27) 물러나기만 이어지면 횟수와 상관없이 돕니다. 값 = 결과/호출/실제/자리 찾기/확정 클릭 줄
+Reset-Mock -ClickSeq @('user-active', 'user-active', 'cursor-not-ready') -SelectedSeq @((@($false) * 7) + $true)
+$ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
+Assert-Case '옵션 난이도: 두 번 물러난 뒤 커서 미확인 → 물러난 것은 횟수에 안 세고 한 번 더 재전송해 누름' "$ok/$($script:clickCount)/$($script:performedCount)/$($script:findCalls)/$(Get-LogCount '확정 클릭 (옵션 화면)')" 'True/4/1/3/1'
 # 4c. 커서 미확인 재전송은 기존 2회 상한 유지 (재탐색 없음)
 Reset-Mock -ClickSeq @('cursor-not-ready', 'cursor-not-ready', 'cursor-not-ready', 'cursor-not-ready') -SelectedSeq @($false, $false, $false, $false, $false)
 $ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
 Assert-Case '옵션 난이도: 커서 미확인 재전송은 2회 상한(확정 1+재전송 2+최종 1 = 호출 4)' "$ok/$($script:clickCount)/$($script:findCalls)" 'False/4/1'
 Assert-Case "옵션 난이도: 한 번도 못 눌렀으면 확정 클릭 줄 0 (2026-12-27 '다른 창' 설계 나40 - 예전에는 못 눌러도 적었음)" (Get-LogCount '확정 클릭 (옵션 화면)') 0
+# 4c-2. 커서 미확인 두 번 뒤 마지막 재전송이 물러남 (바로 앞의 제목 판독에서 다른 창이 걷히기를 기다렸거나 게임 창을 다시 맞춤): 횟수에 세지 않고 자리부터 다시 찾습니다 (2026-12-27).
+#       예전에는 고리가 횟수로 끝나 옛 자리 5,6 의 색을 보고 그 자리를 눌렀습니다. 다시 찾은 자리는 7,8 이고, 그 자리를 눌러야 골라집니다. 값 = 결과/기다림/자리 찾기/눌린 자리
+& {
+  function Find-DgDifficultyPoint { param($Game, $Region, $Label, $HardX); $script:findCalls++; if ($script:findCalls -ge 2) { return @{ X = 7; Y = 8 } }; return @{ X = 5; Y = 6 } }
+  function Click-ScreenPoint { param($X, $Y); $script:clickCount++; Invoke-MockClickOutcome; if ($script:lastClickPerformed) { $script:clickedAt += "$X,$Y" } }
+  function Test-DifficultySelectedAt { param($Game, $ScreenPoint) return ($ScreenPoint.X -eq 7 -and $script:clickedAt -contains '7,8') }
+  Reset-Mock -ClickSeq @('cursor-not-ready', 'cursor-not-ready', 'user-active:stale-read'); $script:clickedAt = @()
+  $ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
+  Assert-Case '옵션 난이도: 커서 미확인 두 번 뒤 마지막 재전송이 물러남 → 다시 찾은 자리를 누름' "$ok/$($script:yieldCalls)/$($script:findCalls)/$($script:clickedAt -join ' ')" 'True/1/2/7,8'
+  # 4c-3. 첫 누르기가 커서 미확인이고, 재전송 앞의 제목 판독이 기다렸거나 창을 맞췄는데 그 제목을 못 읽음: 고리를 나가지 않고 자리부터 다시 찾습니다.
+  #       바뀐 창에서 옛 자리 5,6 에는 다른 알약의 밝은 테두리가 있어 '골라짐' 으로 보입니다 - 예전에는 한 번도 안 누르고 성공을 돌려줬습니다
+  function Click-ScreenPoint {
+    param($X, $Y)
+    $script:clickCount++
+    if ($script:clickHoldAfterWait) { $script:clickHoldAfterWait = $false; $script:lastClickPerformed = $false; $script:lastClickSkipReason = 'user-active'; $script:lastClickSkipDetail = 'stale-read'; return }
+    Invoke-MockClickOutcome; if ($script:lastClickPerformed) { $script:clickedAt += "$X,$Y" }
+  }
+  function Read-DgTitleText { param($Game) $script:titleReads++; $script:clickHoldAfterWait = $true; return '' }
+  function Test-DifficultySelectedAt { param($Game, $ScreenPoint) if ($ScreenPoint.X -eq 5) { return ($script:titleReads -gt 0) }; return ($script:clickedAt -contains '7,8') }
+  Reset-Mock -ClickSeq @('cursor-not-ready'); $script:clickedAt = @(); $script:titleReads = 0; $script:clickHoldAfterWait = $false
+  $ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
+  Assert-Case '옵션 난이도: 제목을 읽다가 기다렸는데 못 읽음 → 옛 자리의 색을 보지 않고 다시 찾은 자리를 누름' "$ok/$($script:yieldCalls)/$($script:findCalls)/$($script:clickedAt -join ' ')" 'True/1/2/7,8'
+  # 4c-4. 기다린 적 없이 제목만 사라졌으면 예전처럼 재전송을 그만두고 확인으로 갑니다. 값 = 결과/기다림/자리 찾기/눌린 자리/확정 클릭 줄 (재전송으로 눌렀으면 그 줄이 1)
+  function Read-DgTitleText { param($Game) $script:titleReads++; return '' }
+  function Test-DifficultySelectedAt { param($Game, $ScreenPoint) return ($script:clickedAt -contains '5,6') }
+  Reset-Mock -ClickSeq @('cursor-not-ready'); $script:clickedAt = @(); $script:titleReads = 0; $script:clickHoldAfterWait = $false
+  $ok = Set-DgOptionDifficulty -Game $game -Label '어려움'
+  Assert-Case '옵션 난이도: 기다린 적 없이 제목이 사라짐 → 재전송하지 않고 확인과 최종 재클릭으로' "$ok/$($script:yieldCalls)/$($script:findCalls)/$($script:clickedAt -join ' ')/$(Get-LogCount '확정 클릭 (옵션 화면)')" 'True/0/1/5,6/0'
+}
 # 4d. 최종 재클릭 전 양보 - 대기 중 선택됨 → 재클릭 없이 성공
 Reset-Mock -ActiveSeq @($false, $true) -SelectedSeq @($false, $false, $false, $false, $false, $false, $false, $false)
 $script:selectedAfterYield = $true
@@ -704,6 +738,12 @@ Assert-Case '배선: 허브 VerifiedExit 마감 연장 2곳 + 재클릭 전 메�
    ($verifiedExitCode -match "\`$script:lastClickSkipReason = ''[^\r\n]*\r?\n\s+& \`$ReclickIfSource")) 'True'   # 줄 끝 인라인 주석 허용
 Assert-Case '배선: 양보 시간 누적 2경로(Wait-UserYieldEnd + 커서 대피 양보)' `
   ([regex]::Matches($workerCode, '\$script:userYieldTotalMs = \[double\]\$script:userYieldTotalMs \+ \$\w+\.Elapsed\.TotalMilliseconds').Count) 2
+# 셋째 자리 (2026-12-27): 본체로 넘어온 뒤 게임 창을 살펴본 시간. 사용자가 만진 시간이 아니라서 손댐 장부에는 안 넣습니다 - 넣으면 '워커가 연 화면' 이라는 증거가 까닭 없이 버려집니다
+$addedToYield = @([regex]::Matches($workerCode, '\$script:userYieldTotalMs = \[double\]\$script:userYieldTotalMs \+ ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+$addedToTouch = @([regex]::Matches($workerCode, '\$script:userTouchTotalMs = \[double\]\$script:userTouchTotalMs \+ ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+Assert-Case '배선: 총 장부에 더하는 셋째 자리는 본체로 넘어온 뒤 창을 살펴본 시간 · 손댐 장부에 더하는 자리는 둘 그대로' `
+  "$($addedToYield -join ' · ') / $($addedToTouch -join ' · ')" `
+  '$clock.Elapsed.TotalMilliseconds · $userYieldClock.Elapsed.TotalMilliseconds · $watchMs / $touchMs · $userYieldClock.Elapsed.TotalMilliseconds'
 # 저수준 계약 유지: Click-ScreenPoint 는 조작 중 '취소만' (내부 대기 = 대기 후 호출부의 연속 클릭이
 # 재판독 없이 나가는 B1 위험 - Codex 기각). 주석 제거 사본으로 검사.
 $clickCode = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint')))

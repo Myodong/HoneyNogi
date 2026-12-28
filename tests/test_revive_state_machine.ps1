@@ -76,7 +76,7 @@ function Run-Scenario {
   $s = New-ReviveState
   $actions = @(); $skips = @()
   $yieldTotal = [double]0
-  $coverTotal = [double]3000   # 가려져 있던 시간의 합(총 장부 - 손댐 장부). 0 이 아닌 값에서 시작 - 이 대기 앞에서 이미 가려진 적이 있는 판
+  $coverTotal = [double]3000   # 가려져 있던 시간의 합(총 장부 - 손댐 장부 - 창 확인 장부). 0 이 아닌 값에서 시작 - 이 대기 앞에서 이미 가려진 적이 있는 판
   $base = [datetime]'2026-01-01 00:00:00'
   $clock = -5.0
   foreach ($raw in $Steps) {
@@ -1046,8 +1046,8 @@ $changedKeys = @($cleared.Keys | Where-Object { "$($cleared[$_])" -ne "$($filled
 Check-Equal '⑯ 칸마다: 앞 쓰러짐의 칸 열만 새 상태의 값으로 돌아가고 확인된 수 · 가루 부족 · 생략 셈은 그대로' `
   ('{0}|{1}|{2}' -f $clearedAnswer, ($changedKeys -join ','), (@($changedKeys | Where-Object { "$($cleared[$_])" -ne "$($fresh[$_])" }) -join ',')) `
   'True|BlockedLogged,BlockedSince,CheckpointSeen,Dispatched,Episode,EpisodeSince,Pending,PendingKind,PendingNotBefore,PowderPopupSeen|'
-$unseenArgument = '-UnseenMs \(\[double\]\$script:userYieldTotalMs - \[double\]\$script:userTouchTotalMs\)'
-Check-Equal '⑯ 호출부: 유효한 쓰러진 표본이면 거점 필요를 정하기 앞에서 봄 · 값은 총 장부 - 손댐 장부' ([regex]::Matches(($clearCode -replace '\s+', ' '),
+$unseenArgument = '-UnseenMs \(\[double\]\$script:userYieldTotalMs - \[double\]\$script:userTouchTotalMs - \[double\]\$script:windowFitTotalMs\)'
+Check-Equal '⑯ 호출부: 유효한 쓰러진 표본이면 거점 필요를 정하기 앞에서 봄 · 값은 총 장부 - 손댐 장부 - 창 확인 장부' ([regex]::Matches(($clearCode -replace '\s+', ' '),
     ('\$deathValid = [^;]+?-eq \$deathSampleSerial\) if \(\$deathValid -and \(\$death\.Dead -or \$death\.Wiped\) -and \(Reset-ReviveUnseenDeath -State \$reviveState -Now \(Get-Date\) ' + $unseenArgument + '\)\) \{ Write-RunLog "[^"]+" \} .{0,200}?\$checkpointNeeded = \[bool\]\(\$death\.Wiped')).Count) 1
 Check-Equal '⑯ 호출부: 보낼 때도 같은 값을 적음' ([regex]::Matches(($clearCode -replace '\s+', ' '), ('Register-ReviveDispatch -State \$reviveState -Kind \$dispatchKind -Now \(Get-Date\) -SettleSeconds \$reviveSettleSeconds ' + $unseenArgument + ' Start-Sleep -Seconds 3 continue')).Count) 1
 

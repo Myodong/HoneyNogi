@@ -59,8 +59,9 @@ Assert-Case '배선: 주입 직후 Register-SelfInput 9곳 (09-25 밤 +1: 커서
 Assert-Case '배선: 커서 대피(Move-CursorOutsideGame)는 SetCursorPos 성공 직후 자기 입력 등록 (기준점 갱신만으로는 창 밖 즉시 확정 양보)' `
   ([bool]($workerText -match '(?s)if \(-not \[HoneyNogiInput\]::SetCursorPos\(\[int\]\$park\.X, \[int\]\$park\.Y\)\) \{\s*\r?\n\s*throw "SetCursorPos 실패[^\r\n]*\r?\n\s*\}\s*\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*Register-SelfInput\s*\r?\n')) $true
 # 2026-12-27 '다른 창': 게임이 다시 보인 뒤 다시 찍기 전에 한 번 (Wait-GameUncoveredForRead)
-Assert-Case '배선: 주입 직전 관측(Update-UserInputObservation) 5곳 + 판별 내 1곳 + 다시 보인 뒤 1곳' `
-  ([regex]::Matches($workerText, '(?m)^\s+Update-UserInputObservation\b').Count) 7
+# 2026-12-27 '원격 끊김': 본체로 넘어온 뒤 창을 살펴보기 앞과 뒤에 하나씩 (Invoke-WindowFitAfterHandover)
+Assert-Case '배선: 주입 직전 관측(Update-UserInputObservation) 5곳 + 판별 내 1곳 + 다시 보인 뒤 1곳 + 창을 살펴보는 앞뒤 2곳' `
+  ([regex]::Matches($workerText, '(?m)^\s+Update-UserInputObservation\b').Count) 9
 # v2.1.7: 50ms 조건 뒤에 '흡수 tick 이하 재후보 금지' 조건이 -and 로 붙음
 Assert-Case '배선: 판별 여유 50ms + 유휴 기본 2500ms' `
   (($workerText -match '-gt 50 -and\r?\n\s+\(\$script:lastAbsorbedInputTick[^\r\n]*\)\) \{\r?\n\s+\$script:lastUserInputTick = \[uint32\]\$observedInfo\.dwTime') -and

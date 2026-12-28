@@ -270,7 +270,7 @@ $game = [System.Diagnostics.Process]::GetCurrentProcess()
 # ── 2. 결과 화면의 두 번 확인 ──
 $coinRow = '30,414,757'
 $DISTURBED = '[사냥터] 은동전 잔량을 읽는 동안 사용자 조작을 기다렸습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
-$COVERED = '[사냥터] 은동전 잔량을 읽는 동안 다른 창이 걷히기를 기다렸습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
+$COVERED = '[사냥터] 은동전 잔량을 읽는 동안 게임 화면을 보지 못한 때가 있었습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
 $UNREAD = '[사냥터] 은동전 잔량을 읽지 못했습니다 - 결과 화면이 그대로인지 다시 보고 누릅니다'
 foreach ($row in @(
     # 이름, 읽히는 글 차례($null = 화면을 못 뜸), 돌려주는 수, 읽은 배율, 남기는 글, 결과 화면이 넘어갔을 수 있다고 보는지
@@ -302,7 +302,7 @@ Check-Equal '2 결과 화면: 두 번 사이 0.7초, 커서는 쉰 뒤에 다시
 New-Game @{ Screen = 'result'; Coins = 5; ParkHook = { $script:userYieldTotalMs += 3000; $script:userTouchTotalMs += 3000 } }
 Check-Equal '2 결과 화면: 사용자 조작을 기다린 뒤에도 결과 화면이면 그 수를 씀' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "5 True $DISTURBED"
 New-Game @{ Screen = 'result'; Coins = 50; ReadHook = { $script:userYieldTotalMs += 60000 } }
-Check-Equal '2 결과 화면: 손을 안 댄 채 다른 창이 걷히기를 기다렸으면 까닭을 그렇게 적음' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "50 True $COVERED"
+Check-Equal '2 결과 화면: 손을 안 댄 채 기다렸으면(다른 창이 덮음 · 본체로 넘어와 창 크기를 살펴봄) 못 본 때가 있었다고 적음' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" "50 True $COVERED"
 # 첫 번 커서를 뺀 바로 뒤 사용자가 도로 넣어 '14/150' 의 앞자리를 덮은 때. 다시 빼고 읽으므로 4개로 정하지 않음
 New-Game @{ Screen = 'result'; ParkHook = { $script:sim.Coins = $(if ($script:sim.ParkCount -eq 1) { 4 } else { 14 }) } }
 Check-Equal '2 결과 화면: 사용자가 커서를 도로 넣어 두 번 다 덮일 뻔함' "$(Get-DgResultCoinBalance -Game $game) $($script:resultScreenSkippedByUser) $($sim.Log -join ' / ')" `

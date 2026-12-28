@@ -1045,7 +1045,11 @@ $dgNamePatterns = @(
   # bare '메카'가 아닌 이유: 관측이 전부 '메카고분' 형태 - 미관측 조합까지 넓히지 않음 (교차 리뷰).
   # '涎분' = '카고분' 뭉개짐 실측 2회('표119涎분' 01:41 / '페,涎분' 옵션2층 top34 스윕) - 혼합
   # 한자라 충돌면 없음.
-  @{ Id = '페카고분'; Any = @('페카', '패가', '메카고분', '涎분') }
+  # '카고분' · '께고분' · ',口분' · 'l고분' = 심층 입장 화면에서 이름을 못 정한 판들의 판독 원문입니다 ('께카고분' 7판 · '”l고분' 6 · '께고분' 5 · '체,口분' 5 · '페,口분' 3 -
+  # 2026-09-07 ~ 12-10). 가운데 13판은 화면 배율이 달라져 1276x719 로 바뀐 창이고, 11-13 17:43 은 구역 이름표까지 안 읽혀 멈췄습니다. 제목 글자가 같아 심층 표에도 같이 둡니다.
+  # 쉼표 없는 '口분' 은 넣지 않습니다 - 고르는 화면인지 보는 함수(Test-DgSelectionTitle)도 이 표를 써서, '30분' 이 '3口분' 으로 깨진 글이 걸립니다.
+  # '께' 한 글자도 넣지 않습니다 - 페론 고분도 '께된고분' 으로 읽힐 수 있어 못 가릅니다 (저장 그림을 이 창 크기로 줄여 읽어 봄)
+  @{ Id = '페카고분'; Any = @('페카', '패가', '메카고분', '涎분', '카고분', '께고분', ',口분', 'l고분') }
   # '페붙고분' = 옵션1층 top34 스윕 실측('페붙고분1층1구역' - '고분'까지 생존해 최장 조각 채택)
   # '페른' · '尾고분' · '쿺고분' = 2026-12-23 그림 실측: 고르는 화면 '표1尾고분'(시즌3) · '표1`쿺고분'(7월 2장), 옵션 화면 '페른고분'(심층 - 제목 글자가 같음).
   # '표1' 은 넣지 않습니다 - 페카 고분도 '표119涎분' 으로 읽혀, 둘 다 맞으면 던전을 모르는 것으로 처리됩니다
@@ -1104,7 +1108,8 @@ $ddLayoutTable = @{
 # 심층 제목 조각 → 던전 ID (오독 이형은 2026-07-27 실측: 페카→메카, 키아→기아, 폐허→폐하는
 # 북쪽/남쪽 첫 단어로 구분되어 조각에 불필요). 바리 광구 숫자 가드는 공용 함수에 내장.
 $ddNamePatterns = @(
-  @{ Id = '페카고분';  Any = @('페카', '패가', '메카', '涎분') }   # '涎분' = 일반 테이블 주석 참고 (심층 제목에도 같은 뭉개짐 실측 - 01:41 '표119涎분긬증2증3구역')
+  # '涎분' = 일반 테이블 주석 참고 (심층 제목에도 같은 뭉개짐 실측 - 01:41 '표119涎분긬증2증3구역'). 뒤의 넷도 일반 테이블 주석 참고 - 모두 심층 입장 화면에서 나온 글입니다
+  @{ Id = '페카고분';  Any = @('페카', '패가', '메카', '涎분', '카고분', '께고분', ',口분', 'l고분') }
   # 시즌3 추가 (2026-12-23 그림 9장 실측): 고르는 화면은 5장 모두 '표1尾고분', 옵션 화면 4장은 '페른' 3 · '페로' 1. 나머지는 제목 글자가 같은 일반 던전 페론 고분에서
   # 실측한 이형입니다(고르는 화면은 '표1`쿺고분'). '표1' 은 넣지 않습니다 - 페카 고분도 '표119涎분' 으로 읽혀, 둘 다 맞으면 던전을 모르는 것으로 처리됩니다
   @{ Id = '페론고분';  Any = @('페론', '페로', '페른', '페혼', '페붇', '페붙고분', '尾고분', '쿺고분') }
@@ -2087,11 +2092,11 @@ $script:abyssJournalSavedBy = "worker:$PID"
 # 원격 데스크톱 창 최소화 등으로 화면 캡처가 안 되는 동안 true가 되는 상태 플래그입니다.
 # 이 동안에는 각 대기 단계의 제한 시간이 흐르지 않습니다(화면 복구 후 이어서 감지).
 $script:screenCaptureFailing = $false
-$script:captureFailSerial = 0   # 판독 번호 - 화면이 안 찍힐 때마다(Register-CaptureFailure), 그리고 읽는 입구에서 다른 창이 걷히기를 기다린 뒤마다 +1. 한 회전에 판독이 여럿이면 앞 실패 뒤
+$script:captureFailSerial = 0   # 판독 번호 - 화면이 안 찍힐 때마다(Register-CaptureFailure), 그리고 읽는 입구에서 다른 창이 걷히기를 기다리거나 게임 창 크기를 살펴본 뒤마다 +1. 한 회전에 판독이 여럿이면 앞 실패 뒤
                                   # 다른 캡처 성공이 플래그를 풀어 실패 회전이 미검출·연속 수로 소모될 수 있어, 루프는 회전 서두 값과 비교해 '실패나 기다림이 있던 회전' 을 버림 (2026-09-21 구현 리뷰 P2)
 $script:unplayableArmSerial = $script:captureFailSerial   # 진행 불가 화면 판정의 무장 일련번호 - 시작은 무장(실패 0). Get-UnplayableScreenKind 만 씀(무장 계약 - 그 함수 주석)
 # 끊김 번호 - 화면이 정말 안 찍힌 수만 셉니다 (Register-CaptureFailure 만 +1). 위 일련번호(판독 번호)는 '이 회전의 판독을 버릴까' 에, 이 번호는 '워커가 연 화면이라는
-# 기록 같은 증거를 버릴까' 에 씁니다 - 다른 창이 걷히기를 기다린 것은 판독만 새로 하면 되고 증거까지 버릴 일이 아닙니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기')
+# 기록 같은 증거를 버릴까' 에 씁니다 - 다른 창이 걷히기를 기다리거나 창 크기를 살펴본 것은 판독만 새로 하면 되고 증거까지 버릴 일이 아닙니다 (2026-12-27 '다른 창이 게임을 가릴 때 기다리기')
 $script:captureLossSerial = 0
 $script:abyssPartyButtonSecondHitKey = ''   # 함께하기 하단 버튼 둘째 판독 [진단] 줄의 연속 억제 키('자리|종류') - Get-AbyssPartyButtonKind 만 씀
 # 캡처 실패 중 마지막으로 안내한 원인 문구/원인 종류입니다. 실패 도중 원인이 바뀌면
@@ -2109,6 +2114,11 @@ $script:captureFailTotalMs = [double]0
 # RDP는 접속할 때마다 새 연결 이름이 되므로, 실패 시점에 이름이 바뀌어 있으면
 # '창 최소화'(연결 유지, 이름 동일)가 아니라 'RDP 재접속 직후'로 판별합니다.
 $script:lastGoodStationName = $null
+# 게임 창 모양을 마지막으로 본 때의 접속 이름입니다. 원격과 본체의 화면 배율이 다르면 본체로 넘어오는 순간 Windows 가 게임 창 크기를 바꾸므로, 이름이 본체로 바뀌면 창을 다시 맞춥니다.
+# 값의 뜻: $null = 아직 안 봤거나 설정에서 창 맞춤을 꺼 둠(절대 안 맞춤) / '' = 원격이 끊긴 동안이거나 이름을 못 읽음(본체로 나오면 맞춤).
+# 위의 lastGoodStationName 을 쓰지 않는 까닭: 그 값은 판의 첫 캡처가 성공해야 채워져, 판 시작의 창 맞춤과 첫 캡처 사이에 넘어온 것을 놓칩니다 (2026-12-27)
+$script:windowStationName = $null
+$script:windowFitPending = $false   # 본체로 넘어온 뒤 창을 맞출 일이 남아 있나
 # 현재 실행 중인 콘텐츠의 로그 접두어입니다. 공통 함수(클리어 대기, 토글 카드, 팝업 처리 등)의
 # 로그가 어느 콘텐츠에서 나온 것인지 보이도록, 던전/사냥터 흐름 진입 시 각자 값으로 바꿉니다.
 $script:contentTag = '[어비스]'
@@ -2130,7 +2140,7 @@ $script:cursorFailureStreak = 0
 $script:lastClickPerformed = $false
 # 'user-active' 로 물러난 클릭의 자세한 값: 'touching'(손을 댐) · 'covered' · 'minimized'(가려짐 · 최소화) · 'stale-read'(기다리기 전에 읽은 화면). 로그 글에만 씁니다
 $script:lastClickSkipDetail = ''
-# 화면을 읽다가 다른 창이 걷히기를 기다렸으면 참 - 바로 다음 클릭을 한 번 건너뜁니다. 그 자리는 기다리기 전에 읽은 것일 수 있어 화면부터 새로 읽게 합니다.
+# 화면을 읽다가 다른 창이 걷히기를 기다리거나 게임 창 크기를 살펴봤으면 참 - 바로 다음 클릭을 한 번 건너뜁니다. 그 자리는 그 전에 읽은 것일 수 있어 화면부터 새로 읽게 합니다.
 # 키와 끌기에는 걸지 않습니다 (키는 자리를 쓰지 않고, 걸면 입장 직후 키가 사라짐)
 $script:clickHoldAfterWait = $false
 # 마지막 키를 실제로 보냈는지와 못 보낸 까닭('not-foreground' = 게임을 앞 창으로 확인하지 못함) - Press-KeyOnce · Press-KeyVerified 가 적습니다. 자세한 값(Detail)은 로그 글에만 씁니다
@@ -2162,8 +2172,11 @@ $script:lastObservedCursor = $null   # 입력 종류 추정의 커서 기준점 
 $script:userYieldTotalMs = [double]0
 # 손댐 장부(ms) - 위 총 장부 가운데 사용자가 손을 대서 기다린 몫입니다. 마감은 총 장부로 늦추고, '그사이 사용자가 게임에서 무언가 했을 수 있나' 는 이 장부로만 봅니다 (2026-12-27)
 $script:userTouchTotalMs = [double]0
+# 창 확인 장부(ms) - 위 총 장부 가운데 본체로 넘어온 뒤 게임 창 크기를 살펴본 몫입니다 (Invoke-WindowFitAfterHandover 만 더함). 손을 댄 것도 가려진 것도 아니라, 부활 두 곳이 '게임이 가려져 있던
+# 시간'(총 - 손댐)을 셈할 때 이 몫을 뺍니다 - 안 빼면 넘어올 때마다 1초를 넘어 부활 시도 기록이 지워집니다. 나머지 자리는 '게임을 못 본 시간' 을 묻는 것이라 빼지 않습니다 (2026-12-27)
+$script:windowFitTotalMs = [double]0
 # '입장하기' 를 마지막으로 누른 때의 손댐 장부. 지금의 손댐 장부와 다르면 누른 뒤에 사용자가 게임을 만졌을 수 있어, 옵션(첫) 화면이 안 보이는 것을 곧바로 입장으로 치지 않습니다 -
-# 그사이 필드로 나가도 똑같이 안 보입니다. 다른 창에 가려지기만 한 것은 화면이 바뀔 까닭이 아니라 세지 않습니다. 확인 팝업의 누르기가 물러나거나 게임이 다시 보인 바로 뒤에 입력이 있었으면
+# 그사이 필드로 나가도 똑같이 안 보입니다. 다른 창에 가려지기만 한 것은 화면이 바뀔 까닭이 아니라 세지 않습니다. 확인 팝업의 누르기가 물러나거나, 게임이 다시 보인 바로 뒤 또는 게임 창 크기를 살펴보는 동안 입력이 있었으면
 # -1 (장부가 안 늘어도 다른 값이 되게). 던전 · 사냥터의 입장하기 고리가 씁니다 (2026-12-27)
 $script:enterSentTouchMs = [double]0
 # 입장 단추를 마지막으로 누른 때의 총 장부 (-1 = 이번 입장에서 아직 안 누름). 지금의 총 장부와 다르면 누른 뒤에 기다린 적이 있어, 그사이 판이 끝나 있을 수 있습니다 (Test-RunEndedMeanwhile).
@@ -2176,16 +2189,16 @@ $script:runEndedBeforeEntry = $false
 # (2026-12-27 에 잼). 더 빠른 판이 없는 것은 아닙니다 - 2026-07-18 에 던전 판 하나가 18초에 끝났습니다. 던전 · 사냥터에서 1분 안에 끝난 판은 사용자가 결과 화면까지 넘겼을 때만 못 알아봅니다
 # (클리어 화면 · 전리품 화면은 이 값과 상관없이 받음). 그런 판이 흔해지면 이 값부터 줄여야 합니다
 $minRunDurationMs = 60000   # 8월 뒤 가장 빨랐던 판 70초 (던전 · 심층)
-# 게임이 가려진 것을 마지막으로 본 때의 1분 시계 값 (게임이 앞 창인 채 덮였던 때는 적지 않음 - 그때의 입력은 게임으로 들어감). 다시 찍을 때의 값과 다르면 게임이 다시 보인 뒤에 입력이 있었습니다.
+# 게임이 가려진 것을 마지막으로 본 때의 1분 시계 값 (게임이 앞 창인 채 덮였던 때는 적지 않음 - 그때의 입력은 게임으로 들어감). 다시 찍을 때의 값과 다르면 게임이 다시 보인 뒤에 입력이 있었습니다. 게임 창 크기를 살펴봤으면 그 끝에도 적습니다.
 # 그 입력은 짧으면 손댐 장부에 안 남습니다: 올린 바로 뒤에는 우리 입력의 여파로 보고 버리고, 커서가 게임 밖이면 커서 치우기도 기다리지 않습니다 (2026-12-27 구현 리뷰)
 $script:coveredInputTick = [uint32]0
 # 앞으로 가져왔는데도 게임 위에 남은 창의 기억 (창 핸들 → 참) - 게임의 네 점에서 사라지면 지웁니다 (Get-GameCoverState)
 $script:coverSurvivors = @{}
 $script:coverSmallNoticed = $false   # '작은 창을 두고 이어 감' 한 줄을 이 워커가 이미 적었나
-# '워커가 연 화면' 을 여섯 번까지 확인하는 두 고리(복귀의 '어비스' 메뉴 뒤 · '다른 던전 가기' 뒤)를 도는 중인가 - 그 안에서는 걷힌 순간의 손을 손댐으로 치지 않습니다.
+# '워커가 연 화면' 을 여섯 번까지 확인하는 두 고리(복귀의 '어비스' 메뉴 뒤 · '다른 던전 가기' 뒤)를 도는 중인가 - 그 안에서는 걷힌 순간의 손을 손댐으로 치지 않고, 본체로 넘어온 뒤의 창 맞춤도 벗어난 뒤로 미룹니다.
 # 두 고리는 원래 누른 직후의 평범한 입력을 일부러 안 봅니다 (그것만으로 증거를 버리면 잘 돌아온 것이 코드 4 로 멈춤)
 $script:coverConfirmWindow = $false
-$script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으는 중 - 읽는 입구가 가려져 있어도 기다리지 않고 그대로 읽습니다 (진단 함수 둘과 맨 끝 catch)
+$script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으는 중 - 읽는 입구가 가려져 있어도 기다리지 않고, 본체로 넘어왔어도 창을 맞추지 않고 그대로 읽습니다 (진단 함수 둘과 맨 끝 catch)
 # 게임 창 핸들이 사라진 상태가 **연속으로** 얼마나 이어졌는지 재는 전용 시계.
 # 캡처 실패 시작 시각과 섞으면 '전환 중 오탐 방지' 유예가 무의미해집니다 (4차 점검)
 $script:gameWindowMissingSince = $null
@@ -3422,7 +3435,7 @@ function Wait-GameUsable {
   $clock.Stop()
   if ($touchPrev -and -not $script:coverConfirmWindow) { $touchMs += $clock.Elapsed.TotalMilliseconds - $markMs }
 
-  # 시간 상한 루프의 마감 연장용 누적 (선언부 주석 참고) - 더하는 곳은 여기와 Move-CursorOutsideGame 둘뿐입니다
+  # 시간 상한 루프의 마감 연장용 누적 (선언부 주석 참고) - 더하는 곳은 여기와 Move-CursorOutsideGame, 총 장부에만 더하는 Invoke-WindowFitAfterHandover 셋입니다
   $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $clock.Elapsed.TotalMilliseconds
   $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $touchMs
   $waitText = Get-WaitTimeText -Seconds $clock.Elapsed.TotalSeconds
@@ -3443,11 +3456,13 @@ function Wait-UserYieldEnd {
 }
 
 function Wait-GameUncoveredForRead {
-  # 화면을 읽는 입구 전용: 게임이 가려졌거나 최소화되어 있으면 걷힐 때까지 기다립니다. 기다렸으면 참 - 부른 쪽은 처음부터 다시 찍습니다 (2026-12-27).
+  # 화면을 읽는 입구 전용: 본체로 막 넘어왔으면 게임 창 크기를 맞추고, 게임이 가려졌거나 최소화되어 있으면 걷힐 때까지 기다립니다. 어느 쪽이든 했으면 참 - 부른 쪽은 처음부터 다시 찍습니다 (2026-12-27).
   # 손을 대고 있는 것만으로는 기다리지 않습니다 - 그것은 부른 고리의 양보와 커서 치우기가 맡습니다
   param([System.Diagnostics.Process]$Game)
   if ($script:coverWaitSuspended) { return $false }
-  if (-not (Wait-GameUsable -Game $Game)) { return $false }
+  $fitted = ($script:windowFitPending -and (Invoke-WindowFitAfterHandover -Game $Game))
+  $waited = Wait-GameUsable -Game $Game   # 위가 참이어도 꼭 부릅니다 - 한 줄로 줄이면 창을 맞춘 때 가려졌는지를 안 보고 지나갑니다
+  if (-not ($fitted -or $waited)) { return $false }
   do {
     Start-Sleep -Milliseconds 350   # 앞에 온 화면이 다 그려질 시간
     # 우리 클릭 뒤의 확인 고리에서 손을 대고 있으면 치우지 않고 바로 찍습니다 - 손이 멈출 때까지 기다리는 사이 확인할 화면이 지나갑니다
@@ -4422,6 +4437,12 @@ function Register-CaptureSuccess {
     }
   }
   if ($currentStation) { $script:lastGoodStationName = $currentStation }
+  # 본체로 넘어왔으면 창을 맞출 일이 있다고 적어 둡니다 (맞추는 것은 바로 이어 부르는 Wait-GameUncoveredForRead). 원격으로 다시 이었으면 지웁니다 - 원격으로 돌아올 때 멈춘 기록은 없어 맞추지 않습니다.
+  # 끊겼다 돌아온 때와 끊김 없이 넘어온 때가 모두 이 자리를 지납니다. 이름을 못 읽은 캡처는 지나갑니다 (2026-12-27)
+  if ($null -ne $script:windowStationName -and $currentStation -and $currentStation -ne $script:windowStationName) {
+    $script:windowFitPending = ($currentStation -like 'Console*')
+    $script:windowStationName = $currentStation
+  }
 }
 
 function Get-CaptureFailTotalMs {
@@ -6267,7 +6288,7 @@ function Wait-ForDungeonClearScreen {
       $deathValid = (-not $deathSampleBlocked) -and (-not $script:screenCaptureFailing) -and ($script:captureFailSerial -eq $deathSampleSerial)
       # 앞에서 본 거점 버튼(CheckpointSeen)을 아래가 모두 쓰므로, 못 본 사이 또 쓰러졌는지는 그보다 앞에서 정합니다 (2026-12-27)
       if ($deathValid -and ($death.Dead -or $death.Wiped) -and
-          (Reset-ReviveUnseenDeath -State $reviveState -Now (Get-Date) -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs))) {
+          (Reset-ReviveUnseenDeath -State $reviveState -Now (Get-Date) -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs - [double]$script:windowFitTotalMs))) {
         Write-RunLog "$($script:contentTag) 부활을 보낸 뒤 게임 화면이 가려져 있었습니다 - 그사이 살아났다가 또 쓰러진 것으로 보고 새로 판단합니다"
       }
       if ($deathValid -and -not $death.Wiped) { $wipeButtonMisses = 0 }   # 전멸 상태가 풀리면 미발견 누적 초기화 (리뷰 조건)
@@ -6497,7 +6518,7 @@ function Wait-ForDungeonClearScreen {
           }
         }
         if ($dispatchKind) {
-          Register-ReviveDispatch -State $reviveState -Kind $dispatchKind -Now (Get-Date) -SettleSeconds $reviveSettleSeconds -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs)
+          Register-ReviveDispatch -State $reviveState -Kind $dispatchKind -Now (Get-Date) -SettleSeconds $reviveSettleSeconds -UnseenMs ([double]$script:userYieldTotalMs - [double]$script:userTouchTotalMs - [double]$script:windowFitTotalMs)
           Start-Sleep -Seconds 3
           continue
         }
@@ -7051,7 +7072,7 @@ function Reset-ReviveUnseenDeath {
   # 부활을 보낸 뒤 게임이 가려져 있었으면, 그사이 살아났다가 또 쓰러진 것으로 보고 앞 쓰러짐의 기록을 지웁니다. 지웠으면 참 (유효한 쓰러진 표본에서만 부름 - 2026-12-27 '다른 창' 점검).
   # 살아난 모습을 못 읽어 같은 쓰러짐이 이어지는 것으로 두면: R 뒤 구매 팝업을 본 판은 '가루 부족' 으로 굳어 남은 횟수가 있어도 R 을 안 쓰고, 거점에서 살아났던 판은 횟수가 돌아왔는데도
   # 거점으로 가고, 세 번이면 '보냈지만 그대로' 로 멈춥니다. 게임이 저절로 올라오면 곧 R 을 보내는데, 바로 그때 사용자가 자기 창을 도로 누르기 쉽습니다.
-  #   - UnseenMs = 총 장부 - 손댐 장부 = 가려져 있던 시간의 합. 조작을 기다린 시간은 두 장부에 함께 들어가 1초가 안 되는 자투리만 남으므로 1초를 넘어야 가려졌던 것으로 봅니다
+  #   - UnseenMs = 총 장부 - 손댐 장부 - 창 확인 장부 = 가려져 있던 시간의 합 (본체로 넘어온 뒤 창 크기를 살펴본 2초는 가려진 것이 아님). 조작을 기다린 시간은 두 장부에 함께 들어가 1초가 안 되는 자투리만 남으므로 1초를 넘어야 가려졌던 것으로 봅니다
   #   - 정착 창이 지나기 전에는 정하지 않습니다 - 잠깐 가려졌을 때 R 이 겹쳐 나가 가루를 두 번 씁니다
   #   - 보낸 뒤 쓰러진 채인 표본을 이미 봤으면(Pending 해제) 그 전송은 안 먹은 것이라, 그 뒤에 가려졌어도 같은 쓰러짐입니다
   #   - 확인된 부활 수와 가루 부족 확정은 그대로 둡니다 (살아난 것을 보지는 못했음 · 판 안에서 가루가 생기지는 않음)
@@ -8412,6 +8433,163 @@ function Get-AbyssMenuIconClickPoint {
   return [System.Drawing.Point]::new($screenX, $screenY)
 }
 
+function Invoke-GameWindowFit {
+  # 게임 창 정렬: RDP 재접속·배율 변화·콘솔 전환 등으로 창 크기가 바뀌면 감지 좌표가 어긋나므로 창을 보정합니다. 매 사이클 시작과, 판 도중 본체로 넘어온 뒤(Invoke-WindowFitAfterHandover)에 부릅니다.
+  #  - nearest 모드(기본): 사용자가 조절한 크기를 최대한 유지하고 "비율만" 기준(1272:717)에 맞춤.
+  #                        창이 화면 밖으로 나가 있으면 화면 안으로 밀어 넣음.
+  #  - recommended 모드  : 화면이 넉넉하면 1908x1076, 아니면 1272x717 (아래 주석).
+  #  - fixed 모드        : config 의 x, y, width, height 로 항상 고정.
+  # (게임이 "창 모드"일 때만 동작합니다)
+  # 창을 옮겼으면 참, 맞출 것이 없거나 창을 못 재면 거짓입니다. -CheckOnly 는 옮기지도 쉬지도 적지도 않고 '맞출 것이 있나' 만 답합니다 (2026-12-27 - 판 시작 본문에 있던 것을 함수로)
+  param([System.Diagnostics.Process]$Game, [switch]$CheckOnly)
+
+  if (-not $script:windowNormalize) { return $false }
+  # 설정값은 스크립트 스코프에서 읽어 담습니다. 부른 쪽 함수에 이름이 같은 지역 변수가 있으면(Get-NoticeCloseReferencePoint 의 $windowWidth · $windowHeight) 그 값이 먼저 보입니다
+  $windowMode = $script:windowMode
+  $windowX = $script:windowX
+  $windowY = $script:windowY
+  $windowWidth = $script:windowWidth
+  $windowHeight = $script:windowHeight
+  $referenceWidth = $script:referenceWidth
+  $referenceHeight = $script:referenceHeight
+  $normalizeRect = New-Object HoneyNogiInput+RECT
+  if ([HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$normalizeRect)) {
+    $currentWidth = $normalizeRect.Right - $normalizeRect.Left
+    $currentHeight = $normalizeRect.Bottom - $normalizeRect.Top
+    $currentX = $normalizeRect.Left
+    $currentY = $normalizeRect.Top
+    # 작업 영역(작업표시줄 제외) 기준으로 배치합니다. 창이 작업표시줄과 겹치면
+    # 하단 OCR 영역(클리어 문구/입장·나가기 버튼)이 게임 대신 작업표시줄을 읽고,
+    # 하단 클릭도 작업표시줄에 먹히기 때문입니다.
+    $workArea = New-Object HoneyNogiInput+RECT
+    if ([HoneyNogiInput]::SystemParametersInfo(0x0030, 0, [ref]$workArea, 0)) {
+      $workX = $workArea.Left
+      $workY = $workArea.Top
+      $workW = $workArea.Right - $workArea.Left
+      $workH = $workArea.Bottom - $workArea.Top
+    } else {
+      $workX = 0
+      $workY = 0
+      $workW = [HoneyNogiInput]::GetSystemMetrics(0)
+      $workH = [HoneyNogiInput]::GetSystemMetrics(1)
+    }
+
+    if ($windowMode -eq 'fixed') {
+      $targetWidth = $windowWidth
+      $targetHeight = $windowHeight
+      $targetX = $windowX
+      $targetY = $windowY
+      $sizeOk = ($currentWidth -eq $targetWidth -and $currentHeight -eq $targetHeight)
+    } elseif ($windowMode -eq 'recommended') {
+      # 권장 크기(GUI '권장 창 크기' 체크): OCR 실측 기준(1272x717)의 깔끔한 배율로 맞춰
+      # 글자 렌더링이 실측과 일치하게 합니다.
+      #  - 작업 영역이 1.5배(1908x1076)를 '여유 있게' 담을 수 있으면(QHD 이상) 1908x1076
+      #  - 그 외(FHD 포함)는 기준 1.0배(1272x717) - 가장 작으면서 인식이 정확한 크기
+      # (FHD에서 1908은 화면을 거의 꽉 채워 불편하므로 여유 조건을 둡니다)
+      if ($workW -ge 2100 -and $workH -ge 1150) {
+        $targetWidth = 1908
+        $targetHeight = 1076
+      } else {
+        $targetWidth = 1272
+        $targetHeight = 717
+      }
+      $targetX = [Math]::Min([Math]::Max($currentX, $workX), [Math]::Max($workX + $workW - $targetWidth, $workX))
+      $targetY = [Math]::Min([Math]::Max($currentY, $workY), [Math]::Max($workY + $workH - $targetHeight, $workY))
+      $sizeOk = ([Math]::Abs($currentWidth - $targetWidth) -le 4 -and
+                 [Math]::Abs($currentHeight - $targetHeight) -le 4)
+    } else {
+      # nearest: 현재 너비를 유지하되 높이를 기준 비율로 계산.
+      # 창이 기준 크기(1272)보다 작으면 글자가 작아져 OCR 오독이 생기므로
+      # 최소한 기준 크기까지 키웁니다 (작업 영역 폭은 넘지 않음).
+      $targetWidth = [Math]::Max($currentWidth, $referenceWidth)
+      $targetWidth = [Math]::Min($targetWidth, $workW)
+      $targetHeight = [int][Math]::Round($targetWidth * $referenceHeight / $referenceWidth)
+      if ($targetHeight -gt $workH) {
+        $targetHeight = $workH
+        $targetWidth = [int][Math]::Round($targetHeight * $referenceWidth / $referenceHeight)
+      }
+      # 위치는 유지하되 작업 영역 밖(작업표시줄 포함)으로 나가지 않게만 보정
+      $targetX = [Math]::Min([Math]::Max($currentX, $workX), [Math]::Max($workX + $workW - $targetWidth, $workX))
+      $targetY = [Math]::Min([Math]::Max($currentY, $workY), [Math]::Max($workY + $workH - $targetHeight, $workY))
+      # 몇 픽셀 수준의 오차는 무시해 불필요한 리사이즈를 막습니다
+      $sizeOk = ([Math]::Abs($currentWidth - $targetWidth) -le 4 -and
+                 [Math]::Abs($currentHeight - $targetHeight) -le 4)
+    }
+
+    $positionOk = ($currentX -eq $targetX -and $currentY -eq $targetY)
+    if (-not ($sizeOk -and $positionOk)) {
+      if ($CheckOnly) { return $true }
+      [HoneyNogiInput]::MoveWindow($Game.MainWindowHandle, $targetX, $targetY, $targetWidth, $targetHeight, $true) | Out-Null
+      Start-Sleep -Milliseconds 800
+      Write-RunLog "[준비] 게임 창 정렬($windowMode): ${currentWidth}x${currentHeight}@($currentX,$currentY) -> ${targetWidth}x${targetHeight}@($targetX,$targetY)"
+      return $true
+    }
+  }
+  return $false
+}
+
+function Get-GameWindowPlaceText {
+  # 게임 창의 크기와 자리 '1908x1015@(19,0)'. 못 재면 '측정 불가'. 본체로 넘어온 뒤의 창 확인에서 로그와 '창이 스스로 바뀌었나' 에만 씁니다 (맞출지는 Invoke-GameWindowFit 이 정함)
+  param([System.Diagnostics.Process]$Game)
+
+  $placeRect = New-Object HoneyNogiInput+RECT
+  if (-not [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$placeRect)) { return '측정 불가' }
+  return ('{0}x{1}@({2},{3})' -f ($placeRect.Right - $placeRect.Left), ($placeRect.Bottom - $placeRect.Top), $placeRect.Left, $placeRect.Top)
+}
+
+function Invoke-WindowFitAfterHandover {
+  # 원격이 끊겨 본체 화면으로 넘어온 뒤, 게임 창 크기를 2초 지켜보다 맞춥니다. 읽는 입구(Wait-GameUncoveredForRead)만 부릅니다 (2026-12-23 사용자 결정 - 그 판 안에서 바로 맞추기).
+  # 지켜봤으면 참입니다. 창을 안 옮겼어도 참 - 방금 찍은 것은 크기가 바뀌기 전의 그림일 수 있어, 부른 쪽이 늘 새로 찍습니다.
+  #  - Windows 는 넘어간 뒤 1초 안에 창 크기를 바꾸는데 첫 캡처가 그보다 빠를 수 있습니다. 그래서 한 번 재고 끝내지 않습니다. 처음 1초는 보기만 합니다 (Windows 와 겹쳐 두 번 맞추지 않게)
+  #  - 맞출 것이 있는데 사용자가 만지는 중이면 손을 뗄 때까지 기다립니다. 맞출 것이 없으면 만지는 중이어도 2초만 보고 지나갑니다
+  #  - 어비스 확인 고리 안이거나 게임이 최소화되어 있으면 할 일을 남겨 두고, 벗어나거나 되살아난 뒤 첫 판독에서 맞춥니다
+  param([System.Diagnostics.Process]$Game)
+
+  if ($script:coverConfirmWindow) { return $false }
+  Update-UserInputObservation
+  $inputTickAtStart = $script:lastSeenInputTick
+  $yieldMsAtStart = [double]$script:userYieldTotalMs
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $placeAtStart = Get-GameWindowPlaceText -Game $Game
+  $changedAt = $null   # 창이 스스로 바뀐 것을 처음 본 때 (로그에만 씀)
+  $fitCount = 0
+  $finished = $true
+  while ($true) {
+    if ([HoneyNogiInput]::IsIconic($Game.MainWindowHandle)) { $finished = $false; break }
+    if ($null -eq $changedAt -and $fitCount -eq 0 -and (Get-GameWindowPlaceText -Game $Game) -ne $placeAtStart) { $changedAt = $clock.Elapsed.TotalSeconds }
+    if ($clock.Elapsed.TotalSeconds -ge 1 -and (Invoke-GameWindowFit -Game $Game -CheckOnly)) {
+      # 게임이 그 크기를 다 안 받으면(fixed 모드에서 화면보다 큰 크기) 늘 '맞출 것이 있음' 이라 세 번에서 그칩니다. 손을 보는 줄보다 먼저입니다 - 뒤에 두면 더 할 일이 없는데도 손을 기다립니다
+      if ($fitCount -ge 3) { break }
+      if (Test-UserRecentlyActive) {
+        [void](Wait-GameUsable -Game $Game -Context '창 크기 맞추기' -UntilHandsOff)
+        continue
+      }
+      [void](Invoke-GameWindowFit -Game $Game)
+      $fitCount++   # 옮긴 때만 세지 않습니다 - 창 좌표가 읽혔다 안 읽혔다 하는 동안 끝없이 돌지 않게
+      continue
+    }
+    if ($clock.Elapsed.TotalSeconds -ge 2) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  $clock.Stop()
+
+  # 살펴본 시간만큼 고리들의 한도를 늦춥니다. 손을 기다린 시간은 Wait-GameUsable 이 두 장부에 이미 더했으므로 뺍니다. 손댐 장부에는 넣지 않습니다 - 넣으면 '워커가 연 화면' 이라는 증거가 까닭 없이 버려집니다
+  $watchMs = $clock.Elapsed.TotalMilliseconds - ([double]$script:userYieldTotalMs - $yieldMsAtStart)
+  $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $watchMs
+  $script:windowFitTotalMs = [double]$script:windowFitTotalMs + $watchMs
+  # 살펴보는 동안 입력이 있었으면 '입장하기' 를 누른 뒤 게임을 만졌을 수 있습니다 (Wait-GameUncoveredForRead 의 같은 줄 주석). 여기서 바로 적습니다 - 이어서 다른 창이 덮으면 그 기다림이 견줄 값을
+  # 새로 적어, 그 앞의 입력을 잊습니다
+  Update-UserInputObservation
+  if ($script:lastSeenInputTick -ne $inputTickAtStart) { $script:enterSentTouchMs = [double]-1 }
+  $script:coveredInputTick = $script:lastSeenInputTick
+  if ($finished) {
+    $script:windowFitPending = $false
+    $changedText = $(if ($null -eq $changedAt) { '바뀐 때 없음' } else { '바뀐 때 {0:0.0}초' -f $changedAt })
+    Write-RunLog ('[진단] 본체로 넘어온 뒤 창 확인: 처음 {0} · {1} · 맞춤 {2}번 · 끝 {3} · {4:0.0}초' -f $placeAtStart, $changedText, $fitCount, (Get-GameWindowPlaceText -Game $Game), $clock.Elapsed.TotalSeconds)
+  }
+  return $true
+}
+
 function Get-GameWindowShapeText {
   param([System.Diagnostics.Process]$Game)
 
@@ -9305,7 +9483,7 @@ function Get-DgResultCoinBalance {
   # 정합니다. 진짜 모자란 것을 놓쳐도 사냥터는 첫 화면의 색이, 던전 · 심층은 다음 판 시작의 확인이 다시 잡습니다.
   # 두 번 모두 읽기 직전에 커서를 창 밖으로 뺍니다: 게임 커서가 장면 넘기기를 누른 자리(1195, 66)에 남아 수를 덮으면 '5/150' 이 '50' 으로, '14/150' 이
   # '4/150' 으로 읽힐 수 있습니다 (2026-12-25 01:26:26 실측 '50').
-  # 결과 화면이 이미 넘어갔을 수 있으면(못 읽음 - 화면을 못 뜬 때도 · 두 번 읽은 수가 다름 · 사용자 조작이나 다른 창이 걷히기를 기다림) $script:resultScreenSkippedByUser 를
+  # 결과 화면이 이미 넘어갔을 수 있으면(못 읽음 - 화면을 못 뜬 때도 · 두 번 읽은 수가 다름 · 사용자 조작이나 다른 창이 걷히기를 기다림 · 게임 창 크기를 살펴봄) $script:resultScreenSkippedByUser 를
   # 세웁니다. 부른 쪽은 그 표시를 보고 옛 자리를 누르지 않고, 결과 화면이 보일 때만 누르는 복귀 대기로 갑니다 (규칙 4 · 15)
   param([System.Diagnostics.Process]$Game)
   $yieldBefore = [double]$script:userYieldTotalMs
@@ -9325,7 +9503,7 @@ function Get-DgResultCoinBalance {
     }
   }
   if (-not $unsureReason -and [double]$script:userYieldTotalMs -gt $yieldBefore) {
-    $unsureReason = $(if ([double]$script:userTouchTotalMs -gt $touchBefore) { '잔량을 읽는 동안 사용자 조작을 기다렸습니다' } else { '잔량을 읽는 동안 다른 창이 걷히기를 기다렸습니다' })
+    $unsureReason = $(if ([double]$script:userTouchTotalMs -gt $touchBefore) { '잔량을 읽는 동안 사용자 조작을 기다렸습니다' } else { '잔량을 읽는 동안 게임 화면을 보지 못한 때가 있었습니다' })
   }
   if ($unsureReason) {
     $script:resultScreenSkippedByUser = $true
@@ -11181,7 +11359,8 @@ function Set-DgOptionDifficulty {
   # 위 자기 방해 계약과 충돌하지 않습니다 - '실제로 나간 클릭'만 재클릭 금지 대상입니다.
   # 재전송은 옵션 화면(제목 '구역')이 그대로일 때만, 최대 2회. 생략 원인이 사용자 조작이면
   # 회수 미소모 + 대기 + 탐색·선확인부터 (커서 실패만 2회 소모 - 기존 계약).
-  for ($optDispatchTry = 1; $optDispatchTry -le 2 -and -not $script:lastClickPerformed; $optDispatchTry++) {
+  # 마지막 재전송이 물러난 때도 같습니다 (2026-12-27): 바로 앞의 제목 판독에서 다른 창이 걷히기를 기다렸거나 게임 창을 다시 맞췄으면 $point 는 옛 자리입니다. 횟수로 끝내면 아래 확인과 최종 재클릭이 그 자리를 씁니다
+  for ($optDispatchTry = 1; ($optDispatchTry -le 2 -or $script:lastClickSkipReason -eq 'user-active') -and -not $script:lastClickPerformed; $optDispatchTry++) {
     if ($script:lastClickSkipReason -eq 'user-active') {
       $optDispatchTry--
       Wait-UserYieldEnd -Game $Game -Context "난이도 '$Label' 확정"
@@ -11192,7 +11371,8 @@ function Set-DgOptionDifficulty {
       }
     } else {
       Start-Sleep -Milliseconds 700
-      if (-not ((Read-DgTitleText -Game $Game).Contains('구역'))) { break }
+      # 못 읽었어도 이 판독이 기다렸거나 창을 맞춘 것이면 나가지 않습니다 (2026-12-27) - 나가면 아래 확인이 옛 자리의 색을 봅니다. 남으면 바로 아래 누르기가 물러나고 다음 회전이 자리부터 다시 찾습니다
+      if (-not ((Read-DgTitleText -Game $Game).Contains('구역')) -and -not $script:clickHoldAfterWait) { break }
     }
     Focus-Game -Game $Game
     Click-ScreenPoint -X $point.X -Y $point.Y
@@ -19344,7 +19524,7 @@ function Wait-AbyssReentry {
   #     PromptStreak = 끝의 엄격 클리어 화면 연속(분류 prompt ∧ 하단 확신 단계 strong, 또는 weak ∧ 점수표 - Get-AbyssClearPromptTextLevel). ⑨ 의 결론에는 쓰지
   #     않고(prompt 는 지금처럼 관측 지속), Complete-AbyssRetrySelection 의 시간 초과 갈래(원 워커 호출 B · 재개 워커의 재클릭 뒤 호출 D - 같은 함수)와 파티장 첫 입장이
   #     '새 판이 클리어까지 끝났다' 는 추론에 씁니다(재입장대기_클리어화면 설계 7.1 · 8.9). ⑩ 은 마감을 당기거나(-ClearScreenEarlyEnd) 미루는(-ClearScreenGrace) 데만 봅니다.
-  #     LongUnseen = 이 대기 동안 게임이 가려져 있던 시간(총 장부 - 손댐 장부)이 $minRunDurationMs 를 넘음 - 'cancelled' 의 정지 글이 '못 본 사이 새 판이 끝났을 수 있음' 을 함께 적는 데 씁니다
+  #     LongUnseen = 이 대기 동안 게임 화면을 보지 못한 시간(총 장부 - 손댐 장부. 가려져 있던 시간과 창 크기를 살펴본 2초쯤)이 $minRunDurationMs 를 넘음 - 'cancelled' 의 정지 글이 '못 본 사이 새 판이 끝났을 수 있음' 을 함께 적는 데 씁니다
   #     끊김: ② 조작 양보 · ③ 탐침 복구 뒤 · ④ 스윕 참(모든 갈래) · ⑥ 간접 양보 · ⑦ 판독 도중 캡처 실패 · prompt 아닌 유효 분류 · 엄격 아닌 prompt (① 동결
   #     구간은 늘 ⑦·④ 실패로 시작해 ③ 으로 끝나 따로 끊지 않음 - 동결 블록은 표준 다섯 요소 그대로) - 그래서 시간 초과 순간 2 이상이면 그 시간 초과 회전
   #     자체가 유효하게 읽은 엄격 클리어 화면 회전입니다(설계 6.1)
@@ -25125,85 +25305,9 @@ try {
     Focus-Game -Game $game
   }
 
-  # 게임 창 정렬: RDP 재접속·배율 변화·콘솔 전환 등으로 창 크기가 바뀌면
-  # 감지 좌표가 어긋나므로 매 사이클 시작 시 창을 보정합니다.
-  #  - nearest 모드(기본): 사용자가 조절한 크기를 최대한 유지하고 "비율만" 기준(1272:717)에 맞춤.
-  #                        창이 화면 밖으로 나가 있으면 화면 안으로 밀어 넣음.
-  #  - fixed 모드        : config 의 x, y, width, height 로 항상 고정.
-  # (게임이 "창 모드"일 때만 동작합니다)
-  if ($windowNormalize) {
-    $normalizeRect = New-Object HoneyNogiInput+RECT
-    if ([HoneyNogiInput]::GetWindowRect($game.MainWindowHandle, [ref]$normalizeRect)) {
-      $currentWidth = $normalizeRect.Right - $normalizeRect.Left
-      $currentHeight = $normalizeRect.Bottom - $normalizeRect.Top
-      $currentX = $normalizeRect.Left
-      $currentY = $normalizeRect.Top
-      # 작업 영역(작업표시줄 제외) 기준으로 배치합니다. 창이 작업표시줄과 겹치면
-      # 하단 OCR 영역(클리어 문구/입장·나가기 버튼)이 게임 대신 작업표시줄을 읽고,
-      # 하단 클릭도 작업표시줄에 먹히기 때문입니다.
-      $workArea = New-Object HoneyNogiInput+RECT
-      if ([HoneyNogiInput]::SystemParametersInfo(0x0030, 0, [ref]$workArea, 0)) {
-        $workX = $workArea.Left
-        $workY = $workArea.Top
-        $workW = $workArea.Right - $workArea.Left
-        $workH = $workArea.Bottom - $workArea.Top
-      } else {
-        $workX = 0
-        $workY = 0
-        $workW = [HoneyNogiInput]::GetSystemMetrics(0)
-        $workH = [HoneyNogiInput]::GetSystemMetrics(1)
-      }
-
-      if ($windowMode -eq 'fixed') {
-        $targetWidth = $windowWidth
-        $targetHeight = $windowHeight
-        $targetX = $windowX
-        $targetY = $windowY
-        $sizeOk = ($currentWidth -eq $targetWidth -and $currentHeight -eq $targetHeight)
-      } elseif ($windowMode -eq 'recommended') {
-        # 권장 크기(GUI '권장 창 크기' 체크): OCR 실측 기준(1272x717)의 깔끔한 배율로 맞춰
-        # 글자 렌더링이 실측과 일치하게 합니다.
-        #  - 작업 영역이 1.5배(1908x1076)를 '여유 있게' 담을 수 있으면(QHD 이상) 1908x1076
-        #  - 그 외(FHD 포함)는 기준 1.0배(1272x717) - 가장 작으면서 인식이 정확한 크기
-        # (FHD에서 1908은 화면을 거의 꽉 채워 불편하므로 여유 조건을 둡니다)
-        if ($workW -ge 2100 -and $workH -ge 1150) {
-          $targetWidth = 1908
-          $targetHeight = 1076
-        } else {
-          $targetWidth = 1272
-          $targetHeight = 717
-        }
-        $targetX = [Math]::Min([Math]::Max($currentX, $workX), [Math]::Max($workX + $workW - $targetWidth, $workX))
-        $targetY = [Math]::Min([Math]::Max($currentY, $workY), [Math]::Max($workY + $workH - $targetHeight, $workY))
-        $sizeOk = ([Math]::Abs($currentWidth - $targetWidth) -le 4 -and
-                   [Math]::Abs($currentHeight - $targetHeight) -le 4)
-      } else {
-        # nearest: 현재 너비를 유지하되 높이를 기준 비율로 계산.
-        # 창이 기준 크기(1272)보다 작으면 글자가 작아져 OCR 오독이 생기므로
-        # 최소한 기준 크기까지 키웁니다 (작업 영역 폭은 넘지 않음).
-        $targetWidth = [Math]::Max($currentWidth, $referenceWidth)
-        $targetWidth = [Math]::Min($targetWidth, $workW)
-        $targetHeight = [int][Math]::Round($targetWidth * $referenceHeight / $referenceWidth)
-        if ($targetHeight -gt $workH) {
-          $targetHeight = $workH
-          $targetWidth = [int][Math]::Round($targetHeight * $referenceWidth / $referenceHeight)
-        }
-        # 위치는 유지하되 작업 영역 밖(작업표시줄 포함)으로 나가지 않게만 보정
-        $targetX = [Math]::Min([Math]::Max($currentX, $workX), [Math]::Max($workX + $workW - $targetWidth, $workX))
-        $targetY = [Math]::Min([Math]::Max($currentY, $workY), [Math]::Max($workY + $workH - $targetHeight, $workY))
-        # 몇 픽셀 수준의 오차는 무시해 불필요한 리사이즈를 막습니다
-        $sizeOk = ([Math]::Abs($currentWidth - $targetWidth) -le 4 -and
-                   [Math]::Abs($currentHeight - $targetHeight) -le 4)
-      }
-
-      $positionOk = ($currentX -eq $targetX -and $currentY -eq $targetY)
-      if (-not ($sizeOk -and $positionOk)) {
-        [HoneyNogiInput]::MoveWindow($game.MainWindowHandle, $targetX, $targetY, $targetWidth, $targetHeight, $true) | Out-Null
-        Start-Sleep -Milliseconds 800
-        Write-RunLog "[준비] 게임 창 정렬($windowMode): ${currentWidth}x${currentHeight}@($currentX,$currentY) -> ${targetWidth}x${targetHeight}@($targetX,$targetY)"
-      }
-    }
-  }
+  # 창 크기를 맞춥니다 (맞추는 법은 함수 주석). 접속 이름을 먼저 적어 둡니다 - 맞춘 뒤 0.8초를 쉬는데, 나중에 적으면 그 사이 본체로 넘어간 것을 '이미 본 것' 으로 적어 놓칩니다
+  $script:windowStationName = $(if ($windowNormalize) { [string](Get-SessionStationName) } else { $null })
+  [void](Invoke-GameWindowFit -Game $game)
 
   # 창 정보 계측 1줄 (2026-09-20, 이슈 목록 1절 '계측 2줄' ①). 실측 창 크기는 창 정렬이 실제로 일어난 회차의
   # '[준비] 게임 창 정렬' 줄과 진단 캡처의 '[진단]' 줄에만 남아(보존 표본 233개에 정렬 줄 0건), 08-13 DWM 스트레치
@@ -25211,8 +25315,9 @@ try {
   # **판정에는 쓰지 않습니다.** 값마다 따로 try/catch - 구 OS 에 진입점이 없는 API(GetDpiForWindow: Win10 1607+,
   # GetDpiForMonitor: Win8.1+)는 호출 시 예외라 '측정 불가' 로 적고 넘어갑니다 (이 블록은 최상위 try 안이라 가드 없는
   # 예외는 그 PC 의 모든 회차를 시작 직후 코드 1 로 끝냄 - 2266~ DPI 컨텍스트 try/catch 선례).
-  # 읽는 법: 창 DPI 는 게임 창 자신의 DPI 라 DPI 미인식 게임은 항상 96. 모니터 DPI 144 인데 창이 1908 이면 = Windows 가
-  # 1272 렌더를 1.5배 늘린 창(09-11 실사고), 모니터 DPI 96 에 창 1908 이면 = 네이티브 1908(08-13).
+  # 읽는 법 (2026-12-27 에 저장 로그 961줄을 다시 세어 고침): 창 DPI 와 제목줄·테두리는 게임을 켠 때의 화면 배율입니다 (100% 는 96 · 39px, 150% 는 144 · 56px. 나중에 화면이 바뀌어도 그대로 남음).
+  # 모니터 DPI 는 창이 지금 있는 화면의 배율입니다. 창 너비는 게임 화면의 배치를 말해 줍니다 - 개발 PC 에서는 1278 까지 작은 배치, 1788 부터 단추를 줄여 다시 놓는 큰 배치입니다.
+  # 다른 PC 에서는 1908 창도 작은 배치였고, 그 가운데 하나는 Windows 가 1272 그림을 1.5배 늘려 그린 창이었습니다 (09-11 실사고 - 제목줄까지 늘어나 있음). 모니터 DPI 144 에 창 1908 이라고 늘린 창은 아닙니다
   try {
     $infoRect = New-Object HoneyNogiInput+RECT
     if ([HoneyNogiInput]::GetWindowRect($game.MainWindowHandle, [ref]$infoRect)) {

@@ -4,6 +4,8 @@
 # 워커의 입력 관측 · 기다리기 · 올리기 · 누르기 함수는 소스를 그대로 돌리고, 여기서는 그 함수들이 묻는 것만 답합니다: Windows 입력 시각 · 커서 · 앞 창 · 덮은 창 · 게임 프로세스.
 # 올리기의 모형은 2026-12-27 에 진짜 창으로 본 것입니다:
 #   앞 창이 아닐 때 SetForegroundWindow 를 부르면 앞 창이 되고 보통 창이 걷힘 / 이미 앞 창이면 그것으로는 안 올라오고 SetWindowPos 로 올라옴 / '늘 위' 창은 그대로 남음
+# 게임 창은 옮기라는 대로 옮겨집니다. WindowLimited 를 켜면 화면보다 큰 크기를 다 안 받습니다 (저장 로그의 납작한 창: 작업 영역 1920x1008 에서 1908x1015)
+# 창 함수는 진짜처럼 빈 창(0)을 물으면 거짓이고 옮기지도 않습니다. 화면 크기는 작업 영역(0x30)을 물을 때만 답합니다 - 워커가 엉뚱한 것을 물으면 드러나게 (2026-12-28)
 #
 # 쓰는 법: $workerPath 를 정하고 이 파일을 점소싱 → Import-WorkerFunctions 로 소스 함수를 올림 → 행마다 Reset-World.
 Add-Type -TypeDefinition @'
@@ -18,13 +20,20 @@ public static class HoneyNogiInput {
   public static long LastInput = 0;                          // Windows 마지막 입력 시각 - 사람 것과 꿀비노기 것을 가리지 않음
   public static List<long[]> Hands = new List<long[]>();     // 손을 대고 있는 구간 { 처음, 끝, 간격 }
   public static List<string> Asked = new List<string>();     // 창에 부탁한 것 (restore / front / top) - PowerShell 쪽 Sync-World 가 들어줌
-  public static List<string> Sent = new List<string>();      // 보낸 누르기 · 키 · 커서
+  public static List<string> Sent = new List<string>();      // 보낸 누르기 · 키 · 커서 · 창 맞춤
+  public static List<long> MovedAt = new List<long>();       // 게임 창을 옮긴 때 (ms)
   public static int CursorX = 0;
   public static int CursorY = 0;
   public static int CursorSlip = 0;                          // 커서가 목표에서 벗어나는 만큼 (커서 미확인)
   public static bool CursorIsInput = false;                  // SetCursorPos 가 Windows 입력 시각을 바꾸는가 (원격 접속에서 관측 2026-09-25)
   public static bool Minimized = false;
   public static RECT Window;
+  public static bool WindowReadable = true;                  // 창 좌표가 읽히는가
+  public static bool WindowLimited = false;                  // 화면보다 큰 창을 다 안 받는가 (너비는 작업 영역 + 14, 높이는 + 7 까지)
+  public static RECT Work = new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };   // 작업 표시줄을 뺀 화면
+  public static bool WorkReadable = true;                    // 그 크기가 읽히는가 (못 읽으면 화면 전체를 물음)
+  public static int ScreenWidth = 1920;
+  public static int ScreenHeight = 1080;
   public static uint GetTickCount() { Now += TickCost; return (uint)Now; }
   public static bool GetLastInputInfo(ref LASTINPUTINFO info) {
     long last = LastInput;
@@ -49,16 +58,22 @@ public static class HoneyNogiInput {
     LastInput = Now;
     if (key != 0x12) { Sent.Add((flags == 0 ? "키누름 " : "키뗌 ") + key); }   // ALT(0x12)는 올리기의 일부라 따로 적지 않음
   }
-  public static bool IsIconic(IntPtr window) { return Minimized; }
+  public static bool IsIconic(IntPtr window) { return window != IntPtr.Zero && Minimized; }
   public static bool GetWindowRect(IntPtr window, ref RECT rect) {
+    if (window == IntPtr.Zero || !WindowReadable) { return false; }
     rect = Window;
     if (Minimized) { rect.Left = -32000; rect.Top = -32000; rect.Right = -31840; rect.Bottom = -31972; }   // 최소화된 창은 실패 없이 화면 밖 160x28 로 나옴
     return true;
   }
-  public static bool SystemParametersInfo(uint action, uint param, ref RECT rect, uint flags) { rect.Left = 0; rect.Top = 0; rect.Right = 1920; rect.Bottom = 1040; return true; }   // 작업 표시줄을 뺀 화면
+  public static bool SystemParametersInfo(uint action, uint param, ref RECT rect, uint flags) { if (action != 0x30 || !WorkReadable) { return false; } rect = Work; return true; }
+  public static int GetSystemMetrics(int index) { return index == 0 ? ScreenWidth : ScreenHeight; }
   public static bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint) {
-    Window.Left = x; Window.Top = y; Window.Right = x + width; Window.Bottom = y + height;
+    if (window == IntPtr.Zero) { return false; }
+    int wide = WindowLimited ? Math.Min(width, Work.Right - Work.Left + 14) : width;
+    int tall = WindowLimited ? Math.Min(height, Work.Bottom - Work.Top + 7) : height;
+    Window.Left = x; Window.Top = y; Window.Right = x + wide; Window.Bottom = y + tall;
     Sent.Add("창맞춤 " + width + "x" + height + "@" + x + "," + y);
+    MovedAt.Add(Now);
     return true;
   }
   public static bool ShowWindowAsync(IntPtr window, int command) { Asked.Add("restore"); return true; }
@@ -133,20 +148,26 @@ function Reset-World {
   [HoneyNogiInput]::Now = $script:worldStart
   [HoneyNogiInput]::TickCost = 0
   [HoneyNogiInput]::LastInput = $script:worldStart - [long]($IdleSeconds * 1000)
-  [HoneyNogiInput]::Hands.Clear(); [HoneyNogiInput]::Asked.Clear(); [HoneyNogiInput]::Sent.Clear()
+  [HoneyNogiInput]::Hands.Clear(); [HoneyNogiInput]::Asked.Clear(); [HoneyNogiInput]::Sent.Clear(); [HoneyNogiInput]::MovedAt.Clear()
   [HoneyNogiInput]::CursorX = 5; [HoneyNogiInput]::CursorY = 5; [HoneyNogiInput]::CursorSlip = 0; [HoneyNogiInput]::CursorIsInput = $false
   [HoneyNogiInput]::Minimized = ($State -eq 1)
   $windowRect = New-Object HoneyNogiInput+RECT
   $windowRect.Left = 100; $windowRect.Top = 50; $windowRect.Right = 1372; $windowRect.Bottom = 767   # 1272x717 창
   [HoneyNogiInput]::Window = $windowRect
+  $workRect = New-Object HoneyNogiInput+RECT
+  $workRect.Right = 1920; $workRect.Bottom = 1040
+  [HoneyNogiInput]::Work = $workRect
+  [HoneyNogiInput]::WindowReadable = $true; [HoneyNogiInput]::WorkReadable = $true; [HoneyNogiInput]::WindowLimited = $false
+  [HoneyNogiInput]::ScreenWidth = 1920; [HoneyNogiInput]::ScreenHeight = 1080
   $script:world = @{ State = $State; Front = [bool]$Front; Covers = @(); NextHandle = [long]700; RaiseWorks = $RaiseWorks; Gone = $false; BeforeFocus = @(); AfterFocus = @(); CursorAway = $false }
   Set-WorldCovers $Covers
   $script:agenda = @(); $script:worldLogs = @(); $script:worldEvents = @(); $script:raises = @(); $script:parks = 0; $script:onPark = @()
   # 워커의 변수 - 장부와 번호는 0 이 아닌 서로 다른 값에서 시작합니다 (0 을 기준으로 잡거나 둘을 섞어 견준 잘못이 드러나게)
-  $script:userYieldTotalMs = [double]5000; $script:userTouchTotalMs = [double]2000
+  $script:userYieldTotalMs = [double]5000; $script:userTouchTotalMs = [double]2000; $script:windowFitTotalMs = [double]700
   $script:captureFailSerial = 7; $script:captureLossSerial = 3
   $script:enterSentTouchMs = [double]2000   # 방금 '입장하기' 를 누른 것으로 둠 (손댐 장부의 처음 값과 같음)
   $script:coveredInputTick = [uint32]12345   # 앞의 기다림이 남긴 값 - 이번 기다림이 새로 적어야 함
+  $script:windowStationName = $null; $script:windowFitPending = $false   # 본체로 넘어온 뒤의 창 맞춤 - 접속 이름이 없음이면 늘 꺼져 있음 (켜는 것은 부르는 시험이)
   $script:entryWaitBaseMs = [double]-1; $script:runEndedBeforeEntry = $false   # 이번 입장에서 아직 안 누름 · 입장을 못 본 채 판이 끝난 것이 아님
   $script:lastClearPromptText = ''; $script:lastClearPromptSerial = -1
   $script:screenCaptureFailing = $false; $script:captureFailingSince = $null; $script:gameWindowMissingSince = $null
