@@ -4,6 +4,7 @@
 #       ③ 상세 팝업 '채집물' ④ 퀘스트 present 5장 / 소멸 1장 ⑤ 카운트 추출(보조)
 #       ⑥ 시즌3 새 대상 (2026-12-24 사진 - 줄 찾기와 작은 창 제목)
 #       ⑦ 도중에 끊긴 채집 (2026-12-25 실기 그림 네 판을 채집 사이클 함수에 그대로 흘림)
+#       ⑧ 큰 창 (2026-12-29 그림 1788 · 1908 - '내 정보' 알아보기와 '가까운 위치 찾기' 까지의 메뉴 순서. 창 크기를 맞추는 셈까지 워커 함수로)
 # 캡처 폴더가 없는 PC(부분 클론 등)에서는 건너뜁니다 (스킵 = 실패 아님).
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -327,6 +328,234 @@ try {
       $unseen = $(if ($verdictMatch.Success) { [double]$verdictMatch.Groups[1].Value } else { -1 })
       Assert ($replayExit -eq $case[2] -and $unseen -ge 9 -and $unseen -le 14) `
         "실기 그림 [$($case[0])] $($case[4]) (끝 = $replayExit, $($verdictLine -replace '^LOG \[진단\] ', ''))"
+    }
+  }
+
+  # ── ⑧ 큰 창 (2026-12-29) ──
+  # 게임이 '내 정보' 화면의 배치를 바꿔 '생활력' 이 위로 올라갔습니다. 1272 창에서는 아직 읽는 칸 안이지만 큰 창(1788 · 1908)에서는 칸의 위 끝을 벗어나,
+  # 화면이 열려 있는데도 '내 정보 화면이 열리지 않았습니다' 를 세 번 되풀이하고 멈췄습니다 (12-29 00:26 · 09:10).
+  # 위의 ① ~ ⑥ 은 그림을 화소 그대로 잘라 1272 그림만 볼 수 있습니다. 여기서는 워커의 함수를 그대로 돌려 창 크기와 창 자리를 맞추는 셈까지 봅니다
+  # (바꾸는 곳은 화면을 뜨는 두 줄과 프로그램을 끝내는 한 줄). 네모는 모두 그림에서 화소로 잰 값입니다 (왼쪽 · 위 · 오른쪽 · 아래)
+  $lifeImageRoot = Join-Path $projectRoot '던전이미지\생활'
+  $stuckDir = '20261229_큰창_내정보_못알아봄'      # 멈춘 두 번의 그림 (1788 · 1908)
+  $bigWindowDir = '20261229_큰창_생활창_1908'      # 같은 창에서 '운철 광맥' 까지 차례로 열며 찍은 그림
+  $infoPhotos = @('흐름캡처\1_내정보_C키.jpg', '20261224_시즌3_생활창_내정보_1272.png',
+    "$stuckDir\1788_내정보_h00m26s04.png", "$stuckDir\1788_내정보_h00m26s14.png", "$stuckDir\1788_내정보_h00m26s25.png",
+    "$stuckDir\1908_내정보_h09m10s00.png", "$stuckDir\1908_내정보_h09m10s11.png", "$stuckDir\1908_내정보_h09m10s21.png", "$bigWindowDir\1_내정보_1908.png",
+    '..\던전\20261002_시간지정_실기\frames_실기2\cap_203009_541_1272x717.png')   # 길드에 든 캐릭터 - 글자가 아래로 밀려 '매력' 이 칸 밖입니다
+  $otherPhotos = @("$stuckDir\1788_필드_h00m26s30.png", "$stuckDir\1908_필드_h09m10s30.png", "$bigWindowDir\0_필드_1908.png",
+    "$bigWindowDir\2_스킬판_1908.png", "$bigWindowDir\3_광석캐기_목록_맨위_1908.png", "$bigWindowDir\4_광석캐기_목록_도중_1908.png",
+    "$bigWindowDir\5_창_운철광맥_1908.png", "$bigWindowDir\6_광석캐기_창닫은뒤목록_1908.png", "$bigWindowDir\7_광석캐기_목록_맨아래_1908.png",
+    '1908캡처\report_1908_error_20260808_h18m58s52.png', '20261224_시즌3_생활창_스킬판_1272.png', '20261224_시즌3_광석캐기_목록1_맨위_1272.png', '20261224_시즌3_광석캐기_창_흑철광맥_1272.png')
+  # 다른 사람 머리 위의 칭호 '생활력 만렙' 이 읽는 칸에 들어온 그림 (필드 둘 · 던전 안 둘. 셋째는 옛 칸에서도 읽히던 것)
+  $titlePhotos = @('..\어비스\20261001_⑥e_실기\frames2\cap_151747_834_1908x1076.png', '..\어비스\20261001_⑥e_실기\frames_2인_실기5_19_8\cap_221226_510_1272x717.png',
+    '..\어비스\20261001_⑥e_실기\frames2\cap_134829_366_1908x1076.png', '..\어비스\20261008_메뉴아이콘_실기3_2차\frames\cap_092646_225_1914x1079.png')
+  $listPhotos = @("$bigWindowDir\10_나무베기_목록_도중_1908.png", "$bigWindowDir\11_나무베기_목록_맨아래_1908.png", "$bigWindowDir\12_창_비늘나무_1908.png", "$bigWindowDir\14_양털깎기_목록_맨아래_1908.png",
+    "$bigWindowDir\15_창_구름털양_1908.png", "$bigWindowDir\16_창_노을양_1908.png", "$bigWindowDir\18_광석캐기_목록_도중1_1908.png", "$bigWindowDir\21_창_백금광맥_1908.png", "$bigWindowDir\22_창_흑철광맥_1908.png")
+  $missingPhotos = @($infoPhotos + $otherPhotos + $titlePhotos + $listPhotos | Where-Object { -not (Test-Path -LiteralPath (Join-Path $lifeImageRoot $_)) })
+  if (@(Get-ChildItem -LiteralPath $lifeImageRoot -Directory -Filter '20261229_큰창_*').Count -eq 0) {
+    'SKIP 큰 창 그림이 없어 ⑧ 을 건너뜁니다 (로컬 전용 - 개발 PC 외)'
+  } elseif ($missingPhotos.Count -gt 0) {
+    Assert $false "큰 창 그림이 빠짐: $($missingPhotos -join ' · ') - 폴더를 옮겼다면 이 시험의 경로도 함께 고칠 것"
+  } else {
+    Add-Type -TypeDefinition @'
+using System;
+public static class HoneyNogiInput {
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public const int WindowLeft = 972, WindowTop = 5;   // 12-29 09:09 로그의 창 자리
+  public static int WindowWidth, WindowHeight;
+  public static bool GetWindowRect(IntPtr windowHandle, out RECT rect) {
+    rect = new RECT(); rect.Left = WindowLeft; rect.Top = WindowTop; rect.Right = WindowLeft + WindowWidth; rect.Bottom = WindowTop + WindowHeight; return true;
+  }
+  public static bool IsIconic(IntPtr windowHandle) { return false; }
+}
+'@
+    & {
+      # 이 중괄호 안에서만 쓰는 정의들입니다 - ⑥ 의 '단어 읽기' 대역 대신 워커의 진짜 함수가 불립니다
+      $screenCopies = @{
+        'Get-GameRegionCapture' = @('$sourceGraphics.CopyFromScreen($cropLeft, $cropTop, 0, 0, $sourceCapture.Size)', 'Copy-ReplayRegion -Graphics $sourceGraphics -Left $cropLeft -Top $cropTop -Width $cropWidth -Height $cropHeight')
+        'Get-GamePixel'         = @('$graphics.CopyFromScreen($point.X, $point.Y, 0, 0, $bitmap.Size)', 'Copy-ReplayRegion -Graphics $graphics -Left $point.X -Top $point.Y -Width 1 -Height 1')
+      }
+      $replayReady = $true
+      $replaySources = @(foreach ($functionName in $screenCopies.Keys) {
+          $sourceText = [string](Get-SourceFunctionDefinitions -Path $workerPath -Names @($functionName))
+          $replayText = $sourceText.Replace($screenCopies[$functionName][0], $screenCopies[$functionName][1])
+          if ($replayText -eq $sourceText -or $replayText.Contains('CopyFromScreen')) { $replayReady = $false }
+          $replayText
+        })
+      Assert $replayReady '큰 창 재생 전제: 두 함수 모두 화면을 뜨는 줄이 그림으로 바뀜 (실제 화면을 읽는 줄이 남지 않음)'
+      if (-not $replayReady) { return }   # 이어 가면 그림 대신 이 PC 의 실제 화면을 읽습니다
+      foreach ($definition in $replaySources + @(Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-GameRegionOcrText', 'Get-GameRegionOcrWords', 'Get-ScaledScreenPoint',
+            'Test-LifeInfoScreen', 'Test-LifeWindowOpen', 'Get-LifeCloseGlyphHit', 'Find-LifeCloseGlyph', 'Invoke-LifeWindowCloseClick', 'Test-LifeListAtTop', 'Get-LifeRequiredLevel', 'Get-LifeConsensusVerdict',
+            'Get-LifeTitleVerdictFromDetail', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleStripRegion', 'Test-LifeTitleExplicitVariant', 'Select-LifeFindNearestWord', 'Test-LifeYieldBeforeInput', 'Invoke-LifeMenuSequence'))) {
+        Invoke-Expression ($definition -replace '(?m)^(\s*)exit 4[ \t\r]*$', '$1throw "멈춤 4"')   # 대상을 못 찾으면 프로그램을 끝내는 줄 - 시험은 이어지고 그 행만 떨어지게
+      }
+      foreach ($constantName in @('$ptLifeSkillMenu', '$ptLifeListCenter', '$ptLifeDetailConfirm', '$ptLifeWindowClose', '$rgLifeCloseGlyph')) {
+        Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name $constantName)
+      }
+      $referenceWidth = 1272; $referenceHeight = 717
+      $script:screenCaptureFailing = $false; $script:captureFailSerial = 0; $script:captureLossSerial = 0; $script:lifeScrollYielded = $false
+      function Test-BlankCapture { param($Bitmap) return $false }
+      function Register-CaptureSuccess { }
+      function Register-CaptureFailure { param([string]$GameWindowIssue) throw "큰 창 그림을 뜨지 못했습니다 ($GameWindowIssue)" }   # 못 뜬 그림이 '내 정보가 아님' 으로 통과하지 않게
+      function Wait-GameUncoveredForRead { param($Game) return $false }   # 여기서는 안 가려진 게임만 - 가려진 때는 test_cover_read_entry
+      function Copy-ReplayRegion {
+        param($Graphics, [int]$Left, [int]$Top, [int]$Width, [int]$Height)
+        $Graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $Graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $Graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+        $Graphics.DrawImage($script:lifeWindowPhoto, (New-Object System.Drawing.Rectangle(0, 0, $Width, $Height)),
+          (New-Object System.Drawing.Rectangle(($Left - [HoneyNogiInput]::WindowLeft), ($Top - [HoneyNogiInput]::WindowTop), $Width, $Height)), [System.Drawing.GraphicsUnit]::Pixel)
+      }
+      function Open-LifePhoto {
+        # 그림 한 장을 게임 창 대신 올립니다 (창 크기 = 그림 크기). HideBox 는 가릴 네모, HideColor 는 그 자리를 칠할 색을 따올 점
+        param([string]$RelativePath, [int[]]$HideBox, [int[]]$HideColor)
+        if ($script:lifeWindowPhoto) { $script:lifeWindowPhoto.Dispose() }
+        $script:lifeShown = $RelativePath
+        $script:lifeWindowPhoto = New-Object System.Drawing.Bitmap((Join-Path $lifeImageRoot $RelativePath))
+        [HoneyNogiInput]::WindowWidth = $script:lifeWindowPhoto.Width; [HoneyNogiInput]::WindowHeight = $script:lifeWindowPhoto.Height
+        if ($HideBox) {
+          $hideGraphics = [System.Drawing.Graphics]::FromImage($script:lifeWindowPhoto)
+          $hideBrush = New-Object System.Drawing.SolidBrush($script:lifeWindowPhoto.GetPixel($HideColor[0], $HideColor[1]))
+          $hideGraphics.FillRectangle($hideBrush, $HideBox[0], $HideBox[1], ($HideBox[2] - $HideBox[0]), ($HideBox[3] - $HideBox[1]))
+          $hideBrush.Dispose(); $hideGraphics.Dispose()
+        }
+      }
+      function Test-ClickInBox {
+        # 워커의 자리 셈으로 구한 누르는 자리가 네모 안인지 (그림에서 잰 네모와 견주게 창의 왼쪽 위를 뺍니다)
+        param([int]$ReferenceX, [int]$ReferenceY, $Box)
+        $screenPoint = Get-ScaledScreenPoint -Game $Game -ReferenceX $ReferenceX -ReferenceY $ReferenceY
+        $clickX, $clickY = ($screenPoint.X - [HoneyNogiInput]::WindowLeft), ($screenPoint.Y - [HoneyNogiInput]::WindowTop)
+        $script:lifeClickPoint = "$clickX, $clickY"
+        return ($clickX -ge $Box[0] -and $clickY -ge $Box[1] -and $clickX -le $Box[2] -and $clickY -le $Box[3])
+      }
+      $Game = [System.Diagnostics.Process]::GetCurrentProcess()   # 함수의 형식이 Process 라 이 프로세스를 넘깁니다 - 창은 위 가짜 클래스가 답합니다
+
+      # ⑧-가 내 정보 열 장은 알아보고, 다른 화면 열일곱 장은 내 정보로 보지 않아야 합니다. 그 가운데 넷에는 칭호 '생활력 만렙' 이 읽힙니다 -
+      # '생활력' 만 보면 필드에서 내 정보가 열린 줄 알고 C 를 누르지 않은 채 필드를 누르게 됩니다
+      $judgedCounts = @{ $true = 0; $false = 0 }; $titleReads = 0
+      foreach ($photo in $infoPhotos + $otherPhotos + $titlePhotos) {
+        Open-LifePhoto $photo
+        $expected = $infoPhotos -contains $photo
+        $seen = Test-LifeInfoScreen -Game $Game
+        $readText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgLifeStats[0] -ReferenceY $rgLifeStats[1] -RegionWidth $rgLifeStats[2] -RegionHeight $rgLifeStats[3]) -replace '\s', ''
+        Assert ($seen -eq $expected) "내정보 판정 - 창 크기 셈까지 [$photo] 기대=$expected (판독='$readText')"
+        $judgedCounts[$expected]++
+        if ($titlePhotos -contains $photo -and $readText.Contains('생활력')) { $titleReads++ }
+      }
+      Assert ($judgedCounts[$true] -eq 10 -and $judgedCounts[$false] -eq 17 -and $titleReads -eq 4) "내정보 판정을 본 그림: 내 정보 $($judgedCounts[$true])장 · 다른 화면 $($judgedCounts[$false])장, 그 가운데 칭호 '생활력' 이 읽힌 그림 $titleReads 장 (기대 10 · 17 · 4)"
+      # 고치기 전 재현: 옛 칸(위 끝 330)으로는 1272 창만 읽히고 큰 창 둘은 못 읽습니다
+      $oldAreaVerdicts = @(foreach ($photo in @($infoPhotos[1], $infoPhotos[2], $infoPhotos[8])) {
+          Open-LifePhoto $photo
+          & { $rgLifeStats = @(150, 330, 300, 180); Test-LifeInfoScreen -Game $Game }
+        }) -join '/'
+      Assert ($oldAreaVerdicts -eq 'True/False/False') "옛 칸으로 읽으면 1272 = 알아봄, 1788 · 1908 = 못 알아봄 (판정=$oldAreaVerdicts)"
+      # 바뀌기 전 자리(① 의 8월 그림)도 그대로 읽히게 옛 칸을 모두 품습니다
+      Assert ($rgLifeStats[0] -le 150 -and $rgLifeStats[1] -le 330 -and ($rgLifeStats[0] + $rgLifeStats[2]) -ge 450 -and ($rgLifeStats[1] + $rgLifeStats[3]) -ge 510) "내정보를 읽는 칸($($rgLifeStats -join ', '))이 옛 칸을 모두 품음"
+      # 이름표 하나를 가려 봅니다: '생활력' 이 없으면 아니고, '전투력' 만 없으면 '매력' 으로 알아봅니다 (같은 그림을 한두 화소만 옮겨 읽어도 '전두력' 으로 깨집니다. '매력' 이 없는 것은 위의 길드 그림)
+      foreach ($case in @(@('생활력', 460, $false, '전투력'), @('전투력', 377, $true, '매력'))) {
+        Open-LifePhoto $infoPhotos[8] -HideBox @(284, $case[1], 352, ($case[1] + 32)) -HideColor @(278, ($case[1] + 16))
+        $hiddenText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgLifeStats[0] -ReferenceY $rgLifeStats[1] -RegionWidth $rgLifeStats[2] -RegionHeight $rgLifeStats[3]) -replace '\s', ''
+        Assert (-not $hiddenText.Contains($case[0]) -and $hiddenText.Contains($case[3]) -and (Test-LifeInfoScreen -Game $Game) -eq $case[2]) "큰 창 내 정보에서 '$($case[0])' 만 가리면 내 정보$(if ($case[2]) { '로 봄' } else { '가 아님' }) (판독='$hiddenText')"
+      }
+
+      # ⑧-나 메뉴 순서 함수를 그림 위에서 끝까지 돌립니다. 키 · 누르기 · 끌기는 맞는 자리일 때만 다음 그림으로 넘기는 대역이고, 읽기 · 판정 · 자리 셈 · 기다린 뒤의 확인은 모두 워커의 것입니다
+      $keySteps = @{ "$bigWindowDir\0_필드_1908.png" = "$bigWindowDir\1_내정보_1908.png"; "$stuckDir\1788_필드_h00m26s30.png" = "$stuckDir\1788_내정보_h00m26s04.png" }
+      $clickSteps = @{   # 그림 = 눌러야 할 네모 · 다음 그림 (없으면 그 그림에 머묾)
+        "$bigWindowDir\1_내정보_1908.png"             = @(44, 518, 136, 591, "$bigWindowDir\2_스킬판_1908.png")
+        "$bigWindowDir\2_스킬판_1908.png"             = @(680, 152, 842, 404, "$bigWindowDir\3_광석캐기_목록_맨위_1908.png")
+        "$bigWindowDir\4_광석캐기_목록_도중_1908.png" = @(1162, 946, 1807, 1059, "$bigWindowDir\5_창_운철광맥_1908.png")
+        "$bigWindowDir\5_창_운철광맥_1908.png"        = @(715, 597, 881, 621)
+        "$bigWindowDir\7_광석캐기_목록_맨아래_1908.png" = @(1162, 795, 1807, 909, "$bigWindowDir\21_창_백금광맥_1908.png")
+        "$bigWindowDir\21_창_백금광맥_1908.png"       = @(715, 597, 881, 621)
+        "$stuckDir\1788_내정보_h00m26s04.png"         = @(42, 486, 128, 555)
+      }
+      function Add-LifeStep { param([string]$Action) $script:lifeTrace += ((([IO.Path]::GetFileName($script:lifeShown) -split '_')[0..1] -join '_') + " $Action") }
+      function Press-LifeMenuKey { param($Game) Add-LifeStep 'C'; if ($keySteps.ContainsKey($script:lifeShown)) { Open-LifePhoto $keySteps[$script:lifeShown] }; return $true }
+      function Click-GamePoint {
+        param($Game, [int]$ReferenceX, [int]$ReferenceY)
+        $script:lastClickPerformed = $true
+        $step = @($clickSteps[$script:lifeShown])
+        if ($step.Count -lt 4 -or -not (Test-ClickInBox -ReferenceX $ReferenceX -ReferenceY $ReferenceY -Box $step)) { Add-LifeStep "빗나감($ReferenceX, $ReferenceY)"; return }
+        Add-LifeStep '누름'
+        if ($step.Count -gt 4) { Open-LifePhoto $step[4] }
+      }
+      function Invoke-LifeListScroll {
+        param($Game, [int]$Steps)   # 진짜도 방향만 봅니다 (끄는 거리는 늘 두 줄)
+        Add-LifeStep $(if ($Steps -lt 0) { '끌기' } else { '위로 끌기' })
+        if ($Steps -lt 0 -and $script:lifeShown -like '*\3_광석캐기_*') { Open-LifePhoto "$bigWindowDir\4_광석캐기_목록_도중_1908.png" }
+        elseif ($Steps -lt 0 -and $script:lifeShown -like '*\4_광석캐기_*') { Open-LifePhoto "$bigWindowDir\7_광석캐기_목록_맨아래_1908.png" }
+        return $true
+      }
+      function Write-RunLog { param([string]$Message) $script:lifeReplayLog += $Message }
+      function Write-LifeDiagnostics { param($Game, [string]$Context) }
+      function Start-Sleep { param([int]$Milliseconds, [double]$Seconds) }
+      function Get-LifeCycleDeadline { return [datetime]::MaxValue }
+      function Focus-Game { param($Game) }
+      function Move-CursorOutsideGame { param($Game) }
+      function Confirm-LifeGameFront { param($Game) return $true }
+      function Wait-LifeCaptureAlive { param($Game, $Deadline, [string]$Context) return $true }
+      function Test-CaptureRecovered { param($Game) return $true }
+      function Test-UserRecentlyActive { return ($null -ne $script:lifeHandsOn) }
+      function Wait-UserYieldEnd {
+        param($Game, [string]$Context)
+        Add-LifeStep '기다림'
+        if ($script:lifeHandsOn -and $Context -like '*스킬 셀*') { Open-LifePhoto $script:lifeHandsOn }
+      }
+      # 시작 그림 · 끝 · 한 일 · 뜻 · 손을 댄 판(누르기 앞마다 기다림. 빈 글 = 그사이 화면이 그대로, 그림 = 스킬 칸을 누르기 앞에서 그 화면으로 바뀜) · 대상(없으면 '운철 광맥')
+      foreach ($case in @(
+          @("$bigWindowDir\0_필드_1908.png", $true, '0_필드 C → 1_내정보 누름 → 2_스킬판 누름 → 3_광석캐기 끌기 → 4_광석캐기 누름 → 5_창 누름', "'가까운 위치 찾기' 까지 감"),
+          @("$bigWindowDir\1_내정보_1908.png", $true, '1_내정보 누름 → 2_스킬판 누름 → 3_광석캐기 끌기 → 4_광석캐기 누름 → 5_창 누름', '이미 열려 있으면 C 도 닫기도 누르지 않음'),
+          @("$bigWindowDir\1_내정보_1908.png", $true, '1_내정보 누름 → 2_스킬판 누름 → 3_광석캐기 끌기 → 4_광석캐기 끌기 → 7_광석캐기 누름 → 21_창 누름', "이름이 깨진 '백금 광맥' 도 이웃 줄로 찾아 제 작은 창까지 감", $null, '백금 광맥'),
+          @("$stuckDir\1788_필드_h00m26s30.png", $false, '1788_필드 C → 1788_내정보 누름', "'생활 스킬' 을 누른 뒤에도 내 정보가 그대로면 스킬 칸을 누르지 않음"),
+          @("$bigWindowDir\1_내정보_1908.png", $true, '1_내정보 기다림 → 1_내정보 누름 → 2_스킬판 기다림 → 2_스킬판 누름 → 3_광석캐기 끌기 → 4_광석캐기 기다림 → 4_광석캐기 누름 → 5_창 기다림 → 5_창 누름', '손을 대도 화면이 그대로면 이어 감', ''),
+          @("$bigWindowDir\1_내정보_1908.png", $false, '1_내정보 기다림 → 1_내정보 누름 → 2_스킬판 기다림', '기다리는 사이 내 정보로 돌아가 있으면 스킬 칸을 누르지 않음', "$bigWindowDir\1_내정보_1908.png"))) {
+        Open-LifePhoto $case[0]
+        $script:lifeTrace = @(); $script:lifeReplayLog = @(); $script:lifeHandsOn = $case[4]
+        $menuResult = $(try { Invoke-LifeMenuSequence -Game $Game -SkillEntry $lifeSkillMenuTable['mining'] -TargetName $(if ($case[5]) { $case[5] } else { '운철 광맥' }) } catch { "$_" })
+        $traceText = $script:lifeTrace -join ' → '
+        Assert (($menuResult -eq $case[1]) -and ($traceText -eq $case[2])) "큰 창 메뉴 순서 [$($case[0])] $($case[3]) (끝=$menuResult, 한 일=$traceText, 마지막 로그='$($script:lifeReplayLog[-1])')"
+      }
+
+      # ⑧-다 위 순서가 지나가지 않은 자리: 여덟 채집 칸, 다른 대상의 줄, 옆 대상의 작은 창, 작은 창 [확인]
+      Open-LifePhoto "$bigWindowDir\2_스킬판_1908.png"
+      $missedCells = @(foreach ($cell in @(@('daily', 323), @('wood', 501), @('mining', 680), @('herb', 858), @('wool', 1036), @('harvest', 1215), @('hoe', 1393), @('insect', 1571))) {
+          $cellPoint = $lifeSkillMenuTable[$cell[0]].Cell
+          if (-not (Test-ClickInBox -ReferenceX $cellPoint[0] -ReferenceY $cellPoint[1] -Box @($cell[1], 152, ($cell[1] + 162), 404))) { "$($cell[0]) $($script:lifeClickPoint)" }
+        })
+      Assert ($missedCells.Count -eq 0) "큰 창 스킬판에서 여덟 채집 칸을 누르는 자리가 모두 자기 카드 안 $($missedCells -join ' · ')"
+      # 그림 · 대상 · 카드의 위아래 끝 · 찾은 길. 높이가 없는 줄은 그 화면에 없는 대상이라 아무 줄도 고르면 안 됩니다. 이름이 깨진 대상(은 · 백금 광맥, 노을 양)은 이웃 줄로 셈합니다 -
+      # 큰 창은 줄 간격이 83 이라 90 으로만 세면 한 줄 건너 이웃에서 포기합니다. 끝의 둘은 이름을 가려(가릴 네모 · 칠할 색을 딸 점) 셈만 남긴 것입니다
+      foreach ($case in @(
+          @('3_광석캐기_목록_맨위', '석탄 광맥', 950, 1059, 'text'), @('3_광석캐기_목록_맨위', '운철 광맥'), @('4_광석캐기_목록_도중', '백금 광맥'),
+          @('4_광석캐기_목록_도중', '은 광맥', 821, 936, 'order-strong'), @('18_광석캐기_목록_도중1', '은 광맥', 788, 903, 'order-strong'), @('6_광석캐기_창닫은뒤목록', '운철 광맥', 841, 955, 'text'),
+          @('7_광석캐기_목록_맨아래', '백금 광맥', 795, 909, 'order-strong'), @('7_광석캐기_목록_맨아래', '흑철 광맥', 919, 1033, 'text'),
+          @('11_나무베기_목록_맨아래', '비늘 나무', 919, 1033, 'text'), @('14_양털깎기_목록_맨아래', '노을 양', 919, 1033, 'order'),
+          @('3_광석캐기_목록_맨위', '석탄 광맥', 950, 1059, 'index', @(1280, 988, 1402, 1027), @(1450, 1007)),
+          @('10_나무베기_목록_도중', '어스름 나무', 694, 808, 'order-strong', @(1280, 730, 1470, 772), @(1500, 751)))) {
+        Open-LifePhoto "$bigWindowDir\$($case[0])_1908.png" -HideBox $case[5] -HideColor $case[6]
+        $skillOrder = @($lifeSkillMenuTable[$(switch -Wildcard ($case[0]) { '*나무베기*' { 'wood' } '*양털깎기*' { 'wool' } default { 'mining' } })].Order)
+        $scan = Find-LifeTargetScan -Game $Game -TargetName $case[1] -Order $skillOrder -FreshList:($case[0] -like '*_맨위')
+        $rowOk = $(if ($case.Count -eq 2) { $null -eq $scan.Y } else {
+            $null -ne $scan.Y -and $scan.Source -eq $case[4] -and (Test-ClickInBox -ReferenceX $ptLifeListCenter[0] -ReferenceY $scan.Y -Box @(1162, $case[2], 1807, $case[3]))
+          })
+        Assert $rowOk "큰 창 목록 [$($case[0])] '$($case[1])'$(if ($case.Count -gt 5) { ' 이름을 가림' }) = $(if ($case.Count -eq 2) { '이 화면에 없음' } else { "자기 카드를 누름($($case[4]))" }) (찾은 높이=$($scan.Y), 근거=$($scan.Source))"
+      }
+      # 작은 창 여섯: 주인을 고른 때는 '다른 대상' 이라고 하지 않고(글자가 깨진 둘은 '모름' 이라 목록에서 고른 근거로 갑니다), 같은 스킬의 다른 대상을 고른 때는 설명으로도 제목으로도 맞다고 보지 않습니다
+      foreach ($case in @(@('5_창_운철광맥', 'mining', '운철 광맥', 'unreadable'), @('21_창_백금광맥', 'mining', '백금 광맥', 'match'), @('22_창_흑철광맥', 'mining', '흑철 광맥', 'match'),
+          @('12_창_비늘나무', 'wood', '비늘 나무', 'match'), @('15_창_구름털양', 'wool', '구름털 양', 'unreadable'), @('16_창_노을양', 'wool', '노을 양', 'match'))) {
+        Open-LifePhoto "$bigWindowDir\$($case[0])_1908.png"
+        $skillEntry = $lifeSkillMenuTable[$case[1]]
+        $popupText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgLifeDetail[0] -ReferenceY $rgLifeDetail[1] -RegionWidth $rgLifeDetail[2] -RegionHeight $rgLifeDetail[3]) -replace '\s', ''
+        $popupTitle = Get-LifeDetailTitleFromWords -Words @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgLifeFindLink[0] -ReferenceY $rgLifeFindLink[1] -RegionWidth $rgLifeFindLink[2] -RegionHeight $rgLifeFindLink[3])
+        $popupVerdicts = @{}
+        foreach ($name in $skillEntry.Order) { $popupVerdicts[$name] = Get-LifeDetailVerdict -DetailText $popupText -TargetName $name -Order @($skillEntry.Order) -SkillName $skillEntry.Name }
+        $wrongOwners = @($skillEntry.Order | Where-Object { $_ -ne $case[2] -and ($popupVerdicts[$_] -eq 'match' -or (Get-LifeTitleVerdict -Title $popupTitle -TargetName $_ -Order @($skillEntry.Order)) -eq 'mine') })
+        Assert ($popupVerdicts[$case[2]] -eq $case[3] -and $wrongOwners.Count -eq 0) "큰 창 작은 창 [$($case[0])] 주인 = $($popupVerdicts[$case[2]]) (기대 $($case[3])), 맞다고 본 남 = $($wrongOwners.Count) $($wrongOwners -join ' · ') (제목='$popupTitle')"
+      }
+      Open-LifePhoto "$bigWindowDir\5_창_운철광맥_1908.png"
+      Assert (Test-ClickInBox -ReferenceX $ptLifeDetailConfirm[0] -ReferenceY $ptLifeDetailConfirm[1] -Box @(903, 944, 1004, 1008)) "큰 창 작은 창 [확인] 을 누르는 자리가 단추 안 ($($script:lifeClickPoint))"
+      $script:lifeWindowPhoto.Dispose(); $script:lifeWindowPhoto = $null
     }
   }
 } finally {

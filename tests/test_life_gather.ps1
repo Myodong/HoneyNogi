@@ -982,6 +982,9 @@ Assert-Case '최상단: 경계 - 역산 원점 382(-12)는 참' `
   (Test-LifeListAtTop -Rows @(@{ Text = '철광맥'; Y = 472 }, @{ Text = '석탄광맥'; Y = 652 }) -Order $miningOrderFull) 'True'
 Assert-Case '최상단: 경계 - 역산 원점 381(-13)은 거짓' `
   (Test-LifeListAtTop -Rows @(@{ Text = '철광맥'; Y = 471 }, @{ Text = '석탄광맥'; Y = 651 }) -Order $miningOrderFull) 'False'
+# 큰 배치의 줄 간격(83)은 대상을 찾을 때만 씁니다 - 최상단 판정까지 쓰면 조금 내려온 큰 창 목록을 맨 위로 봅니다 (83 으로 역산하면 394)
+Assert-Case '최상단: 큰 배치에서 조금 내려온 화면(철 477 · 석탄 643) → 거짓' `
+  (Test-LifeListAtTop -Rows @(@{ Text = '철광맥'; Y = 477 }, @{ Text = '석탄광맥'; Y = 643 }) -Order $miningOrderFull) 'False'
 Assert-Case '최상단: Order 없음 → 거짓' (Test-LifeListAtTop -Rows $topSceneRows -Order @()) 'False'
 
 # 포함 매칭이 긴 이름 우선이어야 '거미줄 뭉치'가 '거미줄'로 잡히지 않음
@@ -1000,6 +1003,26 @@ Assert-Case '격자: 화면 밖(위) 추론 → null' ($null -eq (Get-LifeTarget
 $variantRows = @(@{ Text = '헤이즐넛'; Y = 460 }, @{ Text = '읽힌거미줄'; Y = 550 })
 Assert-Case '격자: 이형 앵커로 앞 항목 추론 (거미줄 뭉치)' ((Get-LifeTargetRowByOrder -Rows $variantRows -Order $daily -TargetName '거미줄 뭉치').Y) '370'
 Assert-Case '격자: 목록에 없는 대상 → null' ($null -eq (Get-LifeTargetRowByOrder -Rows $realRows -Order $daily -TargetName '광맥')) 'True'
+# 큰 배치(창 너비 1788 부터)는 줄 간격이 90 이 아니라 83 입니다. 한 줄만 건너도 90 으로는 14 가 어긋나 셈을 통째로 포기했고, 이름이 깨진 '백금 광맥' ·
+# '은 광맥' 을 목록 끝까지 가서도 못 찾았습니다 (2026-12-29 1908 창). 앞의 두 묶음은 그 그림의 판독 그대로이고, 높이는 그림에서 잰 카드 가운데(568 · 402 · 236 · 564)입니다.
+# '석탄 광맥' 은 이미 위로 지나가 셈이 153 이 나옵니다 - 큰 배치의 목록은 173 에서 시작하므로 그 자리는 목록 밖입니다
+$largeBottomRows = @(@{ Text = '兮`'; X = 930; Y = 158 }, @{ Text = '0도0고十口H'; X = 930; Y = 232 }, @{ Text = '백동광맥'; X = 930; Y = 319 }, @{ Text = '으고十回H'; X = 930; Y = 398 },
+  @{ Text = '문철광맥'; X = 930; Y = 485 }, @{ Text = '•금광액'; X = 930; Y = 568 }, @{ Text = '흑철광맥'; X = 930; Y = 651 })
+$largeMiddleRows = @(@{ Text = '석탄광맥'; X = 930; Y = 315 }, @{ Text = '도고十臼H'; X = 930; Y = 394 }, @{ Text = '백동광맥'; X = 930; Y = 481 }, @{ Text = '문철광맥'; X = 930; Y = 646 })
+# 한 화면의 줄 간격은 하나입니다 - 이웃마다 90 과 83 가운데 맞는 쪽을 골라 쓰면 안 됩니다 (석탄 → 백동은 83 두 줄, 백동 → 운철은 90 두 줄)
+$mixedGapRows = @(@{ Text = '석탄광맥'; X = 930; Y = 315 }, @{ Text = '백동광맥'; X = 930; Y = 481 }, @{ Text = '운철광맥'; X = 930; Y = 661 })
+# 바로 붙은 이웃 둘뿐이면 큰 배치에서도 90 에 맞습니다(어긋남 5) - 그때의 답은 전과 같아야 합니다 (같은 날 양털 깎기 맨 아래 그림의 판독)
+$largeWoolRows = @(@{ Text = '晷)고스0'; X = 930; Y = 304 }, @{ Text = '그르OE'; X = 930; Y = 397 }, @{ Text = '구름털양'; X = 930; Y = 482 }, @{ Text = '=三0'; X = 930; Y = 653 })
+# 위 끝 173 은 큰 배치의 것입니다 - 90 으로 맞은 작은 배치의 목록은 더 위에서 시작하므로 150 부터 그대로 받습니다
+$smallTopRows = @(@{ Text = '거미줄'; X = 930; Y = 250 }, @{ Text = '물'; X = 930; Y = 340 })
+foreach ($case in @(@('큰 배치 맨 아래', 'mining', $largeBottomRows, '백금 광맥', '568/order-strong'), @('큰 배치 맨 아래', 'mining', $largeBottomRows, '은 광맥', '402/order-strong'),
+    @('큰 배치 맨 아래', 'mining', $largeBottomRows, '동 광맥', '236/order-strong'), @('큰 배치 가운데', 'mining', $largeMiddleRows, '은 광맥', '564/order-strong'),
+    @('큰 배치에서 위로 지나간 대상', 'mining', $largeBottomRows, '석탄 광맥', '/none'), @('이웃마다 간격이 다름(83 · 90)', 'mining', $mixedGapRows, '은 광맥', '/none'),
+    @('큰 배치의 바로 붙은 이웃 둘 = 전처럼 90', 'wool', $largeWoolRows, '노을 양', '662/order'), @('작은 배치의 위 끝은 그대로', 'daily', $smallTopRows, '둥지', '160/order'))) {
+  $script:wordsByScale = @{ 4 = @($case[2]) }
+  $scan = Find-LifeTargetScan -Game $null -TargetName $case[3] -Order $lifeSkillMenuTable[$case[1]].Order
+  Assert-Case "탐색: 이웃 줄로 셈 - $($case[0]) '$($case[3])'" ('{0}/{1}' -f $scan.Y, $scan.Source) $case[4]
+}
 
 # ── ④c 생활 창 X 픽셀 판별 진리표 (흐름캡처 6장 실측 색상) ──
 function New-PixelColor { param([int]$R, [int]$G, [int]$B) return [System.Drawing.Color]::FromArgb($R, $G, $B) }

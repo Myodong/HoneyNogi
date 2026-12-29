@@ -21690,7 +21690,9 @@ function Test-LifeTitleExplicitVariant {
 # 채집 중인데 40초 만에 '끝났다'고 보고 다른 대상으로 넘어감). 우측 퀘스트 목록 전체를
 # 보고 '채집'+'장소' 조합을 찾습니다 (주간 목표 등 다른 줄에는 이 조합이 없어 오탐 없음)
 $rgLifeQuestWide = @(955, 195, 315, 240)
-$rgLifeStats = @(150, 330, 300, 180)     # 내 정보 능력치 라벨 영역 ('생활력' = 화면 확정 신호)
+# 위 끝 330 → 245 (2026-12-29): 게임이 이 화면의 배치를 바꿔, '길드' 칸이 없는 캐릭터에서 '생활력' 이 올라갔습니다 (기준 y 로 1272 창 421 → 354). 큰 창(1788 · 1908)에서는 310~325 라
+# 옛 칸 위로 벗어나, 화면이 열려 있는데도 못 알아보고 채집이 멈췄습니다. 아래 끝과 가로는 그대로 두어 바뀌기 전 자리도 함께 읽습니다
+$rgLifeStats = @(150, 245, 300, 265)     # 내 정보 능력치 라벨 영역 ('생활력' = 화면 확정 신호)
 $rgLifeTargetList = @(700, 140, 520, 540) # 생활 스킬 창 우측 대상 목록 (행 간격 ~90px, 레벨 열 x>1100)
 $rgLifeDetail = @(430, 150, 420, 300)     # 대상 상세 팝업 (제목 y~191, '채집물' y~218)
 # 상세 팝업 라벨('채집물')의 안정 조각. 제목부 절단·요구 레벨 탐색·팝업 인식이 전부 이 앵커
@@ -22342,12 +22344,15 @@ function Confirm-LifeGameFront {
 }
 
 function Test-LifeInfoScreen {
-  # 내 정보 화면 판정: 능력치 라벨 영역에 '생활력' (실측: (232,419) s3 정확 판독)
+  # 내 정보 화면 판정: 능력치 라벨 영역에 '생활력' (실측 글자 가운데의 기준 y: 1272 창 354 · 1788 창 318 · 1908 창 317, 2026-08 배치의 1272 창 421)
+  # 그 위아래 이름표 '전투력' · '매력' 가운데 하나도 함께 읽혀야 합니다 - 넓힌 칸에는 필드와 던전에서 다른 사람 머리 위의 칭호 '생활력 만렙' 이 들어옵니다
+  # (2026-12-29 저장 그림 42,171장 가운데 16장. 그 16장에는 둘 다 없고 진짜 14장에는 늘 있음). 하나로 정하지 않은 것은 '전투력' 이 '전두력' 으로 깨지기도 하고
+  # 길드에 든 캐릭터는 글자가 아래로 밀려 '매력' 이 칸을 벗어나기 때문입니다
   param([System.Diagnostics.Process]$Game)
   if ($script:screenCaptureFailing) { return $false }
   $statsText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgLifeStats[0] -ReferenceY $rgLifeStats[1] `
       -RegionWidth $rgLifeStats[2] -RegionHeight $rgLifeStats[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
-  return $statsText.Contains('생활력')
+  return ($statsText.Contains('생활력') -and ($statsText.Contains('전투력') -or $statsText.Contains('매력')))
 }
 
 function Get-LifeTargetRows {
@@ -22382,12 +22387,16 @@ function Get-LifeTargetRowByOrder {
   # (순수 - 진리표 대상). 규칙:
   #  ① 각 행 텍스트를 Order 의 어느 이름과 일치시켜 (인덱스, Y) 앵커를 만든다
   #  ② 앵커가 2개 이상이고, 인덱스 차이 대비 Y 간격이 RowGap 과 ±12px 안에서 일관될 때만 채택
-  #  ③ 목표 인덱스의 Y = 앵커 Y + (목표 인덱스 - 앵커 인덱스) x RowGap
+  #     (TryLargeLayout 이면 안 맞을 때 큰 배치의 간격으로 처음부터 한 번 더 - 한 화면의 줄 간격은 하나라 이웃마다 섞어 맞추지 않습니다)
+  #  ③ 목표 인덱스의 Y = 앵커 Y + (목표 인덱스 - 앵커 인덱스) x 맞은 간격
   #  ④ 추론 Y 가 목록 영역(TopY~BottomY) 밖이면 $null (화면 밖 = 스크롤 필요)
   # 앵커 1개 이하거나 간격이 흔들리면 추론하지 않습니다 (오클릭 방지 - 화면 대상은 정확
   # 일치 경로가 이미 처리하므로, 이 함수는 '보이지만 안 읽히는 행' 전용 보완입니다)
+  # TryLargeLayout = 큰 배치(창 너비 1788 부터)의 줄 간격 83 도 맞춰 봅니다 - 대상을 찾을 때만 켭니다. 90 으로는 이웃이 한 줄만 건너 있어도 14 가 어긋나 포기해서,
+  # 이름이 깨진 '백금 광맥' · '은 광맥' 을 목록 끝까지 가서도 못 찾았습니다 (2026-12-29 1908 창 실측). 바로 붙은 이웃은 90 에도 맞아 전처럼 셈합니다.
+  # 줄 수를 잘못 안 이웃이 다른 배치의 간격에 맞으려면 열한 줄 이상 떨어져야 하는데 한 화면은 여섯 줄입니다
   param($Rows, [string[]]$Order, [string]$TargetName, [int]$RowGap = 90,
-        [int]$TopY = 150, [int]$BottomY = 680)
+        [int]$TopY = 150, [int]$BottomY = 680, [switch]$TryLargeLayout)
   if (-not $Order -or @($Order).Count -eq 0) { return $null }
   $targetIndex = -1
   for ($orderIndex = 0; $orderIndex -lt @($Order).Count; $orderIndex++) {
@@ -22423,18 +22432,26 @@ function Get-LifeTargetRowByOrder {
   if (@($anchors).Count -lt 2) { return $null }
   # 앵커 간 간격 일관성 검사 (정렬 후 인접 쌍 전부)
   $sorted = @($anchors | Sort-Object { [int]$_.Index })
-  for ($pairIndex = 1; $pairIndex -lt @($sorted).Count; $pairIndex++) {
-    $indexGap = [int]$sorted[$pairIndex].Index - [int]$sorted[$pairIndex - 1].Index
-    if ($indexGap -le 0) { return $null }
-    $expectedY = [int]$sorted[$pairIndex - 1].Y + ($indexGap * $RowGap)
-    if ([Math]::Abs([int]$sorted[$pairIndex].Y - $expectedY) -gt 12) { return $null }
+  $layouts = @(, @($RowGap, $TopY))
+  if ($TryLargeLayout) { $layouts += , @(83, 175) }   # 큰 배치의 목록은 기준 y 173 에서 시작합니다 - 그 위는 목록 밖입니다
+  $fittedGap = 0
+  foreach ($layout in $layouts) {
+    $gapFits = $true
+    for ($pairIndex = 1; $pairIndex -lt @($sorted).Count; $pairIndex++) {
+      $indexGap = [int]$sorted[$pairIndex].Index - [int]$sorted[$pairIndex - 1].Index
+      if ($indexGap -le 0) { return $null }
+      $expectedY = [int]$sorted[$pairIndex - 1].Y + ($indexGap * $layout[0])
+      if ([Math]::Abs([int]$sorted[$pairIndex].Y - $expectedY) -gt 12) { $gapFits = $false; break }
+    }
+    if ($gapFits) { $fittedGap, $TopY = $layout; break }
   }
+  if ($fittedGap -eq 0) { return $null }
   # 목표와 가장 가까운 앵커 기준으로 환산 (누적 오차 최소화)
   $nearest = $sorted[0]
   foreach ($anchor in $sorted) {
     if ([Math]::Abs([int]$anchor.Index - $targetIndex) -lt [Math]::Abs([int]$nearest.Index - $targetIndex)) { $nearest = $anchor }
   }
-  $estimatedY = [int]$nearest.Y + (($targetIndex - [int]$nearest.Index) * $RowGap)
+  $estimatedY = [int]$nearest.Y + (($targetIndex - [int]$nearest.Index) * $fittedGap)
   if ($estimatedY -lt $TopY -or $estimatedY -gt $BottomY) { return $null }
   # 앵커 수를 함께 돌려줍니다 - 3개 이상이면 위치 신뢰도가 높아 '상세 제목이 안 읽혀도'
   # 진행할 근거가 됩니다 (2026-08-06 라운드 6: 1글자 '물'은 제목·본문 어느 쪽으로도
@@ -22489,7 +22506,7 @@ function Find-LifeTargetScan {
   # 직접 판독 실패 - 목록 순서 격자로 추론 (짧은 이름 보완. 앵커 2개+간격 일관 시에만).
   # 앵커 3개 이상은 'order-strong' - 상세 제목이 안 읽혀도 진행할 수 있는 신뢰도입니다
   if (@($Order).Count -gt 0 -and @($visibleRows).Count -gt 0) {
-    $orderResult = Get-LifeTargetRowByOrder -Rows $visibleRows -Order $Order -TargetName $TargetName -RowGap $lifeListRowGap
+    $orderResult = Get-LifeTargetRowByOrder -Rows $visibleRows -Order $Order -TargetName $TargetName -RowGap $lifeListRowGap -TryLargeLayout
     if ($null -ne $orderResult) {
       $orderSource = $(if ([int]$orderResult.AnchorCount -ge 3) { 'order-strong' } else { 'order' })
       return @{ Y = [int]$orderResult.Y; Rows = $visibleRows; Source = $orderSource }
