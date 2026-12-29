@@ -247,6 +247,7 @@ function Invoke-LifeMenuSequence {
 $script:stateSeq = @()
 $script:stateTail = 'unknown'
 $script:stateCalls = 0
+$script:narrowSeq = @()      # 상태 판독마다 증거로 남길 좁은 칸의 글 (본체의 $script:lifeQuestStateEvidence.Narrow). 비우면 남기지 않음
 # N 번째 판독 이후부터 캡처 실패로 전환 (0 = 사용 안 함) - '진행 중 화면이 안 그려지는' 재현용
 $script:captureFailAfterStateCalls = 0
 # N 번째 상태 판독 안에서 기다림 (0 = 사용 안 함). 조작 양보 · 가려짐 기다림처럼 시계와 총 장부가 함께 흐릅니다 (2026-12-27 '다른 창' 설계 나6). 가상 시계에서만
@@ -278,6 +279,7 @@ function Get-LifeQuestState {
   $stateIndex = $script:stateCalls - 1
   $state = if ($stateIndex -lt $script:stateSeq.Count) { [string]$script:stateSeq[$stateIndex] } else { [string]$script:stateTail }
   [Console]::WriteLine("STATE#$($script:stateCalls)=$state")
+  if ($stateIndex -lt $script:narrowSeq.Count) { $script:lifeQuestStateEvidence = @{ Narrow = [string]$script:narrowSeq[$stateIndex] } }
   if ($script:noticeOpenAtState -gt 0 -and $script:stateCalls -eq $script:noticeOpenAtState) { $script:noticeOpen = $true }
   return $state
 }
@@ -508,6 +510,39 @@ switch ($Scenario) {
     $script:questTrackerText = '채집 장소 탐색 ㅇX2 채집 0/10'
     $script:stateSeq = @('present')
     $script:stateTail = 'present'
+  }
+  { $_ -in @('resume-reread-mine', 'resume-reread-other', 'resume-reread-never') } {
+    # 캐던 중에 시작했는데 첫 판독에 목표 수만 읽힘 (2026-12-29 눈밭의 '73/100'). 기다리면서 이름을 다시 읽고, 처음 읽힌 이름으로 정합니다
+    #   -mine  = '비늘 나무' 를 고름. 둘째 판독에서 화면이 끊겨 탐침 70번(210초) 뒤에 돌아오고, '없음' 셋째에서 게임이 앞 창이 아니라 올려 다시 읽으니 그 이름이 보임 → 이어서 대기 (메뉴 0회).
+    #            둘째의 '모름' 에 이름이 있는 것은 실제로는 안 나오는 짝입니다 - '모름' 으로는 정하지 않는 것을 보려고 넣음
+    #   -other = '나무' 를 고름. '비늘 나무' 의 앞이 빠진 글이 앞뒤에 섞임 → 앞의 것(실제로 읽힌 글)은 빗금이 없어 이름으로 안 치고, 뒤의 것(지어낸 글)은 '비늘 나무' 로 정한
+    #            뒤라 바꾸지 않음 → 끝나기를 기다렸다가 새로 캠
+    #   -never = '비늘 나무' 를 고름. 끝까지 수만 읽히다 사라짐 → 이름을 확인하지 못했으니 내 것으로 세지 않고 새로 캠 (2026-08-14 빈 완료 3건의 계약)
+    $script:useVirtualClock = $true
+    $lifeSkillId = 'wood'
+    $lifeSkillMenuTable = @{ wood = @{ Name = '나무 베기'; Cell = @(1, 1); Sig = @('나무'); Order = @('나무', '비늘 나무') } }
+    $lifeTargetName = $(if ($Scenario -eq 'resume-reread-other') { '나무' } else { '비늘 나무' })
+    $script:menuResults = @($true)
+    $script:countSeq = @('99/100')
+    $newQuest = @('present', 'present') + @('present') + @('absent', 'absent', 'absent')      # 새로 만든 것: 생성 확인 둘 · 캐는 중 · 사라짐
+    switch ($Scenario) {
+      'resume-reread-mine' {
+        $script:narrowSeq = @('73/100', '•비늘나무채집74/100검은구멍출현', '', '', '', '•비늘나무채집90/100검은구멍출현')
+        $script:stateSeq = @('present') + @('unknown') + @('absent', 'absent', 'absent', 'present') + @('present') + @('absent', 'absent', 'absent')
+        $script:captureFailAfterStateCalls = 2
+        $script:captureRecoverAfterProbes = 70
+        function Test-GameForeground { param($Game) return ($script:stateCalls -ne 5) }
+      }
+      'resume-reread-other' {
+        $script:narrowSeq = @('73/100', '나무채집8100-104六64', '•비늘나무채집82/100검은구멍출현', '나무채집83/100', '', '', '')
+        $script:stateSeq = @('present') + @('present', 'present', 'present', 'absent', 'absent', 'absent') + $newQuest
+      }
+      'resume-reread-never' {
+        $script:narrowSeq = @('73/100', '74/100', '75/100', '', '', '')
+        $script:stateSeq = @('present') + @('present', 'present', 'absent', 'absent', 'absent') + $newQuest
+      }
+    }
+    $script:stateTail = 'absent'
   }
   'start-unknown' {
     # 초기 확인 20회가 전부 unknown(로딩/다른 화면 지속) → 입력하지 않고 조건부 정지
@@ -829,7 +864,8 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
   { $_ -like 'gone-*' } {
     # 옆에 둔 창에서 글을 쓰는 동안의 '없음' (2026-12-27 '다른 창' 점검). 상태 판독과 앞 창 확인은 본체 그대로이고, 화면은 가상 시계가 정합니다. 초 = 채집을 기다리기 시작한 때부터 (3초마다 읽음):
     #   Goal 목표 · First 처음 수 · Per 하나를 캐는 초(0 = 안 늚) · Gone 퀘스트가 사라지는 때 · Misread 퀘스트가 있는데 없다고 읽히는 때 · Until 4초부터 이때까지 옆 창에서 글을 씀 ·
-    #   Side 그 창이 덮은 곳 (없음 = 안 덮음 / quest 퀘스트 칸 / slip 퀘스트 글은 가리지만 보는 점 다섯은 비낌 / all 게임 전체 - 읽는 입구가 걷힐 때까지 기다림) · RaiseFrom 이때 전에는 올려도 앞으로 안 나옴
+    #   Side 그 창이 덮은 곳 (없음 = 안 덮음 / quest 퀘스트 칸 / slip 퀘스트 글은 가리지만 보는 점 다섯은 비낌 / all 게임 전체 - 읽는 입구가 걷힐 때까지 기다림 / none 옆 창을 안 씀) · RaiseFrom 이때 전에는 올려도 앞으로 안 나옴 ·
+    #   Snow 그때(초)에 읽히는 글 @(좁은 칸, 넓은 칸)
     # 끊긴 것으로 보면 다시 하기의 메뉴가 세 번 모두 실패해 멈춥니다 (메뉴 1 + 3회 · exit 4)
     $script:useVirtualClock = $true
     $script:menuResults = @($true, $false, $false, $false)
@@ -844,8 +880,14 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
         'gone-slip-retry' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 40 } }
         'gone-slip-stuck' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 99999 } }
         'gone-covered' { @{ Goal = 10; First = 3; Per = 3; Gone = 24; Until = 60; Side = 'all' } }
+        # 2026-12-29 '비늘 나무' 73/100 - 13:13:52 · 56 · 59 에 읽힌 글 그대로 (눈밭의 흰 글). 퀘스트는 87초에 다 캐고 사라집니다
+        'gone-snow' { @{ Goal = 100; First = 72; Per = 3; Gone = 87; Side = 'none'; Snow = @{ 6 = @('', 'XIXF들하자i칩\100•二0-구로.•스-0'); 9 = @('73/100', 'XIÄF타세73/100•二0-구로.')
+              12 = @('제집7100-!생결육구명좋현|', 'EW•.H匐m7100가검은구명출현도아가기[주간목표]모험가길드의정기의뢰(기모험)卜길드의고난도심층공략016시간남음기가필요해') } } }
+        # 그 퀘스트를 캐던 중에 시작함 - 첫 판독이 위의 둘째 글. 남은 27개를 10초에 하나씩 캐고 사라집니다 (기다리는 한도 3분보다 긺)
+        'gone-snow-start' { @{ Goal = 100; First = 73; Per = 10; Gone = 273; Side = 'none'; Snow = @{ 3 = @('73/100', 'XIÄF타세73/100•二0-구로.') } } }
       })
     if ($null -eq $script:scene) { [Console]::WriteLine("FAIL 알 수 없는 시나리오: $Scenario"); exit 98 }
+    if ($Scenario -eq 'gone-snow-start') { $script:stateSeq = @() }           # 시작 확인의 첫 판독부터 화면을 봄
     $script:gatherFrom = $null; $script:gameFront = $true; $script:sideOpened = $false
     $workerFile = Join-Path $projectRoot 'mabinogi_run_once.ps1'
     Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Confirm-LifeGameFront')))
@@ -853,7 +895,7 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     function Get-GatherSeconds { if ($null -eq $script:gatherFrom) { return 0.0 }; return ((Get-Date) - $script:gatherFrom).TotalSeconds }
     function Test-GameForeground {
       param($Game)
-      if (-not $script:sideOpened -and (Get-GatherSeconds) -ge 4) { $script:sideOpened = $true; $script:gameFront = $false }   # 사용자가 옆 창을 누름
+      if (-not $script:sideOpened -and $script:scene.Side -ne 'none' -and (Get-GatherSeconds) -ge 4) { $script:sideOpened = $true; $script:gameFront = $false }   # 사용자가 옆 창을 누름
       return $script:gameFront
     }
     function Focus-Game { param($Game) $raiseAt = Get-GatherSeconds; [Console]::WriteLine('RAISE@{0:0.0}' -f $raiseAt); if ($raiseAt -ge [double]$script:scene.RaiseFrom) { $script:gameFront = $true } }
@@ -868,6 +910,7 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     }
     function Get-SceneCount { return ('{0}/{1}' -f [Math]::Min($script:scene.Goal - 1, $script:scene.First + $(if ($script:scene.Per) { [Math]::Floor(((Get-GatherSeconds) - 3) / $script:scene.Per) } else { 0 })), $script:scene.Goal) }
     function Get-LifeQuestCountText { param($Game) return (Get-SceneCount) }
+    if ($script:scene.Snow) { Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Get-LifeQuestCountText'))) }   # 깨진 글에서 수를 읽는 것도 본체로
     function Get-GameRegionOcrText {
       param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine)
       $front = Test-GameForeground
@@ -875,6 +918,7 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
       if (-not $front -and $script:scene.Side -in @('quest', 'slip')) { return 'mabinogi_gui.ps1 GroupBox Label CheckBox RadioButton commit' }
       $now = Get-GatherSeconds
       if ($now -ge $script:scene.Gone -or ($script:scene.Misread -and [Math]::Abs($now - $script:scene.Misread) -lt 1)) { return '[주간 목표] 모험가 길드의 정기 의뢰 던전 클리어 0/5 사냥터 클리어 4/5' }
+      if ($script:scene.Snow -and $script:scene.Snow.ContainsKey([int]$now)) { return $script:scene.Snow[[int]$now][$(if ($RegionHeight -gt 100) { 1 } else { 0 })] }
       return "채집 장소 탐색 사과나무 채집 $(Get-SceneCount)"
     }
     function Get-LifeQuestState {

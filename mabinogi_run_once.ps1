@@ -22635,7 +22635,7 @@ function Invoke-LifeListScroll {
 }
 
 function Test-LifeQuestFragments {
-  # 채집 퀘스트 문구 판정 (순수 - 진리표 대상). present 증거 3종 (2026-08-14 확장):
+  # 채집 퀘스트 문구 판정 (순수 - 진리표 대상). present 증거 4종 (2026-08-14 확장):
   # ① 조각 개념(채집/장소/탐색) 2-of-3 - 개념별 최대 1점. 이형은 실측 등록분만
   #    (해집·타색·다색: 카운트 함수의 배율 실측 주석 / 잠소: 2026-08-07 실측).
   # ② 콤팩트 목표줄 '{대상}채집 N/M' - **채집(정지) 단계의 트래커는 제목줄('채집 장소
@@ -22647,16 +22647,20 @@ function Test-LifeQuestFragments {
   #    목표줄 N/M 도 조각 2개도 없이 이 문구만 남았다).
   # 오탐 검증: 주간 목표 하위 '던전클리어0/5' 류('집' 불일치), 이벤트 '12일남음'(슬래시
   # 없음), '정기의뢰(2)' 전부 불통과 - 진성 부재 판독(길드/이벤트만 남은 트래커)은 absent.
-  # ④ 분모 10 카운트 - 게임 이벤트 알림('검은 구멍 출현'/'아이스 급류 래셔')이 트래커에
-  #    끼어들어 ①~③이 전멸해도 카운트 'N/10'은 넓은 영역에 살아남는다 (2026-08-14 깔끔
-  #    버섯 7/10 오완료의 소멸 확정 판독 2건 모두 '7/10' 보유 - 진성 부재 실측에는 분모
-  #    10인 N/M이 없음: 길드 하위 /3·/5, 이벤트는 슬래시 없음). 상태 판정 전용 - 소유자
-  #    증거로 승격 금지 (Codex 조건). (?!\d) 는 '7/100' 오매치 방지.
+  # ④ 목표 수 - 이름과 제목이 다 깨져도 수는 남는 때가 많습니다. 목표는 2026-09 까지 10개, 2026-10 부터 100개입니다 (또 바뀌면 이 식도 함께 고칠 것).
+  #    '7/10': 게임 이벤트 알림('검은 구멍 출현'/'아이스 급류 래셔')이 트래커에 끼어들어 ①~③이 전멸 (2026-08-14 깔끔 버섯 7/10 오완료의 소멸 확정 판독 2건)
+  #    '73/100' · '채집경/100': 퀘스트 줄에 번지는 밝은 띠의 끝이 글자에 걸리거나 흰 글이 눈밭에 묻혀 ①~③이 깨짐 (2026-12-29 비늘 나무 73/100 - 캐는 중인데 '없음' 세 번으로 끊긴 것으로 정함)
+  #    '채집7200' · '제집7100': 그때 빗금까지 숫자로 읽힌 목표줄(72/100 · 73/100). '집' 바로 뒤에서만 받습니다
+  #    '2/10074' · '새/1004': 뒤에 옆 글이 숫자로 붙은 목표 100 (같은 날 비늘 나무) - 그래서 '/100' 뒤는 막지 않습니다. '/10' 뒤를 막는 것은 게임 시계 때문입니다
+  #      (어비스 그림에서 '10:24' 가 '/1024' 로 읽힘 - 지금 읽는 칸의 바로 위라, 칸을 위로 넓히면 들어옵니다)
+  #    퀘스트가 정말 없는 게임 화면에는 모두 없습니다(길드 의뢰는 /3 · /5, 이벤트는 빗금 없음). 저장 그림 4만여 장에서 채집이 아닌데 걸린 것은 '보유한 재화' 화면 하나이고
+  #    (은동전 100/100), 캐는 동안 열면 '모름' 대신 '있음' 이 될 뿐입니다(둘 다 기다림). 시작할 때 열려 있으면 퀘스트를 보기 전에 화면 정리가 그 화면의 X 를 누릅니다
+  #    상태 판정 전용입니다 - 누구의 퀘스트인지의 근거로는 쓰지 않습니다. 이때는 이름도 함께 깨져 '비늘 나무' 가 '나무채집8100' 으로 읽힙니다
   param([string]$QuestText)
   $normalized = ([string]$QuestText) -replace '\s', ''
   if ((Get-LifeQuestConceptHits -NormalizedText $normalized) -ge 2) { return $true }
   if ((Get-LifeQuestCompactMatch -NormalizedText $normalized).Success) { return $true }
-  if ($normalized -match '\d+/10(?!\d)') { return $true }
+  if ($normalized -match '\d+/10(?!\d)|/100|집\d+00') { return $true }
   if ($normalized.Contains('목적지로이동') -or $normalized.Contains('길을찾는중')) { return $true }
   return $false
 }
@@ -22690,8 +22694,8 @@ function Get-LifeQuestOwnerText {
   # - 콤팩트 목표줄이 있으면 그 매치 끝까지만 (뒤에 붙는 주간 목표/이벤트 줄을 버림)
   # - 없으면 조각 개념 2-of-3일 때만 전체 (제목줄이 읽히는 기존 형태)
   # - 이동 안내만으로 present 가 된 판독은 이름 근거가 없어 미확정('')
-  # 콤팩트 매치는 상태 판정 ②와 같은 헬퍼를 씁니다. 단 ④('N/10' 단독)는 이름 근거가
-  # 없으므로 소유자 증거로 승격하지 않습니다 (Codex 조건 - ④만으로 present 가 된 판독은
+  # 콤팩트 매치는 상태 판정 ②와 같은 헬퍼를 씁니다. 단 ④(목표 수)는 이름 근거가 없거나
+  # 이름도 깨져 있어 소유자 증거로 승격하지 않습니다 (리뷰 조건 - ④만으로 present 가 된 판독은
   # 여기서 미확정('')).
   param([string]$QuestText)
   $normalized = ([string]$QuestText) -replace '\s', ''
@@ -24260,6 +24264,16 @@ function Invoke-LifeGatherCycle {
         $otherProbe = Get-LifeQuestState -Game $Game
         # 소멸 확정 직전에도 전면 여부만 확인 (이미 전면이면 아무 동작 없음)
         if ($otherProbe -eq 'absent' -and $otherGoneStreak -ge 2) { $otherProbe = Confirm-LifeQuestAbsent -Game $Game }
+        # 이름을 못 읽어 기다리는 중이면 새 판독에서 다시 봅니다. 목표 수만 읽힌 판독(Test-LifeQuestFragments ④)에는 이름이 없어, 고른 대상을 캐던 중에 시작해도 여기로 옵니다.
+        # 처음 읽힌 이름으로 정합니다 - 고른 대상이면 이어서 대기하고, 다른 대상이면 지금처럼 끝나기를 기다립니다
+        if ($otherProbe -eq 'present' -and -not $questOwner) {
+          $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText ([string]$script:lifeQuestStateEvidence.Narrow)) -Order (Get-LifeAllTargetNames)
+          if ($questOwner) {
+            $questSeen = (Test-LifeNameMatches -RowText $questOwner -TargetName $lifeTargetName)
+            Write-RunLog "[생활] 진행 중인 채집의 이름을 다시 읽었습니다 (판독 '$($script:lifeQuestStateEvidence.Narrow)') - $(if ($questSeen) { '고른 대상이라 이어서 대기합니다' } else { '다른 대상이라 끝나기를 기다립니다' })"
+            if ($questSeen) { break }
+          }
+        }
         if ($otherProbe -ne 'absent') {
           if ($otherProbe -eq 'unknown') { Write-RunLog '[생활] 화면이 전환 중입니다(로딩 추정) - 소멸 판정 보류' }
           $otherGoneStreak = 0
@@ -24268,11 +24282,11 @@ function Invoke-LifeGatherCycle {
         $otherGoneStreak++
         if ($otherGoneStreak -ge 3) { $otherQuestGone = $true; break }
       }
-      if (-not $otherQuestGone) {
+      if (-not $questSeen -and -not $otherQuestGone) {
         Write-RunLog "[완료] 진행 중이던 다른 채집이 끝나지 않아 '$lifeTargetName' 을 시작할 수 없습니다 - 조건부 정지"
         exit 4
       }
-      Write-RunLog "[생활] 이전 채집이 끝났습니다 - '$lifeTargetName' 으로 시작합니다"
+      if (-not $questSeen) { Write-RunLog "[생활] 이전 채집이 끝났습니다 - '$lifeTargetName' 으로 시작합니다" }
     }
   }
   # 메뉴 사이클 (최대 3회 재시도)

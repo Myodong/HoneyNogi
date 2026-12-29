@@ -5,6 +5,7 @@
 #       ⑥ 시즌3 새 대상 (2026-12-24 사진 - 줄 찾기와 작은 창 제목)
 #       ⑦ 도중에 끊긴 채집 (2026-12-25 실기 그림 네 판을 채집 사이클 함수에 그대로 흘림)
 #       ⑧ 큰 창 (2026-12-29 그림 1788 · 1908 - '내 정보' 알아보기와 '가까운 위치 찾기' 까지의 메뉴 순서. 창 크기를 맞추는 셈까지 워커 함수로)
+#       ⑧-라 채집 퀘스트가 있는지 (2026-12-29 그림 - 캐는 중인데 '사라졌다' 로 읽히던 것과 정말 사라진 것)
 # 캡처 폴더가 없는 PC(부분 클론 등)에서는 건너뜁니다 (스킵 = 실패 아님).
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -352,7 +353,19 @@ try {
     '..\어비스\20261001_⑥e_실기\frames2\cap_134829_366_1908x1076.png', '..\어비스\20261008_메뉴아이콘_실기3_2차\frames\cap_092646_225_1914x1079.png')
   $listPhotos = @("$bigWindowDir\10_나무베기_목록_도중_1908.png", "$bigWindowDir\11_나무베기_목록_맨아래_1908.png", "$bigWindowDir\12_창_비늘나무_1908.png", "$bigWindowDir\14_양털깎기_목록_맨아래_1908.png",
     "$bigWindowDir\15_창_구름털양_1908.png", "$bigWindowDir\16_창_노을양_1908.png", "$bigWindowDir\18_광석캐기_목록_도중1_1908.png", "$bigWindowDir\21_창_백금광맥_1908.png", "$bigWindowDir\22_창_흑철광맥_1908.png")
-  $missingPhotos = @($infoPhotos + $otherPhotos + $titlePhotos + $listPhotos | Where-Object { -not (Test-Path -LiteralPath (Join-Path $lifeImageRoot $_)) })
+  $questDir = '20261229_퀘스트글_못읽음'      # 캐는 동안 '없음' 으로 읽힌 때와, 퀘스트가 정말 사라진 때의 그림
+  $questPhotos = @(
+    @('1908_비늘나무_있음_h13m13s52.png', 'present'),   # 글자는 모두 깨지고 수만 읽힘 ('73/100')
+    @('1908_비늘나무_있음_h13m03s31.png', 'present'),   # 캔 수까지 깨지고 목표만 읽힘 ('…/100')
+    @('1908_비늘나무_있음_h13m20s55.png', 'present'),   # 빗금까지 숫자로 읽힘 ('채집24100' = 24/100)
+    @('1908_비늘나무_있음_h13m14s28.png', 'present'),   # 좁은 칸은 못 읽고 넓은 칸에서만 읽힘 ('76/100')
+    @('1908_노을양_있음_h14m13s38.png', 'present'),   # 세 번 이어져 '도중에 끊김' 으로 정해진 때의 첫 번째 (69/100)
+    @('1272_거미줄_있음_h19m47s41.png', 'present'),   # 1272 창 (34/100)
+    @('1908_요일던전_없음_h14m27s02.png', 'absent'),   # 다 캔 뒤 - '요일 던전 소탕' 으로 바뀜
+    @('1272_요일던전_없음_h10m30s27.png', 'absent'),   # 다 캔 뒤 - 1272 창
+    @('1908_길드의뢰_없음_h02m33s56.png', 'absent')   # 다 캔 뒤 - 다른 퀘스트의 수 '0/5' · '4/5' 가 남음
+  )
+  $missingPhotos = @($infoPhotos + $otherPhotos + $titlePhotos + $listPhotos + @($questPhotos | ForEach-Object { "$questDir\$($_[0])" }) | Where-Object { -not (Test-Path -LiteralPath (Join-Path $lifeImageRoot $_)) })
   if (@(Get-ChildItem -LiteralPath $lifeImageRoot -Directory -Filter '20261229_큰창_*').Count -eq 0) {
     'SKIP 큰 창 그림이 없어 ⑧ 을 건너뜁니다 (로컬 전용 - 개발 PC 외)'
   } elseif ($missingPhotos.Count -gt 0) {
@@ -555,6 +568,20 @@ public static class HoneyNogiInput {
       }
       Open-LifePhoto "$bigWindowDir\5_창_운철광맥_1908.png"
       Assert (Test-ClickInBox -ReferenceX $ptLifeDetailConfirm[0] -ReferenceY $ptLifeDetailConfirm[1] -Box @(903, 944, 1004, 1008)) "큰 창 작은 창 [확인] 을 누르는 자리가 단추 안 ($($script:lifeClickPoint))"
+
+      # ⑧-라 채집 퀘스트가 있는지 (2026-12-29): 퀘스트 줄에 번지는 밝은 띠나 눈밭 때문에 '채집 · 장소 · 탐색' 이 깨져도 목표 수('/100')나 '집' 뒤의 숫자가 읽히면 '있음' 입니다 (판정식의 진리표는 test_life_gather).
+      # 정말 사라진 그림(요일 던전 소탕 · 길드 의뢰만 남음)은 '없음' 그대로여야 합니다. 상태를 읽는 함수를 통째로 돌려 창 크기 셈 · 좁은 칸 → 넓은 칸 차례 · HUD 확인까지 봅니다
+      foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-LifeQuestState', 'Test-LifeQuestFragments', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestConceptHits', 'Test-HomeEndEscHud')) { Invoke-Expression $definition }
+      foreach ($constantName in @('$rgLifeQuestTracker', '$rgLifeQuestWide', '$rgHomeEndEsc')) { Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name $constantName) }
+      $ocrEnglishEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language('en-US')))
+      if (-not $ocrEnglishEngine) { $ocrEnglishEngine = $ocrKoreanEngine }   # 워커와 같은 대신
+      function Test-GameForeground { param($Game) return $true }
+      foreach ($questPhoto in $questPhotos) {
+        Open-LifePhoto "$questDir\$($questPhoto[0])"
+        $script:lifeEmptyWideStreak = 0
+        $questState = Get-LifeQuestState -Game $Game
+        Assert ($questState -eq $questPhoto[1]) "채집 퀘스트가 있는지 [$($questPhoto[0])] 기대=$($questPhoto[1]) (읽은 것=$questState, 좁은 칸='$($script:lifeQuestStateEvidence.Narrow)', 넓은 칸='$($script:lifeQuestStateEvidence.Wide)')"
+      }
       $script:lifeWindowPhoto.Dispose(); $script:lifeWindowPhoto = $null
     }
   }

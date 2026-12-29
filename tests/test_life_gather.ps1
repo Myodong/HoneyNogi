@@ -803,7 +803,22 @@ Assert-Case "조각: 이벤트 끼어듦 + 카운트 소실 → false (absent �
   (Test-LifeQuestFragments -QuestText 'H해섯채집검은구멍출현') 'False'
 Assert-Case "조각: '집→魯' 깨짐 훼魯7/10 → true" (Test-LifeQuestFragments -QuestText '훼魯7/10') 'True'
 Assert-Case "조각: 전멸 판독이지만 N/10 생존 → true (④)" (Test-LifeQuestFragments -QuestText '4타세터서7/10레0OI') 'True'
-Assert-Case "조각: 7/100 은 분모 10 아님 → false (경계 가드)" (Test-LifeQuestFragments -QuestText '이벤트진행7/100') 'False'
+# 2026-12-29 눈밭의 '비늘 나무' 73/100: 퀘스트 줄에 번지는 밝은 띠의 끝이 글자에 걸리거나 흰 글이 눈밭에 묻혀 ①~③이 깨지는데, ④는 목표가 100개로 바뀐 뒤(2026-10)로 한 번도 맞지 않았습니다.
+# 캐는 중인데 세 번 이어 '없음' 으로 보고 끊긴 것으로 정했습니다. 아래는 모두 그날 1908 창에서 캐는 중에 읽힌 글입니다
+foreach ($snowCase in @(
+    @('•비늘나무炯寸60/100검은구명출현', '채집 글자가 깨지고 수가 남음'), @('73/100', '수만 남음'), @('•비늘나무채집경/100검은구명출현', '캔 수가 깨지고 목표만 남음'),
+    @('•백금광맥채집7200검은구명출현', '빗금이 숫자로 읽힘 (72/100)'), @('제집7100-!생결육구명좋현|', '빗금이 숫자로 읽히고 이름도 깨짐 (73/100)'),
+    @('XI나무채집十새/1004`1표]모함1모험가정령44|二0으O-I大6혜돌아가기11뢰(2)|츠고己들이l간님卜음국卜필요해兮15일', '목표 뒤에 옆 글이 숫자로 붙음'))) {
+  Assert-Case "조각: 깨진 목표줄 - $($snowCase[1]) → true" (Test-LifeQuestFragments -QuestText $snowCase[0]) 'True'
+}
+# 미니맵 아래의 게임 시계 '10:21' 이 목표 수처럼 읽힌 글 (2026-10-26 어비스 그림). 둘째는 '/' 앞의 시계 그림까지 숫자로 읽혔다고 친 것(지어낸 글)
+foreach ($clockText in @('豊g쎥/1021뮈스트十허상의정박지클리부활6회이내로글리수*', '0/1021뮈스트十허상의정박지클리부활6회이내로글리수*')) {
+  Assert-Case "조각: 게임 시계는 목표 수가 아님 → false - $clockText" (Test-LifeQuestFragments -QuestText $clockText) 'False'
+}
+Assert-Case "조각: '집' 이 없는 …00 은 false (어비스 준비 화면에서 읽힌 글)" (Test-LifeQuestFragments -QuestText '(추천킨스트十<회람>81일남음#000000') 'False'
+foreach ($snowOwnerText in @('나무채집8100-104六64', '•비늘나무炯寸60/100검은구명출현')) {
+  Assert-Case "소유 범위: 목표 수로만 '있음' 이 된 글은 이름 근거가 아님 (첫째는 '비늘 나무' 를 캐는데 '나무' 만 남은 글) → 미확정 - $snowOwnerText" (Get-LifeQuestOwnerText -QuestText $snowOwnerText) ''
+}
 Assert-Case "소유 범위: 魯 깨짐도 콤팩트 절단 (헬퍼 공유)" `
   (Get-LifeQuestOwnerText -QuestText '훼魯7/10[주간목표]모험가길드') '훼魯7/10'
 Assert-Case "소유 범위: ④ 단독(N/10만) 판독은 미확정 (owner 승격 금지)" `
@@ -827,6 +842,15 @@ Assert-Case '2단: 위 present 케이스는 두 영역을 모두 읽었음' `
 # 좁은 판독에서 이미 보이면 넓은 판독은 부르지 않습니다 (불필요한 캡처 비용 방지)
 Invoke-QuestStateCase '•채집 장소 탐색 0/10' $true | Out-Null
 Assert-Case '2단: 좁은 판독 성공이면 넓은 판독 생략' (($script:questOcrCalls -join ',')) 'narrow'
+# 눈밭 사고의 세 판독(2026-12-29 13:13:52 · 56 · 59)을 차례로 - '없음' 이 이어지지 않아야 합니다. 마지막 행은 같은 판을 다 캔 뒤의 판독입니다
+$snowStates = @(foreach ($reading in @(@('', 'XIXF들하자i칩\100•二0-구로.•스-0'), @('73/100', 'XIÄF타세73/100•二0-구로.'),
+      @('제집7100-!생결육구명좋현|', 'EW•.H匐m7100가검은구명출현도아가기[주간목표]모험가길드의정기의뢰(기모험)卜길드의고난도심층공략016시간남음기가필요해'))) {
+    Invoke-QuestStateCase $reading[0] $true -WideText $reading[1]
+  })
+Assert-Case '2단: 눈밭 사고의 세 판독 → 첫째만 absent' ($snowStates -join ',') 'absent,present,present'
+Assert-Case '2단: 눈밭 - 좁은 판독은 알림만, 넓은 판독에 수가 남음 → present' `
+  (Invoke-QuestStateCase '검은구명출현' $true -WideText '타세47/100검은구멍출현골란으로돌아가기[주간목표]모험가길드의정기의뢰(2)모험)卜길드의고난도심층공략17人l간남음') 'present'
+Assert-Case '2단: 눈밭 - 다 캔 뒤 → absent' (Invoke-QuestStateCase '요일던전으로이동오늘은안할래' $true -WideText '수요일던전소탕요일던전으로이동오늘은안할래백색골') 'absent'
 
 # 다른 창이 게임을 덮은 상태: 판독이 남의 창 글자여도 '없음'으로 확정하면 안 됨 (2026-08-07 실사고)
 $script:mockGameFront = $false
@@ -1297,12 +1321,12 @@ function Invoke-CycleSimBatch {
   return $results
 }
 function Get-SimLineCount { param($Sim, [string]$Pattern) return @($Sim.Out | Where-Object { "$_" -match $Pattern }).Count }
-function Get-SimStatesBeforeMenu {
-  # 메뉴를 그 번째로 열기 전까지 퀘스트를 몇 번 읽었는지 (그만큼 열지 않았으면 -1)
-  param($Sim, [int]$MenuNumber)
+function Get-SimStatesBefore {
+  # 그 글이 처음 나오기 전까지 퀘스트를 몇 번 읽었는지 (안 나왔으면 -1)
+  param($Sim, [string]$Pattern)
   $stateCount = 0
   foreach ($line in $Sim.Out) {
-    if ("$line" -eq "MENU#$MenuNumber") { return $stateCount }
+    if ("$line" -match $Pattern) { return $stateCount }
     if ("$line" -match '^STATE#') { $stateCount++ }
   }
   return -1
@@ -1317,7 +1341,8 @@ function Get-SimLastLog {
 $cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 'cut-safe-stop', 'done-safe-stop', 'cut-then-material',
   'material-before-menu', 'material-while-waiting', 'material-left-at-start', 'cut-still-there', 'cut-still-there-unread', 'cut-then-other', 'cut-fresh-limits', 'unseen-allowed', 'unseen-over',
   'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone',
-  'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered')
+  'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered',
+  'gone-snow', 'gone-snow-start', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never')
 
 $sim = $cutSims['cut-then-done']
 Assert-Case '끊김: 3/100 에서 끊기면 다시 캐서 다 캔 뒤 한 번으로 셈 → exit 0 · 메뉴 2 · 완료 줄 1' `
@@ -1388,7 +1413,7 @@ $sim = $cutSims['cut-then-other']
 Assert-Case "끊김: 다시 시작할 때 다른 대상의 이름이 읽히면 예전처럼 끝나기를 기다린 뒤 새로 캠 → exit 0 · 메뉴 2 · 완료 줄 1" `
   ('{0}/m{1} · 다른 대상 {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '다른 대상의 채집이 진행 중입니다'), (Get-SimLineCount $sim '1사이클 완료')) '0/m2 · 다른 대상 1 · 완료 1'
 # 첫 시도의 판독 8번 + 다시 시작할 때의 확인 1번 + 다른 대상이 사라진 것 3번 = 12번을 읽은 뒤에만 메뉴를 다시 열어야 합니다
-Assert-Case '끊김: 다른 대상이 사라진 것을 세 번 확인하기 전에는 메뉴를 열지 않음' (Get-SimStatesBeforeMenu $sim 2) 12
+Assert-Case '끊김: 다른 대상이 사라진 것을 세 번 확인하기 전에는 메뉴를 열지 않음' (Get-SimStatesBefore $sim '^MENU#2$') 12
 
 $sim = $cutSims['cut-fresh-limits']
 Assert-Case '끊김: 다시 할 때마다 수와 한도 셋을 새로 잼 → exit 0 · 메뉴 3 · 끊긴 수 60개 다음 3개' `
@@ -1431,6 +1456,36 @@ $sim = $cutSims['gone-slip-stuck']
 Assert-Case '옆 창에 글을 쓰는 동안: 〃 끝내 앞으로 안 나옴 → 다 캔 것으로 세지 않고 한도에서 멈춤 (끝 판정 줄 0)' `
   ('{0}/m{1} · 끝 판정 {2} · 완료 {3}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '종료 판정: '), (Get-SimLineCount $sim '1사이클 완료')) '4/m1 · 끝 판정 0 · 완료 0'
 Assert-Case '옆 창에 글을 쓰는 동안: 다시 보지 못한 때의 글 (정하지 않은 만큼)' (Get-SimLineCount $cutSims['gone-slip-retry'] '다시 확인하지 못했습니다 - 완료 판정을 미룹니다$') 1
+
+# 눈밭 (2026-12-29): 퀘스트가 그대로 있는데 세 번 이어 못 읽어 73개에서 끊긴 것으로 정했던 판을, 그때 읽힌 글로 다시 돌립니다 (상태 · 수 판독은 본체 그대로)
+$sim = $cutSims['gone-snow']
+Assert-Case '눈밭: 글이 깨진 세 판독을 지나도 끊긴 것으로 보지 않고 끝까지 캠 → 끝 판정은 다 캔 뒤 한 번' `
+  ('{0}/m{1} · 깨진 세 판독 {2} · {3} · 완료 {4}' -f $sim.Exit, $sim.Menu, (@($sim.Out | Where-Object { "$_" -match '^STATE#[678]=' } | ForEach-Object { ("$_" -split '=')[1] }) -join ','),
+    (@($sim.Out | Where-Object { "$_" -match '종료 판정: ' } | ForEach-Object { ("$_" -split '종료 판정: ')[1] }) -join ' / '), (Get-SimLineCount $sim '1사이클 완료')) `
+  '0/m1 · 깨진 세 판독 absent,present,present · 목표 100개 · 읽은 수 99개 · 못 본 시간 9.0초 → 다 캠 · 완료 1'
+# 수도 그 글에서 읽습니다: 둘째 글의 73 은 읽고, 셋째 글('제집7100…')에서는 수를 뽑지 않아 다음에 읽힌 76 이 셋째 줄이 됩니다
+Assert-Case '눈밭: 〃 처음 세 진행 줄' (@($sim.Out | Where-Object { "$_" -match '채집 진행: ' } | Select-Object -First 3 | ForEach-Object { ("$_" -split '채집 진행: ')[1] }) -join ',') '72/100,73/100,76/100'
+# 캐던 중에 시작한 때: 첫 판독에 목표 수만 읽히면 '있음' 이지만 이름을 모릅니다. 이름을 다시 읽지 않으면 270초를 캐는 동안 3분을 기다리다 멈춥니다 (수를 못 알아보던 때는
+# '없음' 으로 읽고 3초 뒤에 다시 봐서 이어졌음)
+$sim = $cutSims['gone-snow-start']
+Assert-Case '눈밭: 캐던 중에 시작 - 첫 판독에 수만 읽혀도 다음 판독의 이름으로 이어서 캠 → exit 0 · 메뉴 0' `
+  ('{0}/m{1} · 완료 {2}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '1사이클 완료')) '0/m0 · 완료 1'
+Assert-Case "눈밭: 〃 첫 판독은 '있음'(이름 모름) · 이름은 두 번 읽은 뒤에 정함" `
+  ('{0} · {1}' -f (@($sim.Out | Where-Object { "$_" -match '^STATE#1=' }) -join ','), (Get-SimStatesBefore $sim '이름을 다시 읽었습니다')) 'STATE#1=present · 2'
+# 〃 처음 읽힌 이름으로 정합니다. '정할 때까지' = 이름으로 정한 로그가 나오기 전까지 읽은 횟수, '메뉴까지' = 메뉴를 열기 전까지 읽은 횟수 (-1 = 그런 일 없음).
+# '끊긴 화면' = 화면이 끊긴 동안 돌아왔는지 본 횟수 / 그 첫 번과 마지막 번까지 읽은 횟수
+foreach ($rereadCase in @(
+    @{ S = 'resume-reread-mine'; X = '0/m0 · 고른 대상 1 · 다른 대상 0 · 이전 채집 끝 0 · 정할 때까지 6 · 메뉴까지 -1 · 끊긴 화면 70/2~2'; D = "고른 대상이면 곧바로 이어서 대기 - '모름' 의 글로는 정하지 않음 · 화면이 끊긴 210초는 기다리는 한도(60번)에 안 셈 · 앞으로 올려 다시 읽은 글도 봄" },
+    @{ S = 'resume-reread-other'; X = '0/m1 · 고른 대상 0 · 다른 대상 1 · 이전 채집 끝 1 · 정할 때까지 3 · 메뉴까지 7 · 끊긴 화면 0/-1~-1'; D = "다른 대상이면 끝나기를 기다림 - 이름 앞이 빠져 고른 대상('나무')처럼 읽히는 글이 앞뒤에 있어도" },
+    @{ S = 'resume-reread-never'; X = '0/m1 · 고른 대상 0 · 다른 대상 0 · 이전 채집 끝 1 · 정할 때까지 -1 · 메뉴까지 6 · 끊긴 화면 0/-1~-1'; D = '끝까지 수만 읽히다 사라지면 내 것으로 세지 않고 새로 캠' })) {
+  $sim = $cutSims[$rereadCase.S]
+  Assert-Case "눈밭: 캐던 중에 시작 - $($rereadCase.D) → 완료 한 번" `
+    ('{0}/m{1} · 고른 대상 {2} · 다른 대상 {3} · 이전 채집 끝 {4} · 정할 때까지 {5} · 메뉴까지 {6} · 끊긴 화면 {7}/{8}~{9} · 완료 {10} · {11}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '이름을 다시 읽었습니다 .*고른 대상이라'),
+      (Get-SimLineCount $sim '이름을 다시 읽었습니다 .*다른 대상이라'), (Get-SimLineCount $sim '이전 채집이 끝났습니다'), (Get-SimStatesBefore $sim '이름을 다시 읽었습니다'), (Get-SimStatesBefore $sim '^MENU#1$'),
+      (Get-SimLineCount $sim '^PROBE#'), (Get-SimStatesBefore $sim '^PROBE#1$'), (Get-SimStatesBefore $sim '^PROBE#70$'),
+      (Get-SimLineCount $sim '1사이클 완료'), (@($sim.Out | Where-Object { "$_" -match '종료 판정: ' } | ForEach-Object { ("$_" -split '종료 판정: ')[1] }) -join ' / ')) `
+    "$($rereadCase.X) · 완료 1 · 목표 100개 · 읽은 수 99개 · 못 본 시간 9.0초 → 다 캠"
+}
 
 # ── ⑥ 스킬 테이블/이형 데이터 가드 ──
 $expectedSkillKeys = @('daily', 'wood', 'mining', 'herb', 'wool', 'harvest', 'hoe', 'insect')
