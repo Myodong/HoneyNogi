@@ -21618,6 +21618,7 @@ $lifeTargetVariants = @{
   '석탄광맥'   = @('석탄괌맥', '섹탄광맥')
   '백동광맥'   = @('백동괌맥', '밸동광맥')
   '파스닙'     = @('파스님', '파스납')
+  '순무'       = @('순부')      # 2026-12-25 작은 창의 퀘스트 글 28장 가운데 5장 (나머지는 '무' 만 남거나 깨짐 - 온전히 읽힌 것 0)
   '빛무리'     = @('국빛무리', '르국빛무리', '빛부리')
   '곤충무리'   = @('들곤충무리', '수곤충무리', '곤충부리')
   # 2026-08-08 타 PC 제보(1908 창): '빛'이 통째로 소실돼 읽힘. 치환 규칙으로는 못 잡습니다
@@ -21829,9 +21830,15 @@ function Get-LifeQuestOwner {
   # 목표 '물' 이, '얽힌 거미줄' 을 '거미줄' 이, '뾰족 나무' 를 '나무' 가 가로챕니다
   # (2026-08-07 감사). **긴 이름부터** 대조해 어느 대상인지 먼저 확정합니다.
   # 트래커 이름도 깨지므로 이형 표와 공통 치환 사본을 모두 후보로 씁니다.
-  param([string]$QuestText, [string[]]$Order = @())
+  # -TargetName(고른 대상)을 주면 두 가지를 더 가립니다 (2026-12-29 '노을 양' 을 캐던 중에 시작했더니 '양' 으로 보고 3분을 기다리다 멈춤):
+  #   · 이름은 '채집' 바로 앞에 붙은 것만 봅니다 - 퀘스트 글 뒤로 비치는 게임 속 나무의 이름표도 함께 읽힙니다 ('…탐색뾰족나무노을양채집41/100' · '…탐색뾰족.나무2色집53/100').
+  #     '채' 는 깨지거나 빠져도 됩니다. '집' 의 깨진 꼴은 콤팩트 목표줄과 같고, '십' 은 그날 읽힌 것입니다 ('…탐택/노을양재십14/130')
+  #   · 읽힌 이름이 고른 이름 안에 든 더 짧은 이름이면 '' 입니다 - 앞이 깨진 고른 대상인지 정말 그 짧은 대상인지 글로는 못 가립니다 ('…탐색양채집33/100').
+  #     부른 쪽은 이름을 못 읽은 때와 같이 합니다 (처음 시작이면 다음 판독을 기다리고, 다시 하기면 이어서 기다림)
+  param([string]$QuestText, [string[]]$Order = @(), [string]$TargetName = '')
   $haystacks = @(Get-LifeRepairedTexts -Text $QuestText)
   if (-not $haystacks[0]) { return '' }
+  $targetNorm = Get-LifeNormalizedName $TargetName
   # 길이 내림차순 + 이름 오름차순(2차 키) - 같은 길이 대상이 여럿이라 PS 5.1 Sort-Object 의
   # 동률 순서가 불확정이면 결과가 흔들립니다 (리뷰 지적)
   foreach ($candidate in (@($Order) | Sort-Object { -(Get-LifeNormalizedName $_).Length }, { Get-LifeNormalizedName $_ })) {
@@ -21841,7 +21848,12 @@ function Get-LifeQuestOwner {
     if ($lifeTargetVariants.ContainsKey($candidateNorm)) { $needles += @($lifeTargetVariants[$candidateNorm]) }
     foreach ($needle in $needles) {
       foreach ($haystack in $haystacks) {
-        if ($haystack.Contains($needle)) { return $candidate }
+        if (-not $haystack.Contains($needle)) { continue }
+        if ($targetNorm) {
+          if ($haystack -cnotmatch ([regex]::Escape($needle) + '.?[집칩魯십]')) { continue }
+          if ($targetNorm -ne $candidateNorm -and $targetNorm.Contains($candidateNorm)) { return '' }
+        }
+        return $candidate
       }
     }
   }
@@ -24190,30 +24202,30 @@ function Invoke-LifeGatherCycle {
     $questOwner = ''
     if (Test-LifeQuestFragments -QuestText $initialQuestText) {
       # 소유자 판정 입력은 콤팩트 목표줄까지로 제한합니다 (Get-LifeQuestOwnerText 주석 참고 -
-      # 뒤에 붙는 주간 목표 줄의 긴 이름을 소유자로 집는 오판 방지. 2026-08-14 Codex 반례)
-      $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText $initialQuestText) -Order (Get-LifeAllTargetNames)
+      # 뒤에 붙는 주간 목표 줄의 긴 이름을 소유자로 집는 오판 방지. 2026-08-14 리뷰 반례)
+      $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText $initialQuestText) -Order (Get-LifeAllTargetNames) -TargetName $lifeTargetName
     }
     # 처음 시작할 때는 이름을 못 정한(통째로 깨진) 잔존 퀘스트를 '내 것'으로 인수하지 않습니다 (다시 하기는 아래 갈래에서 따로 봄).
     # (2026-08-07 감사의 '미확정 = 내 것' 기본값을 2026-08-14 실사고로 뒤집음: 오완료가
     # 남긴 잔존 퀘스트를 다음 회차들이 미확정 인수해 - 자기가 만들지 않은 퀘스트의 소멸만으로 -
     # 빈 사이클 3건을 완료로 계상했다. 차나무·거미줄 뭉치는 채집 없이 10~17초 "완주",
     # 얽힌 거미줄은 남의 진행 4→9/10 을 자기 진행 로그로 남기며 완료 처리.)
-    # 미확정은 아래 '다른 대상' 분기와 동일하게 처리한다: 끝나기를 기다렸다가 메뉴로 자기
-    # 퀘스트를 만든다. 남의 것이었으면 기존 동작 그대로고, 진짜 내 잔존이어도 같은 대상을
-    # 다시 만들어 정상 완료한다 (중복 채집 1회 비용 - 방향은 안전). 3분 상한을 넘기면 기존
-    # 계약대로 조건부 정지 - 빈 완료보다 정지가 옳다 (Codex 합의: 명시적 안전 정지로 수용).
+    # 미확정은 아래 '다른 대상' 분기로 보내 끝나기를 기다린다. 기다리는 동안 이름을 다시 읽어 고른 대상이면 거기서
+    # 이어서 대기한다 (2026-12-29). 끝내 못 읽은 채 끝나면 메뉴로 자기 퀘스트를 만든다 - 남의 것이었으면 기존 동작
+    # 그대로고, 진짜 내 잔존이어도 같은 대상을 다시 만들어 정상 완료한다 (중복 채집 1회 비용 - 방향은 안전). 3분 상한을
+    # 넘기면 기존 계약대로 조건부 정지 - 빈 완료보다 정지가 옳다 (설계 합의: 명시적 안전 정지로 수용).
     # 생성 후 대기 루프의 present 우선 비대칭(깨진 판독을 부재로 안 셈)은 그대로다.
     $questMatchesTarget = $false
     if ($questOwner) {
       $questMatchesTarget = (Test-LifeNameMatches -RowText $questOwner -TargetName $lifeTargetName)
     } elseif ($CutCount -gt 0) {
       # 다시 하기인데 퀘스트가 있으면 방금까지 이 워커가 지켜보던 것입니다 - 잠깐 안 보인 것을 끊긴 것으로 본 때입니다 (남아 있는데 사라진 것으로
-      # 본 일이 2026-08-14~15 에 실제로 있었음). 작은 창에서는 이름을 못 정하는 판독이 흔해서(2026-12-25 실기 그림: '순무' 29장 모두), 처음 시작할
+      # 본 일이 2026-08-14~15 에 실제로 있었음). 작은 창에서는 이름을 못 정하는 판독이 흔해서(2026-12-29 실기 그림: '노을 양' 은 열에 여덟 넘게), 처음 시작할
       # 때처럼 끝나기를 기다렸다가 새로 시작하면 같은 것을 두 번 캐거나 3분 뒤 멈춥니다. 다른 대상의 이름이 읽혔으면 위 판정 그대로입니다
       Write-RunLog "[생활] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 (판독 '$initialQuestText') - 방금까지 캐던 것이라 이어서 기다립니다"
       $questMatchesTarget = $true
     } else {
-      Write-RunLog "[생활] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 (판독 '$initialQuestText') - 내가 만든 퀘스트가 아닐 수 있어 끝나기를 기다린 뒤 새로 시작합니다"
+      Write-RunLog "[생활] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 (판독 '$initialQuestText') - 다시 읽으면서 기다립니다 (고른 대상이면 이어서 대기, 아니면 끝난 뒤 새로 시작)"
     }
     if ($questMatchesTarget) {
       Write-RunLog '[생활] 진행 중인 채집 퀘스트 감지 - 이어서 대기합니다'
@@ -24265,9 +24277,9 @@ function Invoke-LifeGatherCycle {
         # 소멸 확정 직전에도 전면 여부만 확인 (이미 전면이면 아무 동작 없음)
         if ($otherProbe -eq 'absent' -and $otherGoneStreak -ge 2) { $otherProbe = Confirm-LifeQuestAbsent -Game $Game }
         # 이름을 못 읽어 기다리는 중이면 새 판독에서 다시 봅니다. 목표 수만 읽힌 판독(Test-LifeQuestFragments ④)에는 이름이 없어, 고른 대상을 캐던 중에 시작해도 여기로 옵니다.
-        # 처음 읽힌 이름으로 정합니다 - 고른 대상이면 이어서 대기하고, 다른 대상이면 지금처럼 끝나기를 기다립니다
+        # 처음 정해진 이름으로 굳힙니다 - 고른 대상이면 이어서 대기하고, 다른 대상이면 지금처럼 끝나기를 기다립니다. 고른 대상의 끝만 읽힌 글('노을 양' 의 '양')로는 정하지 않습니다 (Get-LifeQuestOwner)
         if ($otherProbe -eq 'present' -and -not $questOwner) {
-          $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText ([string]$script:lifeQuestStateEvidence.Narrow)) -Order (Get-LifeAllTargetNames)
+          $questOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText ([string]$script:lifeQuestStateEvidence.Narrow)) -Order (Get-LifeAllTargetNames) -TargetName $lifeTargetName
           if ($questOwner) {
             $questSeen = (Test-LifeNameMatches -RowText $questOwner -TargetName $lifeTargetName)
             Write-RunLog "[생활] 진행 중인 채집의 이름을 다시 읽었습니다 (판독 '$($script:lifeQuestStateEvidence.Narrow)') - $(if ($questSeen) { '고른 대상이라 이어서 대기합니다' } else { '다른 대상이라 끝나기를 기다립니다' })"
@@ -24283,7 +24295,9 @@ function Invoke-LifeGatherCycle {
         if ($otherGoneStreak -ge 3) { $otherQuestGone = $true; break }
       }
       if (-not $questSeen -and -not $otherQuestGone) {
-        Write-RunLog "[완료] 진행 중이던 다른 채집이 끝나지 않아 '$lifeTargetName' 을 시작할 수 없습니다 - 조건부 정지"
+        # 끝내 이름을 못 정했으면 고른 대상이었을 수도 있어 '다른 채집' 이라고 하지 않습니다
+        Write-RunLog $(if ($questOwner) { "[완료] 진행 중이던 다른 채집이 끝나지 않아 '$lifeTargetName' 을 시작할 수 없습니다 - 조건부 정지" } else {
+            "[완료] 진행 중인 채집이 '$lifeTargetName' 인지 끝내 읽지 못했습니다. 그 채집이 끝난 뒤 다시 시작해 주세요 (마지막 판독 '$([string]$script:lifeQuestStateEvidence.Narrow)') - 조건부 정지" })
         exit 4
       }
       if (-not $questSeen) { Write-RunLog "[생활] 이전 채집이 끝났습니다 - '$lifeTargetName' 으로 시작합니다" }
@@ -24403,7 +24417,8 @@ function Invoke-LifeGatherCycle {
           # 소유 판정은 초기 확인과 같은 규칙(긴 이름 우선 + 이형·치환)을 씁니다 - 부분 문자열
           # 비교는 '우물'을 '물'로, '얽힌 거미줄'을 '거미줄'로 오인합니다 (2026-08-07 감사).
           # 여기서는 '다른 대상임이 확정될 때만' 정지합니다 - 확정 못 하면 재시도가 안전합니다
-          # 입력 범위 제한도 초기 확인과 동일 (Get-LifeQuestOwnerText - 2026-08-14 Codex 반례)
+          # 입력 범위 제한도 초기 확인과 동일 (Get-LifeQuestOwnerText - 2026-08-14 리뷰 반례).
+          # 고른 대상은 알려 주지 않습니다 - 여기서 끝만 읽힌 이름 때문에 잘못 멈춘 적은 없고, 정말 다른 대상이면 바로 멈추는 것이 맞습니다 (2026-12-29)
           $leftoverOwner = Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText $leftoverQuestText) -Order (Get-LifeAllTargetNames)
           $leftoverIsOther = ($leftoverOwner -and -not (Test-LifeNameMatches -RowText $leftoverOwner -TargetName $lifeTargetName))
           if ($leftoverIsOther) {

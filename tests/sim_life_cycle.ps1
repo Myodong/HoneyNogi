@@ -279,7 +279,10 @@ function Get-LifeQuestState {
   $stateIndex = $script:stateCalls - 1
   $state = if ($stateIndex -lt $script:stateSeq.Count) { [string]$script:stateSeq[$stateIndex] } else { [string]$script:stateTail }
   [Console]::WriteLine("STATE#$($script:stateCalls)=$state")
-  if ($stateIndex -lt $script:narrowSeq.Count) { $script:lifeQuestStateEvidence = @{ Narrow = [string]$script:narrowSeq[$stateIndex] } }
+  if ($stateIndex -lt $script:narrowSeq.Count) {
+    $script:lifeQuestStateEvidence = @{ Narrow = [string]$script:narrowSeq[$stateIndex] }
+    [Console]::WriteLine("NARROW#$($script:stateCalls)=$($script:narrowSeq[$stateIndex])")   # 행 이름이 말하는 글이 정말 들어갔는지 시험이 봅니다
+  }
   if ($script:noticeOpenAtState -gt 0 -and $script:stateCalls -eq $script:noticeOpenAtState) { $script:noticeOpen = $true }
   return $state
 }
@@ -504,10 +507,12 @@ switch ($Scenario) {
   }
   'resume-unreadable-stuck' {
     # 미확정 잔존이 3분 상한(탐침 60회)까지 안 끝나면 메뉴 미진입 조건부 정지.
-    # Codex 합의: 진짜 내 잔존이 3분을 넘기는 드문 경우도 빈 완료가 아니라 명시적 안전
+    # 설계 합의: 진짜 내 잔존이 3분을 넘기는 드문 경우도 빈 완료가 아니라 명시적 안전
     # 정지가 옳다 - 이 케이스가 그 계약을 못 박습니다 (가상 시계로 대기 생략).
     $script:useVirtualClock = $true
+    # 첫 판독은 좁은 칸의 글이 비어 다시 읽습니다. 기다리는 60번의 마지막 글만 수가 다릅니다 (지어낸 글 - 멈출 때의 글에 처음이 아니라 마지막 판독이 들어가는지 봄)
     $script:questTrackerText = '채집 장소 탐색 ㅇX2 채집 0/10'
+    $script:narrowSeq = @('') + (@('채집장소탐색ㅇX2채집0/10') * 59) + @('채집장소탐색ㅇX2채집9/10')
     $script:stateSeq = @('present')
     $script:stateTail = 'present'
   }
@@ -543,6 +548,52 @@ switch ($Scenario) {
       }
     }
     $script:stateTail = 'absent'
+  }
+  { $_ -in @('resume-cut-mine', 'resume-cut-first', 'resume-cut-other', 'resume-cut-reverse', 'resume-other-stuck', 'leftover-other') } {
+    # '노을 양' 을 고름. 이름의 앞이 깨져 '양' 만 읽히거나, 퀘스트 글 뒤로 비친 나무의 이름표가 함께 읽힘 (2026-12-29 눈밭 · 1272 창). 글은 모두 워커가 읽은 그대로이고 이름 표도 본체 값입니다
+    #   resume-cut-mine    = 그날 읽힌 글 넷을 이어 붙임 (처음 둘은 멈춘 판의 차례 그대로): 이름이 깨진 글 → '양' 만 → 이름표만 → 이름표 뒤에 온전한 이름 → 이어서 대기 (메뉴 0회)
+    #   resume-cut-first   = 첫 판독부터 '양' 만 → 다음 판독이 온전함 → 이어서 대기
+    #   resume-cut-other   = 정말 '양' 을 캐던 중 → 이어받지 않고, 끝난 뒤 새로 캠 (메뉴 1회)
+    #   resume-cut-reverse = 거꾸로 '양' 을 고름. 첫 판독 '노을양재십…' 으로 다른 대상임을 알 수 있음. 그것을 버리면 셋째의 '양期집…' 에서 이어받아 남의 것을 셈 (21:41:15 · 19 · 22 의 세 글)
+    #   resume-other-stuck = '갑옷 나무' 를 캐던 중이고 끝나지 않음 → 3분 뒤 멈춤
+    #   leftover-other     = 메뉴를 열었는데 퀘스트가 안 생김(확인 8회 가운데 한 번만 '있음'). 남은 글이 '양' → 멈춤
+    $script:useVirtualClock = $true
+    Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Name '$lifeSkillMenuTable')
+    $lifeSkillId = 'wool'
+    $lifeTargetName = $(if ($Scenario -eq 'resume-cut-reverse') { '양' } else { '노을 양' })
+    $script:menuResults = @($true, $true)
+    $script:countSeq = @('99/100')
+    $script:stateTail = 'absent'
+    $cutName = '수채집장소탐색양채집33/100'
+    $gathering = @('present') + @('absent', 'absent', 'absent')                                 # 캐는 중 · 사라짐
+    $newQuest = @('present', 'present') + $gathering                                            # 새로 만든 것: 생성 확인 둘부터
+    switch ($Scenario) {
+      'resume-cut-mine' {
+        $script:narrowSeq = @('수재수장소탐색•노그채집31서00', $cutName, '•재집장쇠탐색뾰족.나무2色집53/100', '수채집장소탐색뾰족나무노을양채집41/100')
+        $script:stateSeq = (@('present') * 4) + $gathering
+      }
+      'resume-cut-first' {
+        $script:narrowSeq = @($cutName, '수채집장소탐색•노을양채집62/100')
+        $script:stateSeq = (@('present') * 2) + $gathering
+      }
+      'resume-cut-other' {
+        $script:narrowSeq = @($cutName, $cutName, $cutName)
+        $script:stateSeq = (@('present') * 3) + @('absent', 'absent', 'absent') + $newQuest
+      }
+      'resume-cut-reverse' {
+        $script:narrowSeq = @('수채집장소탐택/노을양재십14/130', '수채집장소탐색노을는들쬐집15/100', '+째집장소탐색양期집15/100')
+        $script:stateSeq = (@('present') * 3) + @('absent', 'absent', 'absent') + $newQuest
+      }
+      'resume-other-stuck' {
+        $script:questTrackerText = '수채집장소탐색갑옷나무채집28/100'
+        $script:stateSeq = @('present')
+        $script:stateTail = 'present'
+      }
+      'leftover-other' {
+        $script:questTrackerText = $cutName
+        $script:stateSeq = @('absent', 'absent') + (@('absent') * 7) + @('present') + $newQuest
+      }
+    }
   }
   'start-unknown' {
     # 초기 확인 20회가 전부 unknown(로딩/다른 화면 지속) → 입력하지 않고 조건부 정지
@@ -766,11 +817,16 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('unknown')
     $script:stateTail = 'unknown'
   }
-  { $_ -in @('cut-still-there', 'cut-still-there-unread') } {
+  { $_ -in @('cut-still-there', 'cut-still-there-unread', 'cut-still-there-cut') } {
     # 퀘스트가 사실은 남아 있었음(잠깐 안 보인 것): 다시 시작할 때의 확인이 '진행 중'으로 보고 이어서 기다립니다 (메뉴 1회 · exit 0).
     # -unread = 그때 이름이 깨져 읽힘. 방금까지 캐던 것이라 그대로 이어서 기다려야 합니다 - 끝나기를 기다렸다가 새로 시작하면 같은 것을 두 번 캡니다.
-    # 글자는 12-25 '순무' 실기 그림의 판독 그대로입니다 (1272 창 - 그 판의 그림 29장 모두 이름을 못 정했음)
+    # 글자는 12-25 '순무' 실기 그림의 판독 그대로입니다 (1272 창 - 그 판에서 가장 흔했던 글)
     if ($Scenario -eq 'cut-still-there-unread') { $lifeTargetName = '순무'; $script:questTrackerText = '수채집장소탐색무채집0/100' }
+    # -cut = 그때 이름의 끝만 읽힘 (12-29 '노을 양' 의 '양'). 다른 대상으로 보면 끝나기를 기다렸다가 새로 시작합니다. 이름 표는 본체 값
+    if ($Scenario -eq 'cut-still-there-cut') {
+      Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Name '$lifeSkillMenuTable')
+      $lifeSkillId = 'wool'; $lifeTargetName = '노을 양'; $script:questTrackerText = '수채집장소탐색양채집33/100'
+    }
     $script:useVirtualClock = $true
     $script:menuResults = @($true, $true)
     $script:countSeq = @('30/100', '31/100', '99/100')

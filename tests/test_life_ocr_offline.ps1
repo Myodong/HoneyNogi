@@ -6,6 +6,7 @@
 #       ⑦ 도중에 끊긴 채집 (2026-12-25 실기 그림 네 판을 채집 사이클 함수에 그대로 흘림)
 #       ⑧ 큰 창 (2026-12-29 그림 1788 · 1908 - '내 정보' 알아보기와 '가까운 위치 찾기' 까지의 메뉴 순서. 창 크기를 맞추는 셈까지 워커 함수로)
 #       ⑧-라 채집 퀘스트가 있는지 (2026-12-29 그림 - 캐는 중인데 '사라졌다' 로 읽히던 것과 정말 사라진 것)
+#       ⑧-마 누구의 채집인지 (2026-12-29 그림 - '노을 양' 을 캐던 중에 시작했더니 '양' 으로 본 것과 나무의 이름표가 함께 읽힌 것)
 # 캡처 폴더가 없는 PC(부분 클론 등)에서는 건너뜁니다 (스킵 = 실패 아님).
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -365,7 +366,17 @@ try {
     @('1272_요일던전_없음_h10m30s27.png', 'absent'),   # 다 캔 뒤 - 1272 창
     @('1908_길드의뢰_없음_h02m33s56.png', 'absent')   # 다 캔 뒤 - 다른 퀘스트의 수 '0/5' · '4/5' 가 남음
   )
-  $missingPhotos = @($infoPhotos + $otherPhotos + $titlePhotos + $listPhotos + @($questPhotos | ForEach-Object { "$questDir\$($_[0])" }) | Where-Object { -not (Test-Path -LiteralPath (Join-Path $lifeImageRoot $_)) })
+  $ownerDir = '20261229_이미캐던중_시작_노을양'      # '노을 양' 을 캐는 중의 1272 창
+  # 그림, 고른 대상, 정해지는 이름 ('' = 못 정함 - 다음 판독을 기다림), 고른 대상을 안 알려 줄 때의 이름 (= 그 그림에서 그 이름이나 이름표가 정말 읽혔다는 것)
+  $ownerPhotos = @(
+    @("$ownerDir\1272_노을양_온전_h21m41s13.png", '노을 양', '노을 양', '노을 양'), @("$ownerDir\1272_노을양_온전_h21m41s13.png", '양', '노을 양', '노을 양'),
+    @("$ownerDir\1272_노을양_양만_h21m41s26.png", '노을 양', '', '양'), @("$ownerDir\1272_노을양_양만_h21m41s26.png", '뾰족 나무', '양', '양'),      # 이름의 앞이 깨져 '양' 만 읽힘
+    @("$ownerDir\1272_노을양_이름표붙음_h21m44s50.png", '노을 양', '노을 양', '뾰족 나무'), @("$ownerDir\1272_노을양_이름표붙음_h21m44s50.png", '뾰족 나무', '노을 양', '뾰족 나무'),      # 나무의 이름표 '뾰족 나무' 가 이름 앞에 붙음
+    @("$ownerDir\1272_노을양_이름표만_h21m46s29.png", '노을 양', '', '나무'), @("$ownerDir\1272_노을양_이름표만_h21m46s29.png", '나무', '', '나무'),      # 이름은 못 읽고 이름표만 읽힘
+    @("$ownerDir\1272_노을양_이름표앞_h21m46s04.png", '노을 양', '', '나무'), @("$ownerDir\1272_노을양_이름표앞_h21m46s04.png", '나무', '', '나무'),      # 〃 이름표가 제목줄 앞에 있음
+    @('20261225_v2113_채집넷_실기\프레임\4_순무\n_030335_883.png', '순무', '순무', '순무')      # '순부' 로 읽힘
+  )
+  $missingPhotos = @($infoPhotos + $otherPhotos + $titlePhotos + $listPhotos + @($questPhotos | ForEach-Object { "$questDir\$($_[0])" }) + @($ownerPhotos | ForEach-Object { $_[0] }) | Where-Object { -not (Test-Path -LiteralPath (Join-Path $lifeImageRoot $_)) })
   if (@(Get-ChildItem -LiteralPath $lifeImageRoot -Directory -Filter '20261229_큰창_*').Count -eq 0) {
     'SKIP 큰 창 그림이 없어 ⑧ 을 건너뜁니다 (로컬 전용 - 개발 PC 외)'
   } elseif ($missingPhotos.Count -gt 0) {
@@ -581,6 +592,18 @@ public static class HoneyNogiInput {
         $script:lifeEmptyWideStreak = 0
         $questState = Get-LifeQuestState -Game $Game
         Assert ($questState -eq $questPhoto[1]) "채집 퀘스트가 있는지 [$($questPhoto[0])] 기대=$($questPhoto[1]) (읽은 것=$questState, 좁은 칸='$($script:lifeQuestStateEvidence.Narrow)', 넓은 칸='$($script:lifeQuestStateEvidence.Wide)')"
+      }
+
+      # ⑧-마 누구의 채집인지 (2026-12-29): 위의 상태 판독이 남긴 좁은 칸의 글로, 캐던 중에 시작했을 때와 똑같이 이름을 정합니다 (판정식의 진리표는 test_life_gather)
+      foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-LifeQuestOwnerText', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Get-LifeRepairedTexts')) { Invoke-Expression $definition }
+      foreach ($ownerPhoto in $ownerPhotos) {
+        Open-LifePhoto $ownerPhoto[0]
+        $script:lifeEmptyWideStreak = 0
+        $questState = Get-LifeQuestState -Game $Game
+        $ownerText = Get-LifeQuestOwnerText -QuestText $script:lifeQuestStateEvidence.Narrow
+        $questOwner = Get-LifeQuestOwner -QuestText $ownerText -Order (Get-LifeAllTargetNames) -TargetName $ownerPhoto[1]
+        $plainOwner = Get-LifeQuestOwner -QuestText $ownerText -Order (Get-LifeAllTargetNames)
+        Assert ($questState -eq 'present' -and $questOwner -ceq $ownerPhoto[2] -and $plainOwner -ceq $ownerPhoto[3]) "누구의 채집인지 [$(Split-Path -Leaf $ownerPhoto[0])] 고른 대상 '$($ownerPhoto[1])' → '$($ownerPhoto[2])', 안 알려 주면 '$($ownerPhoto[3])' (읽은 것='$questOwner' · '$plainOwner' · $questState, 좁은 칸='$($script:lifeQuestStateEvidence.Narrow)')"
       }
       $script:lifeWindowPhoto.Dispose(); $script:lifeWindowPhoto = $null
     }

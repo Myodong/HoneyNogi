@@ -830,6 +830,30 @@ Assert-Case '소유 범위: 이동 안내만으로는 미확정 (이름 근거 �
   (Get-LifeQuestOwnerText -QuestText '목적지로이동[주간목표]뾰족나무') ''
 Assert-Case '소유 범위: 제목줄 형태는 전체 유지 (기존 계약)' `
   (Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText '채집 장소 탐색 우물 채집 3/10') -Order @('물', '우물')) '우물'
+# 2026-12-29 눈밭에서 '노을 양' 을 캐던 중에 시작: 이름의 앞이 깨져 '양' 만 읽힌 글을 정말 있는 대상 '양' 으로 정해 3분을 기다리다 멈췄습니다. 같은 판에서는 퀘스트 글 뒤로 비친
+# 나무의 초록 이름표('뾰족 나무')가 이름으로 잡히기도 했습니다. 고른 대상을 알려 주면 ① 이름은 '채집' 바로 앞에 붙은 것만 보고 ② 고른 이름 안에 든 짧은 이름으로는 정하지 않습니다.
+# 차례 = 읽힌 글, 고른 대상('' = 안 알려 줌 - 예전 그대로), 정해지는 이름, 무엇을 보는지. 글은 모두 워커가 읽은 그대로이고, 지어낸 것은 그렇게 적었습니다
+foreach ($cutNameCase in @(
+    @('수채집장소탐색양채집33/100', '노을 양', '', "끝만 남은 '노을 양' (멈춘 판의 글)"), @('수채집장소탐색양채집33/100', '양', '양', '고른 대상이 바로 그 이름'),
+    @('수채집장소탐색양채집33/100', '뾰족 나무', '양', '고른 이름에 안 든 이름은 다른 대상'), @('수채집장소탐색양채집33/100', '', '양', '고른 대상을 안 알려 줌'),
+    @('광맥채집31/100검은구멍출현', '백금 광맥', '', "끝만 남은 '백금 광맥' (제목줄이 없는 글)"), @('至나무채집67/100검=구명출현', '비늘 나무', '', "끝만 남은 '비늘 나무'"),
+    @('수채집장소탐색•결원빛무리채집3/100', '설원 빛 무리', '', "끝만 남은 '설원 빛 무리'"),
+    @('수채집장소탐색양채집33/100', '양파', '', "앞에 든 이름이어도 같음 ('양파' 의 '양')"),
+    @('수채집장소탐색•노을양채집62/100', '노을 양', '노을 양', '온전한 이름'), @('수채집장소탐색•노을양채집62/100', '양', '노을 양', "'양' 을 골랐어도 긴 이름이 이김"),
+    @('수채집장소탐택/노을양재십14/130', '양', '노을 양', "'채집' 이 '재십' 으로 깨짐 - 이 글을 버리면 다음에 읽힌 '양' 을 고른 대상으로 봄"),
+    @('부세轡황자탐스4노을양집25/100', '노을 양', '노을 양', "'채' 가 빠짐"),
+    @('•둥지채칩9/10', '둥지', '둥지', "'집' 이 '칩' 으로 깨짐 (읽힌 적 있는 '칩9/10' 앞에 이름을 붙인 글)"), @('깔끔버섯훼魯7/10', '깔끔 버섯', '깔끔 버섯', "'채집' 이 '훼魯' 로 깨짐 (읽힌 적 있는 '훼魯7/10' 앞에 이름을 붙인 글)"),
+    @('수채집장소탐색뾰족나무노을양채집41/100', '노을 양', '노을 양', '이름표가 이름 앞에 붙음'), @('수채집장소탐색뾰족나무노을양채집41/100', '뾰족 나무', '노을 양', '〃 이름표와 같은 대상을 고름'),
+    @('수채집장소탐색뾰족나무노을양채집41/100', '', '뾰족 나무', '〃 고른 대상을 안 알려 줌'),
+    @('•재집장쇠탐색뾰족.나무2色집53/100', '노을 양', '', '이름표만 읽힘'), @('•재집장쇠탐색뾰족.나무2色집53/100', '나무', '', '〃 이름표와 같은 대상을 고름'),
+    @('들나무수채집장소탐색•므향채집50/100', '노을 양', '', '이름표가 제목줄 앞에 있음'), @('들나무수채집장소탐색•므향채집50/100', '나무', '', '〃 이름표와 같은 대상을 고름'),
+    @('수채집장소탐색갑옷나부채집5/100', '갑옷 나무', '갑옷 나무', '깨진 글자를 고쳐 읽은 글에서 맞음'), @('수채집장소탐색나부채집25/100', '갑옷 나무', '', "〃 끝만 남은 '갑옷 나무'"),
+    @('채집장소탐색*40고十맥채집3/10', '철 광맥', '철 광맥', "깨진 이름에 식의 기호 '*' 가 들어 있음 (목록에서 읽힌 깨짐을 퀘스트 글에 넣은 글)"),
+    @('채집장소탐색고十맥채집3/10', '은 광맥', '', "깨진 이름으로 맞은 '광맥' 도 끝만 남은 것으로 봄 (목록에서 읽힌 깨짐을 퀘스트 글에 넣은 글)"),
+    @('수채집장소탐색•순부채집98/100', '순무', '순무', "작은 창의 '순무' (2026-12-25)"), @('수채집장소탐색•순부채집98/100', '', '순무', "〃 고른 대상을 안 알려 줌 ('남은 퀘스트' 확인이 부르는 꼴)"))) {
+  Assert-Case "소유: $($cutNameCase[3]) - 고른 대상 '$($cutNameCase[1])' · 글 '$($cutNameCase[0])'" `
+    $(try { Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText $cutNameCase[0]) -Order (Get-LifeAllTargetNames) -TargetName $cutNameCase[1] } catch { "오류: $_" }) $cutNameCase[2]
+}
 # ── ②a 좁은 판독 → 넓은 판독 2단 구조 (2026-08-09 감사 - 이전 스텁으로는 검증 불가였음) ──
 # 실사고: 획득 경험치 배지가 첫 줄(좁은 ROI)을 덮고 퀘스트는 아래로 밀렸는데, 좁은 판독만
 # 보고 '없음'으로 확정해 진행 중인 채집을 완료로 처리했습니다.
@@ -1204,14 +1228,11 @@ Assert-Case "사이클: '우물' 퀘스트를 목표 '물' 이 인수하지 않�
 Assert-Case '사이클: 다른 대상 대기 로그' `
   ([bool](@($sim.Out | Where-Object { "$_" -match '다른 대상의 채집이 진행 중' }).Count -ge 1)) 'True'
 # 2026-08-14 실사고 (계약 반전): 이름 미확정 잔존 퀘스트를 '내 것'으로 인수해 그 소멸만으로
-# 빈 사이클 3건을 완료로 계상. 이제 미확정은 '다른 대상'과 동일 - 대기 후 메뉴로 새로 시작
+# 빈 사이클 3건을 완료로 계상. 이제 끝까지 미확정이면 '다른 대상'과 동일 - 대기 후 메뉴로 새로 시작 (기다리는 동안 이름을 다시 읽는 것은 아래 '이어받기' · '끝만 읽힘')
 $sim = Invoke-CycleSim 'resume-unreadable'
 Assert-Case '사이클: 이름 미확정 잔존은 인수하지 않음 - 대기 후 메뉴로 새로 시작 → exit 0' ('{0}/m{1}' -f $sim.Exit, $sim.Menu) '0/m1'
-Assert-Case '사이클: 미확정 잔존 안내 로그 (새로 시작 방침 명시)' `
-  ([bool](@($sim.Out | Where-Object { "$_" -match '끝나기를 기다린 뒤 새로 시작합니다' }).Count -ge 1)) 'True'
-$sim = Invoke-CycleSim 'resume-unreadable-stuck'
-Assert-Case '사이클: 미확정 잔존이 안 끝나면 메뉴 미진입 조건부 정지 → exit 4 (명시적 안전 정지 계약 - Codex 합의)' `
-  ('{0}/m{1}' -f $sim.Exit, $sim.Menu) '4/m0'
+Assert-Case '사이클: 미확정 잔존 안내 로그 (다시 읽으면서 기다린다는 것과 그 다음을 알림)' `
+  (@($sim.Out | Where-Object { "$_" -match '대상 이름을 확정하지 못했습니다 .* - 다시 읽으면서 기다립니다 \(고른 대상이면 이어서 대기, 아니면 끝난 뒤 새로 시작\)$' }).Count) 1
 # 게임플레이 화면을 확정 못 하면 입력하지 않고 정지 (로딩/다른 화면에서 메뉴를 열면 사고)
 $sim = Invoke-CycleSim 'start-unknown'
 Assert-Case '사이클: 초기 확인이 전부 unknown → exit 4, 메뉴 미진입' ('{0}/m{1}' -f $sim.Exit, $sim.Menu) '4/m0'
@@ -1342,7 +1363,8 @@ $cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 
   'material-before-menu', 'material-while-waiting', 'material-left-at-start', 'cut-still-there', 'cut-still-there-unread', 'cut-then-other', 'cut-fresh-limits', 'unseen-allowed', 'unseen-over',
   'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone',
   'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered',
-  'gone-snow', 'gone-snow-start', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never')
+  'gone-snow', 'gone-snow-start', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never',
+  'resume-cut-mine', 'resume-cut-first', 'resume-cut-other', 'resume-cut-reverse', 'resume-other-stuck', 'resume-unreadable-stuck', 'cut-still-there-cut', 'leftover-other')
 
 $sim = $cutSims['cut-then-done']
 Assert-Case '끊김: 3/100 에서 끊기면 다시 캐서 다 캔 뒤 한 번으로 셈 → exit 0 · 메뉴 2 · 완료 줄 1' `
@@ -1397,14 +1419,17 @@ Assert-Case '준비물 부족: 시작할 때의 첫 확인이 준비물 부족�
 # (처음 시작할 때 이름을 못 읽은 것은 예전대로 내 것으로 보지 않음 - 위 'resume-unreadable')
 foreach ($stillCase in @(
     @{ S = 'cut-still-there'; D = '이름을 읽음'; U = 0 },
-    @{ S = 'cut-still-there-unread'; D = '이름을 못 읽음 (12-25 순무)'; U = 1 })) {
+    @{ S = 'cut-still-there-unread'; D = '이름을 못 읽음 (12-25 순무)'; U = 1 },
+    @{ S = 'cut-still-there-cut'; D = "이름의 끝만 읽음 (12-29 '노을 양' 의 '양')"; U = 1 })) {
   $sim = $cutSims[$stillCase.S]
   Assert-Case "끊김: 퀘스트가 사실은 남아 있었으면 메뉴를 다시 열지 않고 이어서 기다림 - $($stillCase.D) → exit 0 · 메뉴 1 · 완료 줄 1" `
     ('{0}/m{1}/s{2} · 완료 {3} · 이름 못 정함 {4}' -f $sim.Exit, $sim.Menu, $sim.State, (Get-SimLineCount $sim '1사이클 완료'),
       (Get-SimLineCount $sim '대상 이름을 확정하지 못했습니다')) "0/m1/s14 · 완료 1 · 이름 못 정함 $($stillCase.U)"
 }
-Assert-Case '끊김: 이름을 못 읽은 채 이어서 기다릴 때의 글 - 읽힌 글자와 까닭' `
-  (Get-SimLineCount $cutSims['cut-still-there-unread'] "^LOG \[생활\] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 \(판독 '수채집장소탐색무채집0/100'\) - 방금까지 캐던 것이라 이어서 기다립니다$") 1
+foreach ($stillText in @(@('cut-still-there-unread', '수채집장소탐색무채집0/100'), @('cut-still-there-cut', '수채집장소탐색양채집33/100'))) {
+  Assert-Case "끊김: 이름을 못 정한 채 이어서 기다릴 때의 글 - 읽힌 글자와 까닭 ($($stillText[0]))" `
+    (Get-SimLineCount $cutSims[$stillText[0]] "^LOG \[생활\] 진행 중인 퀘스트의 대상 이름을 확정하지 못했습니다 \(판독 '$($stillText[1])'\) - 방금까지 캐던 것이라 이어서 기다립니다$") 1
+}
 Assert-Case "끊김: 위에서 쓴 글자(12-25 순무 그림)는 진짜 이름표로도 대상을 못 정함" `
   ('{0}/{1}' -f (Test-LifeQuestFragments -QuestText '수채집장소탐색무채집0/100'),
     (Get-LifeQuestOwner -QuestText (Get-LifeQuestOwnerText -QuestText '수채집장소탐색무채집0/100') -Order (Get-LifeAllTargetNames))) 'True/'
@@ -1486,6 +1511,36 @@ foreach ($rereadCase in @(
       (Get-SimLineCount $sim '1사이클 완료'), (@($sim.Out | Where-Object { "$_" -match '종료 판정: ' } | ForEach-Object { ("$_" -split '종료 판정: ')[1] }) -join ' / ')) `
     "$($rereadCase.X) · 완료 1 · 목표 100개 · 읽은 수 99개 · 못 본 시간 9.0초 → 다 캠"
 }
+
+# 이름의 끝만 읽히거나 나무의 이름표가 이름으로 읽힘 (2026-12-29 '노을 양' 을 캐던 중에 시작). '정할 때까지' · '메뉴까지' 는 위와 같습니다.
+# R = 차례로 들어간 글 (글머리 점 '•' 은 흉내 프로세스의 출력 부호에 없어 뺌)
+foreach ($cutNameSim in @(
+    @{ S = 'resume-cut-mine'; X = '0/m0 · 고른 대상 1 · 다른 대상 0 · 이전 채집 끝 0 · 정할 때까지 4 · 메뉴까지 -1'; D = "'양' 만 읽힌 글과 이름표만 읽힌 글로는 정하지 않고, 이름이 온전히 읽힌 넷째 판독에서 이어서 대기";
+       R = '수재수장소탐색노그채집31서00 | 수채집장소탐색양채집33/100 | 재집장쇠탐색뾰족.나무2色집53/100 | 수채집장소탐색뾰족나무노을양채집41/100' },
+    @{ S = 'resume-cut-first'; X = '0/m0 · 고른 대상 1 · 다른 대상 0 · 이전 채집 끝 0 · 정할 때까지 2 · 메뉴까지 -1'; D = "첫 판독부터 '양' 이어도 다시 읽어 이어서 대기";
+       R = '수채집장소탐색양채집33/100 | 수채집장소탐색노을양채집62/100' },
+    @{ S = 'resume-cut-other'; X = '0/m1 · 고른 대상 0 · 다른 대상 0 · 이전 채집 끝 1 · 정할 때까지 -1 · 메뉴까지 6'; D = "정말 '양' 을 캐는 중이면 이어받지 않음 - 끝난 뒤 새로 캠";
+       R = '수채집장소탐색양채집33/100 | 수채집장소탐색양채집33/100 | 수채집장소탐색양채집33/100' },
+    @{ S = 'resume-cut-reverse'; X = '0/m1 · 고른 대상 0 · 다른 대상 1 · 이전 채집 끝 1 · 정할 때까지 -1 · 메뉴까지 6'; D = "거꾸로 '양' 을 골랐는데 '노을 양' 을 캐는 중이면 이어받지 않음 - 첫 판독의 '노을양재십' 에서 다른 대상으로 정함";
+       R = '수채집장소탐택/노을양재십14/130 | 수채집장소탐색노을는들쬐집15/100 | +째집장소탐색양期집15/100' })) {
+  $sim = $cutSims[$cutNameSim.S]
+  Assert-Case "끝만 읽힘: $($cutNameSim.D) → 완료 한 번" `
+    ('{0}/m{1} · 고른 대상 {2} · 다른 대상 {3} · 이전 채집 끝 {4} · 정할 때까지 {5} · 메뉴까지 {6} · 완료 {7}' -f $sim.Exit, $sim.Menu, (Get-SimLineCount $sim '이름을 다시 읽었습니다 .*고른 대상이라'),
+      (Get-SimLineCount $sim '다른 대상이라 끝나기를|다른 대상의 채집이 진행 중입니다'), (Get-SimLineCount $sim '이전 채집이 끝났습니다'), (Get-SimStatesBefore $sim '이름을 다시 읽었습니다'),
+      (Get-SimStatesBefore $sim '^MENU#1$'), (Get-SimLineCount $sim '1사이클 완료')) "$($cutNameSim.X) · 완료 1"
+  Assert-Case "끝만 읽힘: 〃 들어간 글 ($($cutNameSim.S))" (@($sim.Out | Where-Object { "$_" -match '^NARROW#' } | ForEach-Object { ("$_" -split '=', 2)[1] -replace '[•?]', '' }) -join ' | ') $cutNameSim.R
+}
+# 3분이 지나도 안 끝나 멈출 때의 글은 둘입니다: 다른 대상의 이름이 읽혔는가, 끝내 이름을 못 정했는가 (고른 대상이었을 수도 있어 '다른 채집' 이라고 하지 않음)
+foreach ($stuckCase in @(
+    @{ S = 'resume-other-stuck'; X = "진행 중이던 다른 채집이 끝나지 않아 '노을 양' 을 시작할 수 없습니다 - 조건부 정지"; D = "'갑옷 나무' 를 캐는 중" },
+    @{ S = 'resume-unreadable-stuck'; X = "진행 중인 채집이 '사과나무' 인지 끝내 읽지 못했습니다. 그 채집이 끝난 뒤 다시 시작해 주세요 (마지막 판독 '채집장소탐색ㅇX2채집9/10') - 조건부 정지"; D = '이름이 끝까지 깨짐' })) {
+  $sim = $cutSims[$stuckCase.S]
+  Assert-Case "이어받기: $($stuckCase.D) - 안 끝나면 메뉴를 열지 않고 멈춤 → exit 4 · 메뉴 0 · 멈출 때의 글" ('{0}/m{1} · {2}' -f $sim.Exit, $sim.Menu, (Get-SimLastLog $sim)) "4/m0 · $($stuckCase.X)"
+}
+# 메뉴를 열었는데 퀘스트가 안 생긴 뒤의 '남은 퀘스트' 확인에는 고른 대상을 알려 주지 않습니다 (여기서 끝만 읽힌 이름 때문에 잘못 멈춘 적은 없음)
+$sim = $cutSims['leftover-other']
+Assert-Case "남은 퀘스트: 글이 '양' 이면 예전처럼 다른 대상으로 보고 멈춤 → exit 4 · 메뉴 1" ('{0}/m{1} · {2}' -f $sim.Exit, $sim.Menu, (Get-SimLastLog $sim)) `
+  "4/m1 · 다른 채집 퀘스트가 진행 중이라 '노을 양' 을 시작할 수 없습니다 (판독 '수채집장소탐색양채집33/100') - 조건부 정지"
 
 # ── ⑥ 스킬 테이블/이형 데이터 가드 ──
 $expectedSkillKeys = @('daily', 'wood', 'mining', 'herb', 'wool', 'harvest', 'hoe', 'insect')
@@ -2080,9 +2135,8 @@ Assert-Case '배선: 완료 · 다른 대상 · 시작 확인은 정하기 직�
   (($workerText -match "if \(\`$absentStreak -ge 3\) \{\s*\r?\n[\s\S]{0,500}\`$confirmedState = Confirm-LifeQuestAbsent -Game \`$Game\s*\r?\n\s*if \(\`$confirmedState -ne 'absent'\) \{[\s\S]{0,400}완료 판정 취소") -and
    ($workerText -match "if \(\`$otherProbe -eq 'absent' -and \`$otherGoneStreak -ge 2\) \{ \`$otherProbe = Confirm-LifeQuestAbsent -Game \`$Game \}") -and
    ($workerText -match "if \(\`$probeState -eq 'absent' -and \`$initialAbsentProbe -ge 1\) \{ \`$probeState = Confirm-LifeQuestAbsent -Game \`$Game \}")) 'True'
-Assert-Case '배선: 시작 시 타 대상 채집이 끝나기를 대기 (메뉴 진입 금지 + 한도 내)' `
-  (($workerText -match '다른 대상의 채집이 진행 중입니다[\s\S]{0,200}끝나기를 기다립니다') -and
-   ($workerText -match '진행 중이던 다른 채집이 끝나지 않아[\s\S]{0,120}exit 4')) 'True'
+Assert-Case "배선: 시작할 때 다른 대상이면 '끝나기를 기다립니다' 안내 로그가 있음 (안 끝나면 멈추는 것은 위 흉내 resume-other-stuck 이 봄)" `
+  ($workerText -match '다른 대상의 채집이 진행 중입니다[\s\S]{0,200}끝나기를 기다립니다') 'True'
 # 소멸 확정도 연속 3회 (1회 판독 확정은 트래커 가림에 그대로 당함 - 2026-08-07 실기)
 Assert-Case '배선: 타 대상 채집 소멸 판정은 연속 3회 확인' `
   (($workerText -match '\$otherGoneStreak = 0') -and
