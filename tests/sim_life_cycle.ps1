@@ -3,7 +3,7 @@
 # 워커의 Invoke-LifeGatherCycle 본체를 AST 로 추출하고, 화면/입력 의존을 전부 스텁으로
 # 바꾼 뒤 시나리오별 모의 시퀀스를 돌려 '종료 코드'와 '호출 궤적'을 검증 가능하게 합니다.
 # 궤적은 [Console]::WriteLine 으로 남깁니다 (Write-Output 은 함수 반환값을 오염시킴 - PS 5.1).
-# -FrameDir / -FrameFrom 은 'replay' 시나리오 전용입니다 (test_life_ocr_offline.ps1 ⑦ 이 부름)
+# -FrameDir / -FrameFrom 은 'replay' · 'replay-resume' 시나리오 전용입니다 (test_life_ocr_offline.ps1 ⑦ 이 부름)
 param([string]$Scenario, [string]$FrameDir = '', [string]$FrameFrom = '')
 
 $ErrorActionPreference = 'Stop'
@@ -20,7 +20,9 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectR
       # 사이클 한도 x 사용자 양보 상호작용도 본체로 검증합니다 (2026-09-09 사후 리뷰 P1)
       'Get-YieldAdjustedDeadline', 'Get-LifeCycleDeadline',
       # 못 누른 까닭의 글 (2026-12-27 '다른 창' 설계 나40) · '없음' 으로 정하기 앞의 확인
-      'Get-InputSkipText', 'Confirm-LifeQuestAbsent')) {
+      'Get-InputSkipText', 'Confirm-LifeQuestAbsent',
+      # 다음 판독까지의 3초 - '없음' 뒤에는 가운데서 한 번 더 읽음 (2026-12-29 '3초마다 지나가는 빛')
+      'Wait-LifeNextRead')) {
   Invoke-Expression $definition
 }
 # 소유 판정이 쓰는 실제 데이터 (이형 표 / 공통 치환 쌍) - 스텁이 아니라 본체 값을 그대로 씁니다
@@ -253,8 +255,21 @@ $script:captureFailAfterStateCalls = 0
 # N 번째 상태 판독 안에서 기다림 (0 = 사용 안 함). 조작 양보 · 가려짐 기다림처럼 시계와 총 장부가 함께 흐릅니다 (2026-12-27 '다른 창' 설계 나6). 가상 시계에서만
 $script:readWaitAtState = 0
 $script:readWaitSeconds = 0
+# 쉬는 가운데의 판독(Wait-LifeNextRead)은 위의 차례를 쓰지 않고 여기서 따로 답합니다 (궤적 MID#). 비었거나 다 쓰면 '없음' = 가운데서도 못 본 것이라 흐름이 예전과 같습니다.
+# 'capture-fail' = 그 판독에서 화면이 안 그려짐 / 'present+popup' = 보인 바로 뒤에 구매 팝업이 뜸
+$script:midSeq = @()
+$script:midCalls = 0
+function Test-MidwayRead { return ((Get-PSCallStack)[2].FunctionName -eq 'Wait-LifeNextRead') }   # 이것을 부른 판독 함수를 누가 불렀는가
 function Get-LifeQuestState {
   param($Game)
+  if (Test-MidwayRead) {
+    $midState = $(if ($script:midCalls -lt $script:midSeq.Count) { [string]$script:midSeq[$script:midCalls] } else { 'absent' })
+    $script:midCalls++
+    [Console]::WriteLine("MID#$($script:midCalls)=$midState")
+    if ($midState -eq 'capture-fail') { $script:screenCaptureFailing = $true; return 'unknown' }
+    if ($midState -eq 'present+popup') { $script:purchaseOpen = $true; return 'present' }
+    return $midState
+  }
   $script:stateCalls++
   if ($script:readWaitAtState -gt 0 -and $script:stateCalls -eq $script:readWaitAtState) {
     Start-Sleep -Seconds $script:readWaitSeconds
@@ -917,6 +932,96 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
       }
     }
   }
+  { $_ -like 'light-*' } {
+    # 게임은 진행 중인 퀘스트 줄에 3초마다 빛을 지나가게 하고, 그 순간에는 글이 깨져 '없음' 으로 읽히기 쉽습니다 (2026-12-29 '노을 양' 실기 그림). 여기서는 빛이 지나는 0.5초 동안은 늘 '없음' 입니다.
+    # 초 = 첫 판독부터. 판독 하나에 0.06초가 들어(실기 로그의 간격 3.06초), 3초마다 읽으면 한 번 걸린 뒤 여덟 번까지 이어서 걸립니다.
+    #   Light 빛이 처음 지나는 때 · Gone 퀘스트가 정말 사라지는 때 · Per 하나를 캐는 초 (목표 10개) · Owner 퀘스트 글의 이름 · Popup 판독 앞에서 팝업을 보는 데 드는 초
+    #   Blur 정기 판독에서 이름이 깨져 읽히는 글 (가운데 판독에서만 온전함) · NoCount 가운데 판독의 글에 수가 없음 (바로 다시 읽으면 있음). 메뉴를 연 뒤에는 새 퀘스트가 15초 동안 있음
+    #   Cap 더 늘지 않는 수 (캐릭터가 멈춤) · Wait 가운데서 본 바로 뒤의 팝업 확인이 기다리는 초 - 사용자 조작이 끝나기를, Covered 면 다른 창이 걷히기를 · Lost 그 팝업 확인에서 화면이 안 찍힘 (기다린 것은 없음)
+    $script:useVirtualClock = $true
+    $workerFile = Join-Path $projectRoot 'mabinogi_run_once.ps1'
+    Invoke-Expression (Get-SourceAssignmentText -Path $workerFile -Name '$lifeSkillMenuTable')
+    Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Get-LifeQuestCountText')))
+    $lifeSkillId = 'wool'; $lifeTargetName = '노을 양'
+    $script:menuResults = @($Scenario -eq 'light-other')
+    $script:light = $(switch ($Scenario) {
+        'light-start' { @{ Light = 0; Gone = 31; Per = 3; Owner = '노을양' } }              # 시작 확인의 첫 판독부터 걸림
+        'light-other' { @{ Light = 6.1; Gone = 40; Per = 3; Owner = '뾰족나무' } }           # 다른 대상이 끝나기를 기다리는 둘째 판독부터
+        'light-gather' { @{ Light = 6.1; Gone = 31; Per = 3; Owner = '노을양' } }            # 캐는 중의 둘째 판독부터
+        'light-gather-gone' { @{ Light = 7.1; Gone = 8.7; Per = 3; Owner = '노을양'; Popup = 0.5 } }   # 가운데서 본(8.68초) 바로 뒤에 정말 사라짐
+        'light-recount' { @{ Light = 7.1; Gone = 9.5; Per = 3; Owner = '노을양'; Popup = 0.5; NoCount = $true } }   # 가운데서 본 글에 수가 없어 바로 다시 읽음(9.24초). 그 뒤에 사라짐
+        'light-name' { @{ Light = 6.1; Gone = 31; Per = 3; Owner = '노을양'; Blur = '노그' } }   # 이미 캐던 중에 시작 - 이름을 가운데 판독으로만 정할 수 있음
+        'light-wait' { @{ Light = 6.1; Gone = 28.5; Per = 1; Cap = 5; Owner = '노을양'; Wait = 20 } }   # 가운데서 본(7.74초) 바로 뒤에 조작을 20초 기다림. 그 뒤(27.74초)에도 있다가 곧 끊김
+        'light-wait-gone' { @{ Light = 6.1; Gone = 20; Per = 1; Cap = 5; Owner = '노을양'; Wait = 20; Covered = $true } }   # 가려져 기다리는 사이에 사라짐
+        'light-lost' { @{ Light = 6.1; Gone = 10; Per = 0.5; Cap = 5; Owner = '노을양'; Lost = $true } }   # 가운데서 본(7.74초) 바로 뒤에 화면이 한 번 안 찍히고, 돌아오기 앞에 끊김
+      })
+    if ($null -eq $script:light) { [Console]::WriteLine("FAIL 알 수 없는 시나리오: $Scenario"); exit 98 }
+    $script:lightFrom = $null; $script:questFrom = 0
+    if ($script:light.Popup) { function Invoke-PurchasePopupSweep { param($Game) Start-Sleep -Milliseconds ([int]($script:light.Popup * 1000)); return $false } }
+    if ($script:light.Wait) {
+      function Invoke-PurchasePopupSweep {
+        # 한 번만 기다립니다. 바꾸는 값은 진짜와 같게: 조작 = 두 장부 (Move-CursorOutsideGame) · 가려짐 = 총 장부와 판독 번호, 누르기 물림 (Wait-GameUncoveredForRead)
+        param($Game)
+        $waitSeconds = $script:light.Wait
+        if ($script:midCalls -ne 1 -or -not $waitSeconds) { return $false }
+        $script:light.Wait = 0
+        Start-Sleep -Seconds $waitSeconds
+        $script:userYieldTotalMs = [double]$script:userYieldTotalMs + $waitSeconds * 1000
+        if ($script:light.Covered) { $script:captureFailSerial = 1 + [int]$script:captureFailSerial; $script:clickHoldAfterWait = $true }
+        else { $script:userTouchTotalMs = [double]$script:userTouchTotalMs + $waitSeconds * 1000 }
+        return $false
+      }
+    }
+    if ($script:light.Lost) {
+      $script:captureRecoverAfterProbes = 1   # 다음 회전의 탐침 한 번에 돌아옴
+      function Invoke-PurchasePopupSweep {
+        # 한 번만 안 찍힙니다. 바꾸는 값은 진짜(Register-CaptureFailure)와 같게 - 판독 번호 · 끊김 번호 · 안 찍히는 중. 장부는 그대로입니다
+        param($Game)
+        if ($script:midCalls -ne 1 -or -not $script:light.Lost) { return $false }
+        $script:light.Lost = $false
+        $script:captureFailSerial = 1 + [int]$script:captureFailSerial; $script:captureLossSerial = 1 + [int]$script:captureLossSerial; $script:screenCaptureFailing = $true
+        [Console]::WriteLine("LOST 번호 $($script:captureFailSerial) · 끊김 $($script:captureLossSerial) · 장부 $([double]$script:userYieldTotalMs)")
+        return $false
+      }
+    }
+    function Get-LightText {
+      # 지금 퀘스트 줄이 읽히는 글. 빛이 지나는 중이거나 퀘스트가 없으면 빈 글
+      param([switch]$Midway)
+      $at = ((Get-Date) - $script:lightFrom).TotalSeconds
+      if ($at -ge $script:light.Gone -or ($at -ge $script:light.Light -and (($at - $script:light.Light) % 3) -lt 0.5)) { return '' }
+      $count = [Math]::Min($(if ($script:light.Cap) { $script:light.Cap } else { 9 }), [Math]::Floor(($at - $script:questFrom) / $script:light.Per))
+      return "수채집장소탐색$(if ($script:light.Blur -and -not $Midway) { $script:light.Blur } else { $script:light.Owner })채집$(if (-not ($Midway -and $script:light.NoCount)) { "$count/10" })"
+    }
+    function Get-GameRegionOcrText { param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine) return (Get-LightText) }   # 상태를 읽은 글에 수가 없으면 다시 읽음
+    function Get-LifeQuestState {
+      param($Game)
+      if ($script:screenCaptureFailing) { return 'unknown' }   # 원문 첫 줄과 같음 - 안 찍히는 중에는 읽지 않음
+      $midway = Test-MidwayRead
+      if ($null -eq $script:lightFrom) { $script:lightFrom = Get-Date }
+      $at = ((Get-Date) - $script:lightFrom).TotalSeconds
+      if ($script:menuCalls -gt 0 -and $script:questFrom -eq 0) { $script:questFrom = $at; $script:light.Gone = $at + 15; $script:light.Per = 1.5; $script:light.Owner = '노을양' }
+      $text = Get-LightText -Midway:$midway
+      $state = $(if ($text) { 'present' } else { 'absent' })
+      $script:lifeQuestStateEvidence = @{ Narrow = $text; Wide = ''; Hud = '' }
+      if ($midway) { $script:midCalls++ } else { $script:stateCalls++ }
+      [Console]::WriteLine(('{0}={1}@{2:0.0}' -f $(if ($midway) { "MID#$($script:midCalls)" } else { "STATE#$($script:stateCalls)" }), $state, $at))
+      Start-Sleep -Milliseconds 60
+      return $state
+    }
+  }
+  { $_ -in @('mid-unknown', 'mid-capture-fail', 'mid-popup') } {
+    # 쉬는 가운데의 판독: '모름' 은 버림 · 화면이 안 그려졌으면 이어 센 '없음' 을 비움 · 보인 바로 뒤에 팝업이 떠 회전을 되돌려도 비워 둠
+    $script:useVirtualClock = $true
+    $script:menuResults = @($true)
+    $script:countSeq = @('9/10')
+    $script:stateSeq = @('absent', 'absent') + @('present', 'present') + @('present') + @('absent', 'absent', 'absent')
+    $script:stateTail = 'absent'
+    $script:midSeq = $(switch ($Scenario) {
+        'mid-unknown' { $script:stateSeq = @('unknown') + $script:stateSeq; @('unknown', 'unknown', 'unknown') }      # 맨 앞의 '모름' = 로딩 화면 (그 뒤의 3초에는 가운데서 안 읽음)
+        'mid-capture-fail' { $script:captureRecoverAfterProbes = 1; @('absent', 'capture-fail') }
+        'mid-popup' { @('absent', 'present+popup') }
+      })
+  }
   { $_ -like 'gone-*' } {
     # 옆에 둔 창에서 글을 쓰는 동안의 '없음' (2026-12-27 '다른 창' 점검). 상태 판독과 앞 창 확인은 본체 그대로이고, 화면은 가상 시계가 정합니다. 초 = 채집을 기다리기 시작한 때부터 (3초마다 읽음):
     #   Goal 목표 · First 처음 수 · Per 하나를 캐는 초(0 = 안 늚) · Gone 퀘스트가 사라지는 때 · Misread 퀘스트가 있는데 없다고 읽히는 때 · Until 4초부터 이때까지 옆 창에서 글을 씀 ·
@@ -936,8 +1041,9 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
         'gone-slip-retry' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 40 } }
         'gone-slip-stuck' { @{ Goal = 10; First = 8; Per = 40; Gone = 73; Until = 30; Side = 'slip'; RaiseFrom = 99999 } }
         'gone-covered' { @{ Goal = 10; First = 3; Per = 3; Gone = 24; Until = 60; Side = 'all' } }
-        # 2026-12-29 '비늘 나무' 73/100 - 13:13:52 · 56 · 59 에 읽힌 글 그대로 (눈밭의 흰 글). 퀘스트는 87초에 다 캐고 사라집니다
-        'gone-snow' { @{ Goal = 100; First = 72; Per = 3; Gone = 87; Side = 'none'; Snow = @{ 6 = @('', 'XIXF들하자i칩\100•二0-구로.•스-0'); 9 = @('73/100', 'XIÄF타세73/100•二0-구로.')
+        # 2026-12-29 '비늘 나무' 73/100 - 13:13:52 · 56 · 59 에 읽힌 글 그대로 (눈밭의 흰 글). 퀘스트는 87초에 다 캐고 사라집니다.
+        # 8 은 첫 '없음' 뒤에 쉬는 가운데(7.5초)의 판독입니다 - 거기서도 깨진 것으로 두어야 뒤의 두 글이 읽힙니다
+        'gone-snow' { @{ Goal = 100; First = 72; Per = 3; Gone = 87; Side = 'none'; Snow = @{ 6 = @('', 'XIXF들하자i칩\100•二0-구로.•스-0'); 8 = @('', 'XIXF들하자i칩\100•二0-구로.•스-0'); 9 = @('73/100', 'XIÄF타세73/100•二0-구로.')
               12 = @('제집7100-!생결육구명좋현|', 'EW•.H匐m7100가검은구명출현도아가기[주간목표]모험가길드의정기의뢰(기모험)卜길드의고난도심층공략016시간남음기가필요해') } } }
         # 그 퀘스트를 캐던 중에 시작함 - 첫 판독이 위의 둘째 글. 남은 27개를 10초에 하나씩 캐고 사라집니다 (기다리는 한도 3분보다 긺)
         'gone-snow-start' { @{ Goal = 100; First = 73; Per = 10; Gone = 273; Side = 'none'; Snow = @{ 3 = @('73/100', 'XIÄF타세73/100•二0-구로.') } } }
@@ -979,6 +1085,11 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     }
     function Get-LifeQuestState {
       param($Game)
+      if (Test-MidwayRead) {
+        $midState = $(if ($null -eq $script:gatherFrom) { 'absent' } else { Get-LifeQuestStateFromScreen -Game $Game })   # 화면을 보기 전(시작 확인)은 흉내
+        [Console]::WriteLine("MID=$midState")
+        return $midState
+      }
       $script:stateCalls++
       if ($script:stateCalls -le $script:stateSeq.Count) { $state = [string]$script:stateSeq[$script:stateCalls - 1] }
       else {
@@ -989,12 +1100,19 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
       return $state
     }
   }
-  'replay' {
+  { $_ -in @('replay', 'replay-resume') } {
     # 1초마다 찍어 둔 실기 그림을 화면 대신 읽힙니다. 상태 · 수 판독은 본체 함수와 OCR 엔진 그대로이고, 가상 시계의 '지금' 에 찍힌 그림을 봅니다.
-    # 시작 확인(absent 2)과 메뉴만 흉내이고, 생성 확인부터 끝을 정할 때까지는 그림이 정합니다. 두 번째 시작에 이르면(= 끊긴 것으로 보고 다시 하기) 77 로 끝냅니다
+    # 시작 확인('없음' 둘)과 메뉴만 흉내이고, 생성 확인부터 끝을 정할 때까지는 그림이 정합니다. 두 번째 시작에 이르면(= 끊긴 것으로 보고 다시 하기) 77 로 끝냅니다
+    # -resume = '노을 양' 을 캐던 중에 시작 - 시작 확인부터 그림이 정합니다. 메뉴를 열려고 하면(= 퀘스트가 없는 것으로 봄) 76 으로 끝냅니다
     $script:useVirtualClock = $true
     $lifeGatherWait = 3600            # 그림이 빠져 건너뛴 구간(캐는 도중 십여 분)을 '진행 없음'으로 보지 않게
     $script:menuResults = @($true)
+    $replayResume = ($Scenario -eq 'replay-resume')
+    if ($replayResume) {
+      Invoke-Expression (Get-SourceAssignmentText -Path (Join-Path $projectRoot 'mabinogi_run_once.ps1') -Name '$lifeSkillMenuTable')
+      $lifeSkillId = 'wool'; $lifeTargetName = '노을 양'
+      function Invoke-LifeMenuSequence { param($Game, $SkillEntry, [string]$TargetName) [Console]::WriteLine('MENU-OPENED'); exit 76 }
+    }
     Add-Type -AssemblyName System.Drawing
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
@@ -1015,7 +1133,7 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     $replayFrames = @(Get-ChildItem -LiteralPath $FrameDir -Filter 'n_*.png' | Where-Object { $_.BaseName -match '^n_\d{6}_\d{3}$' } | Sort-Object Name | ForEach-Object {
         @{ Path = $_.FullName; At = $replayDay + [datetime]::ParseExact($_.BaseName.Substring(2), 'HHmmss_fff', [System.Globalization.CultureInfo]::InvariantCulture).TimeOfDay } })
     # 시작 확인 두 번 사이의 3초를 미리 뺍니다 - 생성 확인이 -FrameFrom 의 그림부터 보게
-    $script:virtualNow = $replayDay + [datetime]::ParseExact($FrameFrom, 'HHmmss', [System.Globalization.CultureInfo]::InvariantCulture).TimeOfDay - [timespan]::FromSeconds(3)
+    $script:virtualNow = $replayDay + [datetime]::ParseExact($FrameFrom, 'HHmmss', [System.Globalization.CultureInfo]::InvariantCulture).TimeOfDay - [timespan]::FromSeconds($(if ($replayResume) { 0 } else { 3 }))
     $script:replayIndex = 0
     $script:replayTexts = @{}         # 같은 그림의 같은 칸은 한 번만 읽습니다
     function Get-GameRegionOcrText {
@@ -1050,11 +1168,11 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
     function Get-LifeQuestState {
       param($Game)
       $script:stateCalls++
-      if ($script:stateCalls -le 2) { return 'absent' }
+      if ($script:menuCalls -eq 0 -and -not $replayResume) { return 'absent' }      # 메뉴를 열기 전의 시작 확인
       $state = Get-LifeQuestStateFromFrame -Game $Game
       # 그림이 끝난 뒤를 마지막 그림으로 채우면 '없음' 세 번이 한 장에서 나올 수 있습니다 - 그런 재생은 78 로 끝냅니다
       if (($script:virtualNow - $replayFrames[$replayFrames.Count - 1].At).TotalSeconds -gt 2) { [Console]::WriteLine('FRAMES-RAN-OUT'); exit 78 }
-      $script:virtualNow = $script:virtualNow.AddMilliseconds(500)      # 판독에 드는 시간 (실기 로그의 회전 간격 약 3.5초)
+      $script:virtualNow = $script:virtualNow.AddMilliseconds($(if ($replayResume) { 60 } else { 500 }))      # 판독에 드는 시간 (실기 로그의 회전 간격 - 캐는 중 약 3.5초 · 끝나기를 기다릴 때 3.06초)
       return $state
     }
     function Close-LifeOpenWindows {

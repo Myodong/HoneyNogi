@@ -22814,6 +22814,30 @@ function Confirm-LifeQuestAbsent {
   return (Get-LifeQuestState -Game $Game)
 }
 
+function Wait-LifeNextRead {
+  # 채집 퀘스트를 이어서 읽는 세 고리(시작 확인 · 다른 대상이 끝나기를 기다림 · 캐는 중)가 다음 판독까지 쉬는 3초입니다. $AbsentStreak = 그 고리가 이어서 센 '없음'.
+  # '없음' 을 읽은 뒤에는 가운데서 한 번 더 읽고, 거기서 '있음' 이면 센 것을 비우고 바로 참을 돌려줍니다 - 부르는 고리는 그것을 이번 판독으로 씁니다.
+  # 까닭: 게임은 진행 중인 퀘스트 줄에 3초마다 빛을 지나가게 하고, 그 순간에는 글이 깨져 '없음' 으로 읽히기 쉽습니다. 우리도 3초마다 읽으니 한 번 걸리면 이어서 걸려,
+  #   '없음' 세 번이 같은 순간을 세 번 본 것이 됩니다 (2026-12-29 '노을 양' 그림 818장: 빛이 지나는 순간은 273장 중 55장을 못 읽고, 나머지는 545장 중 12장).
+  #   가운데서 읽은 '있음' 을 이번 판독으로 쓰면 다음 판독도 그만큼 밀려 빛을 비껴갑니다. 센 것만 비우고 3초를 마저 쉬면 다시 같은 빛에 걸립니다.
+  # '있음' 이 아니면 이 판독은 없던 일로 합니다: 세지 않고, 남긴 글과 넓은 칸 공백을 세는 수를 되돌리고, 든 시간은 남은 기다림에서 뺍니다 (판독이 1.5초를 넘기지 않으면 모두 3초.
+  #   없음 세 번까지가 길어지면 끊긴 판을 다 캔 것으로 볼 수 있음 - Test-LifeGatherCutShort). 화면이 안 그려진 때만 센 것을 비웁니다 - 부르는 고리가 바로 화면이 돌아오기를
+  #   기다리러 가서, 다음 판독의 '모름' 이 비우던 것을 여기서 대신합니다
+  param([System.Diagnostics.Process]$Game, [ref]$AbsentStreak)
+  if ($AbsentStreak.Value -le 0) { Start-Sleep -Seconds 3; return $false }
+  $waitStart = Get-Date
+  Start-Sleep -Milliseconds 1500
+  $evidence = $script:lifeQuestStateEvidence
+  $emptyWideStreak = $script:lifeEmptyWideStreak
+  if ((Get-LifeQuestState -Game $Game) -eq 'present') { $AbsentStreak.Value = 0; return $true }
+  $script:lifeQuestStateEvidence = $evidence
+  $script:lifeEmptyWideStreak = $emptyWideStreak
+  if ($script:screenCaptureFailing) { $AbsentStreak.Value = 0 }
+  $restMs = 3000 - ((Get-Date) - $waitStart).TotalMilliseconds
+  if ($restMs -gt 0) { Start-Sleep -Milliseconds ([int]$restMs) }
+  return $false
+}
+
 function Get-LifeQuestCountText {
   # 퀘스트 추적기 첫 줄의 채집 수량('6/10')을 읽습니다.
   #
@@ -24169,7 +24193,8 @@ function Invoke-LifeGatherCycle {
         $loadingNoticed = $true
       }
     }
-    Start-Sleep -Seconds 3
+    # '없음' 을 한 번 읽었으면 쉬는 가운데 한 번 더 봅니다 (Wait-LifeNextRead). 거기서 보이면 진행 중입니다
+    if (Wait-LifeNextRead -Game $Game -AbsentStreak ([ref]$initialAbsentProbe)) { $initialState = 'present'; break }
   }
   # present/absent 어느 쪽도 확정하지 못했으면 입력하지 않습니다 - 게임플레이 화면인지조차
   # 모르는 상태에서 메뉴를 열면 진행 중인 채집을 끊거나 엉뚱한 화면을 누릅니다
@@ -24249,7 +24274,7 @@ function Invoke-LifeGatherCycle {
       $otherWaitProbes = 0
       while ($otherWaitProbes -lt 60) {        # 3초 간격 - 상한은 약 3분 (사이클 한도 안에서)
         if ((Get-Date) -gt (Get-LifeCycleDeadline)) { break }
-        Start-Sleep -Seconds 3
+        $seenMidway = Wait-LifeNextRead -Game $Game -AbsentStreak ([ref]$otherGoneStreak)   # 참이면 쉬는 가운데 읽은 '있음' 이 이번 판독
         if ($script:screenCaptureFailing) {
           # 위 초기 확인 루프와 같은 이유로 공통 진입점을 거칩니다 (7차 점검)
           Test-SafeStopDuringCaptureFail
@@ -24273,7 +24298,7 @@ function Invoke-LifeGatherCycle {
         # 세면 이동 중에 다른 대상을 눌러 버립니다 (2026-08-07 사용자 지적)
         # absent = HUD 가 보이는데 퀘스트 없음 = 게임 화면이 앞에 있다는 증거이므로 전면화
         # 불필요 (가림 상황은 Get-LifeQuestState 내부에서 전면화+재판독으로 이미 처리)
-        $otherProbe = Get-LifeQuestState -Game $Game
+        $otherProbe = $(if ($seenMidway) { 'present' } else { Get-LifeQuestState -Game $Game })
         # 소멸 확정 직전에도 전면 여부만 확인 (이미 전면이면 아무 동작 없음)
         if ($otherProbe -eq 'absent' -and $otherGoneStreak -ge 2) { $otherProbe = Confirm-LifeQuestAbsent -Game $Game }
         # 이름을 못 읽어 기다리는 중이면 새 판독에서 다시 봅니다. 목표 수만 읽힌 판독(Test-LifeQuestFragments ④)에는 이름이 없어, 고른 대상을 캐던 중에 시작해도 여기로 옵니다.
@@ -24492,7 +24517,12 @@ function Invoke-LifeGatherCycle {
       Write-RunLog "[완료] 채집 진행이 ${lifeGatherWait}초 동안 없었습니다 ($progressNote) - 조건부 정지 (이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요)"
       exit 4
     }
-    Start-Sleep -Seconds 3
+    # 방금 '없음' 을 읽었으면 쉬는 가운데 한 번 더 봅니다 (Wait-LifeNextRead). 거기서 보였으면 그것이 이번 판독이고 읽은 때도 그때입니다.
+    # 단, 바로 뒤의 팝업 확인이 총 장부에 남는 기다림(조작 · 가려짐 · 창 맞춤)을 거쳤으면 다시 읽습니다 - 기다리기 전의 '있음' 을 쓰면 기다린 시간이 모두 '못 본 시간' 이 되어,
+    # 바로 뒤에 끊긴 판을 다 캔 것으로 셉니다 (2026-12-30). 판독 번호는 함께 견주지 않습니다 - 번호만 올랐으면 화면이 잠깐 안 찍힌 것뿐이고, 다시 읽어도 '모름' 이라 방금 본 때만 잃습니다
+    $seenMidway = Wait-LifeNextRead -Game $Game -AbsentStreak ([ref]$absentStreak)
+    $stateReadAt = Get-Date
+    $midwayYieldMs = [double]$script:userYieldTotalMs
     if ($script:screenCaptureFailing) {
       Test-SafeStopDuringCaptureFail
       # 복구 탐침 - 이게 없으면 RDP 창이 다시 열려도 플래그가 안 풀려 한도까지 대기했습니다
@@ -24519,8 +24549,8 @@ function Invoke-LifeGatherCycle {
     # 중앙 모달 뒤로 트래커가 보일 수 있어 퀘스트 상태와 무관하게 주기 확인합니다 - 다만
     # 매 회차 OCR 은 비싸므로 5회차(약 15초)마다 (리뷰 조건)
     $waitPollCount++
-    $questState = Get-LifeQuestState -Game $Game
-    $stateReadAt = Get-Date        # 이 회전의 상태를 읽은 때(수도 대개 이 판독에서 나옴) - 바로 아래 창 확인이 사용자 조작을 기다리느라 늦어질 수 있어 여기서 적습니다
+    # $stateReadAt = 이 회전의 상태를 읽은 때(수도 대개 이 판독에서 나옴) - 바로 아래 창 확인이 사용자 조작을 기다리느라 늦어질 수 있어 여기서 적습니다
+    if ($seenMidway -and [double]$script:userYieldTotalMs -eq $midwayYieldMs) { $questState = 'present' } else { $questState = Get-LifeQuestState -Game $Game; $stateReadAt = Get-Date }
     if ($questState -ne 'present' -or ($waitPollCount % 5) -eq 0) {
       $waitDialogState = Close-LifeBlockingDialog -Game $Game
       if ($waitDialogState -eq 'disconnected') {

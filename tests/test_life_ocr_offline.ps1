@@ -4,6 +4,7 @@
 #       ③ 상세 팝업 '채집물' ④ 퀘스트 present 5장 / 소멸 1장 ⑤ 카운트 추출(보조)
 #       ⑥ 시즌3 새 대상 (2026-12-24 사진 - 줄 찾기와 작은 창 제목)
 #       ⑦ 도중에 끊긴 채집 (2026-12-25 실기 그림 네 판을 채집 사이클 함수에 그대로 흘림)
+#       ⑦-나 퀘스트 줄에 3초마다 지나가는 빛 (2026-12-29 실기 그림 47초를 〃 - 3초마다 읽으면 이어서 걸리던 것)
 #       ⑧ 큰 창 (2026-12-29 그림 1788 · 1908 - '내 정보' 알아보기와 '가까운 위치 찾기' 까지의 메뉴 순서. 창 크기를 맞추는 셈까지 워커 함수로)
 #       ⑧-라 채집 퀘스트가 있는지 (2026-12-29 그림 - 캐는 중인데 '사라졌다' 로 읽히던 것과 정말 사라진 것)
 #       ⑧-마 누구의 채집인지 (2026-12-29 그림 - '노을 양' 을 캐던 중에 시작했더니 '양' 으로 본 것과 나무의 이름표가 함께 읽힌 것)
@@ -298,6 +299,27 @@ try {
     Assert ($verdicts -eq 'mine/other') "시즌3 작은 창 [$($case[0])] 자기 = mine, '$($case[3])' 목표 = other (제목='$photoTitle', 판정=$verdicts)"
   }
 
+  # 그림을 화면 대신 읽히며 채집 사이클 함수를 본체 그대로 돌리는 프로세스를 띄우고(⑦ · ⑦-나), 끝나기를 기다려 끝 코드와 글을 받습니다
+  function Start-LifeReplay {
+    param([string]$Scenario, [string]$FrameDir, [string]$FrameFrom)
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = 'powershell.exe'
+    $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Scenario {1} -FrameDir "{2}" -FrameFrom {3}' -f `
+      (Join-Path $PSScriptRoot 'sim_life_cycle.ps1'), $Scenario, $FrameDir, $FrameFrom
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    return @{ Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+  }
+  function Wait-LifeReplay {
+    param([hashtable]$Replay)
+    $Replay.Process.WaitForExit()
+    $exitCode = $Replay.Process.ExitCode
+    $Replay.Process.Dispose()
+    return @{ Exit = $exitCode; Lines = @(($Replay.Out.Result + $Replay.Err.Result) -split "`r?`n") }
+  }
+
   # ── ⑦ 도중에 끊긴 채집 (2026-12-25) ──
   # 1초마다 찍어 둔 실기 그림 네 판을 화면 대신 읽히며 채집 사이클 함수를 본체 그대로 돌립니다 (sim_life_cycle.ps1 의 'replay' - 프로세스 넷을 함께 띄움).
   # 둘째 판은 커다란 눈사람에 막혀 3/100 에서 사라진 판이고(배포본은 '100개 완료'로 셌음), 나머지는 모두 99/100 까지 읽힌 다 캔 판입니다.
@@ -310,26 +332,38 @@ try {
     $replays = @(foreach ($case in @(
           @('1_쌀', '021340', 0, '읽은 수 99개', '다 캠'), @('2_설원빛무리_3개에서끊김', '022732', 77, '읽은 수 3개', '도중에 끊김'),
           @('3_고요한빛무리', '022922', 0, '읽은 수 99개', '다 캠'), @('4_순무', '024703', 0, '읽은 수 99개', '다 캠'))) {
-        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $startInfo.FileName = 'powershell.exe'
-        $startInfo.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Scenario replay -FrameDir "{1}" -FrameFrom {2}' -f `
-          (Join-Path $PSScriptRoot 'sim_life_cycle.ps1'), (Join-Path $replayRoot $case[0]), $case[1]
-        $startInfo.UseShellExecute = $false
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $process = [System.Diagnostics.Process]::Start($startInfo)
-        @{ Case = $case; Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+        @{ Case = $case; Run = (Start-LifeReplay -Scenario 'replay' -FrameDir (Join-Path $replayRoot $case[0]) -FrameFrom $case[1]) }
       })
     foreach ($replay in $replays) {
       $case = $replay.Case
-      $replay.Process.WaitForExit()
-      $replayExit = $replay.Process.ExitCode
-      $replay.Process.Dispose()
-      $verdictLine = [string](($replay.Out.Result + $replay.Err.Result) -split "`r?`n" | Where-Object { $_ -match '종료 판정' } | Select-Object -Last 1)
+      $ended = Wait-LifeReplay $replay.Run
+      $replayExit = $ended.Exit
+      $verdictLine = [string]($ended.Lines | Where-Object { $_ -match '종료 판정' } | Select-Object -Last 1)
       $verdictMatch = [regex]::Match($verdictLine, "목표 100개 · $($case[3]) · 못 본 시간 (\d+\.\d)초 → $($case[4])$")
       $unseen = $(if ($verdictMatch.Success) { [double]$verdictMatch.Groups[1].Value } else { -1 })
       Assert ($replayExit -eq $case[2] -and $unseen -ge 9 -and $unseen -le 14) `
         "실기 그림 [$($case[0])] $($case[4]) (끝 = $replayExit, $($verdictLine -replace '^LOG \[진단\] ', ''))"
+    }
+  }
+
+  # ── ⑦-나 퀘스트 줄에 3초마다 지나가는 빛 (2026-12-29) ──
+  # 빛이 지나는 순간에는 글이 깨져 '없음' 으로 읽히기 쉽습니다. 세 고리도 3초마다 읽어 21:48:45 ~ 57 의 다섯 번(3초 간격)에 이어서 걸렸습니다: 캐는 고리는 끊긴 것으로 보고
+  # 다시 시작했고(77), 이미 캐고 있을 때 시작하면 메뉴를 열었습니다(76). '없음' 뒤에 쉬는 가운데 한 번 더 읽으면 비껴가 그림이 끝날 때까지 이어집니다(78 - 끝까지 읽은 수도 봄)
+  $lightRoot = Join-Path $projectRoot '던전이미지\생활\20261229_이미캐던중_시작_노을양\프레임_3초빛'
+  if (-not (Test-Path -LiteralPath $lightRoot)) {
+    'SKIP 12-29 실기 그림이 없어 ⑦-나 를 건너뜁니다 (로컬 전용 - 개발 PC 외)'
+  } else {
+    $lightReplays = @(foreach ($case in @(
+          @('캐는 고리', 'replay', '214838', '채집 진행: 74/100'), @('다른 대상이 끝나기를 기다리는 고리', 'replay-resume', '214842', '고른 대상이라 이어서 대기합니다'),
+          @('시작 확인', 'replay-resume', '214852', '이전 채집 진행 중: 73/100'))) {
+        @{ Case = $case; Run = (Start-LifeReplay -Scenario $case[1] -FrameDir $lightRoot -FrameFrom $case[2]) }
+      })
+    foreach ($replay in $lightReplays) {
+      $case = $replay.Case
+      $ended = Wait-LifeReplay $replay.Run
+      $lastLine = [string]($ended.Lines | Where-Object { $_ -match '^LOG ' } | Select-Object -Last 1)
+      Assert ($ended.Exit -eq 78 -and @($ended.Lines -match [regex]::Escape($case[3])).Count -eq 1) `
+        "3초마다 지나가는 빛 [$($case[0])] 이어서 걸려도 사라진 것으로 보지 않음 (끝 = $($ended.Exit), 마지막 글 '$($lastLine -replace '^LOG ', '')')"
     }
   }
 

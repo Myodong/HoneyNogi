@@ -1017,7 +1017,7 @@ Check-Equal 'K1 그때는 HUD 를 안 읽음' ([int]$script:readCounts['HUD']) 0
 
 # ── R15. 채집: 게임이 가려졌거나 앞 창이 아닐 때 (나34 · 나36 · 나38 · 가13) ──
 # 퀘스트가 '없음' 으로 읽히면 다 캔 것으로 세므로, 덮은 창의 글을 읽고 정하면 안 됩니다. 판독 · 퀘스트 칸이 덮였는지 · 앞 창 확인 · 기다리기 · 올리기는 원문입니다
-foreach ($text in Import-WorkerFunctions -Names 'Get-LifeQuestState', 'Test-LifeQuestAreaCovered', 'Confirm-LifeGameFront', 'Confirm-LifeQuestAbsent', 'Press-LifeMenuKey', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Invoke-UserYieldWithDeadline', 'Get-YieldAdjustedDeadline') { . ([scriptblock]::Create($text)) }
+foreach ($text in Import-WorkerFunctions -Names 'Get-LifeQuestState', 'Test-LifeQuestAreaCovered', 'Confirm-LifeGameFront', 'Confirm-LifeQuestAbsent', 'Wait-LifeNextRead', 'Press-LifeMenuKey', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Invoke-UserYieldWithDeadline', 'Get-YieldAdjustedDeadline') { . ([scriptblock]::Create($text)) }
 foreach ($regionName in 'rgLifeQuestTracker', 'rgLifeQuestWide') {   # 읽는 칸의 자리는 소스의 값
   $regionLine = @($workerAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq "`$$regionName" })
   Check-Equal "준비: `$$regionName 을 정하는 줄 1곳" $regionLine.Count 1
@@ -1147,7 +1147,7 @@ $otherFront = [scriptblock]::Create("`$otherProbe = 'absent'; `$otherGoneStreak 
 $otherSecond = [scriptblock]::Create("`$otherProbe = 'absent'; `$otherGoneStreak = 1`n$otherIf`n`$otherProbe")
 $doneIf = Get-LifeStatements '$confirmedState = Confirm-LifeQuestAbsent -Game $Game' 2   # 확인과 그 답을 보는 if
 $doneFront = [scriptblock]::Create("`$absentStreak = 3; `$doneText = '다시 돎'`nforeach (`$once in 1) {`n$doneIf`n`$doneText = '다 캠'`n}`n`"`$doneText(`$absentStreak)`"")
-$startTurn = Get-LifeStatements '$initialProbes++' 0   # 시작 확인 한 바퀴: 판독부터 3초 쉬기까지
+$startTurn = Get-LifeStatements '$initialProbes++' 0   # 시작 확인 한 바퀴: 판독부터 3초 쉬기까지 ('없음' 뒤에는 쉬는 가운데 한 번 더 읽음)
 $startProbe = [scriptblock]::Create("`$initialProbes = 0; `$initialAbsentProbe = 0; `$loadingNoticed = `$false; `$initialState = 'unknown'`nwhile (`$initialProbes -lt 20) {`n$startTurn`n}`n`"`$initialState(`$initialProbes)`"")
 Check-Equal '나38 채집 시작: 게임이 앞 창이면 안 기다림 · 값을 안 내보냄' (Invoke-LifeCase $startFront) ' · 읽음 0/0 · 근거 없음 · 올림 [] · 물림 False · 0초'
 Check-Equal '나38 채집 시작: 다른 창을 쓰는 중이면 손을 뗀 뒤에 올림 · 값을 안 내보냄' (Invoke-LifeCase $startFront -Beside -Hands 5) ' · 읽음 0/0 · 근거 없음 · 올림 [8] · 물림 True · 9.21초'
@@ -1159,9 +1159,15 @@ Check-Equal '나38 다 캤는지: 손을 뗀 뒤에 올려 다시 읽고 정함 
 Check-Equal '나38 다 캤는지: 올리고 보니 남아 있으면 다 캔 것이 아님' (Invoke-LifeCase $doneFront -Beside -Hands 5 -Scene $questAfterRaise) '다시 돎(0) · 읽음 1/0 · 근거 게임 · 올림 [8] · 물림 True · 9.21초'
 Check-Equal '나38 다 캤는지: 못 올리면 다 캔 것으로 정하지 않고 처음부터 다시 셈' (Invoke-LifeCase $doneFront -Beside -RaiseWorks $false) '다시 돎(0) · 읽음 0/0 · 근거 없음 · 올림 [0, 1.72, 3.44] · 물림 False · 5.16초'
 Check-Equal '나38 다 캤는지: 그때의 줄' (@($script:worldLogs | Where-Object { $_.StartsWith('[생활]') }) -join ' ⏎ ') '[생활] 게임 창을 앞으로 못 올림 - 이번 판단을 보류합니다 ⏎ [생활] 퀘스트가 사라졌는지 다시 확인하지 못했습니다 - 완료 판정을 미룹니다'
-Check-Equal "나38 시작 확인: 게임이 앞 창이면 '없음' 두 번으로 정함" (Invoke-LifeCase $startProbe) 'absent(2) · 읽음 2/2 · 근거 게임 · 올림 [] · 물림 False · 3초'
-Check-Equal "나38 시작 확인: 작은 창이 진행 중인 퀘스트 글만 덮음 → 두 번째 '없음' 에서 올려 보고 있음으로 (메뉴를 열어 그 채집을 끊지 않게)" (Invoke-LifeCase $startProbe -Beside -Side $textOnlySide -Screen 'quest') 'present(2) · 읽음 3/2 · 근거 게임 · 올림 [3] · 물림 False · 4.21초'
+Check-Equal "나38 시작 확인: 게임이 앞 창이면 '없음' 두 번으로 정함" (Invoke-LifeCase $startProbe) 'absent(2) · 읽음 3/3 · 근거 게임 · 올림 [] · 물림 False · 3초'
+Check-Equal "나38 시작 확인: 작은 창이 진행 중인 퀘스트 글만 덮음 → 두 번째 '없음' 에서 올려 보고 있음으로 (메뉴를 열어 그 채집을 끊지 않게)" (Invoke-LifeCase $startProbe -Beside -Side $textOnlySide -Screen 'quest') 'present(2) · 읽음 4/3 · 근거 게임 · 올림 [3] · 물림 False · 4.21초'
 Check-Equal '나38 시작 확인: 못 올리는 동안은 정하지 않음 (스무 번까지 - 그 뒤는 지금처럼 멈춤)' ((Invoke-LifeCase $startProbe -Beside -RaiseWorks $false) -split ' · ')[0] 'unknown(20)'
+# '없음' 뒤의 3초를 쉬는 사이에 가려진 때 (2026-12-30 구현 리뷰). 가운데 판독(1.5초)이 먼저 기다리고 정기 판독이 바로 이어집니다. 값의 괄호 = 이어 센 '없음'
+$nextRead = { $absentCount = 1; $seenMidway = Wait-LifeNextRead -Game $Game -AbsentStreak ([ref]$absentCount); "$(if ($seenMidway) { '가운데서 봄' } else { Get-LifeQuestState -Game $Game })($absentCount)" }
+$coveredWhileResting = { Add-WorldEvent -At 1 -Do { Open-UserWindow 'plain100:chrome' }; Add-WorldEvent -At 5.2 -Do { Close-Covers } }
+Check-Equal '나38 3초 쉬기: 쉬는 사이 가려졌다 걷힘 → 기다림은 한 번뿐이고, 걷히자마자 정기 판독까지 함' (Invoke-LifeCase $nextRead -Scene $coveredWhileResting) 'absent(1) · 읽음 2/2 · 근거 게임 · 올림 [] · 물림 True · 5.85초'
+Check-Equal '나38 3초 쉬기: 옆 창이 퀘스트 칸을 덮음 → 손을 뗀 뒤 한 번만 올림 (정기 판독은 다시 안 올림)' (Invoke-LifeCase $nextRead -Beside -Side $rightSide -Hands 5) 'absent(1) · 읽음 3/3 · 근거 게임 · 올림 [7.5] · 물림 True · 8.71초'
+Check-Equal "나38 3초 쉬기: 끝내 못 올리면 가운데와 정기 판독이 저마다 세 번씩 올려 봄 - 정기 판독만 하던 때(3 + 5.16초)보다 3.66초 늦고, 답은 '모름'" (Invoke-LifeCase $nextRead -Beside -Side $rightSide -RaiseWorks $false) 'unknown(1) · 읽음 2/2 · 근거 덮은 창 · 올림 [1.5, 3.22, 4.94, 6.66, 8.38, 10.1] · 물림 False · 11.82초'
 
 # 나34 - 내 정보(C)를 여는 키가 사용자 때문에 못 나갔으면 메뉴 시도 세 번 가운데 하나를 쓰지 않음
 $menuKeyIf = @($workerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and $node.Clauses[0].Item1.Extent.Text -ceq '-not (Press-LifeMenuKey -Game $Game)' }, $true))

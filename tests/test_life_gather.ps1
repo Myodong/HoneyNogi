@@ -15,7 +15,7 @@ function Assert-Case {
 
 # ── 본체에서 순수 판정 함수/데이터 추출 ──
 foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath `
-    -Names @('Confirm-LifeGameFront', 'Get-InputSkipText', 'Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Test-LifeGatherCutShort', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
+    -Names @('Wait-LifeNextRead', 'Confirm-LifeGameFront', 'Get-InputSkipText', 'Get-LifeNormalizedName', 'Test-LifeNameMatches', 'Get-LifeRepairedTexts', 'Get-LifeQuestOwner', 'Get-LifeAllTargetNames', 'Test-LifeBodyNameAmbiguous', 'Get-LifeDetailVerdict', 'Get-LifeDetailTitleFromWords', 'Get-LifeDetailLabelIndex', 'Test-LifeDetailHasLabel', 'Get-LifeTitleFromDetailText', 'Get-LifeTitleVerdictFromDetail', 'Get-LifeConsensusVerdict', 'Get-LifeProgressValue', 'Get-LifeQuestGoalValue', 'Get-LifeQuestGoalConsensus', 'Test-LifeGatherCutShort', 'Get-LifeTitleStripRegion', 'Test-LifeTitleNameMatches', 'Get-LifeTitleVerdict', 'Get-LifeRequiredLevel', 'Test-CaptureRecovered', 'Format-LifeMissingItemNotice', 'Get-LifeMissingItemName', 'Get-LifeMissingItemGuide', 'Get-KoreanObjectParticle', 'Select-LifeFindNearestWord', 'Test-LifeQuestFragments', 'Get-LifeQuestConceptHits', 'Get-LifeQuestCompactMatch', 'Get-LifeQuestOwnerText', 'Get-LifeQuestState', 'Get-LifeQuestCountText', 'Get-LifeTargetRows', 'Get-LifeTargetRowByOrder', 'Find-LifeTargetScan', 'Test-LifeListAtTop', 'Test-LifeTitleExplicitVariant', 'Test-LifeWindowClosePixels')) {
   Invoke-Expression $definition
 }
 function Get-ConfigValue { param([object]$Root, [string[]]$Path, $Default) return $Default }
@@ -913,6 +913,38 @@ function Focus-Game { param($Game) }   # 원래 계약(전면화 성공 여부�
 $script:mockGameFront = $true
 $script:mockCoveredText = ''
 
+# ── ②c 다음 판독까지의 3초 (2026-12-29) ──
+# 게임은 진행 중인 퀘스트 줄에 3초마다 빛을 지나가게 하고 그 순간에는 글이 깨집니다. 우리도 3초마다 읽어서 이어서 걸리므로, '없음' 을 읽은 뒤에는 가운데서 한 번 더 읽습니다.
+# 값 = 돌려준 것 · 읽은 때(초) · 모두 걸린 초 · 이어 센 '없음' · 남은 글(앞 = 바로 앞 판독의 것) · 넓은 칸 공백을 센 수 (앞에서 1, 못 본 판독은 2 로 올림)
+function Invoke-NextReadCase {
+  param([int]$Streak, [string]$State = 'absent', [double]$ReadSeconds = 0.4, [switch]$CaptureLost)
+  $clock = @{ Now = 0.0; ReadAt = @() }
+  function Get-Date { return ([datetime]'2026-12-29T00:00:00').AddSeconds($clock.Now) }
+  function Start-Sleep { param([double]$Seconds, [int]$Milliseconds) $clock.Now += $Seconds + $Milliseconds / 1000 }
+  function Get-LifeQuestState {
+    param($Game)
+    $clock.ReadAt += $clock.Now
+    $clock.Now += $ReadSeconds
+    $script:lifeQuestStateEvidence = @{ Narrow = '가운데' }
+    $script:lifeEmptyWideStreak = $(if ($State -eq 'present') { 0 } else { 2 })
+    if ($CaptureLost) { $script:screenCaptureFailing = $true }
+    return $State
+  }
+  $script:lifeEmptyWideStreak = 1
+  $script:lifeQuestStateEvidence = @{ Narrow = '앞' }
+  $answer = @(Wait-LifeNextRead -Game $null -AbsentStreak ([ref]$Streak)) -join ','
+  $script:screenCaptureFailing = $false
+  return ('{0} · 읽은 때 [{1}] · {2:0.0#}초 · 없음 {3} · 글 {4} · 공백 {5}' -f $answer, ($clock.ReadAt -join ','), $clock.Now, $Streak, $script:lifeQuestStateEvidence.Narrow, $script:lifeEmptyWideStreak)
+}
+Assert-Case "3초 쉬기: 이어 센 '없음' 이 없으면 읽지 않고 그냥 쉼" (Invoke-NextReadCase -Streak 0 -State 'present') 'False · 읽은 때 [] · 3.0초 · 없음 0 · 글 앞 · 공백 1'
+Assert-Case "3초 쉬기: '없음' 뒤에는 1.5초에 한 번 더 읽고, 보이면 센 것을 비우고 바로 참 (남은 1.5초는 안 쉼)" (Invoke-NextReadCase -Streak 2 -State 'present') 'True · 읽은 때 [1.5] · 1.9초 · 없음 0 · 글 가운데 · 공백 0'
+Assert-Case "3초 쉬기: 〃 또 '없음' 이면 세지도 비우지도 않고 모두 3초 (읽는 데 든 시간은 남은 기다림에서 뺌)" (Invoke-NextReadCase -Streak 1) 'False · 읽은 때 [1.5] · 3.0초 · 없음 1 · 글 앞 · 공백 1'
+Assert-Case "3초 쉬기: 〃 '모름' 도 같음" (Invoke-NextReadCase -Streak 1 -State 'unknown') 'False · 읽은 때 [1.5] · 3.0초 · 없음 1 · 글 앞 · 공백 1'
+Assert-Case "3초 쉬기: 〃 화면이 안 그려졌으면 센 것을 비움 (끊김 앞뒤의 '없음' 은 이어진 것이 아님)" (Invoke-NextReadCase -Streak 2 -State 'unknown' -CaptureLost) 'False · 읽은 때 [1.5] · 3.0초 · 없음 0 · 글 앞 · 공백 1'
+Assert-Case '3초 쉬기: 〃 읽는 데 1.5초를 넘기면 더 쉬지 않음' (Invoke-NextReadCase -Streak 1 -ReadSeconds 2) 'False · 읽은 때 [1.5] · 3.5초 · 없음 1 · 글 앞 · 공백 1'
+Assert-Case '3초 쉬기: 〃 읽는 자리에서 가려진 것이 걷히기를 1분 기다린 때도' (Invoke-NextReadCase -Streak 1 -ReadSeconds 60) 'False · 읽은 때 [1.5] · 61.5초 · 없음 1 · 글 앞 · 공백 1'
+$script:lifeEmptyWideStreak = 0; $script:lifeQuestStateEvidence = $null
+
 # ── ③ 카운트 추출 (로그 보조) ──
 Set-MockQuestText -Narrow '채집 장소 • 사과 나구 채집 4/10'
 Assert-Case '카운트: 실측 4/10' (Get-LifeQuestCountText -Game $null) '4/10'
@@ -1363,7 +1395,7 @@ $cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 
   'material-before-menu', 'material-while-waiting', 'material-left-at-start', 'cut-still-there', 'cut-still-there-unread', 'cut-then-other', 'cut-fresh-limits', 'unseen-allowed', 'unseen-over',
   'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone',
   'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered',
-  'gone-snow', 'gone-snow-start', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never',
+  'gone-snow', 'gone-snow-start', 'light-start', 'light-other', 'light-gather', 'light-gather-gone', 'light-recount', 'light-name', 'light-wait', 'light-wait-gone', 'light-lost', 'mid-unknown', 'mid-capture-fail', 'mid-popup', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never',
   'resume-cut-mine', 'resume-cut-first', 'resume-cut-other', 'resume-cut-reverse', 'resume-other-stuck', 'resume-unreadable-stuck', 'cut-still-there-cut', 'leftover-other')
 
 $sim = $cutSims['cut-then-done']
@@ -1510,6 +1542,36 @@ foreach ($rereadCase in @(
       (Get-SimLineCount $sim '^PROBE#'), (Get-SimStatesBefore $sim '^PROBE#1$'), (Get-SimStatesBefore $sim '^PROBE#70$'),
       (Get-SimLineCount $sim '1사이클 완료'), (@($sim.Out | Where-Object { "$_" -match '종료 판정: ' } | ForEach-Object { ("$_" -split '종료 판정: ')[1] }) -join ' / ')) `
     "$($rereadCase.X) · 완료 1 · 목표 100개 · 읽은 수 99개 · 못 본 시간 9.0초 → 다 캠"
+}
+
+# 3초마다 지나가는 빛 (2026-12-29 '노을 양' 실기 그림 - 장면은 흉내의 'light-*'). 한 번 걸리면 여덟 번까지 이어서 걸리던 것을, '없음' 뒤에 가운데서 한 번 더 읽어 비껴갑니다.
+# 값 = 끝 코드/메뉴 · '없음' 을 읽은 때 · 가운데서 본 때 · 가운데서도 못 본 때 (초 - 판독 0.06초 + 3초로 손으로 센 것). 끝 판정(또는 메뉴) 앞까지만 봅니다
+function Get-SimUntil { param($Sim, [string]$Pattern) $upTo = @(); foreach ($line in $Sim.Out) { $upTo += "$line"; if ("$line" -match $Pattern) { break } }; return @{ Out = $upTo } }
+function Get-SimReads { param($Sim, [string]$Kind) return (@($Sim.Out | Where-Object { "$_" -match "^$Kind@" } | ForEach-Object { ("$_" -split '@')[1] }) -join ',') }
+foreach ($lightCase in @(
+    @{ S = 'light-start'; X = '0/m0 · 없음 0.0,32.2,35.2,38.3 · 가운데 있음 1.6 · 가운데 없음 33.7,36.8 · 읽은 수 9개 · 못 본 시간 9.2초 → 다 캠'; D = '시작 확인의 첫 판독부터 걸려도 메뉴를 열지 않고 이어서 캠' },
+    @{ S = 'light-gather'; X = '0/m0 · 없음 6.1,32.2,35.2,38.3 · 가운데 있음 7.7 · 가운데 없음 33.7,36.8 · 읽은 수 9개 · 못 본 시간 9.2초 → 다 캠'; D = "캐는 중에 걸려도 끊긴 것으로 보지 않음 · 정말 사라진 것은 '없음' 셋(9.2초)으로 앎" },
+    @{ S = 'light-gather-gone'; X = '4/m3 · 없음 7.1,12.7,16.3,19.9 · 가운데 있음 8.7 · 가운데 없음 14.3,17.9 · 읽은 수 2개 · 못 본 시간 11.2초 → 도중에 끊김'; D = '가운데서 본 바로 뒤에 사라짐 - 수도 못 본 시간도 그 판독부터 셈 (바로 뒤의 팝업 확인 0.5초도 못 본 시간)' },
+    @{ S = 'light-recount'; X = '4/m3 · 없음 7.1,12.7,16.3,19.9 · 가운데 있음 8.7 · 가운데 없음 14.3,17.9 · 읽은 수 3개 · 못 본 시간 11.2초 → 도중에 끊김'; D = '가운데서 본 글에 수가 없으면 바로 다시 읽은 수를 씀 (본 때는 상태를 읽은 때)' },
+    @{ S = 'light-name'; X = '0/m0 · 없음 6.1,32.2,35.2,38.3 · 가운데 있음 7.7 · 가운데 없음 33.7,36.8 · 이어서 대기 1 · 읽은 수 9개 · 못 본 시간 9.2초 → 다 캠'; D = '이미 캐던 중에 시작 - 가운데서 읽은 글로도 이름을 정함 (정기 판독에서는 늘 깨짐)' },
+    @{ S = 'light-wait'; X = '4/m3 · 없음 6.1,30.8,33.9,36.9 · 가운데 있음 7.7 · 가운데 없음 32.4,35.4 · 읽은 수 5개 · 못 본 시간 9.2초 → 도중에 끊김'; D = '가운데서 본 바로 뒤의 팝업 확인이 조작을 20초 기다렸으면 다시 읽고 그때부터 셈 - 곧이어 끊긴 판을 다 캔 것으로 세지 않음' },
+    @{ S = 'light-wait-gone'; X = '0/m0 · 없음 6.1,27.7,30.8,33.9 · 가운데 있음 7.7 · 가운데 없음 29.3,32.4 · 읽은 수 3개 · 못 본 시간 30.8초 → 다 캠'; D = "〃 다른 창에 가려져 기다리는 사이에 사라졌으면 다시 읽은 '없음' 부터 셈 (그동안은 정말 못 본 시간)" },
+    @{ S = 'light-lost'; X = '4/m3 · 없음 6.1,13.7,16.8,19.9 · 가운데 있음 7.7 · 가운데 없음 15.3,18.4 · 안 찍힘 1 · 읽은 수 5개 · 못 본 시간 12.2초 → 도중에 끊김'; D = "〃 화면이 잠깐 안 찍히기만 했으면(번호만 오르고 장부는 그대로) 다시 읽지 않고 가운데서 본 때를 지킴 - 다시 읽으면 '모름' 이라 16.8초 '다 캠' 이 됨" },
+    @{ S = 'light-other'; X = '0/m1 · 없음 6.1,41.3,44.4,47.5 · 가운데 있음 7.7 · 가운데 없음 42.9,46.0 · 완료 1'; D = '다른 대상이 끝나기를 기다리다 걸려도, 메뉴는 그 채집이 정말 끝난 뒤에 엶' })) {
+  $sim = $cutSims[$lightCase.S]
+  $seen = Get-SimUntil $sim $(if ($lightCase.S -eq 'light-other') { '^MENU#1$' } else { '종료 판정: ' })
+  Assert-Case "빛: $($lightCase.D)" ('{0}/m{1} · 없음 {2} · 가운데 있음 {3} · 가운데 없음 {4} · {5}' -f $sim.Exit, $sim.Menu, (Get-SimReads $seen 'STATE#\d+=absent'), (Get-SimReads $seen 'MID#\d+=present'),
+    (Get-SimReads $seen 'MID#\d+=absent'), $(if ($lightCase.S -eq 'light-other') { "완료 $(Get-SimLineCount $sim '1사이클 완료')" } else {
+        $(if ($lightCase.S -eq 'light-name') { "이어서 대기 $(Get-SimLineCount $seen '고른 대상이라 이어서 대기합니다') · " }) + $(if ($lightCase.S -eq 'light-lost') { "안 찍힘 $(Get-SimLineCount $seen '^LOST 번호 1 · 끊김 1 · 장부 0$') · " }) + ($seen.Out[-1] -split '목표 10개 · ')[1] })) $lightCase.X
+}
+# 가운데 판독이 '있음' 이 아닌 때와, 본 바로 뒤에 회전을 되돌리는 때. s = 정기 판독 수 (시작 확인 2 · 생성 확인 2 · 캐는 중 1 · 없음 3 = 8. 'mid-unknown' 은 맨 앞에 로딩 화면 하나 더)
+foreach ($midCase in @(
+    @{ S = 'mid-unknown'; X = '0/m1/s9 · 가운데 unknown,unknown,unknown · 돌아왔는지 봄 0 · 누름 0 · 9.0초'; D = "'모름' 은 버림 - 정기 판독의 '없음' 셋(9.0초)으로 정함 · '없음' 이 아니라 로딩 화면 뒤면 가운데서 안 읽음" },
+    @{ S = 'mid-capture-fail'; X = '0/m1/s9 · 가운데 absent,capture-fail,absent,absent · 돌아왔는지 봄 1 · 누름 0 · 15.0초'; D = "화면이 안 그려졌으면 돌아온 뒤 '없음' 셋을 처음부터" },
+    @{ S = 'mid-popup'; X = '0/m1/s9 · 가운데 absent,present+popup,absent,absent · 돌아왔는지 봄 0 · 누름 1 · 13.5초'; D = "본 바로 뒤에 뜬 팝업을 닫느라 회전을 되돌려도 '없음' 셋을 처음부터" })) {
+  $sim = $cutSims[$midCase.S]
+  Assert-Case "쉬는 가운데의 판독: $($midCase.D)" ('{0}/m{1}/s{2} · 가운데 {3} · 돌아왔는지 봄 {4} · 누름 {5} · {6}' -f $sim.Exit, $sim.Menu, $sim.State, (@($sim.Out | Where-Object { "$_" -match '^MID#' } | ForEach-Object { ("$_" -split '=')[1] }) -join ','),
+    (Get-SimLineCount $sim '^PROBE#'), (Get-SimLineCount $sim '^CLICK#'), ([regex]::Match(($sim.Out -join "`n"), '못 본 시간 ([\d.]+초)').Groups[1].Value)) $midCase.X
 }
 
 # 이름의 끝만 읽히거나 나무의 이름표가 이름으로 읽힘 (2026-12-29 '노을 양' 을 캐던 중에 시작). '정할 때까지' · '메뉴까지' 는 위와 같습니다.
@@ -2144,7 +2206,7 @@ Assert-Case '배선: 타 대상 채집 소멸 판정은 연속 3회 확인' `
 # 대기 중 남은 수량 표시 + 확인 간격 3초 (사용자 요청: 9/10 이면 곧 끝나는 걸 알 수 있게)
 Assert-Case '배선: 이전 채집 대기 중 수량 로그 + 3초 간격' `
   (($workerText -match '이전 채집 진행 중: \$otherCount') -and
-   ($workerText -match 'while \(\$otherWaitProbes -lt 60\)[\s\S]{0,200}Start-Sleep -Seconds 3')) 'True'
+   ($workerText -match 'while \(\$otherWaitProbes -lt 60\)[\s\S]{0,200}\$seenMidway = Wait-LifeNextRead -Game \$Game -AbsentStreak \(\[ref\]\$otherGoneStreak\)')) 'True'
 Assert-Case '배선: gatherWaitSeconds 계약 600(60~3600)' ($workerText.Contains("@('life', 'gatherWaitSeconds') 600 60 3600")) 'True'
 Assert-Case "배선: [설정] 스냅샷에 'life' 섹션 포함" ($workerText.Contains("'huntingGround', 'life', 'etc', 'timeoutsSeconds'")) 'True'
 # 2026-12-27 '다른 창' 설계 다7: 가려졌을 때 게임을 올리기까지의 초도 그 줄에 남음 (제보 로그만으로 60인지 바꾼 값인지 봄). 줄을 적는 고리를 워커에서 그대로 잘라 돌립니다
