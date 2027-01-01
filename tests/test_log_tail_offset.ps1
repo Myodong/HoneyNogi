@@ -221,8 +221,8 @@ Check-Equal 'GUI: 판독 꼬리 제거' `
   (Convert-WorkerLogLineForGui '15:52:40 [생활] 목록이 이미 최상단입니다 - 정렬 생략 (판독: 나무베기|벌목도끼로나무를베어)' $false) `
   '15:52:40 [생활] 목록이 이미 최상단입니다 - 정렬 생략'
 Check-Equal 'GUI: 표본 꼬리 제거 (경고 문구에도 적용)' `
-  (Convert-WorkerLogLineForGui "15:41:54 [경고] 난이도 '어려움' 선택 강조를 확인하지 못했습니다 - 현재 상태로 진행합니다 (표본: 기준(721,121) 0/27 [-18:56/7])" $false) `
-  "15:41:54 [경고] 난이도 '어려움' 선택 강조를 확인하지 못했습니다 - 현재 상태로 진행합니다"
+  (Convert-WorkerLogLineForGui "15:41:54 [경고] 난이도 '어려움' 선택 강조를 확인하지 못했습니다 (표본: 기준(721,121) 0/27 [-18:56/7])" $false) `
+  "15:41:54 [경고] 난이도 '어려움' 선택 강조를 확인하지 못했습니다"
 Check-Equal 'GUI: 화면좌표 꼬리 제거' `
   (Convert-WorkerLogLineForGui '15:00:00 [어비스] 어비스 메뉴 클릭 (글자 탐색 화면좌표 971,531)' $false) `
   '15:00:00 [어비스] 어비스 메뉴 클릭'
@@ -627,7 +627,7 @@ X1|닫기(X) 후보(|log|Clear-EventOverlay|"[안내] 알 수 없는 화면 - �
 X2|닫기(X) 후보(|log|Return-ToAbyssSelection|"[안내] 복귀 중 알 수 없는 화면 20초 지속 - 닫기(X) 후보($($xPick[0]),$($xPick[1])) 클릭"
 X3|닫기(X) 후보(|log|Return-ToAbyssSelection|"[안내] 복귀 중 닫기(X) 후보($($xPick[0]),$($xPick[1])) 클릭을 건너뜀 (커서 미확인) - 다음 후보로"
 H1|호출부가 오류 처리|log|Confirm-DifficultySelected|"[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 (호출부가 오류 처리, 표본: $($script:lastPillProbe))"
-H2|호출부가 오류 처리|log|Set-DgOptionDifficulty|"[경고] 옵션 화면에서 난이도 '$Label' 글자를 3회 모두 찾지 못했습니다 (호출부가 오류 처리)"
+H2|호출부가 오류 처리|log|Set-DgOptionDifficulty|"[경고] 옵션 화면에서 난이도 '$Label' 글자를 ${dgOptPillWaitSeconds}초 동안 찾지 못했습니다 (호출부가 오류 처리)"
 H3|호출부가 오류 처리|log|Set-DgOptionDifficulty|"[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 (호출부가 오류 처리, 표본: $($script:lastPillProbe))"
 C1|커서 대피 실패|log|Move-CursorOutsideGame|"[경고] 커서 대피 실패: $parkError - 팝업 글자가 커서에 가려질 수 있습니다 (연속 실패 중에는 이 경고를 반복하지 않습니다)"
 C2|이동 전 자리(|throw|Move-CursorOutsideGame|"SetCursorPos 가 먹지 않음 - 커서가 이동 전 자리($($cursor.X),$($cursor.Y))에 그대로입니다"
@@ -710,9 +710,9 @@ $tidyRenderCases = @(
   @{ Id = 'H1'; Vars = @{ Label = '일반' }
      Raw = "[경고] 난이도 '일반' 선택 강조를 확인하지 못했습니다 (호출부가 오류 처리, 표본: 기준(721,121) 0/27 [-18:56/7])"
      Shown = "[경고] 난이도 '일반' 선택 강조를 확인하지 못했습니다" }
-  @{ Id = 'H2'; Vars = @{ Label = '일반' }
-     Raw = "[경고] 옵션 화면에서 난이도 '일반' 글자를 3회 모두 찾지 못했습니다 (호출부가 오류 처리)"
-     Shown = "[경고] 옵션 화면에서 난이도 '일반' 글자를 3회 모두 찾지 못했습니다" }
+  @{ Id = 'H2'; Vars = @{ Label = '일반'; dgOptPillWaitSeconds = 30 }
+     Raw = "[경고] 옵션 화면에서 난이도 '일반' 글자를 30초 동안 찾지 못했습니다 (호출부가 오류 처리)"
+     Shown = "[경고] 옵션 화면에서 난이도 '일반' 글자를 30초 동안 찾지 못했습니다" }
   @{ Id = 'C1'; Vars = @{ parkError = $tidyParkTarget }
      Raw = '[경고] 커서 대피 실패: SetCursorPos 실패 (목표 -20,300) - 팝업 글자가 커서에 가려질 수 있습니다 (연속 실패 중에는 이 경고를 반복하지 않습니다)'
      Shown = '[경고] 커서 대피 실패: SetCursorPos 실패 - 팝업 글자가 커서에 가려질 수 있습니다' }

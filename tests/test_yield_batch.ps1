@@ -15,7 +15,8 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @
     'Invoke-ClickUntil', 'Invoke-VerifiedContentExit', 'Confirm-DifficultySelected',
     'Set-DgOptionDifficulty', 'Resume-DgOptionDifficultyAfterYield', 'Get-KoreanObjectParticle',
     'Invoke-UserYieldWithDeadline', 'Wait-ForResultScreen', 'Get-YieldAdjustedDeadline',
-    'Resolve-DgEntryAfterYield', 'Resolve-HtEntryAfterYield', 'Get-InputSkipText', 'Test-HtMissionQuestText')) {
+    'Resolve-DgEntryAfterYield', 'Resolve-HtEntryAfterYield', 'Get-InputSkipText', 'Test-HtMissionQuestText',
+    'Wait-DgOptionDifficultyPoint', 'Get-FreezeAdjustedDeadline', 'Get-CaptureFailTotalMs')) {
   Invoke-Expression $definition
 }
 function Test-RunEndedMeanwhile { param($Game, [string]$Kind) return $false }   # 가려진 사이 판이 끝난 때는 test_run_ended_meanwhile 이 봅니다
@@ -210,6 +211,10 @@ Assert-Case '난이도 확인: 커서 미확인 2회는 소모 → 실패 반환
 # ---- 4. Set-DgOptionDifficulty: 확정 클릭 전/재전송/최종 재클릭의 양보 재개 ----
 $rgDgOptDifficulty = @(0, 0, 10, 10)
 $dgOptHardX = 0
+# 2026-12-31: 글자 찾기가 30초까지 다시 읽는 고리(Wait-DgOptionDifficultyPoint)가 됐습니다. 그 고리도 원문을 돌리고 그림 찍기만 비웁니다 - 첫 판독에 찾으면 조작 확인을 부르지 않으므로
+#   아래 4a ~ 4e 의 기대값은 예전 그대로입니다. 고리 자체는 test_dg_option_pill_wait 가 봅니다
+$dgOptPillWaitSeconds = 30; $script:captureFailTotalMs = 0; $script:captureFailSerial = 0; $script:captureFailingSince = $null
+function Save-DgPillMissDiagnostics { param($Game, $Context) }
 function Find-DgDifficultyPoint { param($Game, $Region, $Label, $HardX); $script:findCalls++; return @{ X = 5; Y = 6 } }
 function Read-DgTitleText { param($Game) return '페카고분 1층 1구역' }
 # 4a. 확정 클릭 전 양보 - 대기 중 사용자가 골라 둠 → 재탐색 후 선확인으로 클릭 없이 성공

@@ -1474,9 +1474,13 @@ function Find-DgDifficultyPoint {
   $key = ([string]$Label) -replace '\s', ''
   $pillScales = @(4, 3, 5)
   if ($key -eq '어려움') { $pillScales += 2 }
+  $readParts = @()   # 배율별 판독문 - 배열로 시작해야 아래 += 가 글을 이어 붙이지 않고 칸을 늘립니다
   foreach ($pillScale in $pillScales) {
     $words = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $Region[0] -ReferenceY $Region[1] `
         -RegionWidth $Region[2] -RegionHeight $Region[3] -Scale $pillScale -Engine $ocrKoreanEngine)
+    $wordTexts = @($words | ForEach-Object { "'$($_.Text)'@$([int]$_.X),$([int]$_.Y)" })
+    $readParts += "s$pillScale " + $(if ($wordTexts.Count -gt 0) { $wordTexts -join ' ' } else { '없음' })
+    $script:lastPillWords = $readParts -join ' / '
     $refPoint = Select-DgDifficultyWord -Words $words -Key $key -HardX $HardX
     if ($refPoint) {
       # 글자를 찾은 뒤 가려졌거나 최소화됐으면 걷힌 뒤 처음부터 다시 찾습니다: 최소화면 아래 자리 계산이 던져 회차가 죽고(2026-08-09 5차 점검),
@@ -1548,6 +1552,7 @@ $ptDgBackArrow    = @(43, 67)      # 진입 옵션 화면 좌상단 '<' (선택 
 # 하단 145·x 불변 - 구 범위가 신 범위의 부분집합. 사고 캡처 REJECT→PICK + 옵션 보관 47장
 # 회귀 0 스윕 검증.
 $rgDgOptDifficulty = @(600, 85, 320, 60)
+$dgOptPillWaitSeconds = 30   # 옵션 화면 난이도 글자를 다시 읽는 상한(초) - 점검 예고 띠 한 번이 글자를 18초 이상 · 20초 미만 덮음 (2026-12-31 새벽 19번 관측)
 $ptDgCoinButton   = @(463, 313)    # 은동전(소탕) 카드의 선택됨/도전 버튼
 $ptDgLootButton   = @(452, 517)    # 더블 루팅 카드의 선택됨/도전 버튼
 # '우연한 만남' 토글 고정점은 폐기 (2026-08-13 19:15 실사고: 네이티브 1908에서 토글 밖
@@ -10259,7 +10264,7 @@ function Get-UnplayableStopReason {
 
 function Save-UnplayableScreenDiagnostics {
   # 진행 불가 화면 정지 직전의 진단 그림 1장 (2026-12-07 - 설계 4.4). Save-AbyssDeathExitDiagnostics 의 복제이고 다른 것은 셋뿐입니다(접두 unplayable_ ·
-  # 정리 필터 · 실패 문구) - 고칠 때 두 벌을 함께 봅니다. 06시 점검 · 연결 끊김처럼 드물게 나는 화면을 공용 error_*.png 풀(최신 keepScreenshots 장)이
+  # 정리 필터 · 실패 문구) - 고칠 때 세 벌을 함께 봅니다. 06시 점검 · 연결 끊김처럼 드물게 나는 화면을 공용 error_*.png 풀(최신 keepScreenshots 장)이
   # 밀어내지 않게 접두를 나눠 따로 보관합니다. 캡처 계층을 거치지 않는 직접 CopyFromScreen 이라 캡처 실패 일련번호 · 플래그를 바꾸지 않고 탐침 구실도
   # 하지 않습니다. 예외는 함수 안에서 삼키고(진단이 정지 흐름을 끊지 않게), 파이프라인 출력은 0 입니다(호출부도 [void]).
   param([System.Diagnostics.Process]$Game, [string]$Context)
@@ -10293,6 +10298,43 @@ function Save-UnplayableScreenDiagnostics {
     }
   } catch {
     Write-RunLog "[진단] 진행 불가 화면 진단 저장 실패: $($_.Exception.Message)"
+  }
+}
+
+function Save-DgPillMissDiagnostics {
+  # 옵션 화면에서 난이도 글자를 처음 못 찾은 순간의 그림 1장. 같은 모양의 함수 셋 가운데 하나라 고칠 때 함께 봅니다.
+  # 다른 것은 접두 pillmiss_ · 정리 필터 · 실패 문구입니다. 캡처 계층을 거치지 않아 캡처 실패 번호 · 표시 · 탐침 구실에 영향이 없습니다.
+  param([System.Diagnostics.Process]$Game, [string]$Context)
+  try {
+    if (-not $Game) { return }
+    $diagRect = New-Object HoneyNogiInput+RECT
+    if (-not [HoneyNogiInput]::GetWindowRect($Game.MainWindowHandle, [ref]$diagRect)) { return }
+    $diagWidth = $diagRect.Right - $diagRect.Left
+    $diagHeight = $diagRect.Bottom - $diagRect.Top
+    if (($diagWidth -le 0) -or ($diagHeight -le 0)) { return }
+    $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
+    $diagShot = Join-Path $logDir "pillmiss_$diagStamp.png"
+    $diagBitmap = New-Object System.Drawing.Bitmap $diagWidth, $diagHeight
+    try {
+      $diagGraphics = [System.Drawing.Graphics]::FromImage($diagBitmap)
+      try { $diagGraphics.CopyFromScreen($diagRect.Left, $diagRect.Top, 0, 0, $diagBitmap.Size) }
+      finally { $diagGraphics.Dispose() }
+      $diagBitmap.Save($diagShot, [System.Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+      $diagBitmap.Dispose()
+    }
+    Write-RunLog "[진단] $Context - 화면 캡처 저장: $diagShot"
+    # 보관 정리: pillmiss_* 전용 최신 keepScreenshots 장 (error_* · carddiag_* · deathexit_* · unplayable_* 정책과 분리)
+    $keepShots = Get-ConfigInteger $config @('diagnostics', 'keepScreenshots') 10 0 1000
+    if ($keepShots -gt 0) {
+      $oldShots = @(Get-ChildItem -LiteralPath $logDir -Filter 'pillmiss_*.png' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip $keepShots)
+      foreach ($oldShot in $oldShots) {
+        Remove-Item -LiteralPath $oldShot.FullName -Force -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {
+    Write-RunLog "[진단] 난이도 글자 미탐 진단 저장 실패: $($_.Exception.Message)"
   }
 }
 
@@ -11353,9 +11395,65 @@ function Confirm-DifficultySelected {
   if ($Strict) {
     Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 (호출부가 오류 처리, 표본: $($script:lastPillProbe))"
   } else {
-    Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 - 현재 상태로 진행합니다 (표본: $($script:lastPillProbe))"
+    Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 (표본: $($script:lastPillProbe))"
   }
   return $false
+}
+
+function Wait-DgOptionDifficultyPoint {
+  # 옵션 화면에서 난이도 글자를 찾을 때까지 다시 읽습니다. 점검 예고 띠가 글자를 덮는 동안 3번(약 4초) 만에 포기하던 것을 마감까지로 바꿨습니다.
+  # 까닭은 가리지 않습니다(띠를 따로 알아보지 않음). 상한 $dgOptPillWaitSeconds 에 기다린 시간(조작 양보 · 가려짐 · 창 맞춤)과 캡처 실패 시간은 들지 않습니다.
+  # 반환: 이번 회전에 새로 읽어 찾은 화면 좌표, 끝내 못 찾으면 $null.
+  # 누르기 · 키는 보내지 않습니다. 게임이 가려졌거나 최소화됐을 때 기다리고 올리는 일은 화면을 읽는 함수가 하고(규칙 15), 여기서는 그런 회전의 판독을 버리기만 합니다.
+  param([System.Diagnostics.Process]$Game, [string]$Label)
+  $startedAt = Get-Date
+  $deadline = $startedAt.AddSeconds($dgOptPillWaitSeconds)
+  $seenYieldMs = [double]$script:userYieldTotalMs
+  $seenFailMs = Get-CaptureFailTotalMs
+  $probeRecovered = $false   # 직전 회전의 복구 탐침이 캡처를 되살렸는가
+  $missCount = 0             # 캡처 실패도 기다림도 끼지 않은 판독이 못 찾은 횟수
+  while ($true) {
+    if ($script:screenCaptureFailing) {
+      # 캡처 실패는 판정이 아니라 동결입니다(규칙 15) - 안전 확인과 복구 탐침만 하고 다음 회전으로
+      Test-SafeStopDuringCaptureFail
+      Start-Sleep -Milliseconds 400
+      [void](Test-CaptureRecovered -Game $Game)
+      $probeRecovered = -not $script:screenCaptureFailing
+      continue
+    }
+    # 마감은 새 판독을 시작하기 전에만 봅니다 - 늦게 끝난 판독이 찾은 점은 버리지 않습니다
+    if ((Get-Date) -ge (Get-FreezeAdjustedDeadline -Deadline ([ref]$deadline) -SeenYieldMs ([ref]$seenYieldMs) -SeenCaptureFailMs ([ref]$seenFailMs))) { return $null }
+    if ($probeRecovered) {
+      # 탐침이 되살린 바로 다음 회전은 판독 없이 쉽니다 - 이 시간이 없으면 '판독 실패 ↔ 탐침 복구' 가 번갈아 올 때 마감이 오지 않습니다
+      $probeRecovered = $false
+      Start-Sleep -Milliseconds 400
+      continue
+    }
+    $turnSerial = $script:captureFailSerial
+    $foundPoint = Find-DgDifficultyPoint -Game $Game -Region $rgDgOptDifficulty -Label $Label -HardX $dgOptHardX
+    if ($script:captureFailSerial -ne $turnSerial) {
+      # 배율 3 ~ 4번을 읽는 사이 화면이 안 찍혔거나 읽는 함수가 기다렸으면(가려짐 · 최소화 · 창 맞춤) 이 회전은 찾음도 못 찾음도 받지 않고 새로 읽습니다
+      Start-Sleep -Milliseconds 400
+      continue
+    }
+    if ($foundPoint) {
+      if ($missCount -gt 0) { Write-RunLog "[진단] 난이도 '$Label' 글자를 찾았습니다 - 미탐 ${missCount}회 뒤, $([int]((Get-Date) - $startedAt).TotalSeconds)초 (판독: $($script:lastPillWords))" }
+      return $foundPoint
+    }
+    $missCount++
+    if ($missCount -eq 1) {
+      [void](Save-DgPillMissDiagnostics -Game $Game -Context "옵션 화면 난이도 '$Label' 글자 미탐")
+      Write-RunLog "$($script:contentTag) 옵션 화면에서 난이도 '$Label' 글자를 찾지 못했습니다 - 최대 ${dgOptPillWaitSeconds}초 동안 다시 읽습니다"
+    }
+    Write-RunLog "[진단] 난이도 '$Label' 글자 미탐 ${missCount}회째 (판독: $($script:lastPillWords))"
+    if (Test-UserRecentlyActive) {
+      # 사용자가 조작 중이면 끝날 때까지 기다렸다가 새로 읽습니다(규칙 4)
+      Wait-UserYieldEnd -Game $Game -Context "난이도 '$Label' 찾기"
+      Move-CursorOutsideGame -Game $Game   # 양보 뒤 새 판독 직전 대피 (커서가 글자를 덮음)
+      continue
+    }
+    Start-Sleep -Milliseconds 1200
+  }
 }
 
 function Set-DgOptionDifficulty {
@@ -11369,18 +11467,12 @@ function Set-DgOptionDifficulty {
   # 테두리 판정으로 실제 선택 상태를 확인합니다. Confirm-DifficultySelected 가 첫 클릭
   # 좌표만 재사용하므로 재탐색 오클릭이 없고, 첫 탐색도 단어 목록 판정
   # (Select-DgDifficultyWord)이라 '어려움'이 '매우 어려움' 뒷단어에 걸리지 않습니다.
-  $point = $null
-  for ($findTry = 1; $findTry -le 3; $findTry++) {
-    $point = Find-DgDifficultyPoint -Game $Game -Region $rgDgOptDifficulty -Label $Label -HardX $dgOptHardX
-    if ($point) { break }
-    Write-RunLog "$($script:contentTag) 옵션 화면에서 난이도 '$Label' 글자를 찾지 못했습니다 - 잠시 후 재탐색 (${findTry}/3)"
-    Start-Sleep -Milliseconds 1200
-  }
+  $point = Wait-DgOptionDifficultyPoint -Game $Game -Label $Label
   if (-not $point) {
     if ($Strict) {
-      Write-RunLog "[경고] 옵션 화면에서 난이도 '$Label' 글자를 3회 모두 찾지 못했습니다 (호출부가 오류 처리)"
+      Write-RunLog "[경고] 옵션 화면에서 난이도 '$Label' 글자를 ${dgOptPillWaitSeconds}초 동안 찾지 못했습니다 (호출부가 오류 처리)"
     } else {
-      Write-RunLog "[경고] 옵션 화면에서 난이도 '$Label' 글자를 찾지 못했습니다 - 현재 선택된 난이도로 진행합니다"
+      Write-RunLog "[경고] 옵션 화면에서 난이도 '$Label' 글자를 ${dgOptPillWaitSeconds}초 동안 찾지 못했습니다 - 입장하지 않고 정지합니다"
     }
     return $false
   }
@@ -11479,7 +11571,7 @@ function Set-DgOptionDifficulty {
   if ($Strict) {
     Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 (호출부가 오류 처리, 표본: $($script:lastPillProbe))"
   } else {
-    Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 - 현재 상태로 진행합니다 (표본: $($script:lastPillProbe))"
+    Write-RunLog "[경고] 난이도 '$Label' 선택 강조를 확인하지 못했습니다 - 입장하지 않고 정지합니다 (표본: $($script:lastPillProbe))"
   }
   return $false
 }
@@ -11538,9 +11630,9 @@ function Confirm-TabSelected {
 
   # 탭 클릭 사후 검증: 두 탭의 입장 버튼 영역이 겹쳐 있어 화면 대기만으로는 탭 클릭
   # 실패를 못 잡는 경우가 있으므로(함께하기를 눌렀는데 혼자하기 화면 그대로인 경우 등),
-  # 선택 배경색으로 한 번 더 확인합니다. 실패 시 1회 재클릭, 그래도 안 되면 경고만 남기고
-  # 진행합니다 (같은 탭 재클릭은 부작용이 없어 재시도가 안전).
-  # 사용자 조작 중이면 재클릭 기회를 소모하지 않고 기다렸다가 상태부터 다시 봅니다 (2026-09-08 Codex:
+  # 선택 배경색으로 한 번 더 확인합니다. 실패 시 1회 재클릭(같은 탭 재클릭은 부작용이 없어 안전),
+  # 그래도 안 되면 경고를 남기고 $false 를 돌려줍니다 - 부르는 쪽은 반대 방식으로 들어가지 않고 정지합니다.
+  # 사용자 조작 중이면 재클릭 기회를 소모하지 않고 기다렸다가 상태부터 다시 봅니다 (2026-09-08 리뷰:
   # 생략된 재클릭이 확인 기회를 소모해 '확인 못 함'으로 끝나던 문제). 탭 좌표는 고정점이라 재탐색 없음.
   for ($tryNo = 1; $tryNo -le 2; $tryNo++) {
     if ((Test-UserRecentlyActive) -or $script:tabConfirmYieldPending) {
@@ -11564,7 +11656,7 @@ function Confirm-TabSelected {
       Start-Sleep -Milliseconds 800
     }
   }
-  Write-RunLog "[경고] $Label 탭 선택 상태를 확인하지 못했습니다 - 현재 상태로 진행합니다"
+  Write-RunLog "[경고] $Label 탭 선택 상태를 확인하지 못했습니다"
   return $false
 }
 

@@ -669,6 +669,33 @@ if (@($pillBrokenFrames | Where-Object { -not (Test-Path -LiteralPath $_) }).Cou
   }
 }
 
+# ── 2026-12-31 점검 예고 띠 (2026-10-15 05:00 등 3회 정지): 화면을 가로지르는 안내 띠의 글자가 난이도 글자 위를 지나는 동안에는 모든 배율이 못 읽습니다. 그래서 30초까지 다시 읽습니다
+#    (그 고리는 test_dg_option_pill_wait). 여기서는 까닭이 되는 판독을 그림으로 고정합니다 - 띠가 덮으면 못 읽고, 띠가 없으면 같은 칸에서 읽힙니다.
+#    ① 실제로 멈춘 판의 그림  ② 띠 없는 1272 창  ③ 12-31 새벽에 찍은 띠를 1908 창의 옵션 화면에 얹은 그림(주황 글자가 꺼진 '매우 어려움' 위를 지나는 순간)  ④ 얹기 전의 그 그림
+#    '어려움' 자리(HardX)는 던전이라 724 입니다 - 위 심층 행의 660 과 다릅니다. 깨진 글자는 엔진에 따라 달라질 수 있어 정보로만 찍습니다
+$bandCases = @(
+  @{ Name = '띠에 덮여 멈춘 판'; Path = '어비스\20261014_②_이어받기\신버전_②\08_D-1\error_20261015_h05m00s55.png'; Labels = @('어려움'); Found = $false },
+  @{ Name = '띠 없는 1272 창'; Path = '던전\20261002_시간지정_실기\frames_실기2\cap_200728_167_1272x717.png'; Labels = @('어려움'); Found = $true },
+  @{ Name = '띠를 얹은 1908 창'; Path = '던전\20261231_점검띠얹음_네이티브1908_옵션2층2구역.png'; Labels = @('일반', '어려움', '매우 어려움'); Found = $false },
+  @{ Name = '띠를 얹기 전 1908 창'; Path = '던전\20260813_제목꼬리소실_네이티브1908_옵션2층2구역.png'; Labels = @('일반', '어려움', '매우 어려움'); Found = $true }
+)
+if (-not (Get-Command Find-DgDifficultyPoint -ErrorAction SilentlyContinue)) { 'SKIP 난이도 글자를 찾는 함수가 없어(네 번째 케이스 스킵) 점검 예고 띠 재현을 건너뜁니다' }
+else {
+  Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name '$rgDgOptDifficulty')
+  foreach ($bandCase in $bandCases) {
+    $bandPath = Join-Path $projectRoot ('던전이미지\' + $bandCase.Path)
+    if (-not (Test-Path -LiteralPath $bandPath)) { "FAIL 점검 예고 띠 그림이 없습니다: $bandPath"; $fails++; continue }
+    $sourceBitmap = [System.Drawing.Bitmap]::FromFile($bandPath)
+    try {
+      foreach ($bandLabel in $bandCase.Labels) {
+        $bandPick = Find-DgDifficultyPoint -Game $null -Region $rgDgOptDifficulty -Label $bandLabel -HardX 724
+        "정보($($bandCase.Name) - $bandLabel): $($script:lastPillWords)"
+        Assert-Case "점검 예고 띠 [$($bandCase.Name)]: '$bandLabel' 글자를 찾음" ($null -ne $bandPick) $bandCase.Found
+      }
+    } finally { $sourceBitmap.Dispose() }
+  }
+}
+
 # ── 2026-11-27 16:09 실사용 캡처 (1908x1076 · 창 DPI 144 · 150%): 옵션 제목 '룬다 던전 2층 3구역' 이 '문다던전2층3구역' 으로 읽혀 던전 ID 불명 →
 #    배치표(예비 좌표) 경로가 막힌 채 구역 2-1 라벨까지 못 읽어 커스텀 구역 전환이 조건 정지했다(같은 창 15:55 ~ 17:19 의 11판이 모두 '문다' · 그중 넷이 정지).
 #    같은 창 15:53:26 에는 ID 가 섰을 때('른다') 예비 좌표 클릭으로 2-1 전환이 됐다 → '문다' 를 룬다의 오독 이형으로 등록.
