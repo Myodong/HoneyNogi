@@ -939,17 +939,17 @@ $safeStopBody = Remove-SourceComments -Text ([string](Get-SourceFunctionDefiniti
 # 없는데, 코드 1 이면 커스텀 모드가 죽은 게임에 워커를 2번 더 붙입니다. 게다가 함수 안의
 # exit 는 최상위 catch 를 건너뛰어 오류 세트도 안 남습니다 (4차 점검).
 Assert-Case '생존 확인: 프로세스 종료면 조건 정지(코드 4)로 마침' `
-  ([bool]($safeStopBody -match '게임 프로세스가 종료되어[\s\S]{0,120}exit 4')) 'True'
+  ([bool]($safeStopBody -match '게임이 꺼졌습니다[\s\S]{0,120}exit 4')) 'True'
 Assert-Case '생존 확인: 죽은 게임에 오류 재시도를 유발하지 않음(exit 1 아님)' `
-  ([bool]($safeStopBody -match '게임 프로세스가 종료되어[\s\S]{0,200}exit 1')) 'False'
+  ([bool]($safeStopBody -match '게임이 꺼졌습니다[\s\S]{0,200}exit 1')) 'False'
 # ★ 7차 점검 변이 실측: 아래 핸들 소실 분기의 `exit 4` 를 `exit 1` 로 바꿔도 52종이 전부
 #   통과했습니다. 위 단언의 옛 패턴 `HasExited[\s\S]{0,600}exit 4` 가 **다른 분기(프로세스
 #   종료)의 exit 4** 를 끌어다 쓰고, 아래 52-53행은 숫자 60만 봤기 때문입니다. 그래서 각
 #   분기의 종료 코드를 **문구와 짝지어** 따로 못 박습니다 (양방향 - 있어야 할 것과 없어야 할 것).
 Assert-Case '생존 확인: 창 핸들 소실도 조건 정지(코드 4)' `
-  ([bool]($safeStopBody -match '게임 창을 찾을 수 없는 상태가 60초[\s\S]{0,160}exit 4')) 'True'
+  ([bool]($safeStopBody -match '게임 창이 1분 넘게[\s\S]{0,160}exit 4')) 'True'
 Assert-Case '생존 확인: 창 핸들 소실을 오류 코드로 마치지 않는다' `
-  ([bool]($safeStopBody -match '게임 창을 찾을 수 없는 상태가 60초[\s\S]{0,160}exit 1')) 'False'
+  ([bool]($safeStopBody -match '게임 창이 1분 넘게[\s\S]{0,160}exit 1')) 'False'
 Assert-Case '생존 확인: 종료 판정 전에 Refresh (MainWindowHandle 캐시 방지)' `
   ([bool]($safeStopBody -match '\$script:gameProcess\.Refresh\(\)')) 'True'
 Assert-Case '생존 확인: 핸들 접근 실패도 사라진 것으로 취급' `

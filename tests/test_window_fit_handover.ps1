@@ -415,7 +415,7 @@ Check-Equal '다 다시 찍을 때는 자리와 크기도 맞춘 뒤의 창으�
   '1908x1015@(19,0) 의 169,85 60x28 → 1788x1008@(19,0) 의 160,84 56x28'
 Check-Equal '다 맞춘 뒤 다시 찍기 전에 커서를 치움' $script:parks 1
 $seen = Invoke-Handover -Do { Add-WorldEvent -At 7 -Do { $script:world.State = 2; $script:world.Gone = $true; [HoneyNogiInput]::WindowReadable = $false } }
-Check-Equal '다 살펴보는 사이 게임이 꺼짐: 오류(코드 1)가 아니라 정상 정지(코드 4)' "$($seen.Threw) · 창 맞춤 [$(Get-FitText)] · 안 치운 그림 $($seen.Left) · $($script:worldLogs[-1].StartsWith('[완료] 게임 프로세스가 종료되어'))" "던짐 '멈춤 4' · 8.64초 · 창 맞춤 [] · 안 치운 그림 없음 · True"
+Check-Equal '다 살펴보는 사이 게임이 꺼짐: 오류(코드 1)가 아니라 정상 정지(코드 4)' "$($seen.Threw) · 창 맞춤 [$(Get-FitText)] · 안 치운 그림 $($seen.Left) · $($script:worldLogs[-1].StartsWith('[완료] 게임이 꺼졌습니다'))" "던짐 '멈춤 4' · 8.64초 · 창 맞춤 [] · 안 치운 그림 없음 · True"
 $seen = Invoke-Handover -Until 20 -Do {
   Add-WorldEvent -At 10 -Do { $script:nowStation = 'rdp-tcp#1'; Set-WorkArea '2560x1392' }
   Add-WorldEvent -At 14 -Do { $script:nowStation = 'console'; Set-WorkArea '1920x1008' }

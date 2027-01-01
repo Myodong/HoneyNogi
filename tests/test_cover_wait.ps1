@@ -146,11 +146,11 @@ function Start-LostGameCase { Reset-World -Covers 'plain100:chrome' -IdleSeconds
 Start-LostGameCase
 Add-WorldEvent 5.3 { $script:world.State = 2; $script:world.Gone = $true }
 Check-Equal 'W15 게임과 창이 함께 사라짐: 바로 코드 4' (Invoke-Case) `
-  "멈춤 4 (6초) · 올림 [] · 총 0 · 손댐 0 ⏎ $startLine ⏎ [완료] 게임 프로세스가 종료되어 화면 캡처가 복구될 수 없습니다 - 대기를 멈추고 마칩니다. 게임을 다시 실행한 뒤 시작해 주세요."
+  "멈춤 4 (6초) · 올림 [] · 총 0 · 손댐 0 ⏎ $startLine ⏎ [완료] 게임이 꺼졌습니다 - 자동화를 멈춥니다. 게임을 다시 켠 뒤 시작해 주세요"
 Start-LostGameCase
 Add-WorldEvent 5.3 { $script:world.State = 2 }
 Check-Equal 'W15 창만 사라짐: 60초 뒤 코드 4' (Invoke-Case) `
-  "멈춤 4 (66초) · 올림 [] · 총 0 · 손댐 0 ⏎ $startLine ⏎ [완료] 게임 창을 찾을 수 없는 상태가 60초 이상 이어졌습니다 - 대기를 멈추고 마칩니다. 게임 창을 다시 연 뒤 시작해 주세요."
+  "멈춤 4 (66초) · 올림 [] · 총 0 · 손댐 0 ⏎ $startLine ⏎ [완료] 게임 창이 1분 넘게 보이지 않습니다 - 자동화를 멈춥니다. 게임을 확인한 뒤 다시 시작해 주세요"
 Start-LostGameCase
 Add-WorldEvent 5.3 { $script:world.State = 2 }
 Add-WorldEvent 25.3 { $script:world.State = 0 }

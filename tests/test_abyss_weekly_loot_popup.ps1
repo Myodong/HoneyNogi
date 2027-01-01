@@ -8,7 +8,7 @@
 #   §3 정지 함수(Stop-AbyssWeeklyLootPopup) - 진단 캡처(그림만 · 받은 게임) → [완료] → 코드 4 · 명령은 진단 · 로그 둘뿐
 #   §4 호출부 catch 행동 - 원문 try 문을 그대로 실행하고, 시간 초과 문구는 Invoke-ClickUntil 원문의 throw 로 만듦(사본 문구 금지 - 구현 리뷰 P2):
 #       정확한 시간 초과 + 팝업 → 정지 / 정확한 시간 초과 + 팝업 아님 → 같은 예외 다시 던짐 / 다른 예외 → 판독 없이 다시 던짐(단락 평가) / 성공 → 판독 0 /
-#       판독이 창 좌표 예외를 던지면 그 예외가 올라감(지금 동작 고정 - 종료 코드 1 은 같음)
+#       판독이 창 좌표 예외를 던지면 그 예외가 올라감(지금 동작 고정 - 어느 쪽이든 최상위 catch 로 감)
 #   §5 배선 - catch 절 1 · finally 없음 · 조건 정확 일치 · 마지막 문장 다시 던지기 · 대기 인자 그대로 · 영역 상수 하나(설정 키 아님)
 $fails = 0
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -264,8 +264,8 @@ if (($null -ne $cardTry) -and ($null -ne $timeoutTemplate)) {
       @{ Name = '다른 던전의 시간 초과 문구 + 팝업 → 판독 없이 다시 던짐(정확 일치)'; Throw = $otherDungeonTimeout; Popup = $true; PopupThrow = ''; Want = ('{0}|0|0' -f $otherDungeonTimeout) },
       @{ Name = '상세 화면 확인(예외 없음) → 판독 0'; Throw = ''; Popup = $true; PopupThrow = ''; Want = '|0|0' },
       # 지금 동작 고정(구현 리뷰 P3 · 규칙 8 - 관측 없는 방어는 넣지 않음): 시간 초과 뒤 팝업 판독이 창 좌표 예외를 던지면 그 예외가 원래 시간 초과 대신 올라갑니다.
-      # 종료 코드는 둘 다 1(최상위 catch)이라 행동은 같고 [오류] 문구만 다릅니다 - 바꾸려면 설계부터
-      @{ Name = '정확한 시간 초과 + 판독이 창 좌표 예외 → 그 예외가 올라감(종료 코드 1 은 같음)'; Throw = 'timeout'; Popup = $true; PopupThrow = $windowRectError; Want = ('{0}|1|0' -f $windowRectError) })) {
+      # 둘 다 최상위 catch 로 가므로(게임이 꺼졌거나 창이 1분 넘게 없으면 코드 4, 그 밖은 코드 1) 행동은 같고 남는 오류 문구만 다릅니다 - 바꾸려면 설계부터
+      @{ Name = '정확한 시간 초과 + 판독이 창 좌표 예외 → 그 예외가 올라감(어느 쪽이든 최상위 catch 로 감)'; Throw = 'timeout'; Popup = $true; PopupThrow = $windowRectError; Want = ('{0}|1|0' -f $windowRectError) })) {
     $script:openCalls = 0
     $script:openThrow = $catchRow.Throw
     $script:popupValue = $catchRow.Popup

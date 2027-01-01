@@ -647,6 +647,8 @@ foreach ($row in @(
     @('세 판 뒤에 멈춤 - 4회',              "$shortReason (cycle-done)", $false, $false, $false, 'none',    3, '4 | === 4회차 완료 ==='),
     @('첫 화면에서 멈춤 - 세지 않음',         '은동전 10개 미만 (소탕에 10개 필요) - 소진 - 사냥터에서 나가고 자동화를 마칩니다', $false, $false, $false, 'none', 2, '2 | '),
     @('다른 까닭의 조건 정지 - 세지 않음',     '안전 중지 요청에 따라 마칩니다',   $false, $false, $false, 'none',    2, '2 | '),
+    @('결과 화면 뒤 게임이 꺼짐 - 1회',        '게임이 꺼졌습니다 - 자동화를 멈춥니다. 게임을 다시 켠 뒤 시작해 주세요 (cycle-done)', $false, $false, $false, 'none', 2, '3 | === 3회차 완료 ==='),
+    @('깨기 전에 게임이 꺼짐 - 세지 않음',     '게임이 꺼졌습니다 - 자동화를 멈춥니다. 게임을 다시 켠 뒤 시작해 주세요', $false, $false, $false, 'none', 2, '2 | '),
     @('커스텀 · 마커 있음 - 마커로만 1회',     "$shortReason (cycle-done)", $true,  $true,  $false, 'none',    0, '1 | === 1회차 완료 ==='),
     @('커스텀 · 마커 없음 - 세지 않음',       "$shortReason (cycle-done)", $true,  $false, $false, 'none',    0, '0 | '),
     @('어비스 기록 실행 · 기록 없음 - 세지 않음', "$shortReason (cycle-done)", $false, $false, $true,  'none',    0, '0 | '),
@@ -680,7 +682,7 @@ Check-Equal '6 시작 막기: 안내 창' ([string]$script:boxes[0]).Replace([En
 $workerCode = [regex]::Replace($workerText, '(?m)^\s*#.*$', '')   # 주석 줄을 뺌
 $panelCode = [regex]::Replace([IO.File]::ReadAllText($panelPath).Replace("`r`n", "`n"), '(?m)^\s*#.*$', '')
 function Get-Count { param([string]$Text, [string]$Part) return ([regex]::Matches($Text, [regex]::Escape($Part))).Count }
-Check-Equal "7 자리: 꼬리를 붙이는 줄은 둘 (사냥터 나가기 함수 · 던전과 심층 14-1)" (Get-Count $workerCode '(cycle-done)') 2
+Check-Equal "7 자리: 꼬리를 붙이는 줄은 넷 (사냥터 나가기 함수 · 던전과 심층 14-1 · 게임이 꺼짐 둘)" (Get-Count $workerCode '(cycle-done)') 4
 Check-Equal '7 자리: 사냥터에서 꼬리를 켜는 곳은 결과 화면의 둘' (Get-Count $workerCode 'Exit-HuntingGroundExhausted -Game $Game -CycleDone') 2
 Check-Equal '7 자리: 두 번 확인하는 읽기를 부르는 곳은 둘' (Get-Count $workerCode 'Get-DgResultCoinBalance -Game $Game') 2
 Check-Equal "7 자리: 시작 막기는 생활 막기 바로 뒤에 두 곳" ([regex]::Matches($panelCode, 'if \(Test-LifeStartBlocked\) \{ return \}\s+if \(Test-HuntingStartBlocked\) \{ return \}')).Count 2

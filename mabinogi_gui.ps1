@@ -1513,7 +1513,7 @@ function Remove-WorkerDoneMarkerTails {
   #  ' (start-unknown)'                        : 이어받기 시작 화면을 확인하지 못한 정지 - 재전달 표지
   #  ' (ownFreshEntry)'                        : 받은 항목 없이 새 입장을 확인한 진행 줄(정지 아님)
   #  ' (release)'                              : 놓아줌 - 워커가 그 항목의 판이 끝났다고 정한 정지
-  #  ' (cycle-done)'                           : 사냥터 · 던전 · 심층이 한 판을 끝낸 결과 화면에서 재화가 모자라 멈춤 - 그 판을 1회로 셈 (2026-12-25)
+  #  ' (cycle-done)'                           : 사냥터 · 던전 · 심층이 한 판을 끝낸 결과 화면에서 재화가 모자라 멈춤, 또는 그 결과 화면을 본 뒤 게임이 꺼지거나 창이 사라짐 - 커스텀이 아니면 그 판을 1회로 셈 (2026-12-25)
   # (문자열 가공뿐인 순수 함수라 실패 경로가 없습니다)
   param([AllowEmptyString()][string]$Text)
   $markerTails = @(' (selection-overlay)', ' (menu-overlay)', ' (locked)', ' (start-unknown)', ' (ownFreshEntry)', ' (release)', ' (cycle-done)')
@@ -10808,7 +10808,7 @@ function Get-WorkerDoneMarkers {
   #                      (구현 명세 ② 2.7 G2 · 설계 v11 R4 3.3 - 안·밖 불명이면 판 소유권을 바꾸는 기록 없이 넘긴 기록을 보존)
   #  - Release           ' (release)'           : 놓아줌 - 워커가 그 항목의 판이 끝났다고 스스로 정한 정지(next 의 3버튼 보상 화면 시작(S 는 ⑤d 부터 마무리) · 이어받기 입장 대기 마감 ·
   #                      새 판 기록 실패). 재전달 집합에 넣지 않고 지금처럼 닫습니다 - Test-AbyssKeepLaunchOnStop 의 열어 둠도 이 표지로 끕니다(구현 명세 ② J22)
-  #  - CycleDone         ' (cycle-done)'        : 사냥터 · 던전 · 심층의 결과 화면에서 재화가 모자라 멈춤 - 방금 끝난 판을 1회로 셈 (Invoke-Code4Accounting)
+  #  - CycleDone         ' (cycle-done)'        : 사냥터 · 던전 · 심층의 결과 화면에서 재화가 모자라 멈춤, 또는 그 결과 화면을 본 뒤 게임이 꺼지거나 창이 사라짐 - 커스텀이 아니면 방금 끝난 판을 1회로 셈 (Invoke-Code4Accounting)
   #  - InsideHandoffNonce : 재입장 완료 줄 꼬리 '[terminal=InsideHandoff nonce=<guid>]' 의 nonce(없으면 빈 값)
   # 잠금 표지는 어비스 시작의 완료 기록 읽기(워커 Consume-Handoff)가, 선택 화면·ESC 메뉴·시작 화면 미확인·놓아줌 표지는 이어받기 기동(own·next - 선택 화면·ESC 메뉴 표지는 재개도)이 냅니다
   # (구현 명세 ② 2.1·2.5). 재입장 꼬리는 어비스 '다시 하기' 의 재입장 확인이 냅니다(구현 명세 ⑤b4·⑤b5).
@@ -11381,7 +11381,7 @@ function Invoke-Code4Accounting {
   #    - 전진 뒤 위치로 소비하면 끝난 판(i)의 클리어 기록이 남습니다. 못 읽었으면 이 처리 안에서 다시 읽지 않습니다(명세 5절 B13 - 범위 안이고
   #    마커 경로가 세지 않았으면 대조를 건너뛴다는 [경고] 1줄, 아래 4 의 읽기 실패로 멈출 때도 그 정지 앞에)
   #  2 어비스 완료 기록 실행(Test-AbyssHandoffRunActive)이면 잠금 읽기 1번 → 결정 Get-Code4JournalPlan
-  #    (커스텀 · 어비스가 아니면 워커가 줄 끝에 붙인 ' (cycle-done)' 꼬리로 1회 - 결과 화면에서 재화가 모자라 멈춘 사냥터 · 던전 · 심층의 판)
+  #    (커스텀 · 어비스가 아니면 워커가 줄 끝에 붙인 ' (cycle-done)' 꼬리로 1회 - 결과 화면에서 재화가 모자라 멈췄거나 결과 화면을 본 뒤 게임이 꺼지거나 창이 사라진 사냥터 · 던전 · 심층의 판)
   #  3 실행 - 'marker': 예전 마커 경로 그대로(+1 · 완료 줄 · PREV · 전진 · 마커 정리) / 'journal': +1 · 완료 줄 · (커스텀) 전진 - 전진 저장이
   #    실패하면 기록을 건드리지 않고 오류 정지(다음 시작이 그 기록으로 마무리를 복구) / 'none': 0
   #  4 읽기 실패(사용 중·손상·읽기 실패·예외)면 기록 규칙은 보류하고(마커 경로는 마커로 셈 - 설계 v10 6.1 'locked' 호출부 규칙) 오류 정지 - 코드 4
@@ -11476,7 +11476,7 @@ function Invoke-Code4Accounting {
         Add-GuiLog "=== $($script:completedCycles)회차 완료 ==="
       }
     } elseif ($doneMarkers.CycleDone -and (-not $script:customActive) -and (-not $inRange)) {
-      # 사냥터 · 던전 · 심층: 결과 화면에서 다음 판 재화가 모자라 멈춘 판입니다. 그 판은 끝났으므로 1회로 셉니다 (2026-12-25)
+      # 사냥터 · 던전 · 심층: 결과 화면에서 다음 판 재화가 모자라 멈췄거나, 결과 화면을 본 뒤 게임이 꺼지거나 창이 사라진 판입니다. 그 판은 끝났으므로 1회로 셉니다 (2026-12-25)
       $script:completedCycles++
       Add-GuiLog "=== $($script:completedCycles)회차 완료 ==="
     }

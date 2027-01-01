@@ -481,7 +481,7 @@ Add-WorldEvent -At 5.2 -Do { Close-Covers }
 $script:onPark = @({ Open-UserWindow 'plain100:chrome'; Add-WorldEvent -At ((Get-WorldSeconds) + 3.1) -Do { Close-Covers } })
 Check-Equal 'R6 기다린 뒤 커서를 치우는 사이 또 가려짐: 한 번 더 기다린 뒤 찍음 (번호는 한 번만)' (Invoke-Read $readText) '2번째 맨 화면 · 찍기 2 · 남은 그림 돌려준 것만 · 판독 +1 · 끊김 +0 · 총 10 · 손댐 0 · 물림 True · 올림 []'
 Check-Equal 'R6 커서도 다시 치움' $script:parks 2
-# 걷힌 것을 본 뒤 다시 찍기 전에 게임이 꺼지거나 창이 사라짐: 기다리던 중과 똑같이 봅니다 - 그냥 찍으면 창 좌표를 못 읽어 오류(코드 1)로 끝납니다 (2026-12-27 구현 리뷰)
+# 걷힌 것을 본 뒤 다시 찍기 전에 게임이 꺼지거나 창이 사라짐: 기다리던 중과 똑같이 봅니다 - 그냥 찍으면 창 좌표를 못 읽어 최상위 catch 까지 갑니다 (2026-12-27 구현 리뷰)
 $gameDies = { $script:world.State = 2; $script:world.Gone = $true }
 Reset-World -IdleSeconds 10 -Covers 'plain100:chrome'
 Add-WorldEvent -At 5.2 -Do { Close-Covers }

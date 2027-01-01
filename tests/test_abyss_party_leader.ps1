@@ -689,11 +689,12 @@ try {
 }
 
 function Test-SafeStopDuringCaptureFail {
-    # 안전 확인 감시 - 호출 수·시각을 기록하고 원문(센티널 치환본)으로 넘깁니다 (원문은 매개변수 없음 - 명세 3.2.1)
+    # 안전 확인 감시 - 호출 수·시각을 기록하고 원문(센티널 치환본)으로 넘깁니다 (-GameOnly 는 최상위 catch 전용 - 이 시험의 고리는 붙이지 않음)
+    param([switch]$GameOnly)
     $script:safeStopCalls++
     $script:currentReadRecord = $null
     Add-RowEvent -Kind 'safestop'
-    Invoke-RealTestSafeStopDuringCaptureFail
+    Invoke-RealTestSafeStopDuringCaptureFail @PSBoundParameters
 }
 
 # ── §4 하니스: 가상 시계 · 캡처 상태 모형 · 조작 주입 · 스윕 모의 · 판독 스텁 · 행 실행기 (명세 3.2.2~3.2.9) ────────────────────────────────

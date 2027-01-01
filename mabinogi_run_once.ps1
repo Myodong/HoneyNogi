@@ -2214,6 +2214,8 @@ $script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으
 # 게임 창 핸들이 사라진 상태가 **연속으로** 얼마나 이어졌는지 재는 전용 시계.
 # 캡처 실패 시작 시각과 섞으면 '전환 중 오탐 방지' 유예가 무의미해집니다 (4차 점검)
 $script:gameWindowMissingSince = $null
+# 이번 판의 결과 화면까지 왔나 (던전 · 심층 · 사냥터). 게임이 꺼졌거나 창이 1분 넘게 없어 멈출 때, 이미 깬 판이면 [완료] 줄 끝에 꼬리 (cycle-done) 를 붙입니다. 패널은 커스텀이 아니면 이 꼬리로 1회를 셉니다
+$script:cycleResultSeen = $false
 $script:runLogWriter = $null
 $script:runLogTargetPath = $null
 $script:runLogUsingRecovery = $false
@@ -3340,7 +3342,7 @@ function Get-WaitTimeText {
 }
 
 function Test-CoverUnseen {
-  # 기다리던 중에 '아직 안 보임' 인가 - 가려졌거나, 창 좌표를 못 읽는 동안(State 2). 게임이 꺼지는 중일 수 있어 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 코드 1 로 끝납니다
+  # 기다리던 중에 '아직 안 보임' 인가 - 가려졌거나, 창 좌표를 못 읽는 동안(State 2). 게임이 꺼지는 중일 수 있어 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 최상위 catch 로 갑니다
   param($Cover)
   return ($Cover.Blocks -or $Cover.State -eq 2)
 }
@@ -3350,7 +3352,7 @@ function Wait-GameUsable {
   # 가려졌으면 사용자가 걷거나 손을 뗀 지 정한 초가 지날 때까지 두었다가 앞으로 올립니다. 올리기가 안 되면 8초, 올려도 남는 큰 창이면 60초 뒤에 다시 - 이 둘은 설정과 따로
   # 고정입니다(설정이 0 이면 볼 때마다 올리게 됨).
   # -RaiseSoon: [시작]으로 띄운 첫 판의 맨 처음 올리기가 안 됐을 때만. 게임이 한 번이라도 앞 창이 될 때까지는 손을 뗀 지 2.5초면 올립니다
-  # -Resumed: 방금 기다린 것을 잇는 부름. 걷힌 뒤 쉬거나 커서를 치우는 사이 게임이 꺼졌으면 창 좌표를 못 읽는데, 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 코드 1 로 끝나므로 이어서 기다립니다
+  # -Resumed: 방금 기다린 것을 잇는 부름. 걷힌 뒤 쉬거나 커서를 치우는 사이 게임이 꺼졌으면 창 좌표를 못 읽는데, 그것을 '걷혔다' 로 보면 다시 찍다가 던져져 최상위 catch 로 가므로 이어서 기다립니다
   param([System.Diagnostics.Process]$Game, [string]$Context = '자동화', [switch]$UntilHandsOff, [switch]$RaiseSoon, [switch]$Resumed)
 
   $cover = Get-GameCoverState -Game $Game
@@ -4477,17 +4479,27 @@ function Test-SafeStopDuringCaptureFail {
   #   함수를 거치므로 여기 한 곳에서 막습니다 (2026-08-09 3차 점검). 안전 중지는 사용자가
   #   F9 를 눌러야만 발동하므로, 그것만으로는 무인 운용이 밤새 조용히 멈춰 있게 됩니다.
   #   자동 복구가 원천적으로 불가능한 상태이므로 무한 대기보다 분명한 오류가 낫습니다.
+  #
+  # -GameOnly 는 최상위 catch 만 씁니다: 게임만 보고 F9 예약은 보지 않으며, 창만 없어 더 지켜봐야 하면 참 · 아니면 거짓을 돌려줍니다.
+  # 스위치 없이 부르면 예전처럼 아무 값도 돌려주지 않습니다 (대기 고리에서 값이 나가면 그 함수의 반환값에 섞임)
+  param([switch]$GameOnly)
   if ($script:gameProcess) {
     $gameGone = $false
-    try { $script:gameProcess.Refresh(); $gameGone = [bool]$script:gameProcess.HasExited }
-    catch { $gameGone = $true }   # 핸들 접근 자체가 실패 = 이미 사라진 것
+    $mainWindowHandle = [IntPtr]::Zero
+    # 창을 먼저 읽고 끝났는지를 나중에 읽습니다 - 거꾸로면 두 판독 사이에 끝난 게임이 '살아 있음' 으로 나옵니다 (끝난 뒤의 창 값은 0 이 아니라 빈 값)
+    try {
+      $script:gameProcess.Refresh()
+      $mainWindowHandle = $script:gameProcess.MainWindowHandle
+      $gameGone = [bool]$script:gameProcess.HasExited
+    } catch { $gameGone = $true }   # 새로 읽기(Refresh)가 실패 = 이미 사라진 것. 값 하나를 못 읽은 것은 5.1 에서 예외가 아니라 빈 값으로 와서 '살아 있음' 으로 봅니다
     # 코드 1(오류)이 아니라 4(조건부 정상 정지)로 마칩니다. 게임이 죽은 것은 **자동 복구가
     # 불가능한 조건**이라 재시도할 이유가 없는데, 코드 1 이면 GUI 가 커스텀 모드에서 같은
     # 항목을 2회 더 띄워 죽은 게임에 워커를 세 번 붙였다 죽습니다. 게다가 함수 안의 exit 는
     # 최상위 catch 를 건너뛰어 오류 세트(error_*.png/log)도 안 남으므로 코드 1 의 이점이
     # 하나도 없습니다 (2026-08-09 4차 점검). 코드 4 는 사유가 상태줄에 그대로 뜹니다.
     if ($gameGone) {
-      Write-RunLog '[완료] 게임 프로세스가 종료되어 화면 캡처가 복구될 수 없습니다 - 대기를 멈추고 마칩니다. 게임을 다시 실행한 뒤 시작해 주세요.'
+      if ($script:cycleResultSeen) { Write-RunLog '[완료] 게임이 꺼졌습니다 - 자동화를 멈춥니다. 게임을 다시 켠 뒤 시작해 주세요 (cycle-done)' }
+      else { Write-RunLog '[완료] 게임이 꺼졌습니다 - 자동화를 멈춥니다. 게임을 다시 켠 뒤 시작해 주세요' }
       exit 4
     }
     # 프로세스는 살아 있는데 창 핸들이 사라진 경우(창만 닫힘/재생성 중)는 전환 중일 수 있어
@@ -4496,24 +4508,27 @@ function Test-SafeStopDuringCaptureFail {
     #   시작된 시각)를 썼는데, 그러면 RDP 단절 등으로 캡처 실패가 이미 60초를 넘긴 뒤에
     #   핸들이 **한 번만 깜빡여도** 즉시 종료합니다. 주석이 약속한 '전환 중 오탐 방지' 유예가
     #   그 상황에서 통째로 사라집니다 (2026-08-09 4차 점검 지적 - 잘못된 시계를 쟀음).
-    if ($script:gameProcess.MainWindowHandle -eq [IntPtr]::Zero) {
+    if ($mainWindowHandle -eq [IntPtr]::Zero) {
       if (-not $script:gameWindowMissingSince) { $script:gameWindowMissingSince = Get-Date }
       if (((Get-Date) - $script:gameWindowMissingSince).TotalSeconds -ge 60) {
-        Write-RunLog '[완료] 게임 창을 찾을 수 없는 상태가 60초 이상 이어졌습니다 - 대기를 멈추고 마칩니다. 게임 창을 다시 연 뒤 시작해 주세요.'
+        if ($script:cycleResultSeen) { Write-RunLog '[완료] 게임 창이 1분 넘게 보이지 않습니다 - 자동화를 멈춥니다. 게임을 확인한 뒤 다시 시작해 주세요 (cycle-done)' }
+        else { Write-RunLog '[완료] 게임 창이 1분 넘게 보이지 않습니다 - 자동화를 멈춥니다. 게임을 확인한 뒤 다시 시작해 주세요' }
         exit 4
       }
+      if ($GameOnly) { return $true }
     } else {
       # 핸들이 돌아왔으면 유예 시계를 처음으로 되돌립니다 (연속 60초여야 함)
       $script:gameWindowMissingSince = $null
     }
   }
+  if ($GameOnly) { return $false }
   if (-not (Test-Path -LiteralPath $safeStopFlagPath)) { return }
   if (-not $script:captureFailingSince) { return }
   if (((Get-Date) - $script:captureFailingSince).TotalSeconds -lt 120) { return }
   Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue
-  Write-RunLog '[완료] 화면 캡처 실패가 2분 이상 지속 - 안전 중지 예약을 확인해 자동화를 마칩니다 (회차 미완료)'
-  # 코드 0 이면 GUI/컨트롤러가 '회차 완료'로 세어 완료 횟수가 과다 계상되므로,
-  # 던전을 끝내지 못한 이 경로는 '조건에 따른 정상 정지'(코드 4)로 종료합니다.
+  Write-RunLog '[완료] 화면 캡처 실패가 2분 이상 지속 - 안전 중지 예약을 확인해 자동화를 마칩니다'
+  # 코드 0 이면 GUI/컨트롤러가 늘 '회차 완료'로 세어 완료 횟수가 과다 계상되므로,
+  # '조건에 따른 정상 정지'(코드 4)로 종료합니다. 이미 깬 판인지는 패널이 완료 마커 · 어비스 완료 기록으로 정하므로 이 글에 '회차 미완료' 라고 적지 않습니다.
   exit 4
 }
 
@@ -5328,7 +5343,7 @@ function Read-AbyssMoveBranchKind {
 function Read-AbyssLeaderStartScreen {
   # 파티장의 시작 화면을 캡처 실패가 끼지 않은 첫 회전으로 읽습니다 (구현 명세 R8 8.3).
   # 반환: @{ Title = 상세 화면 제목(Get-DetailTitleText 값); PartyNeeded = 하단에 '같이 할 동료가 필요합니다' 팝업이 떠 있음 }
-  # 캡처 실패를 '팝업 없음' 으로 받으면 본류가 '<' 나 함께하기 탭을 누르고, 창 좌표 예외면 안내 없이 코드 1 이 됩니다(규칙 15).
+  # 캡처 실패를 '팝업 없음' 으로 받으면 본류가 '<' 나 함께하기 탭을 누르고, 창 좌표 예외면 최상위 catch 로 갑니다(게임이 꺼졌거나 창이 1분 넘게 없으면 코드 4, 그 밖은 안내 없이 코드 1 - 규칙 15).
   # 팝업은 제목이 던전 이름으로 읽혔는지와 상관없이 봅니다 - 제목이 한 번 비면 본류의 카드 갈래가 첫 확인에서(상세 화면이 이미 보이므로) 누르지 않고
   # 지나가, 팝업을 띄운 채 함께하기 탭까지 가기 때문입니다.
   # 골격(동결 · 탐침이 되살린 다음 회전은 조정 마감만 · 마감은 판독 앞에서만 · 제한 catch)은 Read-AbyssMoveBranchKind 와 같고 까닭도 그 주석에 있습니다. 판독만 합니다
@@ -7696,7 +7711,7 @@ function Test-AbyssWeeklyLootPopup {
 
   # 주간 전리품 정산 전 '입장 불가' 팝업이 지금 보이는가 - 영역($rgAbyssWeeklyLootPopup) 1회 판독(한국어 · 배율 2). 부르는 곳은 셋입니다: 카드 이름이 안 보여 목록을 끌기 전 ·
   # 상세 화면 대기가 시간 초과로 끝난 뒤 · 목록에 없음으로 끝난 뒤 (카드 이름이 보이는 길의 판독 수는 그대로). 캡처 실패로 빈 문자열이면 거짓 → 부르는 쪽이 원래 시간 초과를 다시 던지고(지금과 같은 코드 1),
-  # 창 좌표를 못 읽으면 공용 판독의 예외가 그대로 올라가 최상위 코드 1 입니다(규칙 15 - 나빠지지 않음)
+  # 창 좌표를 못 읽으면 공용 판독의 예외가 그대로 최상위 catch 로 올라갑니다(게임이 꺼졌거나 창이 1분 넘게 없으면 코드 4, 그 밖은 코드 1 - 규칙 15, 나빠지지 않음)
   $popupText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgAbyssWeeklyLootPopup[0] -ReferenceY $rgAbyssWeeklyLootPopup[1] `
     -RegionWidth $rgAbyssWeeklyLootPopup[2] -RegionHeight $rgAbyssWeeklyLootPopup[3] -Scale 2 -Engine $ocrKoreanEngine
   return (Test-AbyssWeeklyLootPopupText -Text $popupText)
@@ -15204,6 +15219,7 @@ function Invoke-NormalDungeonCycle {
       ((([string](Get-DgStageEnterButtonText -Game $Game)) -replace '\s', '').Contains('입장하기')) -or
       ((Read-DgTitleText -Game $Game).Contains('구역'))
     }
+  $script:cycleResultSeen = $true
   if ($script:resultScreenSkippedByUser) {
     Write-RunLog "$($script:contentTag) 결과 화면은 사용자가 직접 넘겼습니다 (클리어는 확인됨) - 옵션 화면 복귀로 회차를 마칩니다"
   } else {
@@ -16329,6 +16345,7 @@ function Invoke-HuntingGroundCycle {
   $null = Wait-ForResultScreen -Game $Game -MissingMessage '사냥터 결과 화면(새 임무 선택 버튼)을 찾지 못했습니다.' `
     -FindRetryButton { Find-HtNewMissionPoint -Game $Game } `
     -PastResultCondition { [bool](Find-HtEntryButtonPoint -Game $Game) }   # 첫 화면(입장하기 버튼) 도달
+  $script:cycleResultSeen = $true
   if ($script:resultScreenSkippedByUser) {
     Write-RunLog "[사냥터] 결과 화면은 사용자가 직접 넘겼습니다 (클리어는 확인됨) - '새 임무 선택' 클릭 없이 첫 화면 복귀로 진행합니다"
   } else {
@@ -21495,7 +21512,7 @@ function Invoke-AbyssPartyLeaderEntry {
   # 파티장 첫 입장 (구현 명세 R8 8.2): '입장하기' 클릭 루프 → 파티원 준비 대기(권장 인원 팝업은 '도전하기') → 던전 안 2연속. 입장이 확인됐을 때만 돌아옵니다.
   # 누른 뒤 게임이 가려져 있던 사이 그 판이 끝나 있으면(클리어 화면) 표시(runEndedBeforeEntry)를 세우고 돌아옵니다 - 첫 입장이라 앞 판의 클리어 화면이 있을 수 없습니다 (2026-12-27)
   # 준비 화면 미확인과 파티원 무응답에 따른 조건 정지는 이 안에서 코드 4 입니다 - 코드 1 이면 커스텀 반복이 같은 항목을 다시 시작해 파티원이 기다리는 자리에서 한 번 더 누릅니다.
-  # (받지 않는 예외는 여느 흐름처럼 코드 1 입니다. 취소 뒤 보상 화면에서 던전 밖으로 나가다 복귀 마감이 지난 판은 안전 중지가 걸려 있으면 코드 4, 아니면 코드 1 입니다 - 준비 요청은 이미 취소된 뒤입니다)
+  # (받지 않는 예외는 여느 흐름처럼 최상위 catch 로 갑니다 - 게임이 꺼졌거나 창이 1분 넘게 없으면 코드 4, 그 밖은 코드 1. 취소 뒤 보상 화면에서 던전 밖으로 나가다 복귀 마감이 지난 판은 안전 중지가 걸려 있으면 코드 4, 아니면 코드 1 입니다 - 준비 요청은 이미 취소된 뒤입니다)
   # 동료 필요 팝업은 닫지 않고 남겨 둔 채 멈춥니다(사용자 결정 2026-12-12 ③ - 버튼 넷 모두 누르지 않음). 그대로 다시 시작한 판은 본류의 시작 판독(Read-AbyssLeaderStartScreen)이 같은 글로 멈춥니다
   $enterClick = Invoke-AbyssPartyEnterClick -Game $Game
   $enterResult = [string]$enterClick.Result
@@ -26992,6 +27009,9 @@ try {
   Write-RunLog '[완료] 어비스 선택 화면 복귀 완료'
   if ($script:customMode -and $script:customCleanupOnly) { exit 10 }
 } catch {
+  # 게임이 꺼져서 난 오류인지부터 봅니다. 꺼졌으면 그 함수가 까닭을 적고 코드 4 로 끝냅니다. 창만 없으면 닫히는 중일 수 있어, 끝나거나 창이 돌아올 때까지 기다립니다 (1분을 채우면 그때도 코드 4)
+  Write-RunLog "[진단] 끝까지 올라온 오류: $($_.Exception.Message)"
+  while (Test-SafeStopDuringCaptureFail -GameOnly) { Start-Sleep -Milliseconds 500 }
   Write-RunLog "[오류] $($_.Exception.Message)"
 
   # ===== 오류 진단 덤프 =====

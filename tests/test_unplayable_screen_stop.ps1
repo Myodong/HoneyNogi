@@ -1104,7 +1104,7 @@ try {
     # A12 · A12b: 창 좌표 실패의 throw 를 그대로 올림 (워커 판정 함수 머리 주석 끝). 판정 함수의 이 throw 가 닿는 동결 catch 는 공용 스윕을 try 안에서 부르는 호출부 다섯
     #   (Wait-AbyssReentry · Wait-AbyssOtherSelection · Invoke-AbyssRetryClick · Invoke-AbyssPromptTimeoutClearTouch · Invoke-AbyssClearRetouch)의 동결 catch 라
     #   (문구 정확 일치 · 원인 gameWindowGone), 판정 함수가 삼키거나 다른 문구로 감싸면 그 동결 길이 끊김. 클리어 대기(Wait-ForDungeonClearScreen)가 판정을
-    #   직접 부르는 자리는 그 함수에 catch 가 없어 지금도 최상위 catch 코드 1 입니다(규칙 15 의 미반영 구간과 같은 노출 - 2026-12-08 검토로 예시 고침).
+    #   직접 부르는 자리는 그 함수에 catch 가 없어 지금도 최상위 catch 로 갑니다(게임이 꺼졌거나 창이 1분 넘게 없으면 코드 4, 그 밖은 코드 1 - 규칙 15 의 미반영 구간과 같은 노출 - 2026-12-08 검토로 예시 고침).
     #   호출부 catch 의 원인 조건은 이 시험 밖. 모의 판독은 실물처럼 실패를 등록한 뒤 §0 이 캡처한 문구로 던집니다(2026-12-07 점검)
     if (-not $RECT_THROW_TEXT) {
       Write-SectionFail '§2 A12 준비: 창 좌표 throw 문구를 캡처하지 못해 throw 행을 건너뜁니다'
