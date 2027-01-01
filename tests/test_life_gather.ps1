@@ -1396,7 +1396,8 @@ $cutSims = Invoke-CycleSimBatch -Scenarios @('cut-then-done', 'cut-four-times', 
   'unseen-same-count', 'unseen-low-misread', 'unseen-wait-after-read', 'unseen-wait-after-gone',
   'gone-typing-cut', 'gone-typing-done', 'gone-misread-100', 'gone-misread-10', 'gone-side-done', 'gone-side-slip', 'gone-slip-retry', 'gone-slip-stuck', 'gone-covered',
   'gone-snow', 'gone-snow-start', 'light-start', 'light-other', 'light-gather', 'light-gather-gone', 'light-recount', 'light-name', 'light-wait', 'light-wait-gone', 'light-lost', 'mid-unknown', 'mid-capture-fail', 'mid-popup', 'resume-reread-mine', 'resume-reread-other', 'resume-reread-never',
-  'resume-cut-mine', 'resume-cut-first', 'resume-cut-other', 'resume-cut-reverse', 'resume-other-stuck', 'resume-unreadable-stuck', 'cut-still-there-cut', 'leftover-other')
+  'resume-cut-mine', 'resume-cut-first', 'resume-cut-other', 'resume-cut-reverse', 'resume-other-stuck', 'resume-unreadable-stuck', 'cut-still-there-cut', 'leftover-other',
+  'daily-pass', 'daily-stella', 'daily-stella-stuck', 'daily-pick-unread', 'daily-done-first', 'daily-touch', 'daily-big', 'daily-other-skip', 'daily-window', 'daily-popup-between', 'daily-other-reward', 'daily-cutoff', 'daily-cut-raise', 'daily-cut-again', 'daily-raise-again', 'daily-long-loading', 'daily-hud', 'daily-lost', 'daily-idle', 'daily-foreign', 'daily-gone-unread', 'daily-gone-nogoal', 'daily-gone-coins', 'daily-gone-same', 'daily-gone-zero', 'daily-gone-low', 'daily-gone-wide', 'daily-gone-reread', 'daily-stuck', 'daily-dark', 'daily-no-count')
 
 $sim = $cutSims['cut-then-done']
 Assert-Case '끊김: 3/100 에서 끊기면 다시 캐서 다 캔 뒤 한 번으로 셈 → exit 0 · 메뉴 2 · 완료 줄 1' `
@@ -1603,6 +1604,157 @@ foreach ($stuckCase in @(
 $sim = $cutSims['leftover-other']
 Assert-Case "남은 퀘스트: 글이 '양' 이면 예전처럼 다른 대상으로 보고 멈춤 → exit 4 · 메뉴 1" ('{0}/m{1} · {2}' -f $sim.Exit, $sim.Menu, (Get-SimLastLog $sim)) `
   "4/m1 · 다른 채집 퀘스트가 진행 중이라 '노을 양' 을 시작할 수 없습니다 (판독 '수채집장소탐색양채집33/100') - 조건부 정지"
+
+# ── 캐러 간 곳의 출석체크 화면 (2026-12-30) ──
+# 아침 6시가 지나 마을에 처음 들어서면 인사 → 출석부 → 출석 완료가 뜨고, 스텔라 픽이 따라 뜨거나 혼자 뜹니다. 넘기지 못해 10분 뒤 멈출 판이었던 것(2026-12-29 글란)을 한 화면씩 알아보고 넘깁니다.
+# 화면은 그 화면을 정말 넘기는 누르기나 키에만 넘어갑니다. 넘긴 차례(이어서 누른 수) · 헛누름(화면에 맞지 않는 누르기나 키) · 그림은 '화면이 뜸' + '이어서 안 보임' + '멈춤' · 끊김 줄 · 완료 줄을 셉니다
+function Get-DailySummary {
+  param($Sim)
+  $presses = @()
+  foreach ($line in @($Sim.Out | Where-Object { "$_" -match '^PRESS ' })) {
+    $name = "$line".Substring(6)
+    if ($presses.Count -gt 0 -and $presses[-1].Name -ceq $name) { $presses[-1].Count++ } else { $presses += @{ Name = $name; Count = 1 } }
+  }
+  return ('{0}/m{1} · 누름 {2} · 헛누름 {3} · 넘긴 줄 {4} · 그림 {5}+{6}+{7} · 끊김 {8} · 완료 {9}' -f $Sim.Exit, $Sim.Menu, ((@($presses | ForEach-Object { "$($_.Name)$($_.Count)" })) -join '>'),
+    (Get-SimLineCount $Sim '^WRONG '), (Get-SimLineCount $Sim '^LOG \[생활\] 캐러 간 곳에 뜬 화면을 넘깁니다: '),
+    (Get-SimLineCount $Sim '^DIAG lifewait 캐러 간 곳에 뜬 화면\('), (Get-SimLineCount $Sim '^DIAG lifewait 캐는 화면이 이어서 안 보임$'), (Get-SimLineCount $Sim '^DIAG lifewait 채집 진행 없음$'),
+    (Get-SimLineCount $Sim '^LOG \[생활\] 채집이 도중에 끊겼습니다 '), (Get-SimLineCount $Sim '\[완료\] 채집 1사이클 완료'))
+}
+foreach ($dailyCase in @(
+    @{ S = 'daily-pass'; X = '0/m1 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 0 · 완료 1'; D = '인사 · 출석부 · 출석 완료를 차례로 넘기고 끝까지 캠' },
+    @{ S = 'daily-stella'; X = '0/m1 · 누름 greeting1>book1>reward1>card2>pick1 · 헛누름 0 · 넘긴 줄 6 · 그림 5+0+0 · 끊김 0 · 완료 1'; D = '따라 뜬 스텔라 픽도 넘김 (카드가 두 번째에 먹혀도 확정까지 누름)' },
+    @{ S = 'daily-stella-stuck'; X = '0/m1 · 누름 card1>pick2>close2 · 헛누름 0 · 넘긴 줄 5 · 그림 3+0+0 · 끊김 0 · 완료 1'; D = '확정이 두 번 안 먹히면 X 로 닫고, 카드로 돌아가도 다시 고르지 않음' },
+    @{ S = 'daily-pick-unread'; X = '0/m1 · 누름 greeting1>book1>reward1>card1>close2>event1 · 헛누름 0 · 넘긴 줄 7 · 그림 6+0+0 · 끊김 0 · 완료 1'; D = '고른 카드의 글이 하나도 안 읽히면 보이는 X 로 빠져나오고, 이어서 뜬 이벤트 안내도 닫음' },
+    @{ S = 'daily-done-first'; X = '0/m1 · 누름 reward1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = '처음부터 출석 완료여도 마우스로 누르지 않고 Space 로 넘김' },
+    @{ S = 'daily-touch'; X = '0/m1 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 0 · 완료 1'; D = '앞으로 가져오는 사이 손을 대고 있으면 기다렸다가 넘김' },
+    @{ S = 'daily-big'; X = '0/m1 · 누름 greeting1>book2>reward1>card1>pick1 · 헛누름 0 · 넘긴 줄 6 · 그림 5+0+0 · 끊김 0 · 완료 1'; D = "큰 창처럼 '건너뛰기' 만 읽히고 스텔라 픽의 제목은 넓은 칸에서만, 단추의 글자는 안 읽혀도 끝까지 넘김" },
+    @{ S = 'daily-other-skip'; X = '0/m1 · 누름 greeting1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = "인사를 넘기고 캐는 화면이 돌아온 뒤에 뜬 다른 '건너뛰기' 는 누르지 않음" },
+    @{ S = 'daily-window'; X = '0/m1 · 누름 greeting1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = "인사를 넘기고 캔 수를 다시 본 뒤에 사용자가 연 창은 '닫기' 와 X 가 보여도 누르지 않음" },
+    @{ S = 'daily-popup-between'; X = '0/m1 · 누름 greeting1>quest1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = "인사를 넘긴 뒤 정리가 다른 창을 닫았으면, 그 뒤의 '건너뛰기' 는 누르지 않음" },
+    @{ S = 'daily-other-reward'; X = '0/m1 · 누름 greeting12>quest1 · 헛누름 0 · 넘긴 줄 12 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = '열두 번을 다 쓴 뒤에도 다른 보상 화면은 정리가 닫음' },
+    @{ S = 'daily-cutoff'; X = '4/m1 · 누름 greeting1>book1 · 헛누름 0 · 넘긴 줄 2 · 그림 2+0+0 · 끊김 0 · 완료 0'; D = '출석 완료 위에 연결 끊김 창이 떴으면 Space 를 보내지 않고 멈춤' },
+    @{ S = 'daily-cut-raise'; X = '4/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 1+0+0 · 끊김 0 · 완료 0'; D = '게임을 앞으로 가져오는 사이 연결 끊김 창이 떴으면 Space 를 보내지 않고 멈춤' },
+    @{ S = 'daily-cut-again'; X = '4/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 1+0+0 · 끊김 0 · 완료 0'; D = '누르는 회전에 게임이 또 뒤에 있어 다시 가져오는 사이 연결 끊김 창이 떴어도 Space 를 보내지 않고 멈춤' },
+    @{ S = 'daily-raise-again'; X = '0/m1 · 누름 reward1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+0 · 끊김 0 · 완료 1'; D = '〃 그런 창이 없었으면 다음 회전에 Space 로 넘김' },
+    @{ S = 'daily-long-loading'; X = '0/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 0+1+0 · 끊김 0 · 완료 1'; D = '로딩이 45초여도 누르지 않고 그림만 한 장' },
+    @{ S = 'daily-hud'; X = '0/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 0+0+0 · 끊김 0 · 완료 1'; D = '캐는 화면이 보이면 색이 인사와 맞아도 누르지 않음' },
+    @{ S = 'daily-lost'; X = '0/m1 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 0 · 완료 1'; D = '인사를 읽는 순간 화면이 끊겼다 돌아와도 넘김' },
+    @{ S = 'daily-idle'; X = '4/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 0+1+1 · 끊김 0 · 완료 0'; D = '긴 로딩 뒤 캐는 화면은 보이는데 수가 멈추면 예전처럼 진행 없음 한도에서 멈춤' },
+    @{ S = 'daily-foreign'; X = '0/m1 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 0 · 완료 1'; D = '넘긴 뒤 다른 퀘스트의 더 큰 수(12/20)를 읽었어도, 채집 수를 다시 봤으면 다 캔 판을 다시 캐지 않음' },
+    @{ S = 'daily-gone-unread'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = '넘긴 뒤 퀘스트는 봤어도 수를 못 읽고 사라지면 세지 않고 다시 캠' },
+    @{ S = 'daily-gone-nogoal'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = "넘긴 뒤 '0/0' 만 읽히고 사라져도 세지 않고 다시 캠" },
+    @{ S = 'daily-gone-coins'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = "넘긴 뒤 채집 줄이 아닌 '100/100'('보유한 재화' 화면)만 읽히고 사라지면 세지 않고 다시 캠" },
+    @{ S = 'daily-gone-same'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = '넘긴 뒤 앞과 같은 수를 다시 봤으면 예전 셈으로 가름' },
+    @{ S = 'daily-gone-zero'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+1+0 · 끊김 1 · 완료 1'; D = '0개를 본 뒤 넘겼고 30초 넘게 못 본 채 사라져도 다시 캠' },
+    @{ S = 'daily-gone-low'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+1+0 · 끊김 1 · 완료 1'; D = '6개를 본 뒤 넘겼고 0개로 잘못 읽힌 채 사라져도 다시 캠' },
+    @{ S = 'daily-gone-wide'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = '9개를 본 뒤 넘겼고 첫 줄에 다른 퀘스트의 12/20 만 보인 채 사라져도 다시 캠' },
+    @{ S = 'daily-gone-reread'; X = '0/m2 · 누름 greeting1>book1>reward1 · 헛누름 0 · 넘긴 줄 3 · 그림 3+0+0 · 끊김 1 · 완료 1'; D = '9개를 본 뒤 넘겼고, 수만 따로 다시 떴더니 다른 퀘스트의 12/20 이었던 채 사라져도 다시 캠' },
+    @{ S = 'daily-stuck'; X = '4/m1 · 누름 greeting12 · 헛누름 0 · 넘긴 줄 12 · 그림 1+1+1 · 끊김 0 · 완료 0'; D = '눌러도 안 넘어가면 열두 번까지만 누르고 진행 없음 한도에서 멈춤' },
+    @{ S = 'daily-dark'; X = '4/m1 · 누름  · 헛누름 0 · 넘긴 줄 0 · 그림 0+1+1 · 끊김 0 · 완료 0'; D = '모르는 화면이 끝내 안 걷히면 누르지 않고 진행 없음 한도에서 멈춤' },
+    @{ S = 'daily-no-count'; X = '4/m1 · 누름 greeting1 · 헛누름 0 · 넘긴 줄 1 · 그림 1+0+1 · 끊김 0 · 완료 0'; D = '넘긴 뒤 캐는 화면은 보이는데 수를 끝내 못 읽으면 진행 없음 한도에서 멈춤' })) {
+  Assert-Case "출석체크: $($dailyCase.D) ($($dailyCase.S))" (Get-DailySummary $cutSims[$dailyCase.S]) $dailyCase.X
+}
+# 그 판이 정말 밟은 차례 (마지막으로 넘길 때까지. 멈춘 판은 끝까지, $Until 을 주면 그 줄이 처음 나올 때까지): 상태를 읽을 때 떠 있던 화면 · 넘김 · 그림 · 게임을 앞으로 가져옴 · 손댐 · 끊김과 탐침 · 진행 줄. 이어서 같은 것은 하나로 적습니다.
+# 찍은 회전에는 누르지 않고 다음 회전이 다시 읽어 누르는 것, 끊겼으면 탐침이 먼저인 것이 여기서 보입니다
+function Get-DailyTrace {
+  param($Sim, [string]$Until = '')
+  $lines = @($Sim.Out | ForEach-Object { "$_" }); $marks = @(); $last = $lines.Count - 1
+  if ($Until) { for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $Until) { $last = $i - 1; break } } }
+  elseif ($Sim.Exit -eq 0) { for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match '^PRESS ') { $last = $i; break } } }
+  for ($i = 0; $i -le $last; $i++) {
+    $mark = $(switch -Regex ($lines[$i]) {
+        '^SEES (\w+)$' { $Matches[1] } '^PRESS (\w+)$' { "넘김 $($Matches[1])" } '^DIAG lifewait 캐러 간 곳에 뜬 화면\((.+)\)$' { "찍음($($Matches[1]))" } '^DIAG lifewait 캐는 화면이 이어서 안 보임$' { '오래 안 보여 찍음' }
+        '^FOCUS$' { '앞으로' } '^TOUCH$' { '손댐' } '^LOG \[완료\] 게임 서버 연결이 끊어졌습니다 ' { '연결 끊김으로 멈춤' } '^LOST$' { '끊김' } '^PROBE#' { '탐침' } '^LOG \[생활\] 채집 진행: (.+)$' { "진행 $($Matches[1])" }
+      })
+    if ($mark -and ($marks.Count -eq 0 -or $marks[-1] -cne $mark)) { $marks += $mark }
+  }
+  return ($marks -join ' > ')
+}
+$traceBook = 'book > 찍음(출석부) > book > 넘김 book > black > reward > 찍음(출석 완료) > reward > 넘김 reward'
+$traceAll = "greeting > 찍음(마을 사람 대화) > greeting > 넘김 greeting > $traceBook"
+foreach ($traceCase in @(
+    @('daily-pass', "field > loading > $traceAll"), @('daily-lost', "field > loading > greeting > 끊김 > 탐침 > $traceAll"), @('daily-done-first', 'field > loading > reward > 찍음(출석 완료) > reward > 넘김 reward'),
+    @('daily-touch', "field > loading > greeting > 찍음(마을 사람 대화) > 앞으로 > greeting > 손댐 > greeting > 앞으로 > 손댐 > greeting > 앞으로 > 넘김 greeting > $traceBook"),
+    @('daily-big', (("field > loading > $traceAll" -replace '넘김 book', '넘김 book > book > 넘김 book') + ' > card > 찍음(스텔라 픽 카드) > card > 넘김 card > pick > 찍음(스텔라 픽 확정) > pick > 넘김 pick')), @('daily-foreign', "field > loading > $traceAll"),
+    @('daily-cutoff', 'field > loading > greeting > 찍음(마을 사람 대화) > greeting > 넘김 greeting > book > 찍음(출석부) > book > 넘김 book > 연결 끊김으로 멈춤'),
+    @('daily-cut-raise', 'field > loading > reward > 찍음(출석 완료) > 앞으로 > 연결 끊김으로 멈춤'),
+    @('daily-cut-again', 'field > loading > reward > 찍음(출석 완료) > 앞으로 > reward > 앞으로 > 연결 끊김으로 멈춤'), @('daily-raise-again', 'field > loading > reward > 찍음(출석 완료) > 앞으로 > reward > 앞으로 > reward > 넘김 reward'),
+    @('daily-stella', "field > loading > $traceAll > card > 찍음(스텔라 픽 카드) > card > 넘김 card > card > 넘김 card > pick > 찍음(스텔라 픽 확정) > pick > 넘김 pick"),
+    @('daily-stella-stuck', ('field > loading > card > 찍음(스텔라 픽 카드) > card > 넘김 card > pick > 찍음(스텔라 픽 확정) > pick > 넘김 pick > pick > 넘김 pick > pick > 찍음(스텔라 픽 닫기) > pick > 넘김 close > card > 넘김 close')),
+    @('daily-pick-unread', "field > loading > $traceAll > card > 찍음(스텔라 픽 카드) > card > 넘김 card > pick > 찍음(스텔라 픽 닫기) > pick > 넘김 close > card > 넘김 close > event > 찍음(이벤트 안내) > event > 넘김 event"),
+    @('daily-gone-unread', "field > loading > $traceAll"), @('daily-gone-nogoal', "field > loading > $traceAll"), @('daily-gone-coins', "field > loading > $traceAll"), @('daily-gone-same', "field > 진행 0/10 > loading > $traceAll"), @('daily-gone-wide', "field > 진행 9/10 > field > loading > $traceAll"), @('daily-gone-reread', "field > 진행 9/10 > field > loading > $traceAll"),
+    @('daily-gone-zero', "field > 진행 0/10 > loading > 오래 안 보여 찍음 > loading > $traceAll"), @('daily-gone-low', "field > 진행 6/10 > loading > 오래 안 보여 찍음 > loading > $traceAll"))) {
+  Assert-Case "출석체크: 밟은 차례 ($($traceCase[0]))" (Get-DailyTrace $cutSims[$traceCase[0]]) $traceCase[1]
+}
+Assert-Case '출석체크: 손을 대고 있으면 손을 뗄 때까지 기다림' (Get-SimLineCount $cutSims['daily-touch'] '^YIELDWAIT 캐러 간 곳에 뜬 화면 넘기기$') 2
+# 다른 장면의 '건너뛰기' 를 안 누르는 두 판: 인사를 넘긴 뒤 무엇이 끼었는지와, 그 장면에서 '건너뛰기' 가 정말 읽혔는지 (출석부가 없는 판이라 CORNER 줄은 그 장면에서만 나옴)
+foreach ($sceneCase in @(@('daily-other-skip', '넘김 greeting > field > 진행 0/10 > scene', '캐는 화면이 돌아온 뒤'), @('daily-popup-between', '넘김 greeting > 앞으로 > 넘김 quest > scene', '정리가 다른 창을 닫은 뒤'))) {
+  Assert-Case "출석체크: 다른 '건너뛰기' 가 뜬 때 - $($sceneCase[2]) ($($sceneCase[0]))" ("{0} · 읽힘 {1}" -f (Get-DailyTrace $cutSims[$sceneCase[0]] -Until '^SEES gather$'), ((Get-SimLineCount $cutSims[$sceneCase[0]] '^CORNER 건너뛰기$') -ge 1)) `
+    "field > loading > greeting > 찍음(마을 사람 대화) > greeting > $($sceneCase[1]) · 읽힘 True"
+}
+Assert-Case "출석체크: 오른쪽 위에서 읽힌 낱말 - '건너뛰기' 만 읽힌 두 판과 '출석부' 까지 읽힌 판" ((@('daily-other-skip', 'daily-big', 'daily-pass') | ForEach-Object { @($cutSims[$_].Out | Where-Object { "$_" -match '^CORNER ' } | ForEach-Object { "$_".Substring(7) } | Select-Object -Unique) -join '|' }) -join ' / ') '건너뛰기 / 건너뛰기 / 출석부 건너뛰기'
+Assert-Case '출석체크: 스텔라 픽 단추는 글자를 못 읽은 두 판에서만 색을 보고, 보는 칸은 한 곳' ((@('daily-stella-stuck', 'daily-big', 'daily-stella') | ForEach-Object { @($cutSims[$_].Out | Where-Object { "$_" -match '^COLOR ' } | Select-Object -Unique) -join ' ' }) -join ' / ') 'COLOR 878,655 / COLOR 878,655 / '
+Assert-Case '출석체크: 스텔라 픽의 제목을 읽은 칸 - 첫 칸에서 읽힌 판과 넓은 칸에서만 읽힌 판' ((@('daily-stella', 'daily-big') | ForEach-Object { @($cutSims[$_].Out | Where-Object { "$_" -match '^TITLE ' } | ForEach-Object { "$_".Substring(6) } | Select-Object -Unique) -join '|' }) -join ' / ') '첫 칸 읽힘 / 첫 칸 안 읽힘|넓은 칸 읽힘'
+# 고른 카드를 못 알아본 판: 모르는 화면으로 두 번 읽고, 셋째에 X 를 처음 보고 찍고, 넷째에 누름
+Assert-Case '출석체크: 고른 카드를 못 알아보면 넷째 판독에 X 를 누름' (Get-SimLineCount $cutSims['daily-pick-unread'] '^SEES pick$') 4
+Assert-Case '출석체크: 스텔라 픽을 닫을 때 오른쪽 위의 X 를 찾은 판과 못 찾은 판 (못 찾으면 정해 둔 자리)' ((@('daily-pick-unread', 'daily-stella-stuck') | ForEach-Object { @($cutSims[$_].Out | Where-Object { "$_" -match '^XMARK ' } | ForEach-Object { "$_".Substring(6) } | Select-Object -Unique) -join '|' }) -join ' / ') 'pick 보임|card 보임 / pick 안 보임|card 안 보임'
+# 넘긴 뒤 퀘스트가 사라지기까지 읽힌 수 (둘째 시도의 앞까지. - 는 퀘스트만 보이고 수를 못 읽음, 빈 것은 퀘스트를 못 봄)
+foreach ($shownCase in @(@('daily-gone-unread', '-'), @('daily-gone-nogoal', '0/0'), @('daily-gone-coins', '100/100'), @('daily-gone-same', '0/10'), @('daily-gone-zero', ''), @('daily-gone-low', '0/10'), @('daily-gone-wide', '12/20 (넓은 칸)'), @('daily-gone-reread', '-'))) {
+  $dailyOut = @($cutSims[$shownCase[0]].Out | ForEach-Object { "$_" }); $from = [array]::IndexOf($dailyOut, 'PRESS reward'); $to = [array]::IndexOf($dailyOut, 'MENU#2')
+  Assert-Case "출석체크: 넘긴 뒤 읽힌 수 ($($shownCase[0]))" $(if ($from -lt 0 -or $to -lt $from) { '넘기지 못했거나 다시 캐지 않음' } else { @($dailyOut[$from..$to] | Where-Object { $_ -match '^SHOWN ' } | ForEach-Object { $_.Substring(6) } | Select-Object -Unique) -join ' ' }) $shownCase[1]
+}
+Assert-Case "출석체크: 'daily-hud' 는 캐는 화면에서 퀘스트를 '모름' 으로 읽은 판" ((Get-SimLineCount $cutSims['daily-hud'] '^STATE#\d+=unknown$') -ge 1) 'True'
+foreach ($dailyLine in @(
+    @('daily-gone-unread', '^LOG \[진단\] 종료 판정: 목표 못 읽음 · 읽은 수 못 읽음 · 못 본 시간 못 잼 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 수를 못 읽음'),
+    @('daily-gone-unread', "^LOG \[생활\] 채집이 도중에 끊겼습니다 - '사과나무' 캔 수를 못 읽음 \(완료로 세지 않음\)\. 같은 것을 다시 캐러 갑니다 \(다시 하기 1/3\)$", '다시 캐러 갈 때의 글 - 수를 못 읽음'),
+    @('daily-gone-nogoal', '^LOG \[진단\] 종료 판정: 목표 못 읽음 · 읽은 수 0개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', "판정 근거 - '0/0' 만 읽힘"),
+    @('daily-gone-coins', '^LOG \[진단\] 종료 판정: 목표 100개 · 읽은 수 100개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 채집 줄이 아닌 수만 읽힘'),
+    @('daily-gone-same', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 0개 · 못 본 시간 \d+\.\d초 → 도중에 끊김$', '판정 근거 - 같은 수를 다시 봤으면 예전 셈'),
+    @('daily-gone-zero', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 0개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 0개를 본 뒤'),
+    @('daily-gone-low', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 6개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 6개를 본 뒤'),
+    @('daily-gone-wide', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 12개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 채집 줄이 넓은 칸에서만 보임'),
+    @('daily-gone-reread', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 12개 · 못 본 시간 \d+\.\d초 · 뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$', '판정 근거 - 수만 따로 다시 뜬 것이 다른 퀘스트의 수'),
+    @('daily-foreign', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 12개 · 못 본 시간 \d+\.\d초 → 다 캠$', '판정 근거 - 다른 퀘스트의 수보다 작아도 채집 수를 다시 봤으면 예전 셈'),
+    @('daily-pass', '^LOG \[진단\] 종료 판정: 목표 10개 · 읽은 수 9개 · 못 본 시간 \d+\.\d초 → 다 캠$', '판정 근거 - 넘긴 뒤 수를 다시 봤으면 예전 그대로'))) {
+  Assert-Case "출석체크: $($dailyLine[2]) ($($dailyLine[0]))" (Get-SimLineCount $cutSims[$dailyLine[0]] $dailyLine[1]) 1
+}
+# 예전 셈((목표 - 읽은 수) x 3초보다 오래 못 봤으면 다 캠)으로는 다 캔 것이 되는 판이어야 위의 다섯 행이 새 규칙을 봅니다
+foreach ($dailyName in @('daily-gone-coins', 'daily-gone-zero', 'daily-gone-low', 'daily-gone-wide', 'daily-gone-reread')) {
+  $judgeLine = [string]($cutSims[$dailyName].Out | Where-Object { "$_" -match '뜬 화면을 넘긴 뒤 수를 못 봄 → 도중에 끊김$' } | Select-Object -First 1)
+  Assert-Case "출석체크: 예전 셈이면 다 캔 것으로 세는 판 ($dailyName)" $(if ($judgeLine -match '목표 (\d+)개 · 읽은 수 (\d+)개 · 못 본 시간 ([\d.]+)초') { Test-LifeGatherCutShort -MaxCount $Matches[2] -GoalCount $Matches[1] -UnseenSeconds $Matches[3] } else { '판정 줄 없음' }) 'False'
+}
+foreach ($passCase in @(
+    @('daily-stella', "스텔라 픽 카드 - 가운데 카드를 누름 / 스텔라 픽 카드 - 가운데 카드를 누름 / 스텔라 픽 확정 - '스텔라 픽' 단추를 누름"),
+    @('daily-pick-unread', "스텔라 픽 카드 - 가운데 카드를 누름 / 스텔라 픽 닫기 - 닫기(X)를 누름 / 스텔라 픽 닫기 - 닫기(X)를 누름 / 이벤트 안내 - '닫기' 를 누름"))) {
+  Assert-Case "출석체크: 넘긴 줄은 무슨 화면을 어떻게 넘겼는지 적음 - 차례대로 ($($passCase[0]))" ((@($cutSims[$passCase[0]].Out | Where-Object { $_ -match '^LOG \[생활\] 캐러 간 곳에 뜬 화면을 넘깁니다: ' } | ForEach-Object { $_ -replace '^.*넘깁니다: ', '' })) -join ' / ') `
+    "마을 사람 대화 - 가운데를 누름 / 출석부 - '건너뛰기' 를 누름 / 출석 완료 - Space 를 누름 / $($passCase[1])"
+}
+foreach ($stopCase in @(@('daily-stuck', '눌러도 안 넘어감'), @('daily-dark', '모르는 화면이 안 걷힘 - 이어서 안 보인 것만 참'), @('daily-no-count', '캐는 화면은 보임 - 넘긴 뒤 수를 못 본 것만 참'))) {
+  Assert-Case "출석체크: 다른 화면에 막힌 채 멈출 때의 글 - 진행 없음 한도를 늘리라고 하지 않음 ($($stopCase[1]))" (Get-SimLastLog $cutSims[$stopCase[0]]) `
+    '채집 진행이 600초 동안 없었습니다 (수량 판독 없음) - 조건부 정지 (게임에 대화나 다른 창이 떠 있으면 넘긴 뒤 다시 시작해 주세요)'
+}
+Assert-Case '출석체크: 〃 그 뒤 캐는 화면이 다시 보였으면 예전 글' (Get-SimLastLog $cutSims['daily-idle']) `
+  "채집 진행이 600초 동안 없었습니다 (마지막 진행 2개) - 조건부 정지 (이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요)"
+$deadlineSim = Invoke-CycleSim 'deadline'
+Assert-Case '출석체크: 캐는 화면이 보이는 채 멈출 때의 글은 예전 그대로이고, 그때도 그림을 남김' ('{0} · 그림 {1}' -f (Get-SimLastLog $deadlineSim), (Get-SimLineCount $deadlineSim '^DIAG lifewait 채집 진행 없음$')) `
+  "채집 진행이 1초 동안 없었습니다 (수량 판독 없음(이동 중 추정)) - 조건부 정지 (이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요) · 그림 1"
+Assert-Case '채집 진단 그림: 소멸 판정 근거는 오류 그림과 다른 이름 (판마다 한 장)' ('{0}/{1}' -f (Get-SimLineCount $cutSims['daily-pass'] '^DIAG questgone 소멸 판정 근거$'), (Get-SimLineCount $cutSims['daily-pass'] '^DIAG error ')) '1/0'
+# 채집 줄로 확인된 수 (Get-LifeLineProgressValue) - 저장해 둔 판독문 그대로. 숫자만 맞은 글과 다른 퀘스트의 수는 -1
+foreach ($definition in Get-SourceFunctionDefinitions -Path $workerPath -Names @('Get-LifeLineProgressValue')) { Invoke-Expression $definition }
+foreach ($lineCase in @(
+    @{ N = "'집' 바로 뒤의 수"; T = '수채집장소탐색•方이줄채집36/100'; X = 36 }, @{ N = '〃 옆 글이 붙어도'; T = '.백금광맥채집7/100검은구명출현'; X = 7 }, @{ N = '〃 띄어 읽혀도'; T = '사과나무 채집 0 / 10'; X = 0 },
+    @{ N = "'집' 뒤의 수가 있으면 그 뒤에 붙은 다른 퀘스트의 수는 안 봄"; T = '사과나무채집7/10•던전클리어12/20'; X = 7 }, @{ N = "'집' 뒤에 캔 수가 비었으면 앞의 조각도 안 씀"; T = '채집장소탐색4/7사과나무채집/10'; X = -1 },
+    @{ N = '제목 두 조각이 읽힌 글의 수'; T = '(거0+飜집장소탐색33/100'; X = 33 }, @{ N = '〃 수가 둘이면 뒤의 것'; T = '채집장소탐색41/7•3/10사과나무5/10'; X = 5 }, @{ N = "〃 '/100' 뒤에 옆 글이 숫자로 붙어도"; T = '채집장소탐색•비늘나무2/10074'; X = 2 },
+    @{ N = "〃 '/10' 뒤에 숫자가 붙었으면 아님 (게임 시계)"; T = '채집장소탐색10/1024'; X = -1 }, @{ N = '〃 앞에 붙은 숫자까지 한 수로 봄 (08-10 실기의 1146/10)'; T = '채집장소타색1146/10'; X = -1 },
+    @{ N = '제목은 맞는데 앞에 붙은 다른 글의 수 (저장 그림의 판독문)'; T = '•의3/4비상탈을수채집장소탐색테옐′m(갑옷나무에최顳00'; X = -1 },
+    @{ N = '제목만 읽히고 캔 수가 비었을 때 뒤에 붙은 다른 퀘스트의 수'; T = '채집장소탐색•사과나무[주간목표]•던전클리어12/20'; X = -1 }, @{ N = '〃 캔 수가 있으면 그것'; T = '채집장소탐색•사과나무5/10[주간목표]•던전클리어12/20'; X = 5 },
+    @{ N = '〃 주간 목표 표지가 깨져도 목표가 10 · 100 이 아니라 안 봄'; T = '채집장소탐색•사과나무들간목표]•던전클리어12/20'; X = -1 }, @{ N = '〃 목표가 10 이어도 표지 뒤면 안 봄'; T = '채집장소탐색•사과나무[주간목됴]•던전클리어2/10'; X = -1 },
+    @{ N = "〃 표지가 '주간목표' 만"; T = '채집장소탐색•사과나무주간목표]•던전클리어2/10'; X = -1 }, @{ N = "〃 표지가 '모험가' 만"; T = '채집장소탐색•사과나무목표]모험가길드의정기의뢰2/10'; X = -1 },
+    @{ N = "이름도 제목도 깨지고 '/100' 만 남은 글"; T = '수집자소탐색2켜핗å.즫32/100'; X = -1 }, @{ N = "〃 '보유한 재화' 의 은동전"; T = '100/100'; X = -1 }, @{ N = '다른 퀘스트만 보이는 글 (08-15 채집이 사라진 뒤)'; T = '•던전클리어0/5•사냥터클리어4/5'; X = -1 },
+    @{ N = '목표가 1'; T = '사과나무채집0/1'; X = 0 }, @{ N = '목표가 0'; T = '채집장소탐색사과나무채집0/0'; X = -1 }, @{ N = '수가 목표보다 큼 (08-10 실기의 41/10)'; T = '나무채집41/10'; X = -1 }, @{ N = '수가 깨짐'; T = '사과나무채집/10'; X = -1 },
+    @{ N = '채집 줄은 맞는데 수가 없음'; T = '채집장소탐색•노을양채집61서00'; X = -1 }, @{ N = '빈 글'; T = ''; X = -1 })) {
+  Assert-Case "채집 줄로 확인된 수: $($lineCase.N)" (Get-LifeLineProgressValue -QuestText $lineCase.T) $lineCase.X
+}
 
 # ── ⑥ 스킬 테이블/이형 데이터 가드 ──
 $expectedSkillKeys = @('daily', 'wood', 'mining', 'herb', 'wool', 'harvest', 'hoe', 'insect')
@@ -2185,7 +2337,15 @@ Assert-Case '배선: 판독 먼저 → 안 읽혔고 퀘스트 칸이 덮였을 
 Assert-Case '배선: 소멸 판정 근거 보존 (판정 원문 로그 + 1회차 캡처)' `
   (($workerText -match '\$script:lifeQuestStateEvidence = @\{ Narrow') -and
    ($workerText -match '소멸 판정 \{0\}/3') -and
-   ($workerText -match "if \(\`$absentStreak -eq 1\) \{ Write-LifeDiagnostics -Game \`$Game -Context '소멸 판정 근거' -CaptureOnly \}")) 'True'
+   ($workerText -match "if \(\`$absentStreak -eq 1\) \{ Write-LifeDiagnostics -Game \`$Game -Context '소멸 판정 근거' -CaptureOnly -FilePrefix 'questgone' \}")) 'True'
+Assert-Case '배선: 있음 · 없음을 읽으면 이어서 안 보인 셈을 비움' `
+  ('{0}/{1}' -f [regex]::Matches($workerText, '\$absentStreak = 0\r?\n\s*\$hiddenScreen\.HiddenReads = 0\r?\n').Count, [regex]::Matches($workerText, '\$absentStreak\+\+\r?\n\s*\$hiddenScreen\.HiddenReads = 0\r?\n').Count) '1/1'
+# 정리 네 가지(팝업 · 주간 창 · 공지 · 막는 창)와 퀘스트를 읽은 회전이 모두 그 사이라, 어느 것이 끼어도 '방금 넘긴 화면' 이 비어 있습니다
+Assert-Case "배선: 방금 넘긴 화면은 팝업 정리 바로 앞에서 떼어 두고, '모름' 까지 온 회전에만 되돌림" `
+  ('{0}/{1}/{2}' -f [regex]::Matches($workerText, '\$passedScreen = \$hiddenScreen\.Last; \$hiddenScreen\.Last = ''''\r?\n\s*if \(Invoke-PurchasePopupSweep -Game \$Game -LeaveAttendance\) \{ continue \}\r?\n').Count,
+    [regex]::Matches($workerText, '\$hiddenScreen\.Last = \$passedScreen\r?\n\s*Step-LifeHiddenScreen -Game \$Game -State \$hiddenScreen\r?\n').Count, [regex]::Matches($workerText, '\$hiddenScreen\.Last\b').Count) '1/1/3'
+Assert-Case '배선: 출석 완료 화면을 남겨 두라는 정리 호출은 캐는 고리 한 곳 (다른 곳에는 그 화면을 넘겨 줄 것이 없음)' `
+  ([regex]::Matches($workerText, 'Invoke-PurchasePopupSweep -Game \$[Gg]ame -LeaveAttendance').Count) 1
 # 부르는 곳 9: 메뉴 시작 1 · 누르기 앞 5(위의 '{ return $false }' 꼴) · 퀘스트 판독 1 · 채집 시작 1 · '없음' 확인 함수 1. 그 함수를 부르는 곳 3: 시작 확인 · 다른 대상 · 완료 (2026-12-27 '다른 창' 설계 나36 · 나38)
 Assert-Case "배선: 누르기 앞 · 퀘스트 판독 · 채집 시작 · '없음' 확인의 앞 창 확인은 소함수 하나 (앞 창 확인의 정의/부르는 곳 · '없음' 확인의 정의/부르는 곳)" `
   ('{0}/{1} · {2}/{3}' -f [regex]::Matches($workerText, '(?m)^function Confirm-LifeGameFront \{').Count, [regex]::Matches($workerText, 'Confirm-LifeGameFront -Game \$Game').Count,

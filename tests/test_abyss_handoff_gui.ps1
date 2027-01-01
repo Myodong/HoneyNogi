@@ -912,7 +912,7 @@ function Invoke-AbyssRetryClick {
 }
 function Write-LifeDiagnostics {
     # 진단 캡처(워커 실제 서명) - 횟수만
-    param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy)
+    param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy, [string]$FilePrefix = 'error')
     $script:diagCalls++
 }
 function Get-HandoffEnvSnapshot {

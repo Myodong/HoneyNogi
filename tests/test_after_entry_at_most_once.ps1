@@ -1109,7 +1109,7 @@ function Clear-EventOverlay {
     return $false
 }
 function Invoke-PurchasePopupSweep {
-    param([System.Diagnostics.Process]$Game)
+    param([System.Diagnostics.Process]$Game, [switch]$LeaveAttendance)
     return $false
 }
 function Invoke-EventSkipOrConfirm {
@@ -1137,7 +1137,7 @@ function Invoke-AutoRefocus {
     return $false
 }
 function Write-LifeDiagnostics {
-    param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy)
+    param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy, [string]$FilePrefix = 'error')
     $script:diagCalls++
     $script:diagRecords.Add(('{0}|{1}|{2}' -f $Context, [bool]$CaptureOnly, [bool]$WithLogCopy))   # 문맥 · 두 스위치 (구현 단위 복귀 연장 R2-F3)
 }

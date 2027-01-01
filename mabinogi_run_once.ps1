@@ -574,6 +574,13 @@ $lifeGatherWait = Get-ConfigInteger $config @('life', 'gatherWaitSeconds') 600 6
 # 절대 상한(하드 백스톱). 무인 운용에서 영원히 매달리지 않기 위한 안전장치일 뿐이라 넉넉히
 # 잡습니다 - 실측 최장 사이클이 521초였으므로 정상 채집은 절대 여기 닿지 않습니다.
 $lifeGatherHardCapSeconds = 3600
+# 캐러 간 곳에 출석체크 화면이 떴을 때 (Step-LifeHiddenScreen). 캐는 화면이 안 보이고 넘기지도 못한 판독이 이만큼 이어지면 그림을 남기고 멈출 때의 글도 바꿉니다 - 한 번에 3.5초쯤이라
+# 30초 남짓입니다. 보통 판은 퀘스트가 생긴 뒤 16초 안에 캐기 시작합니다 (보관 로그 46개)
+$lifeHiddenReadsLong = 8
+$lifeAttendancePressLimit = 12      # 한 번의 시도에서 넘기는 수. 셈한 가장 긴 길은 열한 번입니다 (인사 2 · 출석부 1 · 출석 완료 1 · 스텔라 픽 6 · 이벤트 안내 1)
+$lifeStellaWord = '스[텔밀]라(?!그)'       # '스텔라' 는 '스밀라' 로도 읽힙니다 (저장 그림의 제목 11장 중 2장). 메뉴의 '스텔라그램' 창은 사용자가 연 것이라 뺍니다
+$rgLifeStellaGuide = @(400, 86, 470, 64)   # 스텔라 픽에서 카드를 고른 뒤의 위쪽 글 '아래 세 장의 카드 중에서 오늘의 스텔라 픽을 골라주세요' (1272 창 y 107 ~ 121 · 큰 창은 붙는 자리에 따라 y 90 ~ 146)
+$ptLifeStellaPick = @(880, 657)            # 그 화면의 초록 '스텔라 픽' 단추에서 글자를 비켜난 자리 (1272 창 단추 x 733 ~ 1203 · y 626 ~ 686 · 글자 x 929 ~ 1010. 큰 배치는 셈으로 y 635 ~ 690 이고 x 는 오른쪽에 붙으면 780 ~ 1211 · 가운데에 붙으면 726 ~ 1156)
 
 # 대분류 '기타' (2026-08-15 신설) - 고양이 상인 냥코인 뽑기.
 # 목표 냥코인: 우상단 잔량이 이 값 이상이 되면 정지. 골드 상한: 체크 옵션(기본 꺼짐) -
@@ -9134,6 +9141,45 @@ function Invoke-EventSkipOrConfirm {
   return $false
 }
 
+function Resolve-NpcGreeting {
+  # 마을 사람이 말을 거는 화면인지 (순수) - 출석체크는 이 화면으로 시작합니다. 화소는 Test-NpcGreetingScreen 이 뜬 기준 (400,78) 345x92 입니다. 흰 말풍선과 그 왼쪽 위의 짧은 연두색 이름표가 함께 있을 때만 참.
+  # 글자로 보지 않는 까닭: 말은 그때마다 다르고 캐릭터 이름이 들어가며, 인사하는 사람도 다릅니다 (10-29 알리사 · 11-17 과 11-28 라사).
+  # 고양이 상인과 고스트 등록 안내도 같은 모양이라 이름표의 길이로 가릅니다 (저장 그림: 이름 두세 글자 52 ~ 64 · 그 둘 98 ~ 108. 다른 창 모양은 셈으로 44 ~ 72 · 86 ~ 108).
+  # 화면 위쪽 가운데에 붙어 배율로만 커지므로 창 모양마다 위아래로 움직이고(이름표 기준 y 82 ~ 134), 말이 길면 말풍선이 양쪽으로 늘어 이름표가 왼쪽으로 갑니다 (본 것 가운데 x 430 까지)
+  param($Pixels)
+  $labelWidth = 0; $labelStart = 0; $labelEnd = -99
+  for ($x = 0; $x -lt 240; $x += 2) {           # 이름표: 기준 x 400 ~ 640 · y 80 ~ 136 에서 연두가 이어진 가장 긴 길이. 글자 틈(세 줄)은 이어진 것으로 봅니다
+    $limePoints = 0
+    for ($y = 2; $y -lt 58; $y += 2) {
+      $at = $y * $Pixels.Stride + $x * 4
+      $blue = $Pixels.Bytes[$at]; $green = $Pixels.Bytes[$at + 1]; $red = $Pixels.Bytes[$at + 2]
+      if ($green -ge 150 -and ($green - $blue) -ge 90 -and ($green - $red) -ge 15 -and $red -ge 110) { $limePoints++ }
+    }
+    if ($limePoints -lt 4) { continue }
+    if ($x - $labelEnd -gt 8) { $labelStart = $x }
+    $labelEnd = $x
+    $labelWidth = [Math]::Max($labelWidth, $labelEnd - $labelStart + 2)
+  }
+  if ($labelWidth -lt 30 -or $labelWidth -gt 80) { return $false }
+  $bubblePoints = 0
+  for ($x = 190; $x -lt 340; $x += 2) {         # 말풍선의 가운데: 기준 x 590 ~ 740 · y 122 ~ 168 (1,725점 - 저장 그림의 인사 1,298 ~ 1,508)
+    for ($y = 44; $y -lt 90; $y += 2) {
+      $at = $y * $Pixels.Stride + $x * 4
+      if ($Pixels.Bytes[$at] -ge 235 -and $Pixels.Bytes[$at + 1] -ge 235 -and $Pixels.Bytes[$at + 2] -ge 235) { $bubblePoints++ }
+    }
+  }
+  return ($bubblePoints -ge 860)
+}
+
+function Test-NpcGreetingScreen {
+  # 화면을 못 뜨면 거짓입니다 (누르지 않음)
+  param([System.Diagnostics.Process]$Game)
+  $area = Get-GameRegionCapture -Game $Game -ReferenceX 400 -ReferenceY 78 -RegionWidth 345 -RegionHeight 92 -Scale 1
+  if ($null -eq $area) { return $false }
+  try { $pixels = Get-BitmapBgraBytes -Bitmap $area.Bitmap } finally { $area.Bitmap.Dispose() }
+  return (Resolve-NpcGreeting -Pixels $pixels)
+}
+
 function Close-WeeklyCoopResetPopup {
   param(
     [System.Diagnostics.Process]$Game,
@@ -10278,8 +10324,18 @@ function Close-QuestRewardScreen {
   return $false
 }
 
+function Test-AttendanceDoneScreen {
+  # '출석 완료 - 우편으로 지원품이 지급되었습니다' 화면인지. 아래 글 '아이템을 누르면 상세 정보…' 는 다른 보상 화면과 같아 위 글까지 봅니다. BottomText = 이미 읽은 아래 글 (공백 제거)
+  # 위 글은 '지원' 만 읽혀도 됩니다: 큰 창(배율 100%)에서는 '출석 완료' 가 읽는 칸 위로 나가고, 거기서 읽힌 기록이 있는 낱말은 '지원' 뿐입니다 (2026-11-03). 다른 보상 화면이 걸려도 그 '확인' 의 키도 Space 라 하는 일은 같습니다
+  param([System.Diagnostics.Process]$Game, [string]$BottomText)
+  if (-not ($BottomText.Contains('아이템을누르') -or $BottomText.Contains('상세정보'))) { return $false }
+  $rewardText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgEventReward[0] -ReferenceY $rgEventReward[1] -RegionWidth $rgEventReward[2] -RegionHeight $rgEventReward[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+  return ($rewardText -match '출석|지원|우편.*지급')
+}
+
 function Invoke-PurchasePopupSweep {
-  param([System.Diagnostics.Process]$Game)
+  # -LeaveAttendance: 출석 완료 화면은 닫지 않고 남겨 둡니다 (채집하러 간 곳 - Step-LifeHiddenScreen 이 Space 로 넘김). 다른 보상 화면과 나머지 확인은 그대로입니다
+  param([System.Diagnostics.Process]$Game, [switch]$LeaveAttendance)
 
   # 구매 제안 팝업(회복 물약 부족 등)이 떠 있으면 '닫기'를 눌러 닫습니다. 닫았으면 $true.
   # 입장/매칭 대기 루프용 (2026-07-28 실기 20:45: 심층 입장 직후 물약 팝업이 화면을 덮어
@@ -10350,7 +10406,10 @@ function Invoke-PurchasePopupSweep {
   $bottomText = (Get-GameOcrText -Game $Game) -replace '\s', ''
   # 퀘스트 클리어 보상 전체 화면 - 공용 소함수 (위 정의 참고. 이미 읽은 하단 문구를
   # 넘겨 재판독을 생략합니다)
-  if (Close-QuestRewardScreen -Game $Game -BottomText $bottomText) { return $true }
+  # 출석 완료는 '확인' 을 마우스로 눌러 닫힌 기록이 없습니다 (닫은 기록 넷이 모두 Space). 안 닫히면 이 함수가 참만 돌려줘 부른 고리가 헛돕니다
+  if (-not ($LeaveAttendance -and (Test-AttendanceDoneScreen -Game $Game -BottomText $bottomText))) {
+    if (Close-QuestRewardScreen -Game $Game -BottomText $bottomText) { return $true }
+  }
   # 협동 미션 완료 전체 화면 (공용 소함수 - 클리어 대기 루프도 같은 함수를 씁니다)
   if (Close-CoopMissionScreen -Game $Game) { return $true }
   # 주간 리셋이 자동으로 띄우는 협동 미션 전체 창 (2026-08-03 06:02 실사고 - 이 스윕을
@@ -22717,6 +22776,20 @@ function Get-LifeQuestOwnerText {
   return ''
 }
 
+function Get-LifeLineProgressValue {
+  # 채집 줄로 확인된 글(Get-LifeQuestOwnerText)에 목표와 함께 든 캔 수 (순수 - 진리표 대상). 없으면 -1.
+  # 뜬 화면을 넘긴 뒤 캔 수를 정말 다시 봤는지 가르는 데만 쓰므로 다른 퀘스트의 수가 섞이지 않게 좁게 봅니다: '집' 바로 뒤의 수, 그것이 없으면 제목('채집 장소 탐색')으로 확인된 글에서
+  # 주간 목표 앞의 마지막 '/10' · '/100' (채집의 목표는 이 둘뿐이고 다른 퀘스트의 줄에는 이 둘이 없음 - Test-LifeQuestFragments 의 ④).
+  # 숫자만 맞아 '있음' 이 된 글(다른 퀘스트의 12/20 · '보유한 재화' 의 100/100)은 확인된 글이 없어 -1 입니다
+  param([string]$QuestText)
+  $lineText = Get-LifeQuestOwnerText -QuestText $QuestText
+  $nameCount = Get-LifeQuestCompactMatch -NormalizedText $lineText
+  if ($nameCount.Success) { $lineCount = $nameCount.Groups[1].Value }
+  else { $lineCount = [regex]::Match(($lineText -replace '(\[주간|주간목표|모험가).*$', ''), '.*(?<!\d)(\d+/(?:100|10(?!\d)))').Groups[1].Value }
+  if ((Get-LifeQuestGoalValue -CountText $lineCount) -le 0) { return -1 }
+  return (Get-LifeProgressValue -CountText $lineCount)
+}
+
 function Test-LifeQuestAreaCovered {
   # 게임의 퀘스트 칸이 다른 창에 덮였는가 - '퀘스트 없음' 이 덮은 창의 글을 읽은 것인지 가릅니다. 읽는 입구의 네 점(Get-GameCoverFacts)은 이 칸을 비껴가서 게임 오른쪽만 덮은 창을 모릅니다.
   # 보는 점은 다섯(넓은 판독 칸의 네 귀 안쪽 10% · 퀘스트 첫 줄 가운데)이고, 하나라도 다른 창이거나 게임 창을 볼 수 없으면(최소화 등) 참입니다.
@@ -23191,13 +23264,15 @@ function Close-LifeBlockingDialog {
 function Write-LifeDiagnostics {
   # 생활 흐름 실패 지점의 원인 분석용 진단 세트 (조건부 정지 코드 4는 오류 catch 를 타지
   # 않아 캡처가 없음 - 던전 Write-DgStageDiagnostics 와 같은 2026-07-22 교훈. 1차 실기
-  # 22:45 실패도 캡처 부재로 원인 미확정 → 신설). 스크린샷은 error_* 명명/보관 정책 공유.
+  # 22:45 실패도 캡처 부재로 원인 미확정 → 신설). 스크린샷은 -FilePrefix 를 안 주면 error_* 명명/보관 정책을 함께 씁니다.
+  # -FilePrefix: 자주 찍거나 드문 화면은 이름을 따로 주어 그 이름끼리만 최신 keepScreenshots 장을 둡니다 (소멸 판정 근거 questgone · 캐러 간 곳의 다른 화면 lifewait).
+  # 소멸 판정 근거를 error_* 로 두었을 때는 한 판에 1 ~ 36장이 쌓여 앞의 오류 그림이 모두 지워졌습니다 (2026-12-29 하루 채집에 130장 넘게)
   # -CaptureOnly: 화면 캡처만 남기고 목록행/상세 덤프는 생략 (소멸 판정 근거 캡처 용도 -
   # 대기 루프 안이라 추가 OCR 3회의 시간·로그 소음을 피한다. 2026-08-14 신설)
   # -WithLogCopy: 같은 시각 이름의 로그 사본(error_시각.log)도 남깁니다 - 코드 1 이 아닌 출구는 최상위 catch 의 사본을 타지 않아, run 로그 회전 뒤에는 조사 재료가 사라집니다
   # (11-03 08:45 은 png 가 회전으로 없어져 error_*.log 사본으로 조사했습니다. 구현 단위 복귀 연장 1.3)
   # 게임이 가려져 있으면 기다리지 않고 가려진 그대로 남깁니다 (Write-DgStageDiagnostics 와 같은 까닭)
-  param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy)
+  param([System.Diagnostics.Process]$Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy, [string]$FilePrefix = 'error')
   $diagStamp = Get-Date -Format 'yyyyMMdd_\hHH\mmm\sss'
   $script:coverWaitSuspended = $true
   try {
@@ -23207,7 +23282,7 @@ function Write-LifeDiagnostics {
         $diagW = $diagRect.Right - $diagRect.Left
         $diagH = $diagRect.Bottom - $diagRect.Top
         if ($diagW -gt 0 -and $diagH -gt 0) {
-          $diagShot = Join-Path $logDir "error_$diagStamp.png"
+          $diagShot = Join-Path $logDir "${FilePrefix}_$diagStamp.png"
           $diagBmp = New-Object System.Drawing.Bitmap $diagW, $diagH
           $diagGfx = [System.Drawing.Graphics]::FromImage($diagBmp)
           try {
@@ -23220,7 +23295,7 @@ function Write-LifeDiagnostics {
           }
           $keepShots = Get-ConfigInteger $config @('diagnostics', 'keepScreenshots') 10 0 1000
           if ($keepShots -gt 0) {
-            $oldShots = @(Get-ChildItem -LiteralPath $logDir -Filter 'error_*.png' -File -ErrorAction SilentlyContinue |
+            $oldShots = @(Get-ChildItem -LiteralPath $logDir -Filter "${FilePrefix}_*.png" -File -ErrorAction SilentlyContinue |
               Sort-Object LastWriteTime -Descending | Select-Object -Skip $keepShots)
             foreach ($old in $oldShots) {
               Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue
@@ -24039,6 +24114,119 @@ function Get-LifeUntilDeadline {
   return $null
 }
 
+function Get-LifeStellaCloseStep {
+  # 스텔라 픽을 닫는 걸음. 오른쪽 위에 보이는 X 의 한가운데를 누르고, 못 찾으면 정해 둔 자리를 누릅니다 (큰 창에서는 그 자리가 X 글자보다 조금 아래지만 닫힌 기록은 있음 - 2026-11-16).
+  # -OnlyVisible = X 가 안 보이면 $null (무슨 화면인지 모르는 채 닫을 때)
+  param([System.Diagnostics.Process]$Game, [switch]$OnlyVisible)
+  $glyph = Get-LifeCloseGlyphHit -Game $Game
+  if ($OnlyVisible -and -not $glyph.Found) { return $null }
+  return @{ Name = '스텔라 픽 닫기'; How = '닫기(X)를 누름'; Point = $(if ($glyph.Found) { @($glyph.ReferenceX, $glyph.ReferenceY) } else { $ptStellaClose }) }
+}
+
+function Get-LifeAttendanceStep {
+  # 캐러 간 곳에 떠 있는 것이 출석체크 · 스텔라 픽 · 이벤트 안내의 어느 화면이고 어떻게 넘기는지 고릅니다. 읽기만 하고 누르지 않습니다 (누르는 것은 Step-LifeHiddenScreen). 못 알아보면 $null.
+  # Name 화면 · How 로그에 적을 말 · Point 누를 기준 좌표 (또는 Key 보낼 키). $State 는 Step-LifeHiddenScreen 의 것이고 여기서는 보기만 합니다
+  param([System.Diagnostics.Process]$Game, [hashtable]$State)
+  if (Test-NpcGreetingScreen -Game $Game) { return @{ Name = '마을 사람 대화'; How = '가운데를 누름'; Point = $ptClearCenter } }
+  # 출석부: 오른쪽 위의 '출석부 건너뛰기' 단추. '건너' 만으로는 다른 장면의 건너뛰기일 수 있어 '출석' 뒤에 올 때만입니다. 방금 넘긴 것이 마을 사람 대화면 바로 그다음 화면이라 (넘기려다 만 출석부 자신이어도) '건너' 만으로도 누릅니다 (큰 창에서 '출석' 까지 읽힌 기록이 없음)
+  $cornerWords = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgEventSkip[0] -ReferenceY $rgEventSkip[1] -RegionWidth $rgEventSkip[2] -RegionHeight $rgEventSkip[3])
+  $skipWord = $cornerWords | Where-Object { ([string]$_.Text).Contains('건너') } | Select-Object -Last 1
+  if ($skipWord -and ($State.Last -in @('마을 사람 대화', '출석부') -or (-join @($cornerWords | ForEach-Object { $_.Text })) -match '출석.*건너')) { return @{ Name = '출석부'; How = "'건너뛰기' 를 누름"; Point = @($skipWord.X, $skipWord.Y) } }
+  if (Test-AttendanceDoneScreen -Game $Game -BottomText ((Get-GameOcrText -Game $Game) -replace '\s', '')) { return @{ Name = '출석 완료'; How = 'Space 를 누름'; Key = [byte]32 } }
+  # 오늘의 스텔라 픽: 카드 세 장(왼쪽 위 제목) → 고른 카드와 초록 단추(제목이 없음).
+  # 제목은 못 찾으면 위로 더 넓은 던전 제목 칸으로 한 번 더 읽습니다 - 글자의 자리가 창마다 위아래로 움직여 첫 칸에서 잘립니다 (2026-12-31 창 모양 아홉을 흉내로 잼: 첫 칸은 다섯에서 못 읽고 넓은 칸은 모두 읽음. 저장된 진짜 화면은 첫 칸으로도 모두 읽힘)
+  $stellaStep = $null
+  foreach ($titleArea in @($rgStellaTitle, $rgDgTitle)) {
+    $stellaTitle = (Get-GameRegionOcrText -Game $Game -ReferenceX $titleArea[0] -ReferenceY $titleArea[1] -RegionWidth $titleArea[2] -RegionHeight $titleArea[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+    if ($stellaTitle -match $lifeStellaWord) { $stellaStep = @{ Name = '스텔라 픽 카드'; How = '가운데 카드를 누름'; Point = $ptStellaCard }; break }
+  }
+  if ($null -eq $stellaStep) {
+    # 큰 창(1914)에서는 단추의 글자를 네 번 다 못 읽은 기록이 있어(2026-11-16) 위쪽 안내 글로도 알아봅니다. 그때는 글자를 비켜난 자리가 단추의 초록이면 거기를 누르고, 아니면 닫습니다
+    $pickWord = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgStellaPickBtn[0] -ReferenceY $rgStellaPickBtn[1] -RegionWidth $rgStellaPickBtn[2] -RegionHeight $rgStellaPickBtn[3]) | Where-Object { ([string]$_.Text) -match $lifeStellaWord } | Select-Object -First 1
+    $guideText = (Get-GameRegionOcrText -Game $Game -ReferenceX $rgLifeStellaGuide[0] -ReferenceY $rgLifeStellaGuide[1] -RegionWidth $rgLifeStellaGuide[2] -RegionHeight $rgLifeStellaGuide[3] -Scale 3 -Engine $ocrKoreanEngine) -replace '\s', ''
+    if (-not $pickWord -and $guideText -notmatch "$lifeStellaWord.*골라") {
+      # 아는 글이 하나도 없는 화면. 화면을 넘긴 뒤 아직 수를 못 봤을 때만 둘을 더 봅니다 (그 밖에는 사용자가 연 창일 수 있음)
+      if ($State.CountUnseen) {
+        # 스텔라 픽 뒤에 이벤트 안내 창이 이어 뜨기도 합니다 (2026-11-16. 그 뒤의 공지와 주간 협동은 부르는 고리가 닫음)
+        $closeWord = @(Get-GameRegionOcrWords -Game $Game -ReferenceX $rgEventCloseBtn[0] -ReferenceY $rgEventCloseBtn[1] -RegionWidth $rgEventCloseBtn[2] -RegionHeight $rgEventCloseBtn[3]) | Where-Object { ([string]$_.Text).Contains('닫기') } | Select-Object -First 1
+        if ($closeWord) { return @{ Name = '이벤트 안내'; How = "'닫기' 를 누름"; Point = @($closeWord.X, $closeWord.Y) } }
+        # 고른 카드의 화면을 네 번 모두 못 알아본 기록이 있습니다 (같은 날 1914 창 - 그때도 X 로 빠져나옴). 방금 누른 것이 스텔라 픽인데 모르는 화면이 이어지면 X 가 보일 때만 누릅니다.
+        # 앞의 못 넘긴 판독이 둘이어야 합니다 - 그중 하나는 처음 보고 찍기만 한 것일 수 있습니다
+        if ($State.Last -like '스텔라 픽*' -and $State.HiddenReads -ge 2) { return (Get-LifeStellaCloseStep -Game $Game -OnlyVisible) }
+      }
+      return $null
+    }
+    $stellaStep = @{ Name = '스텔라 픽 확정'; How = "'스텔라 픽' 단추를 누름"; Point = $ptLifeStellaPick }
+    if ($pickWord) { $stellaStep.Point = @($pickWord.X, $pickWord.Y) }
+    else {
+      # 색도 글자와 같은 입구로 뜹니다 - 화면을 못 떴으면 판독 번호가 올라 Step-LifeHiddenScreen 이 이 회전을 버립니다 (닫지도 세지도 않음)
+      $button = Get-GameRegionCapture -Game $Game -ReferenceX ($ptLifeStellaPick[0] - 2) -ReferenceY ($ptLifeStellaPick[1] - 2) -RegionWidth 5 -RegionHeight 5 -Scale 1
+      if ($null -eq $button) { return $null }
+      try { $color = $button.Bitmap.GetPixel(2, 2) } finally { $button.Bitmap.Dispose() }
+      if ($color.G -lt 150 -or ($color.G - $color.R) -lt 50 -or ($color.G - $color.B) -lt 40) { return (Get-LifeStellaCloseStep -Game $Game) }
+    }
+  }
+  # 같은 화면에서 두 번 눌러도 그대로면 닫습니다 (X 는 두 화면에서 같은 자리). 닫기 시작했으면 카드 화면으로 돌아가도 다시 고르지 않습니다
+  if ($State.Seen[$stellaStep.Name] -ge 2 -or $State.Seen['스텔라 픽 닫기'] -gt 0) { return (Get-LifeStellaCloseStep -Game $Game) }
+  return $stellaStep
+}
+
+function Step-LifeHiddenScreen {
+  # 캐러 가거나 캐는 동안 상태를 '모름' 으로 읽은 회전마다 한 번 부릅니다. 화면 표시(HUD)까지 안 보이면 세고, 떠 있는 것이 무엇인지 고른 때만(Get-LifeAttendanceStep) 한 걸음 넘깁니다.
+  # 아침 6시가 지나 마을에 처음 들어서면 마을 사람 인사 → 출석부 → 출석 완료가 차례로 뜨고, 스텔라 픽이 따라 뜨거나 혼자 뜨기도 합니다 (2026-12-29 글란 - 넘기지 못해 10분 뒤 멈출 판이었음).
+  # 모르는 화면이 오래간다고 Clear-EventOverlay 를 부르지 않습니다: 그 함수는 화면 가운데와 X 후보를 눌러, 사용자가 열어 둔 창을 닫거나 긴 로딩 · 필드를 누릅니다 (필드를 누르면 캐릭터가 걸어가 채집이 끊길 수 있음 - 추정).
+  # $State = 한 번의 시도 동안 이어 쓰는 셈. HiddenReads 이어서 안 보이고 넘기지도 못한 판독 · Seen 본 화면의 이름마다 누른 수 · Presses 누르려 한 수 · Last 방금 넘긴 화면 (캐는 화면이 돌아오거나 다른 창을 정리하면 비움) ·
+  #          CountUnseen 넘긴 뒤 아직 캔 수를 못 봤는지 - 참인 채 사라지면 완료로 세지 않음 (LineMax 는 그것을 끌 때 견주는 수 - 끄는 곳은 부르는 고리)
+  param([System.Diagnostics.Process]$Game, [hashtable]$State)
+  if ($script:screenCaptureFailing) { return }
+  # 읽는 사이 화면이 안 찍혔거나 걷히기를 기다렸으면(판독 번호) 이 회전은 버립니다 - 세지도 찍지도 누르지도 않습니다
+  $readSerial = [int]$script:captureFailSerial
+  $hudVisible = Test-HomeEndEscHud -Game $Game
+  if ([int]$script:captureFailSerial -ne $readSerial) { return }
+  if ($hudVisible) { $State.HiddenReads = 0; $State.Last = ''; return }
+  $step = $null
+  if ($State.Presses -lt $lifeAttendancePressLimit) {
+    $step = Get-LifeAttendanceStep -Game $Game -State $State
+    if ([int]$script:captureFailSerial -ne $readSerial) { return }
+  }
+  $State.HiddenReads++
+  # 하루 한 번뿐인 화면이라 화면마다 처음 본 때의 그림을 남깁니다. 이어서 오래 안 보일 때도 한 장 남깁니다. 찍는 사이 화면이 바뀔 수 있어 찍은 회전에는 누르지 않고, 다음 회전이 정리의 진행 불가 확인부터 새로 한 뒤 누릅니다
+  $firstSeen = ($null -ne $step -and -not $State.Seen.ContainsKey($step.Name))
+  $shotTaken = ($firstSeen -or $State.HiddenReads -eq $lifeHiddenReadsLong)
+  if ($shotTaken) {
+    if ($firstSeen) { $State.Seen[$step.Name] = 0 }
+    Write-LifeDiagnostics -Game $Game -Context $(if ($firstSeen) { "캐러 간 곳에 뜬 화면($($step.Name))" } else { '캐는 화면이 이어서 안 보임' }) -CaptureOnly -FilePrefix 'lifewait'
+  }
+  if ($null -eq $step) { return }
+  # 앞 창이 아니면 앞으로 가져옵니다 (0.5초쯤). 찍은 회전에 미리 가져와 두면 누르는 회전은 읽은 뒤 바로 보냅니다
+  $raised = -not (Test-GameForeground -Game $Game)
+  if ($raised) { Focus-Game -Game $Game }
+  if ($shotTaken) { return }
+  # 손을 대고 있는지는 앞으로 가져온 다음에 봅니다 - 키는 게임이 앞 창이면 손대는 중에도 나갑니다. 가려진 것은 누르기 · 키 함수가 스스로 물러납니다
+  $skipReason = 'user-active'; $sent = $false
+  if (-not (Test-UserRecentlyActive)) {
+    if ($step.Key) {
+      # 앞으로 가져오는 사이 연결 끊김 창이 떴으면 Space 가 그 창의 '확인' 이 되어, 까닭도 못 남기고 게임이 꺼집니다. 그래서 그 회전에는 보내지 않고 다음 회전의 정리가 그 창부터 봅니다. 누르는 자리들은 그 '확인' 밖이라 미루지 않습니다.
+      # 위의 손댐 확인이 0.7초까지 걸려 그사이 게임이 뒤로 갈 수 있으므로 보내기 바로 앞에서 한 번 더 봅니다 (뒤에 있으면 키 함수가 앞으로 가져와 바로 보냅니다)
+      if ($raised -or -not (Test-GameForeground -Game $Game)) { return }
+      Press-KeyOnce -VirtualKey $step.Key; $skipReason = $script:lastKeySkipReason; $sent = $script:lastKeyPerformed
+    }
+    else { Click-GamePoint -Game $Game -ReferenceX $step.Point[0] -ReferenceY $step.Point[1]; $skipReason = $script:lastClickSkipReason; $sent = $script:lastClickPerformed }
+  }
+  if ($skipReason -eq 'user-active') {
+    # 물러난 것은 횟수를 쓰지 않고, 끝나면 다음 회전이 화면부터 새로 읽습니다
+    Wait-UserYieldEnd -Game $Game -Context '캐러 간 곳에 뜬 화면 넘기기'
+    return
+  }
+  $State.Presses++
+  if (-not $sent) { return }
+  $State.Seen[$step.Name]++
+  $State.Last = $step.Name
+  $State.HiddenReads = 0
+  $State.CountUnseen = $true
+  Write-RunLog "[생활] 캐러 간 곳에 뜬 화면을 넘깁니다: $($step.Name) - $($step.How)"
+}
+
 function Invoke-LifeGatherCycle {
   # 생활(채집) 1사이클: 메뉴 사이클 → 퀘스트 생성 확인 → 존재 대기 → 소멸 → 다 캤으면 완료 (exit 0), 도중에 끊겼으면 다시 하기 (아래).
   # 한도는 **단계마다 다릅니다** (2026-08-08 에 gatherWaitSeconds 의 의미가 '총 시간'에서
@@ -24501,6 +24689,7 @@ function Invoke-LifeGatherCycle {
   # 진행이 늘어 600초를 다시 셀 때 그쪽만 맞춥니다. 화면이 안 그려진 시간은 예전처럼 빼지 않습니다
   $progressYieldMs = [double]$script:userYieldTotalMs
   $hardYieldMs = $progressYieldMs
+  $hiddenScreen = @{ HiddenReads = 0; Seen = @{}; Presses = 0; Last = ''; CountUnseen = $false; LineMax = 0 }      # 캐는 화면이 안 보이는 동안의 셈 (Step-LifeHiddenScreen)
   while ($true) {
     if ((Get-Date) -gt (Get-YieldAdjustedDeadline -Deadline ([ref]$hardDeadline) -SeenYieldMs ([ref]$hardYieldMs))) {
       Write-RunLog "[완료] 채집이 절대 상한(${lifeGatherHardCapSeconds}초)을 넘겼습니다 - 조건부 정지 (수량은 늘고 있었지만 끝나지 않았습니다)"
@@ -24513,8 +24702,12 @@ function Invoke-LifeGatherCycle {
         Write-RunLog "[완료] 화면이 그려지지 않는 상태가 ${lifeGatherWait}초 이어졌습니다 - 조건부 정지 (RDP 창 최소화/화면 잠금을 확인해 주세요)"
         exit 4
       }
-      $progressNote = $(if ($progressMaxCount -ge 0) { "마지막 진행 ${progressMaxCount}개" } else { '수량 판독 없음(이동 중 추정)' })
-      Write-RunLog "[완료] 채집 진행이 ${lifeGatherWait}초 동안 없었습니다 ($progressNote) - 조건부 정지 (이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요)"
+      # 캐는 화면이 이어서 안 보이거나, 뜬 화면을 넘긴 뒤 수를 못 본 채 멈추면 이동이 먼 것이 아니라 다른 화면에 막힌 것입니다. 무엇에 막혔는지 그림으로 남깁니다
+      Write-LifeDiagnostics -Game $Game -Context '채집 진행 없음' -CaptureOnly -FilePrefix 'lifewait'
+      $screenHidden = ($hiddenScreen.HiddenReads -ge $lifeHiddenReadsLong -or $hiddenScreen.CountUnseen)
+      $progressNote = $(if ($progressMaxCount -ge 0) { "마지막 진행 ${progressMaxCount}개" } elseif ($screenHidden) { '수량 판독 없음' } else { '수량 판독 없음(이동 중 추정)' })
+      $progressGuide = $(if ($screenHidden) { '게임에 대화나 다른 창이 떠 있으면 넘긴 뒤 다시 시작해 주세요' } else { "이동이 아주 먼 대상이면 '설정' 탭의 '진행 없음(초)'를 늘려 주세요" })
+      Write-RunLog "[완료] 채집 진행이 ${lifeGatherWait}초 동안 없었습니다 ($progressNote) - 조건부 정지 ($progressGuide)"
       exit 4
     }
     # 방금 '없음' 을 읽었으면 쉬는 가운데 한 번 더 봅니다 (Wait-LifeNextRead). 거기서 보였으면 그것이 이번 판독이고 읽은 때도 그때입니다.
@@ -24533,7 +24726,9 @@ function Invoke-LifeGatherCycle {
     # 대기 중 팝업 방어 (처리한 회차는 판정을 건너뜀 - 같은 프레임 오판 방지).
     # 공지 게시판은 HUD 가 가장자리로 계속 보여 트래커가 가려지면 absent 오판 위험
     # (리뷰 지적) - 닫은 회차는 반드시 continue 로 재캡처합니다.
-    if (Invoke-PurchasePopupSweep -Game $Game) { continue }
+    # 방금 넘긴 화면(Last)은 아래에서 '모름' 까지 온 회전에만 이어집니다 - 다른 창을 정리했거나 퀘스트를 읽은 회전이 사이에 끼면 그 바로 다음 화면이 아닙니다
+    $passedScreen = $hiddenScreen.Last; $hiddenScreen.Last = ''
+    if (Invoke-PurchasePopupSweep -Game $Game -LeaveAttendance) { continue }
     if (Close-WeeklyCoopResetPopup -Game $Game -LogPrefix '[생활] ') { continue }
     if (-not $script:screenCaptureFailing -and (Test-NoticeBoardPopup -Game $Game)) {
       Focus-Game -Game $Game
@@ -24573,6 +24768,7 @@ function Invoke-LifeGatherCycle {
     }
     if ($questState -eq 'present') {
       $absentStreak = 0
+      $hiddenScreen.HiddenReads = 0
       $countText = Get-LifeQuestCountText -Game $Game
       # 모은 개수가 '지금까지 본 최댓값'을 넘었을 때만 진행으로 인정하고 한도를 다시 잽니다.
       # ★ 로그도 **같은 게이트**를 씁니다 (2026-08-10 사용자 요청 - "9/10 이면 한 번만").
@@ -24597,6 +24793,10 @@ function Invoke-LifeGatherCycle {
         if (-not $progressGoalCounts.ContainsKey($goalValue)) { $progressGoalCounts[$goalValue] = 0 }
         $progressGoalCounts[$goalValue] = [int]$progressGoalCounts[$goalValue] + 1
       }
+      # 뜬 화면을 넘긴 뒤 캔 수를 다시 봤으면, 이제 사라져도 예전처럼 그 수로 가립니다. 채집 줄로 확인된 글에 든 수만 치고(Get-LifeLineProgressValue), 그렇게 본 가장 큰 수보다 작은 수는 오독이라 치지 않습니다.
+      # $progressMaxCount 와 견주지 않는 까닭: 거기에는 다른 퀘스트의 수도 들어갑니다
+      $lineValue = Get-LifeLineProgressValue -QuestText $script:lifeQuestStateEvidence.Narrow
+      if ($lineValue -ge $hiddenScreen.LineMax) { $hiddenScreen.LineMax = $lineValue; $hiddenScreen.CountUnseen = $false }
       continue
     }
     if ($questState -eq 'absent') {
@@ -24605,6 +24805,7 @@ function Invoke-LifeGatherCycle {
       # 게임이 자꾸 앞으로 튀어나옴). 가림 상황은 Get-LifeQuestState 안에서 이미
       # '판독 실패 → 전면화 → 재판독' 으로 처리되고, 실패하면 unknown 이라 여기 오지 않습니다.
       $absentStreak++
+      $hiddenScreen.HiddenReads = 0
       # 소멸 판정 근거 보존 (2026-08-14 실사고: 사과나무 6/10·헤이즐넛 0/10 진행 중에
       # absent 3연속이 뚫려 오완료됐는데, 판정에 쓰인 판독 원문이 로그에 없어 원인 확정이
       # 불가했다. 재발 시 이 줄들과 1회차 캡처가 근거가 된다. 시뮬레이터는 상태 스텁이라
@@ -24613,7 +24814,7 @@ function Invoke-LifeGatherCycle {
       if ($absentEvidence) {
         Write-RunLog ("[진단] 소멸 판정 {0}/3 - 좁은 '{1}' / 넓은 '{2}' / {3}" -f `
             $absentStreak, [string]$absentEvidence.Narrow, [string]$absentEvidence.Wide, [string]$absentEvidence.Hud)
-        if ($absentStreak -eq 1) { Write-LifeDiagnostics -Game $Game -Context '소멸 판정 근거' -CaptureOnly }
+        if ($absentStreak -eq 1) { Write-LifeDiagnostics -Game $Game -Context '소멸 판정 근거' -CaptureOnly -FilePrefix 'questgone' }
       }
       if ($absentStreak -ge 3) {
         # 완료 확정은 되돌릴 수 없으므로 이 순간에만 '게임이 실제로 전면인지' 확인합니다.
@@ -24637,12 +24838,14 @@ function Invoke-LifeGatherCycle {
         # 끊긴 것이면 완료로 세지 않고 다시 캐러 갑니다. 퀘스트가 사실은 남아 있었다면 다시 시작할 때의 확인이 이어서 기다립니다.
         $unseenSeconds = ($stateReadAt - $maxCountSeenAt).TotalSeconds
         $cutShort = Test-LifeGatherCutShort -MaxCount $progressMaxCount -GoalCount $goalCount -UnseenSeconds $unseenSeconds
+        # 뜬 화면을 넘긴 뒤 캔 수를 한 번도 못 보고 사라졌으면 끊긴 것으로 봅니다 - 그 화면이 떠 있던 동안 캐릭터가 멈춰 있었습니다. 위 셈만으로는 수를 아예 못 읽은 판을 '다 캠' 으로 봅니다
+        if ($hiddenScreen.CountUnseen) { $cutShort = $true }
         $goalNote = $(if ($goalCount -gt 0) { "${goalCount}개" } else { '못 읽음' })
         $readNote = $(if ($progressMaxCount -ge 0) { "${progressMaxCount}개" } else { '못 읽음' })
         $unseenNote = $(if ($progressMaxCount -ge 0) { '{0:0.0}초' -f $unseenSeconds } else { '못 잼' })
-        Write-RunLog "[진단] 종료 판정: 목표 $goalNote · 읽은 수 $readNote · 못 본 시간 $unseenNote → $(if ($cutShort) { '도중에 끊김' } else { '다 캠' })"
+        Write-RunLog "[진단] 종료 판정: 목표 $goalNote · 읽은 수 $readNote · 못 본 시간 $unseenNote$(if ($hiddenScreen.CountUnseen) { ' · 뜬 화면을 넘긴 뒤 수를 못 봄' }) → $(if ($cutShort) { '도중에 끊김' } else { '다 캠' })"
         if ($cutShort) {
-          $cutNote = "${goalCount}개 중 ${progressMaxCount}개"
+          $cutNote = $(if ($goalCount -gt 0 -and $progressMaxCount -ge 0) { "${goalCount}개 중 ${progressMaxCount}개" } else { '캔 수를 못 읽음' })
           # 안전 중지를 걸어 두었으면 다시 캐지 않고 멈춥니다 - 퀘스트가 이미 사라져 잃을 것이 없고, 다시 캐면 처음부터라 오래 걸립니다
           if (Test-Path -LiteralPath $safeStopFlagPath) {
             Remove-Item -LiteralPath $safeStopFlagPath -Force -ErrorAction SilentlyContinue
@@ -24667,6 +24870,8 @@ function Invoke-LifeGatherCycle {
     }
     # unknown: 부재 카운트 유지하지 않고 다음 판독으로
     $absentStreak = 0
+    $hiddenScreen.Last = $passedScreen
+    Step-LifeHiddenScreen -Game $Game -State $hiddenScreen
   }
 }
 

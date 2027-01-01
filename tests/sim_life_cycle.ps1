@@ -22,12 +22,14 @@ foreach ($definition in Get-SourceFunctionDefinitions -Path (Join-Path $projectR
       # 못 누른 까닭의 글 (2026-12-27 '다른 창' 설계 나40) · '없음' 으로 정하기 앞의 확인
       'Get-InputSkipText', 'Confirm-LifeQuestAbsent',
       # 다음 판독까지의 3초 - '없음' 뒤에는 가운데서 한 번 더 읽음 (2026-12-29 '3초마다 지나가는 빛')
-      'Wait-LifeNextRead')) {
+      'Wait-LifeNextRead',
+      # 캐는 화면이 안 보이는 회전 - 출석체크 · 스텔라 픽 화면 넘기기 · 넘긴 뒤 캔 수를 다시 봤는지 (2026-12-30)
+      'Step-LifeHiddenScreen', 'Get-LifeLineProgressValue')) {
   Invoke-Expression $definition
 }
 # 소유 판정이 쓰는 실제 데이터 (이형 표 / 공통 치환 쌍) - 스텁이 아니라 본체 값을 그대로 씁니다
 $simAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $projectRoot 'mabinogi_run_once.ps1'), [ref]$null, [ref]$null)
-foreach ($simVar in @('lifeTargetVariants', 'lifeNameRepairPairs', 'lifeDetailLabelFragments', 'lifeDetailLabelMaxIndex', 'rgLifeQuestWide')) {
+foreach ($simVar in @('lifeTargetVariants', 'lifeNameRepairPairs', 'lifeDetailLabelFragments', 'lifeDetailLabelMaxIndex', 'rgLifeQuestWide', 'lifeHiddenReadsLong', 'lifeAttendancePressLimit')) {
   $simAssign = $simAst.Find({
       param($node)
       ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) -and
@@ -117,7 +119,10 @@ function Close-LifeBlockingDialog {
   $script:lifeMissingItemText = $script:materialItemText
   return 'material'
 }
-function Write-LifeDiagnostics { param($Game, [string]$Context) [Console]::WriteLine("DIAG $Context") }
+function Write-LifeDiagnostics { param($Game, [string]$Context, [switch]$CaptureOnly, [switch]$WithLogCopy, [string]$FilePrefix = 'error') [Console]::WriteLine("DIAG $FilePrefix $Context") }
+# '모름' 을 읽은 회전마다 본체의 Step-LifeHiddenScreen 이 화면 표시(HUD)를 다시 봅니다. 여기서는 늘 보여 아무것도 하지 않습니다 - 출석체크 화면은 'daily-*' 장면이 바꿔 넣습니다.
+# 보이는데도 떠 있는 화면을 고르러 가면 그 함수(Get-LifeAttendanceStep)가 여기 없어 오류로 끝납니다
+function Test-HomeEndEscHud { param($Game) return $true }
 function Test-SafeStopDuringCaptureFail { }
 # 양보 대기 스텁 - 호출 사실만 궤적에 남깁니다 (2026-09-09 Codex 구현 리뷰 P2 가드:
 # 조작으로 접은 회전은 **재진입 전에** 기다려야 합니다. 다음 회전의 게이트가 알아서
@@ -1006,6 +1011,200 @@ $lifeGatherHardCapSeconds = 3600      # 절대 상한 (진행이 있어도 이 �
       if ($midway) { $script:midCalls++ } else { $script:stateCalls++ }
       [Console]::WriteLine(('{0}={1}@{2:0.0}' -f $(if ($midway) { "MID#$($script:midCalls)" } else { "STATE#$($script:stateCalls)" }), $state, $at))
       Start-Sleep -Milliseconds 60
+      return $state
+    }
+  }
+  { $_ -like 'daily-*' } {
+    # 캐러 간 곳에 출석체크 · 스텔라 픽 화면이 뜬 판 (2026-12-29 글란 · 화면의 차례는 2026-10-02 · 11-16 · 11-28 그림과 로그). 상태와 수의 판독 · 화면 고르기와 넘기기 · 팝업 정리(진행 불가 확인과 보상 화면 닫기)는 본체 그대로입니다.
+    # 화면은 **그 화면을 정말 넘기는 누르기나 키에만** 넘어가고, 로딩과 검은 화면만 시간이 지나 넘어갑니다. 출석 완료는 Space 로만 닫힙니다 (마우스로 닫힌 기록이 없음). 그 밖의 누르기와 키는 WRONG 으로 찍습니다.
+    # 퀘스트를 만들 때마다 $dailyRounds 를 하나씩 씁니다 (모자라면 마지막 것):
+    #   Screens 만든 때부터 차례로 보이는 화면 @(이름, 초) - 0초는 눌러야 넘어감. 'field' 캐는 화면 · 'blank' 캐는 화면인데 퀘스트 글만 안 읽힘 · 'greeting' 인사 · 'book' 출석부 · 'reward' 출석 완료 ·
+    #           'card' 스텔라 픽 카드 석 장 · 'pick' 고른 카드 · 'event' 이벤트 안내 ('닫기' 단추) · 'window' 사용자가 연 창 ('닫기' 와 오른쪽 위의 X 가 보임) · 'quest' 다른 보상 화면 · 'cutoff' 출석 완료 위에 뜬 연결 끊김 창 (아래 글이 그대로 읽힘) · 'scene' 오른쪽 위에 다른 '건너뛰기' 가 있는 장면
+    #   Left 마지막 화면이 끝난 뒤 퀘스트가 남아 있는 초 · First 그 화면들이 뜨기 앞의 수 · Low 끝난 뒤 이 초까지는 0 으로 잘못 읽힘 · Per 하나를 캐는 초 (목표 10개)
+    #   Text 수가 늘 이 글로 읽힘 ('' 는 안 읽힘) · Wide 끝난 뒤 이 초까지는 첫 줄이 다른 퀘스트(12/20)라 채집 줄은 넓은 칸에서만 보임 · Reread 채집 줄의 수가 안 읽혀 수만 다시 뜨면 그때는 다른 퀘스트의 12/20 ·
+    #   Bare 끝난 뒤 첫 줄이 이 글뿐임 (사용자가 연 '보유한 재화' 의 100/100) · Greeting 캐는 화면도 인사로 봄 (색이 우연히 맞은 것) · Need 화면마다 넘어가는 데 드는 누르기 수 ·
+    #   SkipOnly 출석부의 글이 '건너뛰기' 만 · TitleCut 스텔라 픽의 제목이 위로 넓은 칸에서만 · NoWord 스텔라 픽 단추의 글자가 안 읽힘 (셋 모두 큰 창) · NoGuide 고른 카드의 위쪽 글도 안 읽힘 (2026-11-16) ·
+    #   NoX 오른쪽 위에서 X 를 못 찾음 (그 판의 X 는 정해 둔 자리에 있음) ·
+    #   Behind 게임이 뒤에 있음 (앞으로 가져와야 앞 창 · 손을 뗄 때까지 기다린 뒤에는 다시 뒤로 감) · Again 앞으로 온 게임이 다음 판독에 다시 뒤에 있는 횟수 · Touch 게임이 앞에 온 뒤 손을 대고 있는 횟수 ·
+    #   CutOnFocus 몇 번째로 앞으로 가져오는 사이에 연결 끊김 창이 뜨는지 ·
+    #   Lost 인사를 처음 읽는 순간 화면이 끊겼다가 다음 회전의 탐침에 돌아옴
+    # 찍는 줄: SEES 상태를 읽을 때 떠 있던 화면 · SHOWN 그때 읽힌 수(- 못 읽음) · CORNER 오른쪽 위 칸에서 읽힌 낱말 · FOCUS 게임을 앞으로 가져옴 · COLOR 스텔라 픽 단추의 색을 봄 · XMARK 오른쪽 위에서 X 를 찾아봄 · TITLE 스텔라 픽의 제목을 읽은 칸 · PRESS 화면을 넘기는 누르기나 키 ('close' 는 스텔라 픽의 X)
+    $script:useVirtualClock = $true
+    $workerFile = Join-Path $projectRoot 'mabinogi_run_once.ps1'
+    foreach ($definition in Get-SourceFunctionDefinitions -Path $workerFile -Names @('Get-LifeQuestCountText', 'Close-QuestRewardScreen', 'Test-AttendanceDoneScreen', 'Get-LifeStellaCloseStep', 'Get-LifeAttendanceStep', 'Get-LifeCloseGlyphHit', 'Find-LifeCloseGlyph',
+        'Invoke-PurchasePopupSweep', 'Get-UnplayableScreenKind', 'Resolve-UnplayableScreenKind', 'Get-UnplayableStopReason')) { Invoke-Expression $definition }
+    Add-Type -AssemblyName System.Drawing
+    $config = $null
+    function Get-ConfigValue { param($Root, $Path, $Default) return $Default }      # 아래 자리들은 사용자가 바꾼 좌표가 아니라 소스의 처음 값
+    foreach ($name in @('$ptClearCenter', '$rgEventSkip', '$rgEventReward', '$rgStellaTitle', '$rgStellaPickBtn', '$ptStellaCard', '$ptStellaClose', '$rgDgTitle', '$lifeStellaWord', '$rgLifeStellaGuide', '$ptLifeStellaPick', '$rgEventCloseBtn', '$rgLifeCloseGlyph', '$rgUnplayableDialog', '$rgPopupClose')) { Invoke-Expression (Get-SourceAssignmentText -Path $workerFile -Name $name) }
+    Invoke-Expression ([string](Get-SourceFunctionDefinitions -Path $workerFile -Names @('Get-LifeQuestState')) -replace '^function Get-LifeQuestState', 'function Get-LifeQuestStateFromScreen')
+    $attendance = @(@('greeting', 0), @('book', 0), @('black', 4), @('reward', 0))      # 검은 화면은 실제로 1초쯤 - 여기서는 한 번 읽히게 늘림
+    $normalRound = @{ Screens = @(); Left = 33; First = 0; Per = 3 }
+    $script:dailyRounds = $(switch ($Scenario) {
+        'daily-pass' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 33; First = 0; Per = 3 }) }
+        'daily-stella' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance + @(@('card', 0), @('pick', 0)); Left = 33; First = 0; Per = 3; Need = @{ card = 2 } }) }
+        'daily-stella-stuck' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('card', 0), @('pick', 0)); Left = 33; First = 0; Per = 3; Need = @{ pick = 9999 }; NoWord = $true; NoX = $true }) }
+        # 2026-11-16 아침의 차례: 고른 카드를 못 알아봐 X 로 빠져나왔고, 스텔라 픽 뒤에 이벤트 안내가 이어 떴음
+        'daily-pick-unread' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance + @(@('card', 0), @('pick', 0), @('event', 0)); Left = 33; First = 0; Per = 3; NoWord = $true; NoGuide = $true }) }
+        'daily-done-first' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('reward', 0)); Left = 33; First = 0; Per = 3 }) }
+        'daily-touch' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 33; First = 0; Per = 3; Behind = $true; Touch = 2 }) }
+        'daily-big' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance + @(@('card', 0), @('pick', 0)); Left = 33; First = 0; Per = 3; SkipOnly = $true; TitleCut = $true; NoWord = $true; Need = @{ book = 2 } }) }
+        'daily-other-skip' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0), @('field', 6), @('scene', 12)); Left = 33; First = 0; Per = 3 }) }
+        'daily-window' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0), @('field', 6), @('window', 20)); Left = 33; First = 0; Per = 3 }) }
+        'daily-popup-between' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0), @('quest', 0), @('scene', 12)); Left = 33; First = 0; Per = 3 }) }
+        'daily-other-reward' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0), @('quest', 0)); Left = 33; First = 0; Per = 3; Need = @{ greeting = 12 } }) }
+        'daily-cutoff' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0), @('book', 0), @('cutoff', 0)); Left = 33; First = 0; Per = 3 }) }
+        'daily-cut-raise' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('reward', 0)); Left = 33; First = 0; Per = 3; Behind = $true; CutOnFocus = 1 }) }
+        'daily-cut-again' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('reward', 0)); Left = 33; First = 0; Per = 3; Behind = $true; Again = 1; CutOnFocus = 2 }) }
+        'daily-raise-again' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('reward', 0)); Left = 33; First = 0; Per = 3; Behind = $true; Again = 1 }) }
+        'daily-long-loading' { , @(@{ Screens = @(@('field', 5), @('loading', 45)); Left = 33; First = 0; Per = 3 }) }
+        'daily-hud' { , @(@{ Screens = @(@('field', 5), @('blank', 6)); Left = 33; First = 0; Per = 3; Greeting = $true }) }
+        'daily-lost' { $script:captureRecoverAfterProbes = 1; , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 33; First = 0; Per = 3; Lost = $true }) }
+        # 넘긴 뒤 한동안 첫 줄이 다른 퀘스트의 12/20 이다가 채집 줄이 올라오는 판 - 채집 수는 9/10 까지라 12 를 끝내 못 넘음
+        'daily-foreign' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 33; First = 0; Per = 3; Wide = 7 }) }
+        # 아래 여덟은 넘기고 나니 퀘스트가 사라진 판. 둘째 시도는 화면 없이 끝까지 캡니다
+        'daily-gone-unread' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 6; First = 0; Per = 3; Text = '' }, $normalRound) }
+        'daily-gone-nogoal' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 6; First = 0; Per = 3; Text = '0/0' }, $normalRound) }
+        'daily-gone-coins' { , @(@{ Screens = @(@('field', 5), @('loading', 5)) + $attendance; Left = 6; First = 0; Per = 3; Bare = '100/100' }, $normalRound) }
+        'daily-gone-same' { , @(@{ Screens = @(@('field', 9), @('loading', 5)) + $attendance; Left = 12; First = 0; Per = 9999 }, $normalRound) }
+        'daily-gone-zero' { , @(@{ Screens = @(@('field', 9), @('loading', 31)) + $attendance; Left = 0; First = 0; Per = 3 }, $normalRound) }
+        'daily-gone-low' { , @(@{ Screens = @(@('field', 9), @('loading', 31)) + $attendance; Left = 6; Low = 6; First = 6; Per = 3 }, $normalRound) }
+        # 다음 둘은 넘기기 앞에 9/10 을 세 번 보고, 넘긴 뒤에는 다른 퀘스트의 12/20 을 두 번 읽음 (목표는 10 으로 남음)
+        'daily-gone-wide' { , @(@{ Screens = @(@('field', 16), @('loading', 5)) + $attendance; Left = 9; First = 9; Per = 9999; Wide = 9999 }, $normalRound) }
+        'daily-gone-reread' { , @(@{ Screens = @(@('field', 16), @('loading', 5)) + $attendance; Left = 9; First = 9; Per = 9999; Reread = $true }, $normalRound) }
+        'daily-idle' { , @(@{ Screens = @(@('field', 5), @('loading', 45)); Left = 9999; First = 2; Per = 9999 }) }
+        'daily-stuck' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0)); Left = 33; First = 0; Per = 3; Need = @{ greeting = 9999 } }) }
+        # 멈출 때의 글을 바꾸는 두 까닭(이어서 안 보임 · 넘긴 뒤 수를 못 봄)이 하나씩만 참인 판
+        'daily-dark' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('black', 0)); Left = 33; First = 0; Per = 3 }) }
+        'daily-no-count' { , @(@{ Screens = @(@('field', 5), @('loading', 5), @('greeting', 0)); Left = 9999; First = 0; Per = 9999; Text = '' }) }
+      })
+    if ($null -eq $script:dailyRounds) { [Console]::WriteLine("FAIL 알 수 없는 시나리오: $Scenario"); exit 98 }
+    $script:round = $null; $script:screenIndex = 0; $script:screenFrom = $null; $script:pressedHere = 0; $script:touchLeft = 0; $script:lossSent = $false; $script:gameFront = $true; $script:focusCount = 0; $script:againLeft = 0
+    $script:captureFailSerial = 0; $script:unplayableArmSerial = 0
+    # 화면을 넘기는 자리 (기준 좌표, 또는 키). 고른 카드는 단추의 글자가 읽히면 그 자리, 안 읽히면 글자를 비켜난 자리 하나씩입니다
+    $script:dailySpots = @{ greeting = '636,358'; book = '1213,67'; reward = 'key 32'; quest = '636,655'; card = '640,420'; pick = '950,657'; event = '300,640' }
+    function Invoke-LifeMenuSequence {
+      param($Game, $SkillEntry, [string]$TargetName)
+      $script:menuCalls++; $script:lifeMenuYielded = $false
+      [Console]::WriteLine("MENU#$($script:menuCalls)")
+      $script:round = $script:dailyRounds[[Math]::Min($script:menuCalls, $script:dailyRounds.Count) - 1]
+      $script:screenIndex = 0; $script:screenFrom = Get-Date; $script:pressedHere = 0; $script:touchLeft = [int]$script:round.Touch; $script:focusCount = 0; $script:againLeft = [int]$script:round.Again
+      $script:gameFront = -not $script:round.Behind; $script:dailySpots.pick = $(if ($script:round.NoWord) { '880,657' } else { '950,657' })
+      return $true
+    }
+    function Get-DailyScreen {
+      # 지금 떠 있는 화면. 시간이 다 된 화면은 여기서 넘깁니다. 모두 지났으면 'gather' ($script:screenFrom = 그때)
+      if ($null -eq $script:round) { return 'field' }
+      while ($script:screenIndex -lt $script:round.Screens.Count) {
+        $shown = $script:round.Screens[$script:screenIndex]
+        if ($shown[1] -eq 0 -or (Get-Date) -lt $script:screenFrom.AddSeconds($shown[1])) { return $shown[0] }
+        $script:screenFrom = $script:screenFrom.AddSeconds($shown[1]); $script:screenIndex++
+      }
+      return 'gather'
+    }
+    function Get-GameRegionOcrText {
+      # 연결 끊김 창 · 출석 완료의 위 글 · 스텔라 픽의 제목과 위쪽 글 · 그 밖은 모두 오른쪽 퀘스트 목록의 글
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale, $Engine)
+      $screen = Get-DailyScreen; $area = "$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight"
+      if ($area -eq ($rgUnplayableDialog -join ',')) { return $(if ($screen -eq 'cutoff') { '게임 서버와 연결이 끊어졌습니다. 다시 접속해 주세요. (ERROR 25)' } else { '' }) }
+      if ($area -eq ($rgEventReward -join ',')) { return $(switch ($screen) { { $_ -in @('reward', 'cutoff') } { '출석 완료 우편으로 지원품이 지급되었습니다.' } 'quest' { '퀘스트 클리어!!! [주간 목표] 모험가 길드의 정기 의뢰' } default { '' } }) }
+      if ($area -eq ($rgStellaTitle -join ',')) { if ($screen -eq 'card') { [Console]::WriteLine("TITLE 첫 칸 $(if ($script:round.TitleCut) { '안 읽힘' } else { '읽힘' })") }; return $(if ($screen -eq 'card' -and -not $script:round.TitleCut) { '오늘의 스텔라 픽' } else { '' }) }
+      if ($area -eq ($rgDgTitle -join ',')) { if ($screen -eq 'card') { [Console]::WriteLine('TITLE 넓은 칸 읽힘') }; return $(if ($screen -eq 'card') { '오늘의 스텔라:' } else { '' }) }
+      if ($area -eq ($rgLifeStellaGuide -join ',')) { return $(if ($screen -eq 'pick' -and -not $script:round.NoGuide) { '아래 세 장의 카드 중에서 오늘의 스텔라 픽을 골라주세요!' } else { '' }) }
+      if ($screen -notin @('field', 'gather')) { return '' }
+      $after = $(if ($screen -eq 'gather') { ((Get-Date) - $script:screenFrom).TotalSeconds } else { -1 })
+      if ($null -eq $script:round -or $after -ge $script:round.Left) { return '[주간 목표] 모험가 길드의 정기 의뢰 던전 클리어 0/5 사냥터 클리어 4/5' }
+      if ($script:round.Bare -and $after -ge 0) { return $script:round.Bare }
+      $count = $(if ($after -lt 0) { $script:round.First } elseif ($script:round.Low -and $after -lt $script:round.Low) { 0 } else { [Math]::Min(9, $script:round.First + [Math]::Floor($after / $script:round.Per)) })
+      $otherQuest = '[주간 목표] 모험가 길드의 정기 의뢰 사냥터 클리어 12/20'      # '9/10' 이면 본체가 좁은 칸만 보고 채집 줄로 받음 (Test-LifeQuestFragments 의 ④)
+      if ($script:round.Wide -and $after -ge 0 -and $after -lt $script:round.Wide -and $area -ne ($rgLifeQuestWide -join ',')) { return $otherQuest }
+      if ($script:round.Reread -and $after -ge 0) { return $(if ((Get-PSCallStack)[1].FunctionName -eq 'Get-LifeQuestCountText') { $otherQuest } else { "채집 장소 탐색 $lifeTargetName 채집" }) }
+      return "채집 장소 탐색 $lifeTargetName 채집 $(if ($script:round.ContainsKey('Text')) { $script:round.Text } else { "$count/10" })"
+    }
+    function Test-HomeEndEscHud { param($Game) return ((Get-DailyScreen) -in @('field', 'blank', 'gather')) }
+    function Test-NpcGreetingScreen {
+      param($Game)
+      $screen = Get-DailyScreen
+      if ($script:round.Lost -and $screen -eq 'greeting' -and -not $script:lossSent) {
+        # 바꾸는 값은 진짜(Register-CaptureFailure)와 같게
+        $script:lossSent = $true; $script:screenCaptureFailing = $true
+        $script:captureFailSerial = 1 + [int]$script:captureFailSerial; $script:captureLossSerial = 1 + [int]$script:captureLossSerial
+        [Console]::WriteLine('LOST')
+        return $false
+      }
+      return ($screen -eq 'greeting' -or [bool]$script:round.Greeting)
+    }
+    function Get-GameRegionOcrWords {
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight)
+      $screen = Get-DailyScreen; $area = "$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight"
+      if ($area -eq ($rgEventSkip -join ',') -and $screen -in @('book', 'scene')) {
+        $withBook = ($screen -eq 'book' -and -not $script:round.SkipOnly)
+        [Console]::WriteLine("CORNER $(if ($withBook) { '출석부 ' })건너뛰기")
+        if ($withBook) { @{ Text = '출석부'; X = 1152; Y = 67 } }
+        @{ Text = '건너뛰기'; X = 1213; Y = 67 }
+      }
+      if ($area -eq ($rgStellaPickBtn -join ',') -and $screen -eq 'pick' -and -not $script:round.NoWord) { return @(@{ Text = 'Space'; X = 755; Y = 634 }, @{ Text = '스텔라'; X = 950; Y = 657 }, @{ Text = '픽'; X = 1000; Y = 657 }) }
+      if ($area -eq ($rgEventCloseBtn -join ',') -and $screen -in @('event', 'window')) { return @(@{ Text = '자세히'; X = 200; Y = 640 }, @{ Text = '닫기'; X = 300; Y = 640 }) }
+    }
+    function Get-GameRegionCapture {
+      # 두 가지를 뜹니다: 스텔라 픽 단추의 색(단추의 글자를 비켜난 그 칸을 뜰 때만 초록) · 오른쪽 위의 X (가는 두 줄이 기준 (1227,65) 한 점에서 만남 - 1272 그림에서 잰 자리)
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [int]$Scale)
+      $screen = Get-DailyScreen; $markArea = ("$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight" -eq ($rgLifeCloseGlyph -join ',')); $marked = ($markArea -and $screen -in @('card', 'pick', 'window') -and -not $script:round.NoX)
+      [Console]::WriteLine($(if ($markArea) { "XMARK $screen $(if ($marked) { '보임' } else { '안 보임' })" } else { "COLOR $ReferenceX,$ReferenceY" }))
+      $patch = New-Object System.Drawing.Bitmap(($RegionWidth * $Scale), ($RegionHeight * $Scale)); $graphics = [System.Drawing.Graphics]::FromImage($patch)
+      $graphics.Clear($(if ($screen -eq 'pick' -and "$ReferenceX,$ReferenceY,$RegionWidth,$RegionHeight" -eq '878,655,5,5') { [System.Drawing.Color]::FromArgb(15, 181, 116) } else { [System.Drawing.Color]::FromArgb(12, 14, 30) }))
+      $graphics.Dispose()
+      if ($marked) { for ($i = -12; $i -le 12; $i++) { $patch.SetPixel((31 + $i), (35 + $i), [System.Drawing.Color]::White); $patch.SetPixel((31 + $i), (35 - $i), [System.Drawing.Color]::White) } }
+      return @{ Bitmap = $patch }
+    }
+    function Get-GameOcrText { param($Game) return $(if ((Get-DailyScreen) -in @('reward', 'cutoff', 'quest')) { '아이템을 누르면 상세 정보를 볼 수 있습니다 확인' } else { '' }) }
+    function Find-GameTextPoint {
+      param($Game, [int]$ReferenceX, [int]$ReferenceY, [int]$RegionWidth, [int]$RegionHeight, [string]$SearchText)
+      if ((Get-DailyScreen) -in @('reward', 'cutoff', 'quest') -and $SearchText -eq '확인') { return [pscustomobject]@{ X = 636; Y = 655 } }
+    }
+    # 팝업 정리는 본체 그대로 돕니다 (진행 불가 확인 → 구매 팝업 → 보상 화면 → …). 이 판에 안 뜨는 것만 대역입니다
+    function Test-GameRestartPopup { param($Game) return $false }
+    function Close-CoopMissionScreen { param($Game) return $false }
+    function Close-CoopMissionBoardScreen { param($Game) return $false }
+    function Close-NetworkUnstablePopup { param($Game) return $false }
+    function Move-CursorOutsideGame { param($Game) }
+    function Save-UnplayableScreenDiagnostics { param($Game, [string]$Context) }
+    # 앞 창: 뒤에 있던 게임은 Focus-Game 이 불려야 앞으로 오고, 그 0.5초 사이에 손을 대거나 연결 끊김 창이 뜰 수 있습니다. 손을 뗄 때까지 기다린 뒤에는 사용자가 쓰던 창이 다시 앞입니다
+    function Test-GameForeground { param($Game) return $script:gameFront }
+    function Test-LifeQuestAreaCovered { param($Game) return $false }      # 뒤에 있어도 퀘스트 칸은 보임
+    function Focus-Game {
+      param($Game)
+      [Console]::WriteLine('FOCUS'); $script:gameFront = $true; $script:focusCount++
+      if ($script:focusCount -eq [int]$script:round.CutOnFocus -and (Get-DailyScreen) -eq 'reward') { $script:round.Screens[$script:screenIndex] = @('cutoff', 0) }
+    }
+    function Test-UserRecentlyActive { if (-not $script:gameFront -or $script:touchLeft -le 0) { return $false }; $script:touchLeft--; [Console]::WriteLine('TOUCH'); return $true }
+    function Wait-UserYieldEnd { param($Game, [string]$Context) [Console]::WriteLine("YIELDWAIT $Context"); $script:gameFront = -not $script:round.Behind }
+    function Send-DailyPress {
+      # 누르기와 키가 모두 여기로 옵니다. $At = '기준 좌표' 또는 'key 번호'
+      param([string]$At)
+      $screen = Get-DailyScreen
+      $closing = ($screen -in @('card', 'pick') -and $At -eq $(if ($script:round.NoX) { '1229,67' } else { '1227,65' }))
+      if (-not $closing -and $At -cne $script:dailySpots[$screen]) { [Console]::WriteLine("WRONG $screen $At"); return }
+      [Console]::WriteLine("PRESS $(if ($closing) { 'close' } else { $screen })")
+      $script:pressedHere++
+      if ($closing) { $script:screenIndex += $(if ($screen -eq 'card') { 2 } else { -1 }) }      # 고른 카드의 X 는 카드 석 장으로 돌아가고, 거기의 X 가 창을 닫음 (2026-11-16 로그)
+      elseif ($script:round.Need -and $script:pressedHere -lt [int]$script:round.Need[$screen]) { return }
+      else { $script:screenIndex++ }
+      $script:pressedHere = 0; $script:screenFrom = Get-Date
+    }
+    function Click-GamePoint { param($Game, [int]$ReferenceX, [int]$ReferenceY) $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''; Send-DailyPress "$ReferenceX,$ReferenceY" }
+    function Click-ScreenPoint { param([int]$X, [int]$Y) $script:lastClickPerformed = $true; $script:lastClickSkipReason = ''; Send-DailyPress "$X,$Y" }
+    function Press-KeyOnce { param([byte]$VirtualKey) $script:lastKeyPerformed = $true; $script:lastKeySkipReason = ''; Send-DailyPress "key $VirtualKey" }
+    function Get-LifeQuestState {
+      param($Game)
+      $midway = Test-MidwayRead
+      if ($script:focusCount -gt 0 -and $script:againLeft -gt 0) { $script:againLeft--; $script:gameFront = $false }
+      [Console]::WriteLine("SEES $(Get-DailyScreen)")
+      $state = Get-LifeQuestStateFromScreen -Game $Game
+      if ($state -eq 'present') { $shownCount = [regex]::Match([string]$script:lifeQuestStateEvidence.Narrow, '\d+/\d+').Value; [Console]::WriteLine("SHOWN $(if ($shownCount) { $shownCount } else { '-' })$(if ($script:lifeQuestStateEvidence.Wide) { ' (넓은 칸)' })") }
+      if ($midway) { $script:midCalls++ } else { $script:stateCalls++ }
+      [Console]::WriteLine($(if ($midway) { "MID#$($script:midCalls)=$state" } else { "STATE#$($script:stateCalls)=$state" }))
+      Start-Sleep -Milliseconds 500      # 판독에 드는 시간 (실기 로그의 회전 간격 약 3.5초)
       return $state
     }
   }
