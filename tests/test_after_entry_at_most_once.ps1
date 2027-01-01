@@ -108,6 +108,7 @@ $BUNDLE_SPY_NAMES = @('Read-AbyssJournal', 'Update-AbyssJournal', 'Write-AbyssJo
 $WORKER_MOCK_NAMES = @(
     'Write-RunLog', 'Press-KeyVerified', 'Move-CursorOutsideGame', 'Find-GameTextPoint', 'Focus-Game', 'Click-ScreenPoint', 'Click-GamePoint',
     'Press-KeyOnce', 'Wait-UserYieldEnd', 'Test-UserRecentlyActive', 'Test-CaptureRecovered', 'Write-LifeDiagnostics', 'Get-AbyssPanelKind',
+    'Test-ReconnectDialogVisible', 'Wait-ReconnectDialogGone',   # 2027-01 - 키 앞에서 '서버 접속 종료' 창이 떠 있는지 봄 (여기서는 늘 없음)
     'Test-GameCovered', 'Test-GameForeground', 'Get-UserHandsOffSeconds',   # 2026-12-27 '다른 창' 설계 나30 - 키 앞에서 가려졌는지 · 앞 창인지 · 손을 뗐는지 봄
     'Test-AbyssEntryWaiting', 'Test-AbyssSelectionScreen', 'Test-AbyssMenu', 'Test-HomeEndEscHud', 'Test-InDungeonQuest', 'Test-ExitButton',
     'Test-NoticeBoardPopup', 'Invoke-EventSkipOrConfirm', 'Get-GameRegionOcrText', 'Close-GhostRegisterPrompt', 'Find-AbyssMenuIconPoint',
@@ -1109,8 +1110,18 @@ function Clear-EventOverlay {
     return $false
 }
 function Invoke-PurchasePopupSweep {
-    param([System.Diagnostics.Process]$Game, [switch]$LeaveAttendance)
+    param([System.Diagnostics.Process]$Game, [switch]$LeaveAttendance, [switch]$WaitReconnect)
     return $false
+}
+function Test-ReconnectDialogVisible {
+    # '서버 접속 종료' 창 없음 - 떠 있는 때의 키는 test_reconnect_dialog_wait 4절이 봅니다
+    param([System.Diagnostics.Process]$Game)
+    return $false
+}
+function Wait-ReconnectDialogGone {
+    # 위가 늘 거짓이라 부르지 않습니다. 부르면 행이 드러나게 던집니다
+    param([System.Diagnostics.Process]$Game)
+    throw '부르지 않아야 하는 기다림'
 }
 function Invoke-EventSkipOrConfirm {
     param([System.Diagnostics.Process]$Game, [string]$LogPrefix = '', $Outcome = $null)

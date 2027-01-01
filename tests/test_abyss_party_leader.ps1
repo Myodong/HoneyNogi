@@ -6957,7 +6957,7 @@ $RETRY_LINE_SAFE = [string]$retryJudgeSafe[0].Value
 $RETRY_LINE_LAST_FORMAT = ([string]$retryJudgeLast[0].Value).Replace([string]$retryJudgeLast[0].NestedExpressions[0].Extent.Text, '{0}')
 $RETRY_LINE_CONTINUE_FORMAT = "[어비스] 지정 시간 {0} 전에 '다시 하기'로 이어 가기로 정했습니다 - 다음 판에 들어갔고 다음 워커가 이어받습니다"
 $RETRY_LINE_RECLICK = "[어비스] '다시 하기' 뒤 보상 화면이 그대로라 한 번 더 누릅니다"
-$RETRY_LINE_UNSEEN = '[어비스] 게임이 오래 가려져 있던 사이 새 판이 끝나 넘긴 화면이면 그 판은 세지 않습니다'   # '다른 창' 단위 5-2 구현 리뷰 - 누른 뒤 60초 넘게 가려져 있던 판에서만, 위 줄 바로 뒤
+$RETRY_LINE_UNSEEN = '[어비스] 게임 화면을 오래 못 본 사이 새 판이 끝나 넘긴 화면이면 그 판은 세지 않습니다'   # '다른 창' 단위 5-2 구현 리뷰 - 누른 뒤 60초 넘게 화면을 못 본 판에서만(가려졌거나 '서버 접속 종료' 창이 떠 있었음), 위 줄 바로 뒤
 $RETRY_LINE_TWICE = "[어비스] '다시 하기' 를 두 번 눌러도 보상 화면이 그대로입니다 - '다른 던전 가기' 로 선택 화면에서 마칩니다"
 # 'unconfirmed' 두 문구(명세 1.3 · B-3 - 전송 0 / 재클릭 호출). 전송 0 문구는 명세 리뷰 2 P3 로 '보상 화면이 아닌 화면이 이어져' → '이번 클릭을 보내지 못한 채 확인 대기 시간이
 #   지나'(RC1h - 첫 결측이 마감 회전이면 그 회전은 보상 화면이라 옛 글자가 사실과 어긋남). RC2a · RC1h 는 전송 0 문구 그대로를, RC2b 는 재클릭 호출 문구 그대로를 마지막 줄로 봅니다

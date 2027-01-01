@@ -225,6 +225,7 @@ function Get-PopupSweepStatementLabel {
       if ($labelCondition -ceq 'Test-GameRestartPopup -Game $Game') { return 'restart' }
       if ($labelCondition -cmatch '^\$unplayableKind -eq ''[^'']+''$') { return 'pending' }
       if ($labelCondition -ceq '$unplayableKind') { return 'stop' }
+      if ($labelCondition -ceq '$WaitReconnect -and (Test-ReconnectDialogText -Text $script:unplayableDialogText)') { return 'reconnect' }
     }
     return 'if'
   }
@@ -242,8 +243,8 @@ $sweepRestartIndex = [array]::IndexOf([object[]]$sweepLabelList, 'restart')
 $sweepFindIndex = [array]::IndexOf([object[]]$sweepLabelList, 'find')
 $sweepOrderSlice = $(if (($sweepRestartIndex -ge 0) -and ($sweepFindIndex -gt $sweepRestartIndex)) { ($sweepLabelList[$sweepRestartIndex..$sweepFindIndex]) -join '>' }
   else { '재시작 if 자리 {0} · 닫기 탐색 자리 {1} (문장 {2}개)' -f $sweepRestartIndex, $sweepFindIndex, $sweepLabelList.Count })
-Assert-Case '배선: 스윕이 재시작 팝업을 닫기 탐색보다 먼저 검사 - 최상위 문장 차례 재시작 if → 가드 → 진행 불가 판정 → 보류 if → 정지 if → 가드 → 커서 대피 → ''닫기'' 탐색 (사이에 문장을 끼우면 FAIL)' `
-  $sweepOrderSlice 'restart>guard>judge>pending>stop>guard>park>find'
+Assert-Case '배선: 스윕이 재시작 팝업을 닫기 탐색보다 먼저 검사 - 최상위 문장 차례 재시작 if → 가드 → 진행 불가 판정 → 보류 if → 정지 if → 가드 → ''서버 접속 종료'' 기다림 → 커서 대피 → ''닫기'' 탐색 (사이에 문장을 끼우면 FAIL)' `
+  $sweepOrderSlice 'restart>guard>judge>pending>stop>guard>reconnect>park>find'
 Assert-Case '배선: 감지 시 명확한 사유로 조건부 정지 (exit 4)' `
   ([bool]($sweepCode -match '(?s)너무 오랫동안 실행되고 있습니다[^\r\n]*재시작[^\r\n]*\r?\n\s*exit 4')) 'True'
 

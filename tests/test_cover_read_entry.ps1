@@ -940,6 +940,7 @@ function Invoke-KeysCase {
     if ($script:screenName -eq 'popup') { $script:screenName = 'inside' }
   }
   function Test-HomeEndEscHud { param($Game) return ((Read-World 'HUD') -in @('inside', 'field')) }
+  function Test-ReconnectDialogVisible { param($Game) return $false }   # '서버 접속 종료' 창 없음 - 떠 있는 때는 test_reconnect_dialog_wait 4절
   function Set-AbyssAfterEntryIndex { param($Nonce, $Index, $Keys, $Total) $script:keyIndexes += ($Index + 1); if ($script:keyIndexes.Count -eq 1) { . $OnIndex }; return 'changed' }
   function Write-RunLog {
     param([string]$Message)

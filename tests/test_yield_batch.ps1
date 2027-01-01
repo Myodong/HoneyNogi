@@ -746,9 +746,10 @@ Assert-Case '배선: 양보 시간 누적 2경로(Wait-UserYieldEnd + 커서 대
 # 셋째 자리 (2026-12-27): 본체로 넘어온 뒤 게임 창을 살펴본 시간. 사용자가 만진 시간이 아니라서 손댐 장부에는 안 넣습니다 - 넣으면 '워커가 연 화면' 이라는 증거가 까닭 없이 버려집니다
 $addedToYield = @([regex]::Matches($workerCode, '\$script:userYieldTotalMs = \[double\]\$script:userYieldTotalMs \+ ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
 $addedToTouch = @([regex]::Matches($workerCode, '\$script:userTouchTotalMs = \[double\]\$script:userTouchTotalMs \+ ([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
-Assert-Case '배선: 총 장부에 더하는 셋째 자리는 본체로 넘어온 뒤 창을 살펴본 시간 · 손댐 장부에 더하는 자리는 둘 그대로' `
+# 넷째 자리 (2027-01): '서버 접속 종료' 창이 없어지기를 기다린 시간. 사용자가 만진 시간이 아니라서 이것도 총 장부에만 넣습니다
+Assert-Case '배선: 총 장부에 더하는 셋째 · 넷째 자리는 본체로 넘어온 뒤 창을 살펴본 시간과 ''서버 접속 종료'' 창을 기다린 시간 · 손댐 장부에 더하는 자리는 둘 그대로' `
   "$($addedToYield -join ' · ') / $($addedToTouch -join ' · ')" `
-  '$clock.Elapsed.TotalMilliseconds · $userYieldClock.Elapsed.TotalMilliseconds · $watchMs / $touchMs · $userYieldClock.Elapsed.TotalMilliseconds'
+  '$clock.Elapsed.TotalMilliseconds · $userYieldClock.Elapsed.TotalMilliseconds · $watchMs · $watchedMs / $touchMs · $userYieldClock.Elapsed.TotalMilliseconds'
 # 저수준 계약 유지: Click-ScreenPoint 는 조작 중 '취소만' (내부 대기 = 대기 후 호출부의 연속 클릭이
 # 재판독 없이 나가는 B1 위험 - Codex 기각). 주석 제거 사본으로 검사.
 $clickCode = Remove-SourceComments -Text ([string](Get-SourceFunctionDefinitions -Path $workerPath -Names @('Click-ScreenPoint')))

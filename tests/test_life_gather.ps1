@@ -2346,8 +2346,8 @@ Assert-Case '배선: 있음 · 없음을 읽으면 이어서 안 보인 셈을 �
 Assert-Case "배선: 방금 넘긴 화면은 팝업 정리 바로 앞에서 떼어 두고, '모름' 까지 온 회전에만 되돌림" `
   ('{0}/{1}/{2}' -f [regex]::Matches($workerText, '\$passedScreen = \$hiddenScreen\.Last; \$hiddenScreen\.Last = ''''\r?\n\s*if \(Invoke-PurchasePopupSweep -Game \$Game -LeaveAttendance\) \{ continue \}\r?\n').Count,
     [regex]::Matches($workerText, '\$hiddenScreen\.Last = \$passedScreen\r?\n\s*Step-LifeHiddenScreen -Game \$Game -State \$hiddenScreen\r?\n').Count, [regex]::Matches($workerText, '\$hiddenScreen\.Last\b').Count) '1/1/3'
-Assert-Case '배선: 출석 완료 화면을 남겨 두라는 정리 호출은 캐는 고리 한 곳 (다른 곳에는 그 화면을 넘겨 줄 것이 없음)' `
-  ([regex]::Matches($workerText, 'Invoke-PurchasePopupSweep -Game \$[Gg]ame -LeaveAttendance').Count) 1
+Assert-Case '배선: 출석 완료 화면을 남겨 두라는 정리 호출은 캐는 고리 한 곳 (다른 곳에는 그 화면을 넘겨 줄 것이 없음 · 스윕이 스스로를 다시 부르며 받은 값을 넘기는 줄은 뺌)' `
+  ([regex]::Matches($workerText, 'Invoke-PurchasePopupSweep -Game \$[Gg]ame -LeaveAttendance(?!:\$LeaveAttendance\b)').Count) 1
 # 부르는 곳 9: 메뉴 시작 1 · 누르기 앞 5(위의 '{ return $false }' 꼴) · 퀘스트 판독 1 · 채집 시작 1 · '없음' 확인 함수 1. 그 함수를 부르는 곳 3: 시작 확인 · 다른 대상 · 완료 (2026-12-27 '다른 창' 설계 나36 · 나38)
 Assert-Case "배선: 누르기 앞 · 퀘스트 판독 · 채집 시작 · '없음' 확인의 앞 창 확인은 소함수 하나 (앞 창 확인의 정의/부르는 곳 · '없음' 확인의 정의/부르는 곳)" `
   ('{0}/{1} · {2}/{3}' -f [regex]::Matches($workerText, '(?m)^function Confirm-LifeGameFront \{').Count, [regex]::Matches($workerText, 'Confirm-LifeGameFront -Game \$Game').Count,

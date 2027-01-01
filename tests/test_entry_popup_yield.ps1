@@ -37,6 +37,7 @@ function Test-GameCovered { param($Game) return $false }      # 안 가려짐 ·
 function Test-GameForeground { param($Game) return $true }
 function Test-HomeEndEscHud { param($Game) return $true }     # 양보한 뒤에도 게임플레이 화면 - 판이 끝나 있던 때는 test_cover_read_entry 의 K1
 function Get-UserHandsOffSeconds { return 99.0 }
+function Test-ReconnectDialogVisible { param($Game) return $false }   # '서버 접속 종료' 창 없음 - 떠 있는 때는 test_reconnect_dialog_wait 4절
 function Get-KeyDisplayName { param($Key) "K$Key" }
 $rgPopupClose = @(1,1,1,1)
 $afterEntryActions = @(@{ Key = 32; Label = '자동출발' })

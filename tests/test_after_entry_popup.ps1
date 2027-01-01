@@ -108,7 +108,7 @@ function Remove-SourceCommentTokens {
 }
 $workerCode = Remove-SourceCommentTokens -Text $workerAll
 Assert-Case '시작 스윕: 3곳(던전·사냥터·메인 공통) - 기록 → 끊기(스윕 거짓 ∧ 실패 없음) → 취소 되돌림 → 실패 되돌림 → 1.2초 대기 순서' `
-  ([regex]::Matches($workerCode, "\`$startSweepSerial = \`$script:captureFailSerial\s+if \(-not \(Invoke-PurchasePopupSweep -Game \`$[Gg]ame\) -and -not \`$script:screenCaptureFailing -and \`$script:captureFailSerial -eq \`$startSweepSerial\) \{ break \}[\s\S]{0,900}?lastClickSkipReason -eq 'user-active'\) \{\s+Wait-UserYieldEnd[^
+  ([regex]::Matches($workerCode, "\`$startSweepSerial = \`$script:captureFailSerial\s+if \(-not \(Invoke-PurchasePopupSweep -Game \`$[Gg]ame -WaitReconnect\) -and -not \`$script:screenCaptureFailing -and \`$script:captureFailSerial -eq \`$startSweepSerial\) \{ break \}[\s\S]{0,900}?lastClickSkipReason -eq 'user-active'\) \{\s+Wait-UserYieldEnd[^
 ]+\s+\`$startSweep--\s+continue\s+\}\s+if \(\`$startSweepDeferred\) \{ \`$startSweep--; continue \}[^\r\n]*\s+Start-Sleep -Milliseconds 1200").Count) 3
 Assert-Case '시작 스윕: 던전 사이클 제목 첫 판독보다 앞' `
   ([bool]([regex]::Match($workerCode, 'function Invoke-NormalDungeonCycle[\s\S]{0,5200}').Value -match

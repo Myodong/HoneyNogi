@@ -21,19 +21,22 @@ $workerAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPa
 foreach ($text in Import-WorkerFunctions -Names ($coverWorldFunctions + @('Focus-Game', 'Wait-ForScreen', 'Invoke-ClickUntil', 'Get-YieldAdjustedDeadline', 'Test-DungeonEntered', 'Test-InDungeonQuest', 'Resolve-DgEntryAfterYield', 'Resolve-HtEntryAfterYield',
       'Resolve-DgEnterConfirmPopup', 'Read-DgTitleText', 'Get-DgStageEnterButtonText', 'Test-DgImePopupVisible', 'Test-ImeOverlayText', 'Find-DgRetryButtonPoint', 'Find-HtNewMissionPoint', 'Find-HtEntryButtonPoint',
       'Get-GameOcrText', 'Test-DungeonClearPrompt', 'Get-AbyssClearPromptTextLevel', 'Test-AbyssClearScoreText', 'Read-AbyssClearScoreText',
-      'Test-WaitedSinceEntryPress', 'Test-HtMissionQuestText', 'Test-LootRevealScreen', 'Test-RunEndedScreen', 'Test-RunEndedMeanwhile', 'Test-AbyssPartyNeededPopupText', 'Test-AbyssPartyNeededPopup', 'Invoke-AbyssPartyNeededPopupEnter'))) { . ([scriptblock]::Create($text)) }
+      'Test-WaitedSinceEntryPress', 'Test-HtMissionQuestText', 'Test-LootRevealScreen', 'Test-RunEndedScreen', 'Test-RunEndedMeanwhile', 'Test-AbyssPartyNeededPopupText', 'Test-AbyssPartyNeededPopup', 'Invoke-AbyssPartyNeededPopupEnter',
+      'Invoke-PurchasePopupSweep', 'Get-UnplayableScreenKind', 'Resolve-UnplayableScreenKind', 'Get-UnplayableStopReason', 'Test-GameRestartPopup', 'Close-QuestRewardScreen', 'Test-AttendanceDoneScreen', 'Get-InputSkipText',
+      'Test-ReconnectDialogText', 'Test-ReconnectDialogVisible', 'Wait-ReconnectDialogGone'))) { . ([scriptblock]::Create($text)) }
 . $wrapFocus
 
 # ── 화면과 칸 ─────────────────────────────────────────────────────────────
 # 칸은 워커가 넘긴 자리의 첫 수로 가립니다 - 다른 칸을 읽으면 그 칸의 글(대개 빈 글)이 나와 판정이 어긋납니다
-$areaNames = @{ 11 = '추적기'; 12 = '제목'; 13 = '점수표'; 14 = '전리품'; 15 = '결과 단추'; 16 = '새 임무'; 17 = '입장 단추'; 18 = '첫 화면 단추'; 19 = '입력기'; 20 = '확인 팝업'; 21 = '하단' }
+$areaNames = @{ 11 = '추적기'; 12 = '제목'; 13 = '점수표'; 14 = '전리품'; 15 = '결과 단추'; 16 = '새 임무'; 17 = '입장 단추'; 18 = '첫 화면 단추'; 19 = '입력기'; 20 = '확인 팝업'; 21 = '하단'; 22 = '대화'; 23 = '닫기'; 24 = '재시작'; 25 = '보상'; 400 = '보상 확인' }
 $rgQuestTracker = @(11, 1, 1, 1); $rgDgTitle = @(12, 1, 1, 1); $rgClearScore = @(13, 1, 1, 1); $rgDgLootReveal = @(14, 1, 1, 1); $rgDgRetryBtn = @(15, 1, 1, 1); $rgHtRetryBtn = @(16, 1, 1, 1)
-$rgDgEnterBtn = @(17, 1, 1, 1); $rgHtEnterBtn = @(18, 1, 1, 1); $rgImePopup = @(19, 1, 1, 1); $rgDgWeekPopup = @(20, 1, 1, 1); $rgClearExit = @(21, 1, 1, 1)
+$rgDgEnterBtn = @(17, 1, 1, 1); $rgHtEnterBtn = @(18, 1, 1, 1); $rgImePopup = @(19, 1, 1, 1); $rgDgWeekPopup = @(20, 1, 1, 1); $rgClearExit = @(21, 1, 1, 1); $rgUnplayableDialog = @(22, 1, 1, 1); $rgPopupClose = @(23, 1, 1, 1); $rgRestartPopup = @(24, 1, 1, 1); $rgEventReward = @(25, 1, 1, 1)
 $ocrKoreanEngine = 'ko'; $allDungeonKeywords = @('정박지'); $referenceWidth = 1272; $referenceHeight = 717
 Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name '$minRunDurationMs')   # 한 판이 끝날 만한 길이 (소스에 없거나 둘이면 던짐)
 $insideTracker = @{ dungeon = '룬다 1층 1구역 클리어'; hunting = '•거인의 무덤 몬스터 소탕 0/45'; abyss = '허상의 정박지 클리어' }
 $screenTexts = @{
   'loading' = @{ }
+  'reconnect' = @{ '대화' = '서H{접속종료서버통신중오류가발생하여재접속을시도합니다.' }   # '서버 접속 종료' 창 - 2026-11-13 그림의 판독
   'lost' = @{ }
   'inside' = @{ HUD = $true; '추적기' = $insideTracker }
   'field' = @{ HUD = $true; '추적기' = '[주간 목표] 모험가 길드의 정기 의뢰' }
@@ -88,7 +91,10 @@ function Close-NetworkUnstablePopup {
   Start-Sleep -Seconds 3
   return $true
 }
-function Invoke-PurchasePopupSweep { param($Game) [void](Read-World '스윕'); return (Close-NetworkUnstablePopup -Game $Game) }
+# 공용 스윕은 워커의 원문입니다 - '서버 접속 종료' 창을 기다리는 길까지 입장 문장과 이어 돕니다. 이 시험에 안 나오는 팝업 셋과 그림만 가짜
+foreach ($name in 'Close-CoopMissionScreen', 'Close-CoopMissionBoardScreen', 'Close-WeeklyCoopResetPopup') { Set-Item -Path "function:script:$name" -Value { return $false } }
+function Write-LifeDiagnostics { param($Game, $Context, [switch]$CaptureOnly, $FilePrefix) }
+foreach ($name in '$reconnectWaitLimitSeconds', '$script:reconnectWaitMs', '$script:reconnectDialogSince', '$script:reconnectDialogMs', '$script:unplayableDialogText', '$script:unplayableArmSerial') { Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name $name) }
 function Get-ReadTotal { return [int](@($script:readCounts.Values) | Measure-Object -Sum).Sum }
 
 # ── 1. 한 표본: 판이 끝난 화면인가 ──────────────────────────────────────────
@@ -289,6 +295,7 @@ function Invoke-EntryCase {
   $script:behindNetwork = 'clear'
   $script:exitCode = '이어감'; $script:presses = 0; $script:keyGroups = 0; $script:entryRecords = 0; $script:missNext = [bool]$Miss
   $script:runEndedBeforeEntry = $true; $script:entryWaitBaseMs = [double]1
+  $script:reconnectWaitMs = [double]0; $script:reconnectDialogSince = $null; $script:reconnectDialogMs = [double]0; $script:cycleResultSeen = $false
   $script:handoff = @{ JournalState = 'ok'; Nonce = ''; AfterEntry = @{ Index = 0; Keys = $null } }; $script:customCleanupOnly = $false
   $script:contentTag = $(if ($script:entryKind -eq 'dungeon') { '[던전]' } elseif ($script:entryKind -eq 'hunting') { '[사냥터]' } else { '[어비스]' })
   $Game = $fakeGame
@@ -333,6 +340,19 @@ foreach ($row in @(
   Check-Equal "${route}: 판이 끝난 뒤 사용자가 게임을 눌러 돌아옴" (Invoke-EntryCase $route $endThenUserBack) "이어감 · 눌림 1 · $($row[5])초 · 키 0 · 끝남 줄$record"
   Check-Equal "${route}: 덮인 적이 없으면 클리어 화면이 보여도 지금과 같음" (Invoke-EntryCase $route $clearAtOnce) "$($row[6]) · 키 0 · 줄 없음$noRecord"
   Check-Equal "${route}: 우리가 누르기 앞에서 기다린 사이 끝난 판은 우리 판이 아님 → 지금과 같음" (Invoke-EntryCase $route -Scene $userPlays) "$($row[7]) · 키 0 · 줄 없음$noRecord"
+}
+# '서버 접속 종료' 창: 누른 지 2초에 떠서 132초에 없어집니다. 스윕과 기다리기가 원문이라 입장 문장에서 -WaitReconnect 가 빠지면 여기서 어긋납니다 (10 · 15초 한도에서 던짐)
+#   함께하기는 2.51 에 창을 보고 그 밖은 2.71 에 봄 → 1초마다 보다가 이어서 두 번 안 보인 130 · 131초 뒤에 돌아와 같은 회전에 새 화면을 읽음. 끝남은 두 표본이라 0.7초를 더 씀
+$reconnectThen = { param([string]$After) . $later 2 'reconnect'; . $later 132 $After }
+foreach ($route in @($entryRoutes.Keys | Where-Object { $_ -ne '어비스 파티장' })) {
+  $seenAt = $(if ($route -in '어비스 우연한 만남', '어비스 파티 찾기') { 2.51 } else { 2.71 })
+  $record = $(if ($route -like '어비스*') { ' · 기록 1' }); $noRecord = $(if ($route -like '어비스*') { ' · 기록 0' })
+  Check-Equal "${route}: '서버 접속 종료' 창이 없어졌고 아직 싸우는 중 → 들어간 것을 알아보고 키" (Invoke-EntryCase $route { . $reconnectThen 'inside' }) "이어감 · 눌림 1 · $($seenAt + 131)초 · 키 1 · 입장 줄$record"
+  Check-Equal "${route}: 〃 창이 없어졌는데 판이 끝나 있음 → 키 없이 클리어 화면부터" (Invoke-EntryCase $route { . $reconnectThen 'clear' }) "이어감 · 눌림 1 · $($seenAt + 131.7)초 · 키 0 · 끝남 줄$record"
+  Check-Equal "${route}: 〃 창이 그대로 → 10분 뒤 멈춤" (Invoke-EntryCase $route { . $later 2 'reconnect' }) "던짐(멈춤 4) · 눌림 1 · $($seenAt + 600)초 · 키 0 · 줄 없음$noRecord"
+}
+foreach ($route in '던전 우연한 만남', '사냥터 입장하기') {
+  Check-Equal "${route}: 〃 사람이 창을 닫고 결과 화면까지 넘김 → 1분 넘게 못 본 판이라 결과 화면도 끝난 것으로 봄" (Invoke-EntryCase $route { . $reconnectThen $(if ($script:entryKind -eq 'hunting') { 'huntResult' } else { 'result' }) }) '이어감 · 눌림 1 · 134.41초 · 키 0 · 끝남 줄'
 }
 Check-Equal '어비스 파티장: 첫 입장 함수가 입장을 봄 → 기록 · 키' (Invoke-EntryCase '어비스 파티장' -Leader { $script:runEndedBeforeEntry = $false }) '이어감 · 눌림 0 · 0초 · 키 1 · 입장 줄 · 기록 1'
 Check-Equal '어비스 파티장: 첫 입장 함수가 판이 끝난 것을 봄 → 기록만 하고 키 없이 클리어 화면부터' (Invoke-EntryCase '어비스 파티장' -Leader { $script:runEndedBeforeEntry = $true }) '이어감 · 눌림 0 · 0초 · 키 0 · 끝남 줄 · 기록 1'

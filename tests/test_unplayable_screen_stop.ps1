@@ -1149,6 +1149,7 @@ try {
         if ($labelCondition -ceq 'Test-GameRestartPopup -Game $Game') { return 'restart' }
         if ($PENDING -and ($labelCondition -ceq ('$unplayableKind -eq ''' + $PENDING + ''''))) { return 'pending' }
         if ($labelCondition -ceq '$unplayableKind') { return 'stop' }
+        if ($labelCondition -ceq '$WaitReconnect -and (Test-ReconnectDialogText -Text $script:unplayableDialogText)') { return 'reconnect' }
         if ($labelCondition -ceq '$sweepPoint') { return 'click' }
       }
       return 'if?'
@@ -1199,9 +1200,9 @@ try {
     }
     return ('문장 {0} · 명령 밖 [{1}] · 대입 밖 [{2}] · 멈춤 {3}' -f @($Statements).Count, ($commandOutside -join ', '), (@($assignmentOutside) -join ', '), $jumpCount)
   }
-  $SWEEP_ORDER_EXPECTED = 'guard>restart>guard>judge>pending>stop>guard>park>find>click'
-  $sweepOrder = (@($sweepStatements | Select-Object -First 10 | ForEach-Object { Get-SweepStatementLabel $_ }) -join '>')
-  Check-Equal '§6 스윕 본문 최상위 문장 차례: 가드 → 재시작 → 가드 → 판정(-IncludeTitle) → 보류 if → 정지 if → 가드(새) → 대피 → ''닫기'' 탐색 → 클릭 if (사이에 문장을 끼우면 FAIL)' `
+  $SWEEP_ORDER_EXPECTED = 'guard>restart>guard>judge>pending>stop>guard>reconnect>park>find>click'
+  $sweepOrder = (@($sweepStatements | Select-Object -First 11 | ForEach-Object { Get-SweepStatementLabel $_ }) -join '>')
+  Check-Equal '§6 스윕 본문 최상위 문장 차례: 가드 → 재시작 → 가드 → 판정(-IncludeTitle) → 보류 if → 정지 if → 가드(새) → ''서버 접속 종료'' 기다림 → 대피 → ''닫기'' 탐색 → 클릭 if (사이에 문장을 끼우면 FAIL)' `
     $sweepOrder $SWEEP_ORDER_EXPECTED
   $haveSweepWiring = ($sweepOrder -ceq $SWEEP_ORDER_EXPECTED)
   $sweepStopIf = $null
@@ -1331,9 +1332,11 @@ try {
       })
   }
   Check-Equal '§6 바닥 동결 if (조건 정확히 플래그 · 안전 확인 포함) 1곳 - 회전 구간 C9 의 끝' $freezeIndexes.Count 1
-  Check-Equal '§6 판정 자리 수: 워커 전체 Get-UnplayableScreenKind 호출 둘 (스윕 · 클리어 대기 - 한 회전에 판정 둘이 되지 않게)' `
+  Check-Equal '§6 판정 자리 수: 워커 전체 Get-UnplayableScreenKind 호출 둘 (스윕 · 클리어 대기 - 한 회전에 판정이 둘 이상이 되는 것은 스윕의 되부르기 하나뿐. 아래 범위 표)' `
     @($workerAst.FindAll({ param($node) ($node -is $T_Command) -and ($node.GetCommandName() -eq 'Get-UnplayableScreenKind') }, $true)).Count 2
-  # 스윕 호출의 회전 범위 (v1.3 P3-e): 가장 가까운 바깥 반복문 또는 스크립트 블록 식. 총 26(2026-12-21 ⑥d 파티장 클릭 루프 둘 +2) · 범위마다 1 · 중첩 0 · 기대 표(줄 번호 없음)
+  # 스윕 호출의 회전 범위 (v1.3 P3-e): 가장 가까운 바깥 반복문 또는 스크립트 블록 식. 총 27(2026-12-21 ⑥d 파티장 클릭 루프 둘 +2 · 2027-01 스윕이 스스로를 다시 부르는 것 +1) · 범위마다 1 · 중첩 0 · 기대 표(줄 번호 없음)
+  # 스스로를 다시 부르는 하나('서버 접속 종료' 창을 기다린 뒤)만 한 회전에 판정이 둘 이상이 됩니다. 두 판정 사이에 1초 넘게 지나며 화면을 새로 찍었고, 그사이 끊김이나 기다림이 있었으면 뒤의 것은 보류만 하므로 무장 계약은 그대로입니다
+  #   (test_reconnect_dialog_wait 3절이 아무것도 안 낀 때와 가려짐이 낀 때를 실제로 돌려 봄). 10분은 합쳐 세므로 끝없이 부르지 않습니다
   function Get-ScopeKindName {
     param($Scope)
     if ($null -eq $Scope) { return 'none' }
@@ -1366,7 +1369,7 @@ try {
       $ancestorAst = $ancestorAst.Parent
     }
   }
-  Check-Equal '§6 스윕 호출 회전 범위: 총 · 범위당 1 아님 · 중첩' ('총 {0} · 범위당 1 아님 {1} · 중첩 {2}' -f $scopeRows.Count, $scopesNotOne, $nestedScopes) '총 26 · 범위당 1 아님 0 · 중첩 0'
+  Check-Equal '§6 스윕 호출 회전 범위: 총 · 범위당 1 아님 · 중첩' ('총 {0} · 범위당 1 아님 {1} · 중첩 {2}' -f $scopeRows.Count, $scopesNotOne, $nestedScopes) '총 27 · 범위당 1 아님 0 · 중첩 0'
   $SWEEP_SCOPE_EXPECTED = @(
     'Invoke-NormalDungeonCycle|For', 'Invoke-NormalDungeonCycle|SB', 'Invoke-NormalDungeonCycle|SB', 'Invoke-NormalDungeonCycle|While', 'Invoke-NormalDungeonCycle|While', 'Invoke-NormalDungeonCycle|While',
     'Invoke-HuntingGroundCycle|For', 'Invoke-HuntingGroundCycle|SB', 'Invoke-HuntingGroundCycle|While',
@@ -1374,13 +1377,14 @@ try {
     'Wait-AbyssOtherSelection|While', 'Invoke-AbyssRetryClick|While', 'Invoke-AbyssPromptTimeoutClearTouch|While', 'Invoke-AbyssClearRetouch|While',
     'Invoke-AbyssPartyEnterClick|While', 'Invoke-AbyssReadyCancelClick|While',
     'Invoke-LifeGatherCycle|While', 'Invoke-LifeGatherCycle|While', 'Invoke-LifeGatherCycle|While',
-    '<top>|For', '<top>|While', '<top>|SB', '<top>|SB'
+    '<top>|For', '<top>|While', '<top>|SB', '<top>|SB',
+    'Invoke-PurchasePopupSweep|none'
   )
   $actualScopeLabels = [string[]]@($scopeRows | ForEach-Object { $_.Label })
   [Array]::Sort($actualScopeLabels, [StringComparer]::Ordinal)
   $expectedScopeLabels = [string[]]$SWEEP_SCOPE_EXPECTED
   [Array]::Sort($expectedScopeLabels, [StringComparer]::Ordinal)
-  Check-Equal '§6 스윕 호출 회전 범위 기대 표 (소속 함수 | 범위 꼴 - for 3 · while 18 · 스크립트 블록 5 · 자리가 늘거나 옮겨지면 회전마다 판정 한 번인지 다시 봄)' `
+  Check-Equal '§6 스윕 호출 회전 범위 기대 표 (소속 함수 | 범위 꼴 - for 3 · while 18 · 스크립트 블록 5 · 반복문 밖 1 · 자리가 늘거나 옮겨지면 회전마다 판정 한 번인지 다시 봄)' `
     ($actualScopeLabels -join ' ; ') ($expectedScopeLabels -join ' ; ')
 
   # ── §7 실행 행 ──
@@ -1442,6 +1446,7 @@ try {
     $sweepRealText = (Convert-ExitSentinel -Text (Get-WorkerFunctionText 'Invoke-PurchasePopupSweep')) -replace '^function Invoke-PurchasePopupSweep', 'function Invoke-RealPurchasePopupSweep'
     Check-Equal '§7 준비: 원문 스윕의 exit 를 모두 센티널로 (남은 exit 0 - 같은 프로세스 실행)' (Get-ExitStatementCount $sweepRealText) 0
     Invoke-Expression $sweepRealText
+    # 덮개는 -WaitReconnect 를 넘기지 않습니다 - 이 절의 '서버 접속 종료' 글은 '아님' 표본일 뿐이고, 그 창을 기다리는 것은 test_reconnect_dialog_wait 가 봅니다
     function Invoke-PurchasePopupSweep {
       param([System.Diagnostics.Process]$Game)
       $script:mockEvents.Add('sweep')
