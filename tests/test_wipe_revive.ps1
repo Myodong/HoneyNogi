@@ -290,6 +290,20 @@ foreach ($turnRow in @(
   $given = $turnRow.Given
   Assert-Case "한 회전: $($turnRow.Note)" (Invoke-ReviveTurn @given) $turnRow.Expect
 }
+# 부활 줄의 글 (2027-01-02): 심층 · 일반 던전의 쓰러진 화면에는 횟수 줄이 원래 없어 늘 '남은 횟수 인식 불가' 로 적혔습니다 (01-02 06:59 심층). 그런 화면의 글이 읽혔으면 횟수 말을 빼고,
+# 횟수 줄이 있는 화면에서 못 읽은 때와 글이 통째로 깨져 어느 쪽인지 모르는 때만 '인식 불가' 와 [진단] 줄을 남깁니다
+foreach ($remainRow in @(
+    @{ Text = '6H 도-느 0 0 百 0 당신은 이 세계에서 죽지 않습니다. 다만 지금은 움직일 수 없을 뿐입니다.'; Words = ''; Note = '심층 01-02 06:59 의 원문 - 횟수 줄이 없는 화면' },
+    @{ Text = '다만지금은움직일수없을뿐입니다.'; Words = ''; Note = '둘째 줄만 읽혀도 횟수 줄이 없는 화면' },
+    @{ Text = '헤도느당신은이세계에서죽지않습니다.'; Words = ''; Note = '첫 줄만 읽혀도 횟수 줄이 없는 화면' },
+    @{ Text = '6H도-느00百0부할제한구역입니다.남은부활횟수3/3'; Words = '(남은 부활 횟수 3회)'; Note = '어비스에서 읽은 횟수 (지금과 같음)' },
+    @{ Text = '6H 도-느 0 0 百 0 부할 제한 구역입니다. 남은 부활 횟수 0 0'; Words = '(남은 횟수 인식 불가)'; Note = '어비스에서 숫자만 못 읽음 (지금과 같음)' },
+    @{ Text = "6H도-느「팀&크미국지뇨'亡LI다.다인치二'"; Words = '(남은 횟수 인식 불가)'; Note = '가운데 글이 통째로 깨져 어느 쪽인지 모름 (지금과 같음)' })) {
+  $turn = Invoke-ReviveTurn -CenterText $remainRow.Text
+  $diagnostic = $(if ($remainRow.Words -like '*인식 불가*') { "[진단] 남은 부활 횟수를 못 읽은 원문: '$($remainRow.Text)'" } else { '' })
+  Assert-Case "부활 줄의 글: $($remainRow.Note) - R키는 똑같이 한 번" $turn "키 82|가루 부활 1번|$diagnostic"
+  Assert-Case "부활 줄의 글: $($remainRow.Note)" (@($script:logLines | Where-Object { $_.Contains('여기서 부활') }) -join ' / ') "$($script:contentTag) 행동불능$($remainRow.Words) - 여기서 부활 (R키, 불사의 가루 소모)"
+}
 # R키가 못 나간 까닭 (2026-12-27 '다른 창' 설계 나31): 그 자리에서 손댐을 다시 재지 않고 키 함수가 적어 둔 까닭을 그대로 씁니다 - 사이에 손을 떼면 사용자 시간이 20초 상한에
 # 들어갔고, 로그에는 안쪽 이름(foreground)이 그대로 적혔습니다. 위 가짜 손댐 검사는 늘 '안 댐' 이라, 다시 재면 두 줄이 갈립니다
 foreach ($skipRow in @(

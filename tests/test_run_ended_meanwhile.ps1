@@ -21,7 +21,7 @@ $workerAst = [System.Management.Automation.Language.Parser]::ParseFile($workerPa
 foreach ($text in Import-WorkerFunctions -Names ($coverWorldFunctions + @('Focus-Game', 'Wait-ForScreen', 'Invoke-ClickUntil', 'Get-YieldAdjustedDeadline', 'Test-DungeonEntered', 'Test-InDungeonQuest', 'Resolve-DgEntryAfterYield', 'Resolve-HtEntryAfterYield',
       'Resolve-DgEnterConfirmPopup', 'Read-DgTitleText', 'Get-DgStageEnterButtonText', 'Test-DgImePopupVisible', 'Test-ImeOverlayText', 'Find-DgRetryButtonPoint', 'Find-HtNewMissionPoint', 'Find-HtEntryButtonPoint',
       'Get-GameOcrText', 'Test-DungeonClearPrompt', 'Get-AbyssClearPromptTextLevel', 'Test-AbyssClearScoreText', 'Read-AbyssClearScoreText',
-      'Test-WaitedSinceEntryPress', 'Test-HtMissionQuestText', 'Test-LootRevealScreen', 'Test-RunEndedScreen', 'Test-RunEndedMeanwhile', 'Test-AbyssPartyNeededPopupText', 'Test-AbyssPartyNeededPopup', 'Invoke-AbyssPartyNeededPopupEnter',
+      'Test-WaitedSinceEntryPress', 'Test-HtMissionQuestText', 'Test-LootRevealScreen', 'Test-RunEndedScreen', 'Test-RunEndedMeanwhile', 'Test-AbyssPartyNeededPopupText', 'Test-AbyssPartyNeededPopup', 'Invoke-AbyssPartyNeededPopupEnter', 'Get-DetailTitleText', 'Test-AbyssEnterStillShown',
       'Invoke-PurchasePopupSweep', 'Get-UnplayableScreenKind', 'Resolve-UnplayableScreenKind', 'Get-UnplayableStopReason', 'Test-GameRestartPopup', 'Close-QuestRewardScreen', 'Test-AttendanceDoneScreen', 'Get-InputSkipText',
       'Test-ReconnectDialogText', 'Test-ReconnectDialogVisible', 'Wait-ReconnectDialogGone'))) { . ([scriptblock]::Create($text)) }
 . $wrapFocus
@@ -32,6 +32,7 @@ $areaNames = @{ 11 = '추적기'; 12 = '제목'; 13 = '점수표'; 14 = '전리�
 $rgQuestTracker = @(11, 1, 1, 1); $rgDgTitle = @(12, 1, 1, 1); $rgClearScore = @(13, 1, 1, 1); $rgDgLootReveal = @(14, 1, 1, 1); $rgDgRetryBtn = @(15, 1, 1, 1); $rgHtRetryBtn = @(16, 1, 1, 1)
 $rgDgEnterBtn = @(17, 1, 1, 1); $rgHtEnterBtn = @(18, 1, 1, 1); $rgImePopup = @(19, 1, 1, 1); $rgDgWeekPopup = @(20, 1, 1, 1); $rgClearExit = @(21, 1, 1, 1); $rgUnplayableDialog = @(22, 1, 1, 1); $rgPopupClose = @(23, 1, 1, 1); $rgRestartPopup = @(24, 1, 1, 1); $rgEventReward = @(25, 1, 1, 1)
 $ocrKoreanEngine = 'ko'; $allDungeonKeywords = @('정박지'); $referenceWidth = 1272; $referenceHeight = 717
+$rgDetailTitle = $rgDgTitle; $dungeonMatch = '정박'   # 어비스 상세 화면의 이름 칸 - 혼자하기가 시간을 넘긴 뒤 한 번 읽음
 Invoke-Expression (Get-SourceAssignmentText -Path $workerPath -Name '$minRunDurationMs')   # 한 판이 끝날 만한 길이 (소스에 없거나 둘이면 던짐)
 $insideTracker = @{ dungeon = '룬다 1층 1구역 클리어'; hunting = '•거인의 무덤 몬스터 소탕 0/45'; abyss = '허상의 정박지 클리어' }
 $screenTexts = @{

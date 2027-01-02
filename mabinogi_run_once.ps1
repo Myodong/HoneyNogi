@@ -2216,7 +2216,7 @@ $script:coverSmallNoticed = $false   # '작은 창을 두고 이어 감' 한 줄
 # '워커가 연 화면' 을 여섯 번까지 확인하는 두 고리(복귀의 '어비스' 메뉴 뒤 · '다른 던전 가기' 뒤)를 도는 중인가 - 그 안에서는 걷힌 순간의 손을 손댐으로 치지 않고, 본체로 넘어온 뒤의 창 맞춤도 벗어난 뒤로 미룹니다.
 # 두 고리는 원래 누른 직후의 평범한 입력을 일부러 안 봅니다 (그것만으로 증거를 버리면 잘 돌아온 것이 코드 4 로 멈춤)
 $script:coverConfirmWindow = $false
-$script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으는 중 - 읽는 입구가 가려져 있어도 기다리지 않고, 본체로 넘어왔어도 창을 맞추지 않고 그대로 읽습니다 (진단 함수 둘과 맨 끝 catch)
+$script:coverWaitSuspended = $false   # 멈추기로 정한 뒤 까닭을 모으는 중 - 읽는 입구가 가려져 있어도 기다리지 않고, 본체로 넘어왔어도 창을 맞추지 않고 그대로 읽습니다 (진단 함수 둘 · 맨 끝 catch · Test-AbyssEnterStillShown)
 # 게임 창 핸들이 사라진 상태가 **연속으로** 얼마나 이어졌는지 재는 전용 시계.
 # 캡처 실패 시작 시각과 섞으면 '전환 중 오탐 방지' 유예가 무의미해집니다 (4차 점검)
 $script:gameWindowMissingSince = $null
@@ -5848,6 +5848,17 @@ function Get-AbyssOtherDetailName {
   return (Resolve-AbyssDungeonName -Text $titleText)
 }
 
+function Test-AbyssEnterStillShown {
+  param([System.Diagnostics.Process]$Game)
+
+  # 지금 화면에서 고른 던전의 이름과 '입장하기' 글자가 둘 다 읽히는지 봅니다. 하나라도 못 읽으면(화면이 안 찍힘 · 창이 사라짐 포함) 거짓입니다.
+  # 혼자하기 입장을 기다리다 시간이 다 된 뒤에만 부르고 누르지 않습니다 - 멈추는 글만 고릅니다. 멈추기로 정한 뒤라 가려져 있어도 걷히기를 기다리지 않습니다
+  $script:coverWaitSuspended = $true
+  try {
+    return ((Get-DetailTitleText -Game $Game).Contains($dungeonMatch) -and (Test-DetailScreen -Game $Game))
+  } catch { return $false } finally { $script:coverWaitSuspended = $false }
+}
+
 function Stop-AbyssDungeonPick {
   param([System.Diagnostics.Process]$Game, [string]$Reason)
 
@@ -6541,12 +6552,13 @@ function Wait-ForDungeonClearScreen {
             }   # /if ($blockedNow) else - 대기 중이 아닐 때만 앵커 클릭·예비 좌표
           } else {
             # R키(여기서 부활)도 같은 계약 - 전면 확인 후 실제로 전송됐을 때만 '보냈다' (④와 결합)
-            $remainText = if ($null -ne $death.Remaining) { "남은 부활 횟수 $($death.Remaining)회" } else { '남은 횟수 인식 불가' }
+            # 심층 · 일반 던전의 쓰러진 화면에는 횟수 줄이 원래 없어 횟수 말을 뺍니다 (2027-01-02 - 늘 '인식 불가' 로 적혀 고장처럼 보였음)
+            $remainText = if ($null -ne $death.Remaining) { "(남은 부활 횟수 $($death.Remaining)회)" } elseif ($death.Unlimited) { '' } else { '(남은 횟수 인식 불가)' }
             $dispatchAttempted = $true
             if (Press-KeyVerified -Game $Game -VirtualKey ([byte]$reviveKey) -Label 'R 부활') {
-              Write-RunLog "$($script:contentTag) 행동불능($remainText) - 여기서 부활 (R키, 불사의 가루 소모)"
+              Write-RunLog "$($script:contentTag) 행동불능$remainText - 여기서 부활 (R키, 불사의 가루 소모)"
               $dispatchKind = '가루 부활'
-              if ($null -eq $death.Remaining) { Write-RunLog "[진단] 남은 부활 횟수를 못 읽은 원문: '$($death.RawText)'" }   # 못 읽은 까닭을 알 수 있게 (2026-12-23)
+              if (($null -eq $death.Remaining) -and -not $death.Unlimited) { Write-RunLog "[진단] 남은 부활 횟수를 못 읽은 원문: '$($death.RawText)'" }   # 못 읽은 까닭을 알 수 있게 (2026-12-23)
             } else { $dispatchSkipReason = $script:lastKeySkipReason; $dispatchSkipDetail = $script:lastKeySkipDetail }   # 키 함수가 적은 까닭 그대로 - 다른 창 조작 중이면 사용자 시간 'user-active' (규칙 4)
           }
         }
@@ -6906,21 +6918,24 @@ function Get-DeathInfoFromText {
   #   오탐 검증: 저장소 게임 화면 **162장 전수**(던전/심층던전/어비스/생활, 같은 ROI·s3·ko)에서
   #     최종 판정식 적중 **0건**, 개별 조각 적중도 0건.
   #
-  # 반환: @{ Dead; Remaining(파싱 실패 시 $null); Wiped }
+  # 반환: @{ Dead; Remaining(파싱 실패 시 $null); Unlimited(무제한형의 글이 읽힘 - 횟수 줄이 원래 없는 화면); Wiped }
   $normalized = ([string]$Text) -replace '\s', ''
   $wiped = (
     $normalized.Contains('전멸하') -or
     $normalized.Contains('전별하') -or
     $normalized.Contains('재도전하')
   )
+  # 무제한형(부활 제한이 없는 구역) - 두 낱말 조합으로만 인정합니다. '죽지'/'않습니다'
+  # 단독은 다른 안내에도 흔합니다.
+  $unlimited = (
+    ($normalized.Contains('죽지') -and $normalized.Contains('않습니다')) -or
+    ($normalized.Contains('수없') -and $normalized.Contains('뿐입니다'))
+  )
   $dead = (
     $normalized.Contains('남은부활') -or
     $normalized.Contains('부활횟수') -or
     $normalized.Contains('행동불능') -or
-    # 무제한형(부활 제한이 없는 구역) - 두 낱말 조합으로만 인정합니다. '죽지'/'않습니다'
-    # 단독은 다른 안내에도 흔합니다.
-    ($normalized.Contains('죽지') -and $normalized.Contains('않습니다')) -or
-    ($normalized.Contains('수없') -and $normalized.Contains('뿐입니다')) -or
+    $unlimited -or
     # '행동불능'의 실측 깨짐 별칭 (7장 × 배율 2~6 공통). 중앙 문구가 통째로 깨진 화면은
     # 이것만 남습니다.
     $normalized.Contains('6H도-느')
@@ -6933,7 +6948,7 @@ function Get-DeathInfoFromText {
     if ($match.Success) { $remaining = [int]$match.Groups[1].Value }
     elseif ([regex]::IsMatch($normalized, '부활.수기\d')) { $remaining = 2 }
   }
-  return @{ Dead = $dead; Remaining = $remaining; Wiped = $wiped }
+  return @{ Dead = $dead; Remaining = $remaining; Unlimited = $unlimited; Wiped = $wiped }
 }
 
 function Find-ReviveAnchorPoint {
@@ -6977,7 +6992,7 @@ function Get-DeathScreenInfo {
   param([System.Diagnostics.Process]$Game)
 
   # 화면 중앙의 사망/전멸 안내 영역을 읽어 판정합니다 (판정 규칙은 Get-DeathInfoFromText 참고).
-  # 반환: @{ Dead = 개인 행동불능; Remaining = 남은 부활 횟수($null 가능); Wiped = 파티 전멸; Blocked = 우하단 '부활할 수 없습니다' 안내; RawText = 중앙에서 읽은 글(진단용) }
+  # 반환: @{ Dead = 개인 행동불능; Remaining = 남은 부활 횟수($null 가능); Unlimited = 횟수 줄이 원래 없는 화면의 글이 읽힘; Wiped = 파티 전멸; Blocked = 우하단 '부활할 수 없습니다' 안내; RawText = 중앙에서 읽은 글(진단용) }
   $ocrText = Get-GameRegionOcrText -Game $Game -ReferenceX $rgDeathStatus[0] -ReferenceY $rgDeathStatus[1] `
     -RegionWidth $rgDeathStatus[2] -RegionHeight $rgDeathStatus[3] -Scale 3 -Engine $ocrKoreanEngine
   $info = Get-DeathInfoFromText -Text $ocrText
@@ -26941,9 +26956,19 @@ try {
       }
     Write-RunLog '[어비스] 던전 로딩 중...'
     Start-Sleep -Seconds 1
-    Wait-ForScreen -Game $game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {
-      if (Invoke-PurchasePopupSweep -Game $game -WaitReconnect) { return $false }
-      (Test-DungeonEntered -Game $game) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $game -Kind 'abyss'))
+    try {
+      Wait-ForScreen -Game $game -TimeoutSeconds $timeoutEntry -Description '던전 입장 완료 화면' -Condition {
+        if (Invoke-PurchasePopupSweep -Game $game -WaitReconnect) { return $false }
+        (Test-DungeonEntered -Game $game) -or ($script:runEndedBeforeEntry = (Test-RunEndedMeanwhile -Game $game -Kind 'abyss'))
+      }
+    } catch {
+      # 시간이 다 된 뒤에도 고른 던전의 이름과 '입장하기' 글자가 읽히면 들어가지 못한 것으로 보고 글만 바꿉니다. 본 것은 두 번이고, 두 번 다 전투력과 마도 저항이 모자라 단추가 흐렸습니다 (2026-11-27 · 11-28).
+      # 기다리는 한도와 그 뒤의 종료 처리는 그대로이고, 이름 칸(맞으면 단추 칸도)을 더 읽는 만큼만 늦게 멈춥니다. 누르기가 빗나간 때도 여기로 올 수 있어 '모자랍니다' 라고 적지 않습니다
+      if (([string]$_.Exception.Message -ceq '던전 입장 완료 화면 대기 시간이 초과됐습니다.') -and (Test-AbyssEnterStillShown -Game $game)) {
+        Write-RunLog "[진단] 시간이 다 된 뒤에도 고른 던전의 이름과 '입장하기' 글자가 읽힙니다 (입장하기 누름: $(if ($script:entryWaitBaseMs -ge 0) { '보냄' } else { '못 보냄' }))"
+        throw '입장하기가 진행되지 않습니다. 입장 조건(전투력 · 마도 저항 등)을 확인해 주세요.'
+      }
+      throw
     }
     Write-RunLog $(if ($script:runEndedBeforeEntry) { '[어비스] 입장을 확인하기 전에 판이 끝나 있습니다 - 클리어 화면부터 이어 갑니다' } else { '[어비스] 던전 입장 완료 감지' })
     }
